@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Signal mosh transitions</title>
+<style>body{background:#111;color:#ddd;font:14px system-ui}canvas{width:900px;max-width:100%;height:520px}button,a{padding:12px;color:inherit}pre{white-space:pre-wrap}video{width:900px;max-width:100%}</style>
+<button id="run">Test shot transitions</button><pre id="report">Ready</pre><canvas id="scene"></canvas><div id="exports"></div>
+<script type="module">
+import {create} from '../scenes/signal/app-scene.js';
+const canvas=document.getElementById('scene'),report=document.getElementById('report'),exports=document.getElementById('exports');
+const settings={signalSource:'portfolio',signalMode:'flow',signalBreakup:.78,signalMemory:.78};const scene=create(canvas,()=>settings,{storage:null});
+let previous=performance.now();function tick(now){scene.frame((now-previous)/1000);previous=now;requestAnimationFrame(tick);}requestAnimationFrame(tick);
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(test,timeout=30000){const deadline=performance.now()+timeout;while(!test()){if(performance.now()>deadline)throw Error('Timed out: '+JSON.stringify(canvas.dataset));await wait(30);}}
+function check(ok,label){if(!ok)throw Error(label);report.textContent+='PASS '+label+'\n';}
+function download(blob,name){const link=document.createElement('a');link.download=name;link.href=URL.createObjectURL(blob);link.textContent=name;exports.append(link);return link.href;}
+document.getElementById('run').onclick=async function(){this.disabled=true;report.textContent='';let recorder,stream;try{
+ await scene.ready;scene.setActive(true);await until(()=>canvas.dataset.footage==='true');
+ stream=canvas.captureStream(30);const chunks=[];recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp9',videoBitsPerSecond:5000000});recorder.ondataavailable=e=>chunks.push(e.data);recorder.start();
+ check(canvas.dataset.shot==='0','Mix opens on shot one');
+ await until(()=>canvas.dataset.shot==='1');check(canvas.dataset.transition==='moshing','Shot end starts a mosh bridge');
+ await new Promise(resolve=>canvas.toBlob(blob=>{download(blob,'signal-mosh-bridge.png');resolve();}));
+ await until(()=>canvas.dataset.transition==='steady');check(true,'New shot resolves after the bridge');
+ [36,48,60,72].forEach(n=>scene.noteOn(n,.95));await wait(200);check(canvas.dataset.shot==='1','Early chord respects the shot dwell');[36,48,60,72].forEach(n=>scene.noteOff(n));await until(()=>Number(canvas.dataset.shotTime)>Number(canvas.dataset.minHold)+.1);[36,48,60,72].forEach(n=>scene.noteOn(n,.95));await until(()=>canvas.dataset.shot==='2');check(canvas.dataset.transition==='moshing','Strong chord triggers the next shot');
+ [36,48,60,72].forEach(n=>scene.noteOff(n));await wait(1800);check(canvas.dataset.held==='0','Notes release through the transition');
+ scene.advanceSource(-1);await until(()=>canvas.dataset.shot==='1');check(true,'Previous shot navigates backward');
+ await wait(300);scene.advanceSource(-1);await until(()=>canvas.dataset.shot==='0');await wait(300);scene.advanceSource(-1);await until(()=>Number(canvas.dataset.shot)===Number(canvas.dataset.shotCount)-1);check(true,'Previous wraps to the last shot');
+ scene.advanceSource();await until(()=>canvas.dataset.shot==='0');check(true,'Next wraps to the first shot');
+ await wait(1700);scene.setActive(false);const time=canvas.dataset.mediaTime;await wait(200);check(canvas.dataset.mediaTime===time,'Inactive scene stops advancing');
+ scene.setActive(true);await wait(200);check(canvas.dataset.shot==='0','Returning preserves the selected shot');
+ const gl=canvas.getContext('webgl2');check(gl.getError()===0&&!canvas.dataset.error&&!canvas.dataset.mediaError,'No GL or media errors');
+ await new Promise(resolve=>{recorder.onstop=resolve;recorder.stop();});const blob=new Blob(chunks,{type:recorder.mimeType});const url=download(blob,'signal-mosh-transition.webm');const video=document.createElement('video');video.controls=true;video.loop=true;video.muted=true;video.src=url;exports.append(video);
+ check(blob.size>50000,'Transition recording contains frames');report.textContent+='PASS ALL';
+ }catch(error){report.textContent+='FAIL '+error.stack;}finally{if(recorder?.state==='recording')recorder.stop();stream?.getTracks().forEach(t=>t.stop());scene.setActive(false);this.disabled=false;}};
+</script>

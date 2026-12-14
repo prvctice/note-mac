@@ -1,0 +1,39 @@
+{
+  "format": "note.instrument/1",
+  "id": "lofi",
+  "version": 1,
+  "name": "Felt",
+  "gm_program": 0,
+  "tags": ["piano", "felt", "sampled"],
+  "license": "Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0",
+  "description": "Soft felt piano with a dark tone and a deep room.",
+  "voice": {
+    "velocity": { "min": 0.01, "max": 1 },
+    "sources": [
+      {
+        "type": "samples",
+        "set": "salamander-grand",
+        "roots": { "lowest": 21, "highest": 108, "step": 3 },
+        "layers": { "velocities": [3, 7, 11, 15], "out_of": 16, "crossfade": "neighbors" },
+        "offset": 0.004
+      }
+    ],
+    "chain": [
+      { "type": "lowpass", "q": 0.707, "cutoff": "clamp((1700 + v * v * 2600) * b, 0, 0.45 * sr)" },
+      { "type": "low_shelf", "frequency": "min(220, 0.45 * sr)", "q": 0.707, "gain_db": 1.5 }
+    ],
+    "envelope": { "curve": "linear", "level": "0.9 * (0.5 + 0.5 * v)" },
+    "ends": "samples"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.006 },
+    "release": { "seconds": "0.22 + release * 0.2", "inverse": "(heard - 0.22) / 0.2" },
+    "defaults": { "attack_ms": 8, "release_ms": 900, "brightness": 6200, "reverb": 0.52 }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": 3.6 }
+  ]
+}

@@ -1,0 +1,265 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-bass",
+  "version": 1,
+  "name": "Bass",
+  "author": "NOTE",
+  "gm_program": 33,
+  "tags": [
+    "bass",
+    "electric bass",
+    "fingerstyle",
+    "plucked"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "A fingered bass as a 1977 session had it: worn flatwounds plucked toward the neck with a little palm mute, through a tube bass amp with a 15-inch speaker, miked close and blended with the direct line, onto 2-inch tape at 15 ips.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Flats to rounds",
+      "poles": [
+        "worn flats",
+        "bright rounds"
+      ],
+      "default": 0.2
+    },
+    {
+      "name": "pad_y",
+      "label": "Neck to bridge",
+      "poles": [
+        "neck",
+        "bridge"
+      ],
+      "default": 0.25
+    },
+    {
+      "name": "k1",
+      "label": "Tone",
+      "default": 0.5,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Mute",
+      "default": 0.15,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Drive",
+      "default": 0.25,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "partials",
+        "excitation": "pluck",
+        "position": "lerp(0.24, 0.1, pad_y)",
+        "width": "lerp(0.035 + 0.045 * (1 - pad_x), 0.006, v)",
+        "partials": 128,
+        "level": "0.135 + 0.865 * pow(v, 1.34)",
+        "stiffness": "lerp(0.00025, 0.00008, pitch_t)",
+        "loss": {
+          "b1": "0.8 * pow(8, k2)",
+          "b3": "8e-7 * pow(0.056, pad_x) * pow(6, k2)"
+        },
+        "release": {
+          "b1": 35,
+          "b3": 5e-08
+        },
+        "pickup": "lerp(0.17, 0.06, pad_y)",
+        "noise": {
+          "level": "0.019 * v",
+          "hz": 600
+        },
+        "glide": {
+          "cents": "(28 + 20 * pad_x) * v * v",
+          "time": 0.046
+        },
+        "onset": "lerp(0.014, 0.0015, v) * lerp(3, 1, pad_x)",
+        "fret": {
+          "level": "40 * pow(v, 5) * (1 - pad_x)",
+          "hz": 700
+        }
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp((2400 + 7400 * v * v) * b, 400, 14000)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": 0.33
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "0.4 + release * 0.4",
+      "inverse": "(heard - 0.4) / 0.4"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 300,
+      "brightness": 6200,
+      "reverb": 0.1
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": -0.8
+    }
+  ],
+  "attitude": {
+    "name": "Tube amp and two-inch tape",
+    "description": "A tube bass amp and its 15-inch cabinet, a 1977 desk's transformers and levelling amp, and a 2-inch machine at 15 ips: the low bump, the attack softening when it is hit hard. No cassette wobble.",
+    "words": [
+      "round",
+      "warm",
+      "tube",
+      "tape",
+      "1977"
+    ],
+    "chain": [
+      {
+        "type": "eq",
+        "id": "cabinet",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 35
+          },
+          {
+            "shape": "peak",
+            "frequency": 90,
+            "q": 1.0,
+            "gain_db": 1.0
+          },
+          {
+            "shape": "peak",
+            "frequency": 250,
+            "q": 1.0,
+            "gain_db": -1.0
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 600,
+            "gain_db": "lerp(-10, 6, k1)"
+          },
+          {
+            "shape": "lowpass",
+            "frequency": 5500
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "amp",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(1, 30, k3)",
+        "bias": 0.1,
+        "tone": "lerp(9000, 5000, k3)"
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": -24,
+        "ratio": 2.5,
+        "attack": 0.01,
+        "release": 0.15,
+        "knee_db": 6
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": -2.0
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 4.3
+      }
+    ]
+  },
+  "environment": {
+    "name": "Small dead room",
+    "description": "The studio's small, dead amp room: close reflections off near walls, a short tail; the lows kept in the room but centred.",
+    "words": [
+      "small",
+      "dead",
+      "close"
+    ],
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.22,
+        "decay": 0.45,
+        "predelay": 0.005,
+        "early": 0.5,
+        "diffusion": 0.7,
+        "damping": 0.6,
+        "damping_hz": 4000,
+        "low_cut": 20,
+        "mono_below": 150,
+        "bass_ratio": 1.0,
+        "high_cut": 7000,
+        "mix": 0.08
+      }
+    ]
+  }
+}

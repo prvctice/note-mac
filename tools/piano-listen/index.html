@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Piano listening test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --ink: #1b1b1b; --soft: #6b6b6b; --line: #d9d6cf; --paper: #f6f4ef; --mark: #1f4e79; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { max-width: 640px; margin: 48px auto; padding: 0 24px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 8px; }
+  p { margin: 0 0 16px; color: var(--soft); }
+  section { display: none; }
+  section.on { display: block; }
+  fieldset { border: 1px solid var(--line); padding: 12px 16px; margin: 0 0 16px; }
+  legend { color: var(--soft); padding: 0 4px; }
+  label { margin-right: 16px; white-space: nowrap; }
+  button { font: inherit; padding: 10px 18px; margin: 0 8px 8px 0; border: 1px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+  button:disabled { opacity: 0.35; cursor: default; }
+  button.primary { background: var(--ink); color: var(--paper); }
+  button.playing { border-color: var(--mark); color: var(--mark); }
+  .row { margin: 0 0 20px; }
+  .meta { color: var(--soft); margin-bottom: 20px; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 20px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .error { color: #9b1c1c; }
+  input[type=number] { width: 120px; font: inherit; padding: 4px 6px; }
+</style>
+</head>
+<body>
+<main>
+  <section id="loading" class="on">
+    <h1>Piano listening test</h1>
+    <p id="load-message">Loading the listening set…</p>
+  </section>
+
+  <section id="setup">
+    <h1>Piano listening test</h1>
+    <p id="intro">Each trial has two clips of the same note at the same loudness. One is a recording of a real grand piano; the other is the engine's synthesized piano. The order is random. Listen to both, as often as you like, and pick the one you think is the real piano. If you end up right only about half the time, you can't tell them apart.</p>
+    <p id="caveat">The recordings carry their room's hiss and the engine does not. Misclicked? Back returns to the question before, and your new answer replaces the old one.</p>
+    <p class="meta" id="set-info"></p>
+    <fieldset><legend>Registers</legend><div id="registers"></div></fieldset>
+    <fieldset><legend>Dynamics</legend><div id="dynamics"></div></fieldset>
+    <fieldset><legend>Session</legend>
+      <label>Each pair <input type="number" id="repeats" min="1" max="4" value="1"> times</label>
+      <label>Seed <input type="number" id="seed" min="1"></label>
+    </fieldset>
+    <button class="primary" id="start">Start</button>
+  </section>
+
+  <section id="trial">
+    <h1 id="trial-title"></h1>
+    <p class="meta" id="trial-meta"></p>
+    <div class="row">
+      <button data-play="a">Play 1</button>
+      <button data-play="b">Play 2</button>
+      <button id="stop">Stop</button>
+    </div>
+    <p id="question">Which one is the real piano?</p>
+    <div class="row">
+      <button class="primary" data-guess="A" disabled>1 is real</button>
+      <button class="primary" data-guess="B" disabled>2 is real</button>
+      <button id="back">Back</button>
+    </div>
+    <p class="meta" id="answered"></p>
+    <p><label>What gave it away? (optional)<br><input type="text" id="note" style="width:100%;font:inherit;padding:8px"></label></p>
+    <button id="finish">Finish now</button>
+  </section>
+
+  <section id="results">
+    <h1>Results</h1>
+    <p id="overall"></p>
+    <table id="by-cell"></table>
+    <div id="notes"></div>
+    <p class="meta" id="results-note">Chance: the probability of at least that many right by guessing. About half right means the engine passes for the real piano.</p>
+    <button id="download">Download results</button>
+    <button id="again">New session</button>
+  </section>
+</main>
+<script src="abx.js"></script>
+<script src="page.js"></script>
+</body>
+</html>

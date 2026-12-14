@@ -1,0 +1,55 @@
+[package]
+name = "note-instrument"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "NOTE's instrument definition format: JSON parsing, validation, expressions and compilation onto note-dsp"
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+# The desktop app's stock Piano plays the fitted grand's tables
+# (tables/note-grand.json, about 1 MB), compiled in and parsed once off the
+# audio thread. Native hosts (native-audio, note-mcp, instrument-lab) enable
+# it; the browser does not, so its WebAssembly does not carry the tables.
+bundled-piano = []
+# The lab only (instrument-lab enables it): NOTE_GRAND_LAB_TABLES=<path> reads
+# a patched copy of the tables in place of the bundled ones, so experiments
+# never touch the tracked file. No shipped host enables it.
+lab-tables = ["bundled-piano"]
+
+[dependencies]
+note-dsp = { path = "../dsp" }
+libm = { version = "=0.2.16", default-features = false }
+serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+# The hand-written instruments are the parity reference.
+note-dsp = { path = "../dsp", features = ["reference"] }
+# The suite's tests compile the stock Piano, which plays the bundled tables.
+note-instrument = { path = ".", features = ["bundled-piano"] }
+# Sampled parity plays generated test tones through the app's own decoder.
+note-audio-assets = { path = "../audio-assets" }
+
+# Parity renders run thousands of seconds of audio; keep debug tests usable.
+[profile.dev.package.note-dsp]
+opt-level = 2
+[profile.dev.package.note-audio-assets]
+opt-level = 2
+[profile.dev.package.claxon]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

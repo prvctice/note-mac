@@ -1,0 +1,30 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "dusty-boom-bap",
+  "name": "Dusty boom bap",
+  "description": "A loop off an old 12-bit sampler: crunchy and dark, a fat low end, dust in the gaps and a compressor that ducks on every beat of the transport. Worn narrows and dirties it; pushed crunches harder and pumps deeper.",
+  "words": ["dusty", "crunchy", "boom bap", "head-nod", "pumping"],
+  "axes": { "x": 0.5, "y": 0.5 },
+  "chain": [
+    { "type": "eq", "id": "sampler", "bands": [
+      { "shape": "highpass", "slope": 24, "frequency": 45, "q": 0.7 },
+      { "shape": "lowpass", "slope": 24, "frequency": "lerp(10000, 6000, x)", "q": 0.7 }
+    ] },
+    { "type": "saturation", "id": "crunch", "curve": "tape", "oversampling": 2,
+      "drive_db": "6 + 4 * x + 10 * y", "bias": 0.06, "tone": "lerp(11000, 7500, x)", "output_db": "-1.5 - 1.5 * y" },
+    { "type": "eq", "id": "boom", "bands": [
+      { "shape": "low_shelf", "frequency": 95, "q": 0.8, "gain_db": 3.0 },
+      { "shape": "peak", "frequency": 700, "q": 0.8, "gain_db": -1.5 }
+    ] },
+    { "type": "compressor", "id": "pump", "key": "beat", "detector": "peak",
+      "threshold_db": -30, "ratio": "4 + 3.57 * y", "knee_db": 6, "attack": 0.003, "release": "0.1 + 0.08 * y",
+      "key_decay": 0.04, "range_db": "4 + 8 * y", "makeup_db": "3.5 + 3.5 * y" },
+    { "type": "compressor", "id": "glue", "detector": "rms",
+      "threshold_db": "-18 - 4.76 * y", "ratio": "1.5 + 0.89 * y", "knee_db": 10, "attack": 0.02, "release": 0.2, "makeup_db": "0.5 + 1.5 * y" },
+    { "type": "noise_floor", "id": "dust", "hiss_db": "lerp(-80, -68, x)", "hiss_tone": 6000,
+      "crackle": "2 + 8 * x", "crackle_db": "lerp(-40, -30, x)", "follow": 1 },
+    { "type": "width", "id": "image", "width": "0.85 - 0.2 * x", "bass_mono": 160 },
+    { "type": "gain", "id": "loudness", "gain_db": "0.09 + 0.35 * x - 0.49 * y - 0.24 * x * y - 0.09 * x * x + 1.36 * y * y" }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "format": "note.instrument/1",
+  "id": "organ",
+  "version": 1,
+  "name": "Organ",
+  "gm_program": 16,
+  "tags": ["organ", "tonewheel", "drawbars"],
+  "license": "NOTE built-in",
+  "description": "Tonewheel registrations, legato percussion, and a rotating cabinet.",
+  "values": {
+    "bar_16": 0.55,
+    "bar_5_13": 0.14,
+    "bar_8": 1.0,
+    "bar_4": 0.5,
+    "bar_2_23": 0.22,
+    "bar_2": 0.13,
+    "bar_1_35": 0.055,
+    "bar_1_13": 0.04,
+    "bar_1": 0.025,
+    "click": 0
+  },
+  "variations": [
+    {
+      "name": "original",
+      "label": "Original",
+      "values": {
+        "bar_16": 0.55, "bar_5_13": 0.14, "bar_8": 1.0, "bar_4": 0.5, "bar_2_23": 0.22,
+        "bar_2": 0.13, "bar_1_35": 0.055, "bar_1_13": 0.04, "bar_1": 0.025, "click": 0
+      }
+    },
+    {
+      "name": "jazz",
+      "label": "Jazz",
+      "values": {
+        "bar_16": 1.0, "bar_5_13": 1.0, "bar_8": 1.0, "bar_4": 0.06, "bar_2_23": 0.0,
+        "bar_2": 0.0, "bar_1_35": 0.0, "bar_1_13": 0.0, "bar_1": 0.0, "click": 1
+      }
+    },
+    {
+      "name": "gospel",
+      "label": "Gospel",
+      "values": {
+        "bar_16": 1.0, "bar_5_13": 0.5, "bar_8": 1.0, "bar_4": 0.8, "bar_2_23": 0.5,
+        "bar_2": 0.35, "bar_1_35": 0.2, "bar_1_13": 0.15, "bar_1": 0.1, "click": 1
+      }
+    },
+    {
+      "name": "mellow",
+      "label": "Mellow",
+      "values": {
+        "bar_16": 0.4, "bar_5_13": 0.0, "bar_8": 1.0, "bar_4": 0.25, "bar_2_23": 0.0,
+        "bar_2": 0.08, "bar_1_35": 0.0, "bar_1_13": 0.0, "bar_1": 0.0, "click": 1
+      }
+    }
+  ],
+  "voice": {
+    "velocity": { "response": "ignored" },
+    "sources": [
+      {
+        "type": "drawbars",
+        "waveform": "sine_table",
+        "limit": { "hz": "min(5900, 0.42 * sr)", "rule": "fold_back" },
+        "bars": [
+          { "ratio": 0.5, "level": "bar_16 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 1.5, "level": "bar_5_13 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 1.0, "level": "bar_8 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 2.0, "level": "bar_4 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 3.0, "level": "bar_2_23 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 4.0, "level": "bar_2 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 5.0, "level": "bar_1_35 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 6.0, "level": "bar_1_13 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" },
+          { "ratio": 8.0, "level": "bar_1 * 0.15 * (2.66 / (bar_16 + bar_5_13 + bar_8 + bar_4 + bar_2_23 + bar_2 + bar_1_35 + bar_1_13 + bar_1))" }
+        ]
+      },
+      {
+        "type": "percussion",
+        "when": "first_key",
+        "waveform": "sine_table",
+        "ratio": 3.0,
+        "limit": { "hz": "0.42 * sr", "rule": "clamp" },
+        "level": 0.055,
+        "decay": 0.18,
+        "stop": 0.2
+      },
+      {
+        "type": "noise",
+        "enabled": "click",
+        "burst": { "seconds": 0.012, "round": "ceil", "fade": { "decay": 0.002 }, "random": { "seed": 87 } },
+        "filter": { "type": "highpass", "cutoff": "min(900, 0.45 * sr)", "q": 0.707 },
+        "level": 0.025
+      }
+    ],
+    "chain": [
+      { "type": "lowpass", "q": 0.707, "cutoff": "clamp(5800 * b, 0, 0.45 * sr)" }
+    ],
+    "envelope": { "curve": "linear", "level": 1.2 },
+    "parameter_start": "admission",
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [],
+    "attack": { "seconds": 0.004 },
+    "release": { "seconds": 0.035, "inverse": "heard" }
+  },
+  "bus": [
+    {
+      "type": "scanner_chorus",
+      "input_gain": 0.65,
+      "rate": 6.8,
+      "delay": 0.003,
+      "max_delay": 0.02,
+      "initial": { "mix": 0, "depth": 0.00035 },
+      "ramp": 0.03,
+      "settings": {
+        "off": { "mix": 0, "depth": 0.0003 },
+        "warm": { "mix": 0.3, "depth": 0.0003 },
+        "wide": { "mix": 0.5, "depth": 0.00065 }
+      },
+      "default": "off"
+    },
+    {
+      "type": "rotary_cabinet",
+      "crossover": { "frequency": 800, "q": 0.707 },
+      "drum": {
+        "initial_rate": 0.65, "ramp": 0.7, "delay": 0.008, "max_delay": 0.03,
+        "doppler": 0.00015, "amplitude": 0.85, "tremolo": 0.12, "width": 0.18
+      },
+      "horn": {
+        "initial_rate": 0.82, "ramp": 0.35, "delay": 0.008, "max_delay": 0.03,
+        "doppler": 0.00045, "amplitude": 0.85, "tremolo": 0.12, "width": 0.55
+      },
+      "speeds": {
+        "slow": { "drum": 0.65, "horn": 0.82 },
+        "fast": { "drum": 5.2, "horn": 6.7 },
+        "still": { "drum": 0, "horn": 0 }
+      },
+      "default": "slow"
+    },
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": 1.1 }
+  ]
+}

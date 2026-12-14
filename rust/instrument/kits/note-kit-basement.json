@@ -1,0 +1,986 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-kit-basement",
+  "version": 1,
+  "name": "Basement",
+  "author": "NOTE",
+  "gm_program": 0,
+  "tags": [
+    "drums",
+    "kit",
+    "warm",
+    "tape",
+    "worn"
+  ],
+  "license": "Synthesized by NOTE (no recordings)",
+  "description": "A pocket kit in a low room. A round kick with a soft beater, a loose two-ply snare, dark brass and hands on the backbeat, printed to tape.",
+  "voice": {
+    "velocity": {
+      "min": 0,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "drum_kit",
+        "pads": [
+          {
+            "note": 36,
+            "name": "kick",
+            "label": "Kick",
+            "recipe": "kick",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.28 + 0.22 * v + 0.04 * rand2",
+            "drive": 0.36,
+            "level": 1.015,
+            "base": {
+              "body": {
+                "hz": 51,
+                "level": 0.94,
+                "decay": 0.625,
+                "sweep": 14.2,
+                "sweep_time": 0.017,
+                "strike": 0.00132,
+                "partials": [
+                  {
+                    "ratio": 1.56,
+                    "level": 0.305,
+                    "decay": 0.161
+                  },
+                  {
+                    "ratio": 3.42,
+                    "level": 0.171,
+                    "decay": 0.072
+                  }
+                ]
+              },
+              "click": {
+                "level": 0.235,
+                "hz": 1540,
+                "decay": 0.019,
+                "noise": 0.52
+              },
+              "noise": {
+                "level": 0.47,
+                "highpass": 165,
+                "bandpass": 735,
+                "q": 1.08,
+                "lowpass": 3700,
+                "attack": 0.001,
+                "decay": 0.07
+              },
+              "bias": 0.13,
+              "response": {
+                "curve": 1.32,
+                "tone": 0.86,
+                "decay": 0.25,
+                "sweep": 0.47,
+                "noise_db": -5
+              },
+              "variation": {
+                "cents": 4,
+                "db": 0.27,
+                "decay": 0.026
+              }
+            },
+            "punch": "0.31 + 0.24 * v + 0.026 * rand"
+          },
+          {
+            "note": 37,
+            "name": "rim",
+            "label": "Rim",
+            "recipe": "rim",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": 0.44,
+            "drive": 0.4,
+            "level": 0.67,
+            "pan": 0.15,
+            "highpass": 250,
+            "base": {
+              "body": {
+                "hz": 410,
+                "level": 0.49,
+                "decay": 0.06,
+                "sweep": 1,
+                "sweep_time": 0.003,
+                "strike": 0.00028,
+                "partials": [
+                  {
+                    "ratio": 2.42,
+                    "level": 0.51,
+                    "decay": 0.042
+                  },
+                  {
+                    "ratio": 4.3,
+                    "level": 0.305,
+                    "decay": 0.023
+                  }
+                ]
+              },
+              "click": {
+                "level": 0.31,
+                "hz": 3500,
+                "decay": 0.004,
+                "noise": 0.6
+              },
+              "noise": {
+                "level": 0.46,
+                "highpass": 790,
+                "bandpass": 2630,
+                "q": 1.12,
+                "lowpass": 7500,
+                "attack": 0.00026,
+                "decay": 0.047
+              },
+              "response": {
+                "curve": 1.28,
+                "tone": 0.65,
+                "decay": 0.19,
+                "sweep": 0.21,
+                "noise_db": -3
+              },
+              "variation": {
+                "cents": 9,
+                "db": 0.53,
+                "decay": 0.072
+              }
+            }
+          },
+          {
+            "note": 38,
+            "name": "snare",
+            "label": "Snare",
+            "recipe": "snare",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.32 + 0.215 * v + 0.044 * rand",
+            "snap": "0.43 + 0.155 * v + 0.04 * rand2",
+            "drive": 0.18,
+            "level": 1.26,
+            "highpass": 90,
+            "base": {
+              "body": {
+                "hz": 178,
+                "level": 0.54,
+                "decay": 0.239,
+                "sweep": 3.1,
+                "sweep_time": 0.015,
+                "strike": 0.00094,
+                "partials": [
+                  {
+                    "ratio": 1.57,
+                    "level": 0.333,
+                    "decay": 0.192
+                  },
+                  {
+                    "ratio": 2.34,
+                    "level": 0.19,
+                    "decay": 0.102
+                  }
+                ]
+              },
+              "noise": {
+                "level": 1.09,
+                "highpass": 645,
+                "bandpass": 2930,
+                "q": 0.64,
+                "lowpass": 9050,
+                "attack": 0.00132,
+                "decay": 0.48
+              },
+              "click": {
+                "level": 0.23,
+                "hz": 2360,
+                "decay": 0.014,
+                "noise": 0.39
+              },
+              "response": {
+                "curve": 1.24,
+                "tone": 0.74,
+                "decay": 0.29,
+                "sweep": 0.3,
+                "noise_db": -2
+              },
+              "variation": {
+                "cents": 13,
+                "db": 0.63,
+                "decay": 0.085
+              },
+              "wires": 0.91
+            }
+          },
+          {
+            "note": 39,
+            "name": "clap",
+            "label": "Clap",
+            "recipe": "clap",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.36 + 0.16 * v + 0.046 * rand2",
+            "spread": "0.46 + 0.11 * rand",
+            "level": 0.95,
+            "pan": -0.1,
+            "highpass": 160,
+            "base": {
+              "noise": {
+                "level": 4.25,
+                "highpass": 450,
+                "bandpass": 1350,
+                "q": 1.23,
+                "lowpass": 7400,
+                "attack": 0.0005,
+                "decay": 0.315,
+                "bursts": 4,
+                "spacing": 0.008,
+                "burst_decay": 0.029
+              },
+              "response": {
+                "curve": 1.3,
+                "tone": 0.68,
+                "decay": 0.37,
+                "sweep": 0.25,
+                "noise_db": 0
+              },
+              "variation": {
+                "cents": 11,
+                "db": 0.72,
+                "decay": 0.095
+              },
+              "body": {
+                "hz": 465,
+                "level": 0.155,
+                "decay": 0.068,
+                "sweep": 0,
+                "sweep_time": 0.001,
+                "strike": 0.0005,
+                "partials": [
+                  {
+                    "ratio": 1.68,
+                    "level": 0.12,
+                    "decay": 0.053
+                  },
+                  {
+                    "ratio": 3.34,
+                    "level": 0.079,
+                    "decay": 0.029
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "note": 42,
+            "name": "closed_hat",
+            "label": "Closed hat",
+            "recipe": "closed_hat",
+            "choke": 1,
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.45 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.383 + 0.092 * v + 0.024 * rand",
+            "level": 0.863,
+            "pan": 0.25,
+            "highpass": 400,
+            "base": {
+              "metal": {
+                "level": 2.077,
+                "hz": 249,
+                "ratios": [
+                  1,
+                  1.386,
+                  1.767,
+                  2.183,
+                  2.871,
+                  3.514
+                ],
+                "highpass": 5900,
+                "bandpass": 9170,
+                "q": 0.78,
+                "decay": 0.103,
+                "low_bandpass": 3980,
+                "low_level": 0.9394,
+                "low_decay": 0.06403
+              },
+              "noise": {
+                "level": 1.6965,
+                "highpass": 5700,
+                "bandpass": 0,
+                "q": 0.7,
+                "lowpass": 14500,
+                "attack": 0.00078,
+                "decay": 0.0761
+              },
+              "response": {
+                "curve": 1.18,
+                "tone": 0.54,
+                "decay": 0.41,
+                "sweep": 0.4,
+                "noise_db": 1.8
+              },
+              "variation": {
+                "cents": 21,
+                "db": 0.74,
+                "decay": 0.205
+              },
+              "body": {
+                "hz": 3270,
+                "level": 0.101,
+                "decay": 0.081,
+                "sweep": 0,
+                "sweep_time": 0.001,
+                "strike": 8.3e-05,
+                "partials": [
+                  {
+                    "ratio": 1.369,
+                    "level": 0.108,
+                    "decay": 0.05427
+                  },
+                  {
+                    "ratio": 2.137,
+                    "level": 0.072,
+                    "decay": 0.03564
+                  }
+                ]
+              },
+              "click": {
+                "hz": 2510,
+                "level": 0.148,
+                "noise": 0.54,
+                "decay": 0.012
+              }
+            },
+            "spread": "0.462 + 0.076 * rand2",
+            "punch": "0.24 + 0.37 * v + 0.095 * rand",
+            "snap": "0.565 - 0.1 * v + 0.058 * rand2"
+          },
+          {
+            "note": 46,
+            "name": "open_hat",
+            "label": "Open hat",
+            "recipe": "open_hat",
+            "choke": 1,
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.45 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.383 + 0.092 * v + 0.024 * rand",
+            "level": 0.645,
+            "pan": 0.25,
+            "highpass": 400,
+            "base": {
+              "metal": {
+                "level": 1.5785,
+                "hz": 249,
+                "ratios": [
+                  1,
+                  1.386,
+                  1.767,
+                  2.183,
+                  2.871,
+                  3.514
+                ],
+                "highpass": 5900,
+                "bandpass": 9170,
+                "q": 0.78,
+                "decay": 0.64,
+                "low_bandpass": 3980,
+                "low_level": 0.9394,
+                "low_decay": 0.32712
+              },
+              "noise": {
+                "level": 1.3402,
+                "highpass": 5700,
+                "bandpass": 0,
+                "q": 0.7,
+                "lowpass": 14500,
+                "attack": 0.00078,
+                "decay": 0.4136
+              },
+              "response": {
+                "curve": 1.18,
+                "tone": 0.54,
+                "decay": 0.41,
+                "sweep": 0.4,
+                "noise_db": 1.8
+              },
+              "variation": {
+                "cents": 21,
+                "db": 0.74,
+                "decay": 0.205
+              },
+              "body": {
+                "hz": 3270,
+                "level": 0.101,
+                "decay": 0.267,
+                "sweep": 0,
+                "sweep_time": 0.001,
+                "strike": 8.3e-05,
+                "partials": [
+                  {
+                    "ratio": 1.369,
+                    "level": 0.108,
+                    "decay": 0.17889
+                  },
+                  {
+                    "ratio": 2.137,
+                    "level": 0.072,
+                    "decay": 0.11748
+                  }
+                ]
+              },
+              "click": {
+                "hz": 2510,
+                "level": 0.148,
+                "noise": 0.54,
+                "decay": 0.012
+              }
+            },
+            "spread": "0.462 + 0.076 * rand2",
+            "punch": "0.24 + 0.37 * v + 0.095 * rand",
+            "snap": "0.565 - 0.1 * v + 0.058 * rand2"
+          },
+          {
+            "note": 41,
+            "name": "low_tom",
+            "label": "Low tom",
+            "recipe": "tom",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": 0.47,
+            "drive": 0.2,
+            "level": 0.778,
+            "pan": -0.3,
+            "base": {
+              "body": {
+                "hz": 87,
+                "level": 0.865,
+                "decay": 0.58,
+                "sweep": 4.6,
+                "sweep_time": 0.028,
+                "strike": 0.00105,
+                "partials": [
+                  {
+                    "ratio": 1.63,
+                    "level": 0.345,
+                    "decay": 0.313
+                  },
+                  {
+                    "ratio": 2.48,
+                    "level": 0.139,
+                    "decay": 0.162
+                  }
+                ]
+              },
+              "noise": {
+                "level": 0.32,
+                "highpass": 320,
+                "bandpass": 1480,
+                "q": 0.63,
+                "lowpass": 5000,
+                "attack": 0.001,
+                "decay": 0.131
+              },
+              "click": {
+                "level": 0.089,
+                "hz": 2700,
+                "decay": 0.006,
+                "noise": 0.6
+              },
+              "response": {
+                "curve": 1.27,
+                "tone": 0.87,
+                "decay": 0.25,
+                "sweep": 0.44,
+                "noise_db": -3
+              },
+              "variation": {
+                "cents": 6,
+                "db": 0.46,
+                "decay": 0.044
+              }
+            }
+          },
+          {
+            "note": 45,
+            "name": "mid_tom",
+            "label": "Mid tom",
+            "recipe": "tom",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": 0.47,
+            "drive": 0.2,
+            "level": 0.739,
+            "pan": -0.05,
+            "base": {
+              "body": {
+                "hz": 118,
+                "level": 0.865,
+                "decay": 0.508,
+                "sweep": 4.6,
+                "sweep_time": 0.028,
+                "strike": 0.00105,
+                "partials": [
+                  {
+                    "ratio": 1.63,
+                    "level": 0.345,
+                    "decay": 0.274
+                  },
+                  {
+                    "ratio": 2.48,
+                    "level": 0.139,
+                    "decay": 0.142
+                  }
+                ]
+              },
+              "noise": {
+                "level": 0.32,
+                "highpass": 320,
+                "bandpass": 1480,
+                "q": 0.63,
+                "lowpass": 5000,
+                "attack": 0.001,
+                "decay": 0.131
+              },
+              "click": {
+                "level": 0.089,
+                "hz": 2700,
+                "decay": 0.006,
+                "noise": 0.6
+              },
+              "response": {
+                "curve": 1.27,
+                "tone": 0.87,
+                "decay": 0.25,
+                "sweep": 0.44,
+                "noise_db": -3
+              },
+              "variation": {
+                "cents": 6,
+                "db": 0.46,
+                "decay": 0.044
+              }
+            }
+          },
+          {
+            "note": 48,
+            "name": "high_tom",
+            "label": "High tom",
+            "recipe": "tom",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": 0.47,
+            "drive": 0.2,
+            "level": 0.691,
+            "pan": 0.2,
+            "base": {
+              "body": {
+                "hz": 156,
+                "level": 0.865,
+                "decay": 0.436,
+                "sweep": 4.6,
+                "sweep_time": 0.028,
+                "strike": 0.00105,
+                "partials": [
+                  {
+                    "ratio": 1.63,
+                    "level": 0.345,
+                    "decay": 0.236
+                  },
+                  {
+                    "ratio": 2.48,
+                    "level": 0.139,
+                    "decay": 0.122
+                  }
+                ]
+              },
+              "noise": {
+                "level": 0.32,
+                "highpass": 320,
+                "bandpass": 1480,
+                "q": 0.63,
+                "lowpass": 5000,
+                "attack": 0.001,
+                "decay": 0.131
+              },
+              "click": {
+                "level": 0.089,
+                "hz": 2700,
+                "decay": 0.006,
+                "noise": 0.6
+              },
+              "response": {
+                "curve": 1.27,
+                "tone": 0.87,
+                "decay": 0.25,
+                "sweep": 0.44,
+                "noise_db": -3
+              },
+              "variation": {
+                "cents": 6,
+                "db": 0.46,
+                "decay": 0.044
+              }
+            }
+          },
+          {
+            "note": 49,
+            "name": "crash",
+            "label": "Crash",
+            "recipe": "crash",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.362 + 0.115 * v + 0.03 * rand",
+            "level": 0.735,
+            "pan": -0.35,
+            "highpass": 300,
+            "base": {
+              "metal": {
+                "level": 1.554,
+                "hz": 246,
+                "ratios": [
+                  1,
+                  1.386,
+                  1.767,
+                  2.183,
+                  2.871,
+                  3.514
+                ],
+                "highpass": 4550,
+                "bandpass": 8480,
+                "q": 0.9,
+                "decay": 1.85,
+                "low_bandpass": 3650,
+                "low_level": 0.9,
+                "low_decay": 0.944
+              },
+              "noise": {
+                "level": 1.02,
+                "highpass": 4280,
+                "bandpass": 0,
+                "q": 0.7,
+                "lowpass": 15600,
+                "attack": 0.014,
+                "decay": 1.48
+              },
+              "variation": {
+                "cents": 16,
+                "db": 0.5,
+                "decay": 0.079
+              },
+              "response": {
+                "curve": 1.27,
+                "tone": 0.55,
+                "decay": 0.32,
+                "sweep": 0.25,
+                "noise_db": -1
+              },
+              "body": {
+                "hz": 1105,
+                "level": 0.062,
+                "decay": 0.36,
+                "sweep": 0,
+                "sweep_time": 0.001,
+                "strike": 0.00012,
+                "partials": [
+                  {
+                    "ratio": 2.638,
+                    "level": 0.071,
+                    "decay": 0.59
+                  },
+                  {
+                    "ratio": 3.956,
+                    "level": 0.086,
+                    "decay": 0.28
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "note": 51,
+            "name": "ride",
+            "label": "Ride",
+            "recipe": "ride",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": "0.362 + 0.115 * v + 0.03 * rand",
+            "level": 0.54,
+            "pan": 0.35,
+            "highpass": 300,
+            "base": {
+              "metal": {
+                "level": 1.74,
+                "hz": 273,
+                "ratios": [
+                  1,
+                  1.386,
+                  1.767,
+                  2.183,
+                  2.871,
+                  3.514
+                ],
+                "highpass": 4550,
+                "bandpass": 6900,
+                "q": 0.9,
+                "decay": 2.294,
+                "low_bandpass": 2740,
+                "low_level": 1.02,
+                "low_decay": 1.17
+              },
+              "noise": {
+                "level": 0.67,
+                "highpass": 5100,
+                "bandpass": 0,
+                "q": 0.7,
+                "lowpass": 15600,
+                "attack": 0.002,
+                "decay": 1.835
+              },
+              "variation": {
+                "cents": 8,
+                "db": 0.5,
+                "decay": 0.079
+              },
+              "response": {
+                "curve": 1.27,
+                "tone": 0.55,
+                "decay": 0.32,
+                "sweep": 0.25,
+                "noise_db": -1
+              },
+              "body": {
+                "hz": 2035,
+                "level": 0.145,
+                "decay": 0.38,
+                "sweep": 0,
+                "sweep_time": 0.01,
+                "strike": 0.000125,
+                "partials": [
+                  {
+                    "ratio": 1.379,
+                    "level": 0.121,
+                    "decay": 0.33
+                  },
+                  {
+                    "ratio": 2.176,
+                    "level": 0.076,
+                    "decay": 0.16
+                  }
+                ]
+              },
+              "click": {
+                "level": 0.43,
+                "hz": 4900,
+                "decay": 0.006,
+                "noise": 0.72
+              }
+            },
+            "punch": "0.26 + 0.36 * v + 0.08 * rand2"
+          },
+          {
+            "note": 56,
+            "name": "shaker",
+            "label": "Shaker",
+            "recipe": "shaker",
+            "tune": "12 * (k1 - 0.5)",
+            "decay": "clamp(0.5 + 0.8 * (k2 - 0.5), 0, 1)",
+            "tone": 0.46,
+            "level": 0.77,
+            "pan": 0.4,
+            "highpass": 500,
+            "base": {
+              "noise": {
+                "level": 1.55,
+                "highpass": 4300,
+                "bandpass": 7820,
+                "q": 0.84,
+                "lowpass": 15300,
+                "attack": 0.006,
+                "decay": 0.132,
+                "bursts": 2,
+                "spacing": 0.016,
+                "burst_decay": 0.048
+              },
+              "variation": {
+                "cents": 33,
+                "db": 0.85,
+                "decay": 0.14
+              },
+              "response": {
+                "curve": 1.17,
+                "tone": 0.54,
+                "decay": 0.3,
+                "sweep": 0.37,
+                "noise_db": 0
+              }
+            },
+            "spread": "0.37 + 0.26 * rand"
+          }
+        ]
+      }
+    ],
+    "chain": [],
+    "envelope": {
+      "curve": "linear",
+      "level": 1
+    },
+    "ends": "percussion"
+  },
+  "controls": {
+    "shown": [],
+    "attack": {
+      "seconds": 5e-05
+    },
+    "release": {
+      "seconds": "release",
+      "inverse": "heard"
+    }
+  },
+  "macros": [
+    {
+      "name": "k1",
+      "label": "Tune",
+      "default": 0.5,
+      "readout": {
+        "from": -6,
+        "to": 6,
+        "unit": "st"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Decay",
+      "default": 0.5
+    },
+    {
+      "name": "k3",
+      "label": "Tape",
+      "default": 0.5
+    }
+  ],
+  "bus": [
+    {
+      "type": "gain",
+      "value": 1.0
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": -5.7
+    }
+  ],
+  "attitude": {
+    "name": "Cassette deck",
+    "description": "Everything through a cassette deck that has seen some use: a little wow, rounded highs, a bump in the low end, and a glue compressor holding the kit together.",
+    "words": [
+      "warm",
+      "worn",
+      "tape",
+      "glued"
+    ],
+    "axes": {
+      "x": 0.5,
+      "y": 0.5
+    },
+    "chain": [
+      {
+        "type": "saturation",
+        "id": "record",
+        "curve": "tape",
+        "oversampling": 2,
+        "drive_db": "8 + 10 * k3",
+        "bias": 0.15,
+        "tone": "lerp(16000, 8000, k3)",
+        "output_db": "-2 - 4 * k3"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "0.05 + 0.15 * k3",
+        "wow_rate": 0.5,
+        "flutter": 0.025,
+        "drift": 0.3,
+        "bump_db": 2,
+        "bump_hz": 80,
+        "hf_loss": "lerp(16000, 9000, k3)",
+        "hiss_db": -86,
+        "age": "0.3 * k3"
+      },
+      {
+        "type": "eq",
+        "id": "tone",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 28
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 90,
+            "q": 0.707,
+            "gain_db": 1.5
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 9000,
+            "q": 0.707,
+            "gain_db": -2.5
+          }
+        ]
+      },
+      {
+        "type": "transient",
+        "id": "shape",
+        "attack_db": 2,
+        "sustain_db": 1,
+        "speed": 0.012,
+        "release": 0.25
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "peak",
+        "threshold_db": -22,
+        "ratio": 2.5,
+        "knee_db": 6,
+        "attack": 0.009,
+        "release": 0.123,
+        "makeup_db": 5.5
+      }
+    ]
+  },
+  "environment": {
+    "name": "Low room",
+    "description": "A small, low-ceilinged room with soft walls.",
+    "words": [
+      "small",
+      "close",
+      "low"
+    ],
+    "axes": {
+      "x": 0.3,
+      "y": 0.2
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.22,
+        "decay": 0.45,
+        "predelay": 0.009,
+        "damping": 0.6,
+        "damping_hz": 5000,
+        "diffusion": 0.75,
+        "modulation": 0.1,
+        "width": 0.8,
+        "early": 0.5,
+        "low_cut": 165,
+        "mono_below": 180,
+        "bass_ratio": 1.1,
+        "high_cut": 9000,
+        "mix": 0.165
+      }
+    ]
+  }
+}

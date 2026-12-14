@@ -1,0 +1,376 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-phase-77",
+  "version": 1,
+  "name": "Phase 77",
+  "gm_program": 4,
+  "tags": [
+    "electric piano",
+    "tine",
+    "phased"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "A mellow tine piano through a slow phaser, close and warm like a 1977 ballad intro.",
+  "instrument": {
+    "modulators": [
+      {
+        "name": "pan_motion",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 0.4,
+            "depth": 0.04
+          }
+        ]
+      },
+      {
+        "name": "chorus_motion",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 0.38,
+            "depth": 0.0008
+          }
+        ]
+      }
+    ]
+  },
+  "voice": {
+    "velocity": {
+      "min": 0,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "fm",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.09 + v * v * 0.42",
+              "end": 0.004
+            },
+            {
+              "to": 0.1,
+              "end": 0.5
+            },
+            {
+              "to": 0.008,
+              "end": "(8.5 + (2.4 - 8.5) * pitch_t) * 0.8"
+            }
+          ]
+        },
+        "modulator": {
+          "ratio": 14.02,
+          "index": {
+            "from": "hz * (0.25 + v * v * 2.6)",
+            "to": "max(hz * (0.25 + v * v * 2.6) * 0.03, 0.01)",
+            "end": [
+              0.12,
+              "v * 0.2"
+            ]
+          }
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": 1,
+              "end": 0.006
+            },
+            {
+              "to": 0.4,
+              "end": "(8.5 + (2.4 - 8.5) * pitch_t) * 0.35"
+            },
+            {
+              "to": 0.05,
+              "end": "8.5 + (2.4 - 8.5) * pitch_t"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 2,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.06 + v * 0.37",
+              "end": 0.005
+            },
+            {
+              "to": "0.08 + v * 0.13",
+              "end": "(8.5 + (2.4 - 8.5) * pitch_t) * 0.35"
+            },
+            {
+              "to": 0.02,
+              "end": "8.5 + (2.4 - 8.5) * pitch_t"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 3.98,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "end": 0.002,
+              "to": "0.01 + v * v * 0.05"
+            },
+            {
+              "to": 0.0005,
+              "end": "0.5 + (1 - pitch_t) * 0.6"
+            }
+          ]
+        }
+      },
+      {
+        "type": "noise",
+        "burst": {
+          "seconds": 0.05,
+          "fade": {
+            "power": 1.6
+          },
+          "random": "host"
+        },
+        "filter": {
+          "type": "bandpass",
+          "frequency": "1200 + v * 1200",
+          "q": 1
+        },
+        "level": "(0.06 + v * v * 0.3) * 0.3"
+      }
+    ],
+    "chain": [
+      {
+        "type": "shaper",
+        "curve": "rhodes",
+        "oversample": 2,
+        "drive": "lerp(0.5 + v * v * 0.5, 0.6 + v * v * 0.8, pitch_t)"
+      },
+      {
+        "type": "highpass",
+        "cutoff": 12,
+        "q": 0.7071067811865476
+      },
+      {
+        "type": "gain",
+        "value": "0.55 * (0.16 + v * 0.84)"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": 180,
+        "q": 1,
+        "gain_db": 0
+      },
+      {
+        "type": "high_shelf",
+        "frequency": 3200,
+        "q": 1,
+        "gain_db": -3
+      },
+      {
+        "type": "lowpass",
+        "q": 0.8,
+        "cutoff": "clamp((1800 + v * v * 4800) * b, 400, 12000)"
+      },
+      {
+        "type": "delay",
+        "time": {
+          "base": 0.011,
+          "mod": "chorus_motion"
+        },
+        "mix": 0.1
+      },
+      {
+        "type": "pan",
+        "position": {
+          "base": 0,
+          "mod": "pan_motion"
+        }
+      }
+    ],
+    "envelope": {
+      "curve": "exponential",
+      "level": 1
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "min(release, 1.2) * 0.55 + 0.06",
+      "inverse": "(min(heard, 0.72) - 0.06) / 0.55"
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.6
+    },
+    {
+      "type": "lowpass",
+      "cutoff": 12000
+    },
+    {
+      "type": "compressor",
+      "preset": "rhodes"
+    },
+    {
+      "type": "trim",
+      "balance_db": 1.8,
+      "gain": 0.6
+    }
+  ],
+  "attitude": {
+    "name": "Phased and warm",
+    "description": "A slow four-stage phaser pedal rolling through a clean, warm tube desk. Worn darkens and thickens it; pushed deepens the phase and adds a little drive.",
+    "words": [
+      "phased",
+      "warm",
+      "mellow",
+      "swirling",
+      "seventies"
+    ],
+    "axes": {
+      "x": 0.35,
+      "y": 0.4
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "input",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 35,
+            "q": 0.7
+          }
+        ]
+      },
+      {
+        "type": "phaser",
+        "id": "phaser",
+        "stages": 4,
+        "rate": "0.3 + 0.3 * y",
+        "depth": "2 + 2 * y",
+        "centre": 650,
+        "feedback": "0.12 + 0.25 * y",
+        "spread": 0.15,
+        "mix": 0.8
+      },
+      {
+        "type": "saturation",
+        "id": "preamp",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "1.5 + 2 * x + 4 * y",
+        "bias": 0.05,
+        "tone": 16000,
+        "output_db": "-0.5 - 0.5 * y"
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": "-20 - 4 * y",
+        "ratio": "2 + 0.75 * y",
+        "knee_db": 12,
+        "attack": 0.03,
+        "release": 0.4,
+        "makeup_db": "1 + 2 * y"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "0.03 + 0.1 * x",
+        "flutter": "0.01 + 0.03 * x",
+        "age": "0.3 * x",
+        "bump_hz": 90,
+        "hf_loss": "lerp(16000, 8000, x)",
+        "hiss_db": -120,
+        "bump_db": 1
+      },
+      {
+        "type": "eq",
+        "id": "tone",
+        "bands": [
+          {
+            "shape": "low_shelf",
+            "frequency": 180,
+            "q": 0.7,
+            "gain_db": "-1.5 + 2 * x"
+          },
+          {
+            "shape": "peak",
+            "frequency": 500,
+            "q": 0.8,
+            "gain_db": 3
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 2000,
+            "q": 0.7,
+            "gain_db": "-3 - 4 * x"
+          },
+          {
+            "shape": "peak",
+            "frequency": 1900,
+            "q": 1,
+            "gain_db": -5
+          }
+        ]
+      }
+    ]
+  },
+  "environment": {
+    "name": "Studio plate, close",
+    "description": "Close-miked in a dead 1970s studio with a short plate behind it. Far sends more to the plate; vast lengthens it.",
+    "words": [
+      "close",
+      "dry",
+      "plate",
+      "intimate",
+      "studio"
+    ],
+    "axes": {
+      "x": 0.3,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "plate",
+        "algorithm": "fdn",
+        "size": 0.45,
+        "decay": "lerp(0.9, 2.6, y)",
+        "predelay": "lerp(0.03, 0.008, x)",
+        "damping": 0.4,
+        "damping_hz": 4500,
+        "diffusion": 0.9,
+        "modulation": 0.2,
+        "width": 0.6,
+        "early": 0,
+        "low_cut": 200,
+        "high_cut": 6000,
+        "mix": "lerp(0.06, 0.3, x)"
+      }
+    ]
+  }
+}

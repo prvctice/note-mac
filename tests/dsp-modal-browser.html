@@ -1,0 +1,354 @@
+<!doctype html><meta charset="utf-8"><title>NOTE modal DSP reference renderer</title>
+<pre id="status">Loading frozen browser voice…</pre>
+<script type="module">
+import {NoteAudioSuite} from './reference/audio-suite.mjs';
+import {NoteRhodesVoice} from './reference/rhodes-voice.mjs';
+const base64 = bytes => {
+  let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);
+};
+let retainedPCM=null;
+const biquadInput=config=>new Float32Array(Uint8Array.from(atob(config.inputBase64),ch=>ch.charCodeAt(0)).buffer);
+const shaperCurves=new Map();
+async function originalShaperCurve(profile){
+  if(!shaperCurves.has(profile)){
+    const ctx=new OfflineAudioContext(2,1,48000),nodes=[],create=ctx.createWaveShaper.bind(ctx);
+    ctx.createWaveShaper=()=>{const node=create();nodes.push(node);return node;};
+    const destination=ctx.createGain();
+    const voice=profile==='guard'?(NoteAudioSuite.outputGuard(ctx),null):profile==='tape'?NoteAudioSuite.create(ctx,destination).voice('ice',60,.7,0,{release:.7,brightness:1,volume:1}):
+      NoteRhodesVoice.create(ctx,destination,()=>{}).voice(60,.7,0,{release:.7,brightness:1,volume:1});
+    if(nodes.length!==1||!nodes[0].curve)throw Error('Original voice did not supply one shaping curve');
+    const curve=nodes[0].curve.slice();
+    if(voice?.clean)voice.clean();else if(voice)voice.stop();
+    await ctx.startRendering();shaperCurves.set(profile,curve);
+  }
+  return shaperCurves.get(profile).slice();
+}
+window.renderShaperReference=async config=>{
+  const input=biquadInput(config),channels=config.channels||1,frames=input.length/channels,curve=config.profile?await originalShaperCurve(config.profile):new Float32Array(config.curve),
+    curveBytes=base64(new Uint8Array(curve.buffer)),ctx=new OfflineAudioContext(channels,frames,config.rate),buffer=ctx.createBuffer(channels,frames,config.rate);
+  for(let ch=0;ch<channels;ch++){const data=buffer.getChannelData(ch);for(let i=0;i<frames;i++)data[i]=input[i*channels+ch];}
+  const source=ctx.createBufferSource(),shaper=ctx.createWaveShaper();source.buffer=buffer;
+  const oversample=['none','2x','4x'][config.mode];if(!oversample)throw Error('Unknown oversampling');
+  shaper.curve=curve;shaper.oversample=oversample;source.connect(shaper);shaper.connect(ctx.destination);source.start(0);
+  if(config.mutateUpload)curve[0]=100;
+  let resetFrame=null,pause=null;
+  if(config.resetFrame!==undefined)pause=ctx.suspend(config.resetFrame/config.rate).then(async()=>{
+    resetFrame=Math.round(ctx.currentTime*config.rate);shaper.oversample=config.mode?'none':'2x';shaper.oversample=oversample;await ctx.resume();
+  });
+  const rendering=ctx.startRendering();if(pause)await pause;const result=await rendering;
+  const output=new Float32Array(input.length);
+  for(let ch=0;ch<channels;ch++){const data=result.getChannelData(ch);for(let i=0;i<frames;i++)output[i*channels+ch]=data[i];}
+  retainedPCM=new Uint8Array(output.buffer);
+  return {frames:result.length,channels,curveBase64:curveBytes,resetFrame,userAgent:navigator.userAgent};
+};
+window.renderShaperRust=async config=>{
+  if(!wasmModule)throw Error('DSP module has not been prepared');const e=wasmModule.exports;
+  if(e.note_shaper_version()!==1)throw Error('Unsupported shaper ABI');
+  const source=biquadInput(config),channels=config.channels||1,frames=source.length/channels,profile={tape:0,rhodes:1,guard:2}[config.profile],hosts=[];
+  const check=n=>{if(n!==0)throw Error('Shaper status '+n);};
+  try{
+    for(let ch=0;ch<channels;ch++){
+      const host=config.profile?e.note_shaper_preset(profile,config.mode):e.note_shaper_new(config.curve.length,config.mode);if(!host)throw Error('Shaper construction failed');hosts.push(host);
+      if(!config.profile){const pointer=e.note_shaper_upload(host);new Float32Array(e.memory.buffer,pointer,config.curve.length).set(config.curve);check(e.note_shaper_prepare(host));if(config.mutateUpload)new Float32Array(e.memory.buffer,pointer,config.curve.length)[0]=100;}
+    }
+    const pointers=hosts.map(host=>({host,input:e.note_shaper_input(host),output:e.note_shaper_output(host),curve:e.note_shaper_curve(host),curveLength:e.note_shaper_curve_len(host)}));
+    const memoryBytes=e.memory.buffer.byteLength,result=new Float32Array(source.length),first=pointers[0],curveBytes=base64(new Uint8Array(e.memory.buffer,first.curve,first.curveLength*4));
+    for(const p of pointers)if(base64(new Uint8Array(e.memory.buffer,p.curve,p.curveLength*4))!==curveBytes)throw Error('Channel curve preparation differs');
+    const chunks=config.chunks||[1,73,2048,17,128,511];let iteration=0;
+    for(let frame=0;frame<frames;){
+      const size=Math.min(chunks[iteration++%chunks.length],frames-frame,frame<config.resetFrame?config.resetFrame-frame:Infinity);
+      for(let ch=0;ch<channels;ch++){const p=pointers[ch];if(frame===config.resetFrame)e.note_shaper_reset(p.host);
+        const data=new Float32Array(e.memory.buffer,p.input,size);for(let i=0;i<size;i++)data[i]=source[(frame+i)*channels+ch];check(e.note_shaper_process(p.host,size));
+        const output=new Float32Array(e.memory.buffer,p.output,size);for(let i=0;i<size;i++)result[(frame+i)*channels+ch]=output[i];}
+      frame+=size;
+    }
+    for(const p of pointers)if(e.memory.buffer.byteLength!==memoryBytes||e.note_shaper_input(p.host)!==p.input||e.note_shaper_output(p.host)!==p.output||e.note_shaper_curve(p.host)!==p.curve)throw Error('Shaper memory moved during rendering');
+    retainedPCM=new Uint8Array(result.buffer);return {frames,channels,memoryStable:true,memoryBytes,curveBase64:curveBytes,latencyFrames:e.note_shaper_latency(first.host),tailFrames:e.note_shaper_tail(first.host)};
+  }finally{hosts.forEach(h=>e.note_shaper_free(h));if(e.note_shaper_live_handles()!==0)throw Error('Shaper proof handle leaked');}
+};
+window.renderBiquadReference=async config=>{
+  const input=biquadInput(config),ctx=new OfflineAudioContext(1,input.length,config.rate),buffer=ctx.createBuffer(1,input.length,config.rate);
+  buffer.getChannelData(0).set(input);
+  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter();source.buffer=buffer;
+  filter.type=config.kind;filter.frequency.value=config.frequency;filter.Q.value=config.q;filter.gain.value=config.gain;
+  if(config.sweep){filter.frequency.setValueAtTime(config.frequency,0);filter.frequency.exponentialRampToValueAtTime(config.sweep.end,config.sweep.duration);}
+  source.connect(filter);filter.connect(ctx.destination);source.start(0);
+  const rendered=await ctx.startRendering();retainedPCM=new Uint8Array(rendered.getChannelData(0).slice().buffer);
+  return {frames:rendered.length,userAgent:navigator.userAgent};
+};
+window.renderBiquadRust=async config=>{
+  if(!wasmModule)throw Error('DSP module has not been prepared');
+  const e=wasmModule.exports;if(e.note_biquad_version()!==1)throw Error('Unsupported filter ABI');
+  const kinds=['lowpass','highpass','bandpass','lowshelf','highshelf','peaking'],kind=kinds.indexOf(config.kind);
+  const host=e.note_biquad_new(kind,config.rate,config.frequency,config.q,config.gain);if(!host)throw Error('Filter preparation failed');
+  const input=biquadInput(config),frames=input.length,result=new Float32Array(frames),memoryBytes=e.memory.buffer.byteLength,
+    inputPointer=e.note_biquad_input(host),outputPointer=e.note_biquad_output(host);
+  const check=(n)=>{if(n!==0)throw Error('Filter render status '+n);};
+  try{
+    for(let frame=0;frame<frames;){
+      const count=config.sweep?1:Math.min(config.chunk||73,frames-frame);
+      if(config.sweep){const start=Math.fround(config.frequency),end=Math.fround(config.sweep.end),time=frame/config.rate;
+        const frequency=time>=config.sweep.duration?end:start*(end/start)**(time/config.sweep.duration);
+        check(e.note_biquad_set(host,kind,frequency,config.q,config.gain));}
+      new Float32Array(e.memory.buffer,inputPointer,count).set(input.subarray(frame,frame+count));
+      check(e.note_biquad_process(host,count));result.set(new Float32Array(e.memory.buffer,outputPointer,count),frame);frame+=count;
+    }
+    if(e.memory.buffer.byteLength!==memoryBytes||e.note_biquad_input(host)!==inputPointer||e.note_biquad_output(host)!==outputPointer)throw Error('Filter memory moved during rendering');
+    retainedPCM=new Uint8Array(result.buffer);return {frames,memoryStable:true,memoryBytes};
+  }finally{e.note_biquad_free(host);}
+};
+window.renderWaveformReference=async config=>{
+  const ctx=new OfflineAudioContext(1,config.frames,config.rate),source=ctx.createOscillator();
+  source.type=config.shape;source.frequency.value=config.frequency;source.detune.value=config.detune;
+  source.connect(ctx.destination);source.start(config.start);
+  const buffer=await ctx.startRendering();
+  retainedPCM=new Uint8Array(buffer.getChannelData(0).slice().buffer);
+  return {frames:buffer.length,rate:buffer.sampleRate,userAgent:navigator.userAgent};
+};
+window.readModalReferencePCM=(offset,length)=>{
+  if(!retainedPCM||!Number.isInteger(offset)||!Number.isInteger(length)||offset<0||length<0||offset+length>retainedPCM.byteLength)throw Error('Invalid reference PCM range');
+  return base64(retainedPCM.subarray(offset,offset+length));
+};
+window.releaseModalReferencePCM=()=>{retainedPCM=null;};
+let wasmModule=null,wasmAddress=null;
+let dryOrganSuite=null;
+let preparedOrganSuite=null;
+async function organWithPreparedDestinations(){
+ if(!preparedOrganSuite){
+  const source=await(await fetch('./reference/audio-suite.mjs')).text(),seam='prepare, setRotary, setOrganChorus,';
+  if(source.split(seam).length!==2)throw Error('Organ destination-input exposure seam changed');
+  const exposed=source.replace(seam,'cabinetInput: destination => rotary(destination).input, '+seam);
+  let text='';for(const b of new TextEncoder().encode(exposed))text+=String.fromCharCode(b);
+  preparedOrganSuite=(await import('data:text/javascript;base64,'+btoa(text))).NoteAudioSuite;
+ }return preparedOrganSuite;
+}
+async function organWithoutCabinet(){
+ if(!dryOrganSuite){
+  const source=await(await fetch('./reference/audio-suite.mjs')).text();
+  const seam='connectVoiceOutput(out, rotary(options.destination).input, nodes, options);';
+  if(source.split(seam).length!==2)throw Error('Organ cabinet bypass seam changed');
+  const exposed=source.replace(seam,'connectVoiceOutput(out, options.destination, nodes, options);');
+  const bytes=new TextEncoder().encode(exposed);let text='';for(const b of bytes)text+=String.fromCharCode(b);
+  dryOrganSuite=(await import('data:text/javascript;base64,'+btoa(text))).NoteAudioSuite;
+ }return dryOrganSuite;
+}
+let preparedPianoSuite=null;
+async function pianoWithPreparedSamples(){
+ if(!preparedPianoSuite){
+  const source=await(await fetch('./reference/audio-suite.mjs')).text(),seam='prepare, setRotary, setOrganChorus,';
+  if(source.split(seam).length!==2)throw Error('Piano cache exposure seam changed');
+  const exposed=source.replace(seam,'cacheSample: (key, buffer) => buffers.set(key, buffer), '+seam);
+  let text='';for(const b of new TextEncoder().encode(exposed))text+=String.fromCharCode(b);
+  preparedPianoSuite=(await import('data:text/javascript;base64,'+btoa(text))).NoteAudioSuite;
+ }return preparedPianoSuite;
+}
+async function pianoPCM(spec){const response=await fetch(spec.url);if(!response.ok)throw Error('Missing prepared piano input');return new Float32Array(await response.arrayBuffer());}
+async function prepareModal(bytes,address){
+  const module=await WebAssembly.compile(bytes);
+  if(WebAssembly.Module.imports(module).length)throw Error('DSP proof must not import browser synthesis');
+  wasmModule=await WebAssembly.instantiate(module,{});wasmAddress=address;
+  return {imports:0,abi:wasmModule.exports.note_instrument_abi_version()};
+}
+window.prepareModalRust=base64=>prepareModal(Uint8Array.from(atob(base64),ch=>ch.charCodeAt(0)),'prepared');
+let rhodesCoreBackend=null;
+async function rhodesEffectsBackend(){
+ if(!rhodesCoreBackend){
+  const [{createRustRhodesControlBackend},bytes]=await Promise.all([import('../src/audio/rust-rhodes-control.js'),fetch('../assets/wasm/note_core.wasm').then(r=>{if(!r.ok)throw Error('Missing shared Rhodes core');return r.arrayBuffer();})]);
+  const{instance}=await WebAssembly.instantiate(bytes);rhodesCoreBackend=createRustRhodesControlBackend(instance.exports);
+ }return rhodesCoreBackend;
+}
+window.decodePianoRecording=async(rate,file)=>{
+ const context=new OfflineAudioContext(2,128,rate),response=await fetch(file);if(!response.ok)throw Error('Missing piano recording');
+ const buffer=await context.decodeAudioData(await response.arrayBuffer());if(buffer.numberOfChannels!==2)throw Error('Piano bank must remain stereo');
+ const interleaved=new Float32Array(buffer.length*2);for(let i=0;i<buffer.length;i++){interleaved[i*2]=buffer.getChannelData(0)[i];interleaved[i*2+1]=buffer.getChannelData(1)[i];}
+ retainedPCM=new Uint8Array(interleaved.buffer);return {rate:buffer.sampleRate,frames:buffer.length,channels:2};
+};
+window.renderModalRust=async function(request){
+  if(request.wasmURL&&wasmAddress!==request.wasmURL){
+    const bytes=await(await fetch(request.wasmURL)).arrayBuffer();
+    await prepareModal(bytes,request.wasmURL);
+  }
+  if(!wasmModule)throw Error('Shared modal renderer has not been prepared');
+  const e=wasmModule.exports;
+  if(e.note_instrument_abi_version()!==1||e.note_glass_abi_version()!==1)throw Error('Unsupported instrument ABI');
+  const host=e.note_glass_new(request.rate);if(!host)throw Error('Cannot construct shared renderer');
+  const check=(result,where)=>{if(result!==0)throw Error(where+' returned '+result);};
+  const interleaved=new Float32Array(request.frames*2),codes=new Map([['glass',0],['wurlitzer',1],['vibraphone',2],['waves',3],['ice',4],['rhodes',5],['organ',6],['piano',7],['lofi',8]]);
+  let cursor=0,frame=0;
+  const controls=new Map(),timers=[];
+  const backend=request.rhodesControl?await rhodesEffectsBackend():null;
+  const applyEffect=(id,op,a=0,b=0,c=0,d=0)=>check(e.note_glass_effect(host,id,op,a,b,c,d),'Rhodes ordered effect '+op);
+  function controlVoice(event){
+   let anchor=null;const id=event.id;
+   const gain={get value(){return e.note_rhodes_output_value(host,id);},cancelScheduledValues(){},setValueAtTime(value,at){anchor={value,at};},exponentialRampToValueAtTime(value,end){if(value!==.0001||!anchor)throw Error('Unexpected Rhodes output ramp');applyEffect(id,6,anchor.at,anchor.value,end-anchor.at);}};
+   const nodes=Array.from({length:5},(_,mode)=>({frequency:mode<4?{}:undefined,detune:{setTargetAtTime(value,at,tau){applyEffect(id,1,mode,value,at,tau);}},stop(at){applyEffect(id,3,mode,at);},disconnect(){applyEffect(id,4,mode);}}));
+   const volume={gain:{setTargetAtTime(value,at,tau){applyEffect(id,2,value,at,tau);}},disconnect(){}};nodes.push(volume);
+   const api=backend.voice({start:event.start,release:event.release,ctx:{get currentTime(){return frame/request.rate;}},output:{gain},volume,nodes,detach(){applyEffect(id,5);},onEnded(){},setTimer(callback,ms){timers.push({id,callback,ms});}});
+   controls.set(id,api);
+  }
+
+  try{
+    for(const spec of request.pianoSamples||[]){
+      const input=await pianoPCM(spec),count=input.length/spec.channels;
+      check(e.note_piano_sample_begin(host,spec.root,spec.layer,spec.rate,count,spec.channels),'piano sample begin');
+      const pointer=e.note_piano_sample_upload(host),view=new Float32Array(e.memory.buffer,pointer,input.length);
+      for(let c=0;c<spec.channels;c++)for(let i=0;i<count;i++)view[c*count+i]=input[i*spec.channels+c];
+      check(e.note_piano_sample_prepare(host),'piano sample prepare');
+      new Float32Array(e.memory.buffer,pointer,input.length).fill(1234);
+    }
+    if(request.events.some(e=>e.instrument==='waves'||e.instrument==='ice'))check(e.note_instrument_prepare(host),'prepare');
+    if(request.events.some(e=>e.instrument==='rhodes'))check(e.note_instrument_prepare_rhodes_test_seed(host),'Rhodes test noise prepare');
+    if(request.events.some(e=>e.instrument==='organ'))check(e.note_organ_prepare(host),'Organ prepare');
+    const organDestinations=request.events.filter(e=>e.instrument==='organ'&&e.destination!==undefined).map(e=>e.destination);
+    if(organDestinations.length)check(e.note_organ_prepare_destinations(host,Math.max(...organDestinations)+1),'Organ destinations');
+    check(e.note_glass_begin(host,0),'begin');
+    const memoryBytes=e.memory.buffer.byteLength,leftPointer=e.note_glass_left(host),rightPointer=e.note_glass_right(host);
+    while(frame<request.frames){
+      while(cursor<request.events.length&&request.events[cursor].frame===frame){
+        const event=request.events[cursor++];
+        if(event.kind==='on'){
+          if(!codes.has(event.instrument))throw Error('Unsupported instrument '+event.instrument);
+          check(event.pending?e.note_piano_pending_start(host,event.id,codes.get(event.instrument),event.midi,event.velocity,event.start,event.release,event.brightness,event.volume):event.instrument==='organ'?e.note_organ_start(host,event.id,event.midi,event.velocity,event.start,event.brightness,event.volume,['original','jazz','gospel','mellow'].indexOf(event.registration??'original'),event.percussion?1:0,event.destination??4294967295):event.attack===undefined?e.note_instrument_start(host,event.id,codes.get(event.instrument),event.midi,event.velocity,event.start,event.release,event.brightness,event.volume):
+            e.note_instrument_start_with_attack(host,event.id,codes.get(event.instrument),event.midi,event.velocity,event.start,event.release,event.brightness,event.volume,event.attack),'start');
+          if(backend){if(event.instrument!=='rhodes')throw Error('Rhodes control gate only accepts Rhodes');controlVoice(event);}
+        }else if(event.kind==='ready'){
+          check(e.note_piano_attach_cached(host,event.id),'piano ready');
+        }else if(event.kind==='rotary'||event.kind==='chorus'){
+          check(event.kind==='rotary'?e.note_organ_speed(host,event.value):e.note_organ_chorus(host,event.value),event.kind);
+        }else if(backend){
+          const api=controls.get(event.id);if(!api)throw Error('Missing actual Rhodes control');
+          if(event.kind==='release')api.release(event.at);else if(event.kind==='stop')api.stop();else if(event.kind==='bend')api.setPitchBend(event.value);else if(event.kind==='volume')api.setVolume(event.value);
+          else if(event.kind==='clean'){api.stop();for(const timer of timers.filter(t=>t.id===event.id))timer.callback();}else throw Error('Unknown Rhodes control action');
+        }else{
+          const op=new Map([['release',1],['stop',2],['bend',3],['volume',4],['clean',5]]).get(event.kind);
+          if(op===undefined)throw Error('Unknown control '+event.kind);
+          const value=event.kind==='release'?(event.at??0):(event.value??0);
+          check(e.note_glass_command(host,op,event.id,value,event.kind==='release'&&event.at===undefined?1:0,0,0,0,0),event.kind);
+        }
+      }
+      const until=request.events[cursor]?.frame??request.frames;
+      const count=Math.min(until-frame,e.note_glass_buffer_frames());
+      if(count<=0)throw Error('Instrument fixture events are not ordered');
+      check(e.note_glass_render(host,count),'render');
+      const left=new Float32Array(e.memory.buffer,e.note_glass_left(host),count),right=new Float32Array(e.memory.buffer,e.note_glass_right(host),count);
+      for(let i=0;i<count;i++){interleaved[(frame+i)*2]=left[i];interleaved[(frame+i)*2+1]=right[i];}
+      frame+=count;
+      if(e.note_glass_frame(host)!==frame)throw Error('Shared DSP clock diverged');
+      if(e.memory.buffer.byteLength!==memoryBytes||e.note_glass_left(host)!==leftPointer||e.note_glass_right(host)!==rightPointer)throw Error('Render memory or buffers moved after preparation');
+    }
+    const ids=[...new Set(request.events.filter(e=>e.kind==='on').map(e=>e.id))];
+    const states=ids.map(id=>({id,bits:e.note_instrument_voice_state(host,id)}));
+    retainedPCM=new Uint8Array(interleaved.buffer);
+    if(backend){for(const api of controls.values())api.stop();for(const timer of timers)timer.callback();const resources=backend.resources();if(resources.voices||resources.operations)throw Error('Retained Rhodes model/operation');}
+    return {rate:request.rate,frames:frame,states,imports:0,memoryBytes,memoryStable:true,rhodesControl:!!backend};
+  }finally{e.note_glass_free(host);}
+};
+window.renderModalReference=async function(config) {
+  const rate=config.rate,frames=Math.ceil(config.seconds*rate),ctx=new OfflineAudioContext(2,frames,rate);
+  const rhodes= config.instrument==='rhodes' ? NoteRhodesVoice.create(ctx,ctx.destination,()=>{}) : null;
+  const suiteSource=config.pianoSamples?await pianoWithPreparedSamples():config.organDry?await organWithoutCabinet():config.organPreparedDestinations?await organWithPreparedDestinations():NoteAudioSuite;
+  const voices=new Map(),events=[];
+  const suite=rhodes?{voice:(_,m,v,t,p)=>rhodes.voice(m,v,t,p)}:suiteSource.create(ctx,ctx.destination,config.pianoSamples?voice=>{const id=[...voices].find(([,v])=>v===voice)?.[0];if(id!==undefined)events.push({frame:Math.round(ctx.currentTime*rate),kind:'clean',id,origin:'original-piano-onended'});}:undefined);
+  const nativeFetch=window.fetch,pianoFiles=new Map(),pianoDecoded=new Map();let resolvePiano,rejectPiano,pianoReady=false;
+  const pianoGate=config.pianoDeferred?new Promise((resolve,reject)=>{resolvePiano=resolve;rejectPiano=reject;}):null;
+  for(const spec of config.pianoSamples||[]){const input=await pianoPCM(spec),count=input.length/spec.channels,buffer=ctx.createBuffer(spec.channels,count,spec.rate);for(let c=0;c<spec.channels;c++){const data=buffer.getChannelData(c);for(let i=0;i<count;i++)data[i]=input[i*spec.channels+c];}
+    if(!config.pianoDeferred)suite.cacheSample(spec.root+':'+spec.layer,buffer);
+    const names=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'],file=names[spec.root%12]+(Math.floor(spec.root/12)-1)+'v'+spec.layer+'.flac',marker=pianoFiles.size+1;
+    pianoFiles.set(file,marker);pianoDecoded.set(marker,buffer);
+  }
+  if(config.pianoDeferred){
+    // Keep the frozen load/cache/start implementation. Only its fetch and
+    // decoder services are controlled, so readiness occurs on an observed clock.
+    window.fetch=(url,options)=>{const marker=pianoFiles.get(String(url).split('/').at(-1));return marker===undefined?nativeFetch(url,options):pianoGate.then(()=>({ok:true,arrayBuffer:async()=>new Uint32Array([marker]).buffer}));};
+    ctx.decodeAudioData=async data=>{const buffer=pianoDecoded.get(new Uint32Array(data)[0]);if(!buffer)throw Error('Unknown deferred piano marker');return buffer;};
+  }
+
+  let organSources=0;const organDestinations=new Map(),preparedCabinetInputs=[];
+  if(config.pianoKeepStereo){const original=ctx.createBiquadFilter.bind(ctx);ctx.createBiquadFilter=()=>{const node=original();node.channelCount=2;node.channelCountMode='explicit';return node;};}
+  if(config.pianoSamples){const original=ctx.createBufferSource.bind(ctx);ctx.createBufferSource=()=>{organSources++;return original();};}
+  if(config.organDry||config.organGraph){
+   for(const name of ['createOscillator','createBufferSource']){const original=ctx[name].bind(ctx);ctx[name]=()=>{organSources++;return original();};}
+  }
+  // The production host's cleanup timeout is wall-clock based. Offline rendering
+  // can suspend or run slower/faster than real time, so defer physical teardown;
+  // the original AudioParam automation and scheduled source stops still run.
+  const nativeSetTimeout=window.setTimeout,nativeClearTimeout=window.clearTimeout,nativeRandom=Math.random,deferred=new Set(),rhodesTimers=[];let timerId=0,seed=127,currentVoice=null;
+  if(rhodes)Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  window.setTimeout=(callback)=>{const id=--timerId;deferred.add(id);if(rhodes)rhodesTimers.push({owner:currentVoice,callback});return id;};
+  window.clearTimeout=id=>{if(!deferred.delete(id))nativeClearTimeout.call(window,id);};
+  try {
+  if(config.organGraph){
+    suite.setRotary(['slow','fast','still'][config.speed??0]);suite.setOrganChorus(['off','warm','wide'][config.chorus??0]);
+    events.push({frame:0,kind:'rotary',id:0,value:config.speed??0},{frame:0,kind:'chorus',id:0,value:config.chorus??0});
+  }
+  const construct=(spec,frame)=>{
+    const p={instrument:config.instrument,release:.7,brightness:1,volume:1,...spec};
+    p.start??=ctx.currentTime+(p.delay??0);
+    let destination,newDestination=false;
+    if(config.organGraph){
+      p.destination??=0;newDestination=!organDestinations.has(p.destination);
+      if(newDestination){const node=ctx.createGain();node.connect(ctx.destination);organDestinations.set(p.destination,node);}
+      destination=organDestinations.get(p.destination);
+    }
+    const before=organSources;
+    currentVoice=p.id;voices.set(p.id,suite.voice(p.instrument,p.midi,p.velocity,p.start,{attack:p.attack??.016,release:p.release,brightness:p.brightness,volume:p.volume,...((config.organDry||config.organGraph)?{registration:p.registration??'original',...(destination?{destination}:{})}:{})}));
+    if(config.pianoSamples){p.sourceCount=organSources-before;if(config.pianoDeferred&&!pianoReady)p.pending=true;}
+    if(config.organDry||config.organGraph){
+      p.sourceCount=organSources-before-(newDestination?3:0);
+      const percussion=p.sourceCount-9-((p.registration??'original')==='original'?0:1);
+      if(percussion!==0&&percussion!==1)throw Error('Unexpected original Organ source count');
+      p.percussion=percussion===1;
+    }
+    if(config.organPreparedDestinations&&newDestination){
+      // Retain the original destination through silence, matching Rust ownership.
+      const zero=ctx.createConstantSource();zero.offset.value=0;zero.connect(suite.cabinetInput(destination));zero.start(ctx.currentTime);preparedCabinetInputs.push(zero);
+    }
+    events.push({...p,frame,kind:'on'});
+  };
+  for(const spec of config.voices) construct(spec,0);
+  const apply=action=>{
+    const frame=Math.round(ctx.currentTime*rate);
+    if(action.kind==='on'){construct(action,frame);return;}
+    if(action.kind==='rotary'||action.kind==='chorus'){
+      if(action.kind==='rotary')suite.setRotary(['slow','fast','still'][action.value]);else suite.setOrganChorus(['off','warm','wide'][action.value]);
+      events.push({...action,id:0,frame});return;
+    }
+    currentVoice=action.id;const voice=voices.get(action.id);
+    if(!voice)throw Error('missing voice '+action.id);
+    if(action.kind==='release')voice.release(action.at);
+    else if(action.kind==='stop')voice.stop();
+    else if(action.kind==='bend')voice.setPitchBend(action.value);
+    else if(action.kind==='volume')voice.setVolume(action.value);
+    else if(action.kind==='clean'){if(rhodes){voice.stop();for(const timer of rhodesTimers.filter(t=>t.owner===action.id))timer.callback();}else voice.clean();}
+    else throw Error('unknown action '+action.kind);
+    events.push({...action,frame});
+  };
+  const readyPiano=async action=>{
+    if(!config.pianoDeferred||pianoReady)throw Error('Unexpected piano readiness');
+    pianoReady=true;const frame=Math.round(ctx.currentTime*rate);
+    if(action.kind==='ready'){
+      for(const id of voices.keys())events.push({frame,kind:'ready',id});
+      resolvePiano();
+    }else rejectPiano(Error('Controlled sample load failure'));
+    // Let the unchanged Promise.all/load/start chain settle while audio is paused.
+    await new Promise(resolve=>nativeSetTimeout.call(window,resolve,0));
+  };
+  const groups=new Map();
+  for(const action of config.actions||[]) {
+    if(action.frame===0){if(action.kind==='ready'||action.kind==='load-fail')await readyPiano(action);else apply(action);continue;}
+    const group=groups.get(action.frame)||[];group.push(action);groups.set(action.frame,group);
+  }
+  const pending=[...groups].sort((a,b)=>a[0]-b[0]).map(([frame,actions])=>({actions,promise:ctx.suspend((frame+.01)/rate)}));
+    const rendering=ctx.startRendering();
+    for(const group of pending) {await group.promise;for(const action of group.actions){if(action.kind==='ready'||action.kind==='load-fail')await readyPiano(action);else apply(action);}await ctx.resume();}
+    const buffer=await rendering,interleaved=new Float32Array(frames*2),left=buffer.getChannelData(0),right=buffer.getChannelData(1);
+    for(let i=0;i<frames;i++){interleaved[2*i]=left[i];interleaved[2*i+1]=right[i];}
+    retainedPCM=new Uint8Array(interleaved.buffer);
+    return {rate,frames,events:config.pianoSamples?events.filter(e=>e.frame<frames):events,states:[...voices].map(([id,voice])=>({id,released:voice.released,ended:voice.ended,pitchBend:voice.pitchBend})),userAgent:navigator.userAgent,cleanupTimersDeferred:true};
+  } finally {
+    try {for(const voice of voices.values()){if(rhodes)voice.stop();else voice.clean();}for(const zero of preparedCabinetInputs){zero.stop();zero.disconnect();}for(const timer of rhodesTimers)timer.callback();}
+    finally {window.setTimeout=nativeSetTimeout;window.clearTimeout=nativeClearTimeout;Math.random=nativeRandom;if(config.pianoDeferred)window.fetch=nativeFetch;}
+  }
+};
+document.getElementById('status').textContent='Ready; all renders are offline and never connect to speakers.';
+</script>

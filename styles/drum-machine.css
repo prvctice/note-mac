@@ -1,0 +1,270 @@
+/* The drum machine panel (src/ui/drum-machine.ts) in the side panel's kit shell (side-panel.ts, kit.css), docked or
+   floating: the Faceplate (docs/ui-pass/DIRECTION.md; the approved picture docs/ui-pass/mock/drums-screens.png). The head
+   is the shell's (title, Pattern / Song, then Play and the bank, pop out, close) and the panel's display under it; the
+   body is kit controls in flowing rows around the step grid of flat La Duelle poster inks with their pairs (docs/drums/
+   mock, art direction v2). Motion: docs/drums/mock/MOTION.md, on the app's own tokens; prefers-reduced-motion keeps the
+   colour swaps and drops travel and scale (the tokens go to 0). */
+#side-panel.drums-panel{font-variant-numeric:var(--note-numeric);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
+#side-panel.drums-panel .side-panel-body{padding:0}
+#side-panel.drums-panel .dm :is(.t12){font-size:12px;line-height:16px}
+#side-panel.drums-panel .dm :is(.t14){font-size:14px;line-height:18px}
+#side-panel.drums-panel .dm :is(.t18){font-size:18px;line-height:22px}
+#side-panel.drums-panel .dm .muted{color:var(--note-text-muted)}
+#side-panel.drums-panel .dm .faint{color:var(--note-text-faint)}
+
+/* ----- The head's tools: Play (the primary look while the drums run; dim with nothing to play), then the bank's
+   letters, compact and narrow; a letter holding no pattern prints dark. When the head cannot hold them, the kit's
+   head rule moves the bank, then Play, to the first row of settings (.dm-headslot). */
+#side-panel.drums-panel .dm-tools{display:flex;align-items:center;gap:8px;margin:0 6px 0 auto}
+#side-panel.drums-panel .dm-play{min-width:56px}
+#side-panel.drums-panel .dm-play.idle{background:var(--note-key-off);color:var(--note-text-disabled);cursor:default;translate:none}
+#side-panel.drums-panel .dm-bank>.kit-key{min-width:0;width:24px;padding:0}
+#side-panel.drums-panel .dm-bank>.kit-key.empty:not(.chosen){color:var(--note-text-disabled)}
+#side-panel.drums-panel .dm-headslot{display:flex;align-items:center;gap:8px;align-self:flex-end}
+#side-panel.drums-panel .dm-headslot:not(:has(>:not([hidden]))){display:none}
+
+/* ----- The body (Faceplate, docs/ui-pass/DIRECTION.md; the approved picture docs/ui-pass/mock/drums-screens.png): a kit
+   root (kit.css) holding a scroller and its flat thumbs. Rows flow down the page; the grid, the bars and the bar
+   inspector are stages of their own, laid out in picture coordinates from their top-left. Selections take the deal's
+   on ink (dealKit); pattern things their pattern's ink (--ink, --pair, set from drum-model.ts); the playhead its cream
+   (--pop, POP_INK). */
+#side-panel.drums-panel .dm{position:absolute;inset:0;overflow:hidden;color:var(--note-text);letter-spacing:-.005em}
+#side-panel.drums-panel .dm-view{position:absolute;inset:0}
+/* Rows 8 px apart (the kit's), 8 under the display. */
+#side-panel.drums-panel .dm-page{position:relative;display:grid;align-content:start;row-gap:8px;padding:4px 0 0;min-height:100%}
+/* The foot pass: the display at the panel's foot; the drum machine (whole, inspectors included, at 1440 × 900) keeps
+   its fit by sitting closer to the head and to the display. */
+body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
+#side-panel.drums-panel .dm-sec{position:relative;margin:0 24px;min-width:0;transition:opacity 120ms var(--note-ease)}
+#side-panel.drums-panel .dm-sec.dm-stage{margin:0}
+#side-panel.drums-panel .dm-sec.leaving{opacity:0}
+#side-panel.drums-panel .dm-sec.entering{animation:dm-in var(--note-dur) var(--note-ease) both}
+#side-panel.drums-panel .dm-sec[data-sec="grid"].entering{animation:dm-fade 120ms var(--note-ease) both}
+@keyframes dm-in{from{opacity:0;translate:0 var(--note-rise)}to{opacity:1;translate:0 0}}
+@keyframes dm-fade{from{opacity:0}to{opacity:1}}
+#side-panel.drums-panel .dm-a{position:absolute;white-space:nowrap}
+#side-panel.drums-panel .dm-measure{visibility:hidden;left:0;top:-200px}
+#side-panel.drums-panel .dm-rule{display:block;height:1px;background:var(--note-rule)}
+/* Wide (the floating window): the rows in a main column; the voice and the step in a column at the right, a hairline
+   between. */
+#side-panel.drums-panel .dm.wide .dm-page{grid-template-columns:var(--main) 1px minmax(0,1fr);row-gap:0}
+#side-panel.drums-panel .dm-main{display:grid;row-gap:8px;align-content:start;min-width:0}
+#side-panel.drums-panel .dm-vrule{background:var(--note-rule);margin:4px 0}
+#side-panel.drums-panel .dm-side{display:grid;align-content:start;min-width:0}
+
+/* ----- The pattern row: its name in its ink (28, light), then its numbers, a compact selector whose keys stand on the
+   step columns (a key per step pitch, 2 px apart). A slot holding a pattern prints in its ink; the chosen one lights
+   in it, its figure in the pair; a cued one is a flat block of its ink until the bar line; empty slots are muted. */
+#side-panel.drums-panel .dm-patrow{display:flex;align-items:center;min-height:28px}
+#side-panel.drums-panel .dm-numeral{flex:none;width:96px;padding-right:8px;font-size:28px;line-height:30px;font-weight:var(--note-weight-light);letter-spacing:-.01em;
+  white-space:nowrap;overflow:hidden;cursor:text;border-radius:2px}
+#side-panel.drums-panel .dm-numeral.t18{font-size:18px;line-height:22px;font-weight:var(--note-weight-light);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow-wrap:anywhere}
+#side-panel.drums-panel .dm-numeral:focus{outline:none}
+#side-panel.drums-panel .dm-numeral:focus-visible{outline:2px solid var(--deal-on);outline-offset:2px}
+#side-panel.drums-panel .dm-numbers{flex:none;width:auto;grid-auto-columns:calc(var(--pitch,30px) - 2px)}
+#side-panel.drums-panel .dm-numbers>.kit-key{min-width:0;padding:0}
+#side-panel.drums-panel .dm.dm-close .dm-numbers>.kit-key{font-size:12px}
+/* Too narrow for the numbers to stand on the step columns (a 360 window): they take their own line at the row's width. */
+#side-panel.drums-panel .dm.dm-numbers-below .dm-patrow{flex-wrap:wrap;row-gap:8px}
+#side-panel.drums-panel .dm.dm-numbers-below .dm-numbers{flex:1 0 100%;width:100%;grid-auto-columns:minmax(0,1fr)}
+#side-panel.drums-panel .dm-numbers>.kit-key.cued{color:var(--kit-ink-pair)}
+#side-panel.drums-panel .dm-cue{position:absolute;z-index:1;pointer-events:none}
+#side-panel.drums-panel .dm-cue[hidden]{display:none}
+
+/* ----- The settings: kit controls under their labels, in order, as many to a row as the width holds (one row from
+   about 860 px; at the docked 641, Kit, Length, Swing and Record quantize, then Page and Keys play). */
+#side-panel.drums-panel .dm-params{display:flex;flex-wrap:wrap;align-items:flex-end;column-gap:20px;row-gap:8px}
+#side-panel.drums-panel .dm-song-params{column-gap:24px}
+/* Under 384 px the page is wider than the view (the grid scrolls across): the rows that wrap keep to the view. */
+#side-panel.drums-panel :is(.dm-params,.dm-songtop,.dm-sec[data-sec="side"]){max-width:calc(var(--view,100vw) - 48px)}
+#side-panel.drums-panel .dm-params .kit-ctl{row-gap:6px}
+#side-panel.drums-panel .dm-knob-ctl{align-self:flex-end;margin-bottom:-4px}
+#side-panel.drums-panel .dm-pages>.kit-key{padding:0 10px}
+/* The row of settings under the grid (fitParams): only in a short panel. */
+#side-panel.drums-panel .dm-more:not(:has(>*)){display:none}
+/* Short (the kit shell's rule; DIRECTION.md, Short panels): the grid is the hero. The settings are one row of keys under
+   the pattern's numbers, without their labels (the display reads pattern, kit, length and swing out; a touched control
+   names itself there), 12 apart; what the row cannot hold sits under the grid (fitParams). The Song page's settings
+   and its chips lose their labels and the instruction line the same way. */
+#side-panel.drums-panel .kit-shell.short .dm-params{column-gap:12px;align-items:center}
+#side-panel.drums-panel .kit-shell.short .dm-params:not(.dm-song-params):not(.dm-more){flex-wrap:nowrap}
+#side-panel.drums-panel .kit-shell.short .dm-params>*{flex:none}
+#side-panel.drums-panel .kit-shell.short .dm-params .kit-ctl>.lab{display:none}
+#side-panel.drums-panel .kit-shell.short .dm-params .kit-ctl,#side-panel.drums-panel .kit-shell.short .dm .keys-play{row-gap:0}
+/* A control loses its label only when it explains itself or the display names it: "Keys play" does neither, so short it
+   keeps its words at its left, 12 muted, as Swing's word stands beside its knob (here or in the row under the grid). */
+#side-panel.drums-panel .kit-shell.short .dm-params .keys-play{grid-auto-flow:column;column-gap:8px;align-items:center}
+#side-panel.drums-panel .kit-shell.short .dm-params .dm-knob-ctl{margin-bottom:0;align-self:center}
+#side-panel.drums-panel .kit-shell.short .dm-headslot{align-self:center}
+#side-panel.drums-panel .kit-shell.short .dm-songhint{display:none}
+#side-panel.drums-panel .kit-shell.short .dm-song-params .dm-fact{display:none}
+#side-panel.drums-panel .kit-shell.short .dm-song-params .kit-ctl{grid-auto-flow:column;column-gap:8px;align-items:center}
+#side-panel.drums-panel .kit-shell.short .dm-song-params .kit-ctl>.lab{display:block}
+#side-panel.drums-panel .kit-shell.short .dm-songtop{row-gap:0}
+#side-panel.drums-panel .kit-shell.short .dm-sec[data-sec="song"]{row-gap:12px}
+/* Short, the bars are the Song page's hero as the grid is the Pattern page's: the chips, then the bars, then the song's
+   settings and the chosen bar under them. */
+#side-panel.drums-panel .kit-shell.short .dm-sec[data-sec="song"]{display:flex;flex-direction:column}
+#side-panel.drums-panel .kit-shell.short .dm-sec[data-sec="song"]>.dm-bars{order:1}
+#side-panel.drums-panel .kit-shell.short .dm-sec[data-sec="song"]>.dm-song-params{order:2}
+#side-panel.drums-panel .kit-shell.short .dm-sec[data-sec="song"]>:is(.dm-rule,.dm-inspector){order:3}
+/* "Keys play" (keys-play.ts) in the settings: its label above its keys, as every control here. */
+#side-panel.drums-panel .dm .keys-play{display:grid;row-gap:6px;justify-items:start;align-content:start}
+#side-panel.drums-panel .keys-play-label{font-size:12px;line-height:16px;color:var(--note-text-muted)}
+
+/* ----- The grid stage: open space, flat ink */
+#side-panel.drums-panel .dm-groove{position:absolute;z-index:2;display:flex;align-items:center;height:21px;padding:0 6px;
+  font:inherit;font-size:var(--note-text-xs);font-weight:var(--note-weight-label);color:var(--note-text);border:0;border-radius:5px;background:var(--note-key);cursor:pointer}
+#side-panel.drums-panel .dm-groove:hover{background:var(--note-key-hover)}
+#side-panel.drums-panel .dm-groove:focus-visible{outline:2px solid var(--kit-ink)}
+#side-panel.drums-panel .dm-ruler{top:0;line-height:16px}
+#side-panel.drums-panel .dm-ruler-now{font-weight:var(--note-weight-text)}
+#side-panel.drums-panel .dm-grid{position:absolute;left:0;top:0;width:100%;height:100%;outline:none}
+#side-panel.drums-panel .dm-row{display:contents}
+/* A voice's name, printed, with its lamp (lit in the deal's on ink on the chosen voice); it chooses and sounds it. */
+#side-panel.drums-panel .dm-vname{position:absolute;display:flex;align-items:center;gap:8px;margin:0;padding:0 4px 0 0;border:0;border-radius:2px;background:none;
+  font:inherit;font-size:14px;line-height:18px;font-weight:var(--note-weight-text);color:var(--note-text-muted);white-space:nowrap;cursor:pointer;
+  transition:color var(--note-dur) var(--note-ease)}
+#side-panel.drums-panel .dm-vname:hover{color:var(--note-text)}
+#side-panel.drums-panel .dm-vname.on{color:var(--note-text);font-weight:var(--note-weight-label)}
+#side-panel.drums-panel .dm-vname.on .lamp{background:var(--deal-on)}
+#side-panel.drums-panel .dm-vname.off,#side-panel.drums-panel .dm-tag{color:var(--note-text-disabled)}
+#side-panel.drums-panel .dm-vname:focus{outline:none}
+#side-panel.drums-panel .dm-vname:focus-visible{outline:2px solid var(--deal-on);outline-offset:2px}
+#side-panel.drums-panel .dm[data-keys=drums] .dm-vname .lamp{visibility:hidden}
+#side-panel.drums-panel .dm-cell{position:absolute;cursor:crosshair}
+#side-panel.drums-panel .dm-cell.beyond{cursor:default}
+#side-panel.drums-panel .dm-cell.cursor::before{content:'';position:absolute;inset:-4px;border:2px solid var(--deal-on);border-radius:3px;pointer-events:none}
+#side-panel.drums-panel .dm-rest{position:absolute;bottom:0;width:3px;height:3px;border-radius:50%;background:var(--note-lamp);transition:transform 120ms var(--note-ease)}
+#side-panel.drums-panel .dm-rest.beat{background:#5a5853}
+#side-panel.drums-panel .dm-rest.now{background:var(--note-text)}
+#side-panel.drums-panel .dm-rest[hidden]{display:none}
+#side-panel.drums-panel .dm-cell:hover .dm-rest{transform:scale(1.7)}
+#side-panel.drums-panel .dm-hit{position:absolute;bottom:0;display:flex;gap:2px;transform-origin:50% 100%;pointer-events:none}
+#side-panel.drums-panel .dm-hit>i{display:block;flex:1;height:100%;background:var(--ink);transition:filter 120ms var(--note-ease),opacity 120ms var(--note-ease)}
+#side-panel.drums-panel .dm-cell:hover .dm-hit>i{filter:brightness(1.12)}
+#side-panel.drums-panel .dm-hit.pressed>i{opacity:.6;transition:none}
+#side-panel.drums-panel .dm-hit.chance>i{background:repeating-linear-gradient(135deg,var(--ink) 0 2px,transparent 2px 4.2px)}
+#side-panel.drums-panel .dm-hit.cond>i:last-child{clip-path:polygon(0 0,calc(100% - 7px) 0,100% 7px,100% 100%,0 100%)}
+#side-panel.drums-panel .dm-hit.echo>i{background:color-mix(in srgb,var(--ink) 30%,var(--note-casing))}
+#side-panel.drums-panel .dm-hit.muted>i{background:none;border:1.5px dotted var(--ink)}
+/* At the playhead: cream at once (the timeline's pop, POP_INK); a ratchet's slivers in their turn. */
+#side-panel.drums-panel .dm-hit.now:not(:has(>i:nth-child(2)))>i,#side-panel.drums-panel .dm-hit.now>i.now{background:var(--pop);transition:none}
+#side-panel.drums-panel .dm-hit.dm-ghost{z-index:1}
+#side-panel.drums-panel .dm-lock{position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--pair)}
+/* A selected step (and the chosen bar): an outline in the deal's on ink. */
+#side-panel.drums-panel .dm-sel{position:absolute;border:1.5px solid var(--deal-on);border-radius:3px;pointer-events:none}
+#side-panel.drums-panel .dm-sel-bar{border-radius:7px}
+/* Selection (a step sequencer's): the rectangle is a flat hairline in the text's muted ink; a selected hit wears a
+   frame in its pattern's letter ink (the pair) inside its block; a move dims the steps and shows where they land. */
+#side-panel.drums-panel .dm-grid-area{position:absolute;cursor:default}
+#side-panel.drums-panel .dm-marquee{position:absolute;z-index:2;border:1px solid var(--note-text-muted);border-radius:2px;pointer-events:none}
+#side-panel.drums-panel .dm-hit.sel>i{box-shadow:inset 0 0 0 1.5px var(--pair)}
+#side-panel.drums-panel .dm-cell:has(>.dm-hit:not(.dm-ghost)){cursor:pointer}
+#side-panel.drums-panel .dm-cell:has(>.dm-hit.sel),#side-panel.drums-panel .dm.dm-moving .dm-grid-area{cursor:grab}
+#side-panel.drums-panel .dm.dm-moving,#side-panel.drums-panel .dm.dm-moving *{cursor:grabbing!important}
+#side-panel.drums-panel .dm-hit.moving{opacity:.3;transition:opacity 120ms var(--note-ease)}
+#side-panel.drums-panel .dm-move-ghost{position:absolute;z-index:1;background:var(--ink);opacity:.75;pointer-events:none;outline:1.5px solid var(--deal-on);outline-offset:3px;border-radius:1px}
+#side-panel.drums-panel .dm-lines{white-space:pre}
+#side-panel.drums-panel .dm-endbar{position:absolute;width:2px;background:var(--ink)}
+#side-panel.drums-panel .dm-len{color:var(--ink)}
+#side-panel.drums-panel .dm-endbar[hidden],#side-panel.drums-panel .dm-len[hidden],#side-panel.drums-panel .dm-tag[hidden]{display:none}
+
+/* ----- The glyph key: the same marks at a third of the size, on a line under the grid; over a step, that step in words */
+#side-panel.drums-panel .dm-keyrow{min-height:16px}
+#side-panel.drums-panel .dm-key{display:flex;flex-wrap:wrap;column-gap:16px;row-gap:4px;max-width:calc(var(--view,100vw) - 48px)}
+#side-panel.drums-panel .dm-keyitem{display:inline-flex;align-items:flex-end;gap:6px;height:16px}
+#side-panel.drums-panel .dm-readout{position:absolute;left:0;top:0;max-width:calc(var(--view,100vw) - 48px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side-panel.drums-panel .dm-key[hidden],#side-panel.drums-panel .dm-readout[hidden]{display:none}
+#side-panel.drums-panel .dm-swatch{position:relative;flex:none;width:12px;height:14px;margin-bottom:1px}
+#side-panel.drums-panel .dm-swatch .b{position:absolute;bottom:0;width:5px;background:var(--ink)}
+#side-panel.drums-panel .dm-swatch.chance .b{background:repeating-linear-gradient(135deg,var(--ink) 0 2px,transparent 2px 4.2px)}
+#side-panel.drums-panel .dm-swatch.cond .b{clip-path:polygon(0 0,calc(100% - 5px) 0,100% 5px,100% 100%,0 100%)}
+#side-panel.drums-panel .dm-swatch .lock{position:absolute;left:3px;bottom:2px;width:4px;height:4px;border-radius:50%;background:var(--pair)}
+#side-panel.drums-panel .dm-swatch .rest-mini{position:absolute;left:0;bottom:0;width:3px;height:3px;border-radius:50%;background:#5a5853}
+#side-panel.drums-panel .dm-swatch:is(.chance,.ratchet,.cond,.lock){width:11px}
+#side-panel.drums-panel .dm-swatch.len{width:2px}
+
+/* ----- The voice and the step: two inspectors of kit controls, side by side under a hairline (stacked when narrow;
+   a column of their own when wide). */
+#side-panel.drums-panel .dm-sec[data-sec="side"]{display:grid;grid-template-columns:max-content max-content;column-gap:24px;row-gap:4px;align-content:start}
+#side-panel.drums-panel .dm-sec[data-sec="side"]>.dm-rule{grid-column:1/-1;width:calc(var(--view,100vw) - 48px)}
+#side-panel.drums-panel .dm-sec[data-sec="side"].stack,#side-panel.drums-panel .dm.wide .dm-sec[data-sec="side"]{grid-template-columns:max-content;row-gap:20px}
+#side-panel.drums-panel .dm.wide .dm-sec[data-sec="side"]{margin-top:4px}
+#side-panel.drums-panel .dm.wide .dm-sec[data-sec="side"]>.dm-rule{display:none}
+#side-panel.drums-panel :is(.dm-voice,.dm-step){display:grid;align-content:start;row-gap:4px;min-width:0}
+/* An inspector's title line: its name, then its own keys (Mute and Solo; the step's Condition). */
+#side-panel.drums-panel .dm-ihead{display:flex;align-items:center;gap:16px;min-height:28px}
+#side-panel.drums-panel .dm-ititle{font-size:18px;line-height:22px}
+#side-panel.drums-panel .dm-ititle.faint{color:var(--note-text-faint)}
+#side-panel.drums-panel .dm-ms{display:flex;gap:2px}
+#side-panel.drums-panel .dm-knobs{display:grid;grid-template-columns:repeat(3,minmax(92px,max-content));column-gap:12px;row-gap:8px;align-items:end}
+#side-panel.drums-panel .dm.wide .dm-voice .dm-knobs,#side-panel.drums-panel .dm-step-parts{grid-template-columns:repeat(2,minmax(104px,max-content))}
+#side-panel.drums-panel .dm-step-parts .kit-ctl{row-gap:6px}
+/* A value locked on the selected step prints in the pattern's ink, as its step wears the lock's dot. */
+#side-panel.drums-panel .kit-knob.locked .val{color:var(--ink)}
+
+/* ----- Song: the chips (choose one, then paint), the song's settings, the bars (a stage), the chosen bar (a stage) */
+#side-panel.drums-panel .dm-songtop{display:grid;row-gap:10px}
+#side-panel.drums-panel .dm-chips{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px}
+#side-panel.drums-panel .dm-chips>.dm-block{position:relative;flex:none}
+#side-panel.drums-panel .dm-chips>.kit-key{margin-left:4px}
+#side-panel.drums-panel .dm-block{position:absolute;margin:0;padding:0;border:0;border-radius:4px;background:var(--ink);color:var(--pair);cursor:pointer;
+  font:inherit;transition:filter 120ms var(--note-ease),opacity 120ms var(--note-ease)}
+#side-panel.drums-panel .dm-block:hover{filter:brightness(1.12)}
+#side-panel.drums-panel .dm-block:active{opacity:.6;transition:none}
+#side-panel.drums-panel .dm-block:focus{outline:none}
+#side-panel.drums-panel .dm-block.chosen{outline:1.5px solid var(--deal-on);outline-offset:3px}
+#side-panel.drums-panel .dm-block:focus-visible{outline:2px solid var(--deal-on);outline-offset:3px}
+#side-panel.drums-panel .dm-block>.label{position:absolute;left:8px;top:6px;font-size:14px;line-height:18px;font-weight:var(--note-weight-label);pointer-events:none}
+#side-panel.drums-panel .dm-bar.now{background:var(--pop)}
+#side-panel.drums-panel .dm-progress{position:absolute;left:0;bottom:0;height:3px;background:var(--pair);border-radius:0 0 0 4px}
+#side-panel.drums-panel .dm-hole{position:absolute;cursor:crosshair}
+#side-panel.drums-panel .dm-hole .dm-rest{left:50%;top:50%;margin:-1.5px 0 0 -1.5px}
+#side-panel.drums-panel .dm-hole:hover .dm-rest{transform:scale(1.7)}
+#side-panel.drums-panel .dm-bars{outline:none}
+#side-panel.drums-panel .dm-bars .cursor::before{content:'';position:absolute;inset:-4px;border:2px solid var(--deal-on);border-radius:7px;pointer-events:none}
+#side-panel.drums-panel .dm-sec[data-sec="song"]{margin:0;display:grid;row-gap:20px}
+#side-panel.drums-panel .dm-sec[data-sec="song"]>:not(.dm-stage){margin:0 24px}
+#side-panel.drums-panel .dm-stage{position:relative}
+#side-panel.drums-panel .dm-acts{position:absolute;display:flex;gap:8px}
+#side-panel.drums-panel .dm-note{margin:0;width:320px;max-width:calc(var(--view,100vw) - 48px);white-space:normal}
+#side-panel.drums-panel .dm-mini-hit{position:absolute}
+#side-panel.drums-panel .dm-mini-rest{position:absolute;width:2px;height:2px;border-radius:50%;background:var(--note-lamp)}
+
+@media (prefers-reduced-motion:reduce){
+  #side-panel.drums-panel *{transition:none!important;animation:none!important}
+}
+
+/* ----- Names (setName): the quiet edit in place is the word itself, with a caret and a hairline under it (a chip's
+   keeps its block). */
+#side-panel.drums-panel .t28{font-size:28px;line-height:30px;font-weight:var(--note-weight-light)}
+#side-panel.drums-panel .dm-label-measure{font-weight:var(--note-weight-label)}
+#side-panel.drums-panel .dm-rename{position:absolute;z-index:4;box-sizing:border-box;margin:0;padding:0;border:0;border-bottom:1px solid var(--note-rule);border-radius:0;
+  background:var(--note-casing);color:var(--ink);caret-color:var(--note-text);font-family:var(--note-font);outline:none;width:16ch}
+#side-panel.drums-panel .dm-rename::placeholder{color:var(--note-text-faint)}
+#side-panel.drums-panel .dm-rename.dm-rename-chip{padding:0 8px;border:0;border-radius:4px;background:var(--ink);color:var(--pair);font-weight:var(--note-weight-label);caret-color:var(--pair)}
+#side-panel.drums-panel .dm-rename.dm-rename-chip::placeholder{color:var(--pair);opacity:.6}
+
+/* Each pad's key in its row's lamp place, faint, while the keys play the drums (the lamp gives way to it). */
+#side-panel.drums-panel .dm-padkey{width:12px;text-align:center;color:var(--note-text-faint);pointer-events:none;opacity:0;transition:opacity var(--note-dur) var(--note-ease)}
+#side-panel.drums-panel .dm[data-keys=drums] .dm-padkey{opacity:1}
+
+
+/* ---------- Your own sounds (DIRECTION.md, Your own drum sounds; drum-machine.ts) ---------- */
+/* A pad on your own sound: a small printed sound mark after the row's name, in the labels' ink; vermilion when its file is
+   missing; faint while it loads. */
+#side-panel.drums-panel .dm-vname .dm-own{display:inline-flex;flex:none;margin-left:-2px;color:var(--note-text-muted)}
+#side-panel.drums-panel .dm-vname .dm-own svg{display:block;fill:currentColor}
+#side-panel.drums-panel .dm-vname .dm-own[data-state=missing]{color:var(--dm-missing)}
+#side-panel.drums-panel .dm-vname .dm-own[data-state=loading]{opacity:.35}
+/* The voice's sound: the name in a window the column's width, its keys under it (the line never widens the column). */
+#side-panel.drums-panel .dm-voice .dm-sound{display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:8px 0 6px;width:0;min-width:100%}
+#side-panel.drums-panel .dm-voice .dm-sound .dm-sound-win{height:28px;justify-content:flex-start;overflow:hidden}
+#side-panel.drums-panel .dm-voice .dm-sound .dm-sound-keys{display:flex;gap:2px}
+#side-panel.drums-panel .dm-voice .dm-sound .kit-key{flex:none}
+/* A file held over a row: the row wears the kit's focus ring (2 px of the on ink, 2 px off). */
+#side-panel.drums-panel .dm-drop-ring{position:absolute;box-sizing:border-box;border:2px solid var(--deal-on);border-radius:8px;pointer-events:none;z-index:4}
+/* Naming a kit in place: the field takes the picker's place. */
+#side-panel.drums-panel .dm-kit-name{min-width:176px}

@@ -1,0 +1,78 @@
+{
+  "format": "note.instrument/1",
+  "id": "ice",
+  "version": 1,
+  "name": "Ice",
+  "gm_program": 49,
+  "tags": ["strings", "pad", "tape"],
+  "license": "NOTE built-in",
+  "description": "Soft detuned strings, drifting tape, and a deep room.",
+  "instrument": {
+    "modulators": [
+      {
+        "name": "tape",
+        "lfos": [
+          { "shape": "sine", "rate": 0.45, "depth": 5.5 },
+          { "shape": "sine", "rate": 6.3, "depth": 1.6 }
+        ]
+      }
+    ]
+  },
+  "voice": {
+    "velocity": { "min": 0, "max": 1 },
+    "sources": [
+      { "type": "string", "ratio": 1, "detune": { "base": "-1.7 + (key_hash - 0.5) * 1.2", "mod": "tape" }, "level": 0.26, "saw": "0.09 + v * v * 0.09" },
+      { "type": "string", "ratio": 1, "detune": { "base": 0.2, "mod": "tape" }, "level": 0.34, "saw": "0.09 + v * v * 0.09" },
+      { "type": "string", "ratio": 1, "detune": { "base": "1.5 - (key_hash - 0.5) * 1.2", "mod": "tape" }, "level": 0.26, "saw": "0.09 + v * v * 0.09" },
+      { "type": "oscillator", "waveform": "sine_table", "ratio": 1, "detune": { "base": 0, "mod": "tape" }, "level": 0.5 },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 2.006,
+        "detune": { "base": 0, "mod": "tape" },
+        "level": { "from": "0.10 + v * v * 0.08", "stages": [{ "to": 0.0005, "end": 0.9 }] }
+      },
+      {
+        "type": "noise",
+        "burst": { "seconds": 0.05, "fade": { "power": 2.2 }, "random": { "seed": 127 } },
+        "filter": { "type": "lowpass", "cutoff": "420 + v * 380", "q": 1 },
+        "level": "(0.18 + v * 0.3) * 0.6"
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.6,
+        "cutoff": "clamp((900 + v * v * 2200) * b, 400, 7000)",
+        "sweep": { "from": "cutoff", "to": "clamp(420 + v * 360, 300, 2000)", "duration": 1.2 }
+      },
+      {
+        "type": "amp",
+        "from": 0.0001,
+        "stages": [
+          { "to": "0.2 + v * 0.26", "end": 0.008 },
+          { "to": "(0.2 + v * 0.26) * 0.42", "end": "(9 + (2.8 - 9) * pitch_t) * 0.3" },
+          { "to": "(0.2 + v * 0.26) * 0.03", "end": "9 + (2.8 - 9) * pitch_t", "over": "(9 + (2.8 - 9) * pitch_t) * 0.7" }
+        ]
+      },
+      { "type": "shaper", "curve": "tape", "oversample": 2, "drive": "0.9 + v * 0.5" },
+      { "type": "gain", "value": 0.62 },
+      { "type": "high_shelf", "frequency": 2900, "q": 1, "gain_db": -10 },
+      { "type": "highpass", "cutoff": 70, "q": 1 }
+    ],
+    "envelope": { "curve": "linear", "level": 0.4 },
+    "parameter_start": "admission",
+    "ends": "release"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.002 },
+    "release": { "seconds": "min(release, 1.6) * 0.5 + 0.1", "inverse": "(min(heard, 0.9) - 0.1) / 0.5" },
+    "defaults": { "attack_ms": 8, "release_ms": 900, "brightness": 6200, "reverb": 0.52 }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": -3.5 }
+  ]
+}

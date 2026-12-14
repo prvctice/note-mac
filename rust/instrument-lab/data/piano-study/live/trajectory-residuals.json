@@ -1,0 +1,156 @@
+{
+ "A0": {
+  "level": 0.01,
+  "tilt": 0,
+  "early": 0.01,
+  "middle": 0.01,
+  "late": 0.01
+ },
+ "C1": {
+  "level": 0.92,
+  "tilt": 0.4,
+  "early": -0.57,
+  "middle": -1.85,
+  "late": -1.97
+ },
+ "Gb1": {
+  "level": 1.63,
+  "tilt": -0.11,
+  "early": 0.74,
+  "middle": 2.54,
+  "late": 2.79
+ },
+ "A1": {
+  "level": 0.62,
+  "tilt": 0.85,
+  "early": 0.85,
+  "middle": 2.97,
+  "late": 2.6
+ },
+ "C2": {
+  "level": 2.06,
+  "tilt": 0.67,
+  "early": -2.43,
+  "middle": -8.28,
+  "late": -8.3
+ },
+ "Gb2": {
+  "level": 0,
+  "tilt": 0,
+  "early": 0,
+  "middle": 0,
+  "late": 0
+ },
+ "A2": {
+  "level": 0,
+  "tilt": 0.01,
+  "early": 0.01,
+  "middle": 0.01,
+  "late": 0.01
+ },
+ "C3": {
+  "level": 0.11,
+  "tilt": -0.06,
+  "early": 0.04,
+  "middle": 0.14,
+  "late": 0.19
+ },
+ "Gb3": {
+  "level": 0.91,
+  "tilt": 1.36,
+  "early": 0.11,
+  "middle": 0.19,
+  "late": -1.01
+ },
+ "A3": {
+  "level": -0.1,
+  "tilt": -0.03,
+  "early": -0.59,
+  "middle": -1.72,
+  "late": -0.61
+ },
+ "C4": {
+  "level": 2.61,
+  "tilt": 0.46,
+  "early": -0.11,
+  "middle": -0.68,
+  "late": -2.17
+ },
+ "Gb4": {
+  "level": 0.99,
+  "tilt": 1.03,
+  "early": -0.05,
+  "middle": -0.19,
+  "late": -0.33
+ },
+ "A4": {
+  "level": 0.3,
+  "tilt": 1.19,
+  "early": 0.03,
+  "middle": 0.09,
+  "late": 0.01
+ },
+ "C5": {
+  "level": -0.6,
+  "tilt": 1.18,
+  "early": -0.28,
+  "middle": -0.44,
+  "late": 0.65
+ },
+ "Gb5": {
+  "level": -0.02,
+  "tilt": -2.59,
+  "early": 0.01,
+  "middle": 0.01,
+  "late": 0.01
+ },
+ "A5": {
+  "level": 0.22,
+  "tilt": 1.89,
+  "early": 0.08,
+  "middle": 0.06,
+  "late": 0.11
+ },
+ "C6": {
+  "level": -0.75,
+  "tilt": 0.38,
+  "early": -0.65,
+  "middle": -0.49,
+  "late": -1.11
+ },
+ "Gb6": {
+  "level": 0,
+  "tilt": 0.07,
+  "early": 0,
+  "middle": 0,
+  "late": 0
+ },
+ "A6": {
+  "level": 0,
+  "tilt": 0.21,
+  "early": 0,
+  "middle": 0,
+  "late": 0
+ },
+ "C7": {
+  "level": -0.37,
+  "tilt": -2.7,
+  "early": -1.42,
+  "middle": -1.79,
+  "late": -2.32
+ },
+ "Gb7": {
+  "level": 0.02,
+  "tilt": 5.95,
+  "early": 0.01,
+  "middle": 0.01,
+  "late": 0
+ },
+ "A7": {
+  "level": 0,
+  "tilt": -0.03,
+  "early": -0.02,
+  "middle": 0,
+  "late": 0
+ }
+}

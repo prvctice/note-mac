@@ -1,0 +1,26 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "warm-tube-studio",
+  "name": "Warm tube studio",
+  "description": "A tube preamp into a transformer console and an opto-style compressor: rich second harmonics, round lows and gentle glue. Worn darkens and thickens it; pushed drives the tubes and squeezes harder.",
+  "words": ["warm", "round", "rich", "glued", "tube"],
+  "axes": { "x": 0.35, "y": 0.4 },
+  "chain": [
+    { "type": "eq", "id": "input", "bands": [
+      { "shape": "highpass", "frequency": 24, "q": 0.7 }
+    ] },
+    { "type": "saturation", "id": "preamp", "curve": "tube", "oversampling": 2,
+      "drive_db": "4 + 4 * x + 8 * y", "bias": "0.05 + 0.1 * x", "tone": 18000, "output_db": "-0.5 - 1 * y" },
+    { "type": "compressor", "id": "opto", "detector": "rms",
+      "threshold_db": "-15 - 7 * y", "ratio": "2 + 1.4 * y", "knee_db": 12, "attack": 0.012, "release": 0.4, "makeup_db": "1 + 2.5 * y" },
+    { "type": "saturation", "id": "console", "curve": "transformer", "oversampling": 2,
+      "drive_db": "2 + 5 * x", "tone": "lerp(19000, 13000, x)" },
+    { "type": "eq", "id": "tone", "bands": [
+      { "shape": "low_shelf", "frequency": 120, "q": 0.7, "gain_db": 1.5 },
+      { "shape": "peak", "frequency": 3200, "q": 0.9, "gain_db": "-0.5 - 1 * x" },
+      { "shape": "high_shelf", "frequency": 11000, "q": 0.7, "gain_db": "1 - 3 * x" }
+    ] },
+    { "type": "gain", "id": "loudness", "gain_db": "-0.33 + 0.05 * x - 0.76 * y - 0.05 * x * y + 0.97 * y * y" }
+  ]
+}

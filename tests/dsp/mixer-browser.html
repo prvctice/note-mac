@@ -1,0 +1,102 @@
+<!doctype html><meta charset="utf-8"><title>NOTE full mixer engineering comparison</title>
+<p>Muted offline comparison of the frozen website graph and shared Rust mixer.</p>
+<script type="module">
+import {buildGraph} from '../reference/audio-graph.mjs';
+const ids=['glass','wurlitzer','vibraphone','waves','ice','rhodes','organ','piano','lofi'];
+let comparison=null;
+let exports=null;
+const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+const sha=bytes=>crypto.subtle.digest('SHA-256',bytes).then(hex);
+window.prepareMixerRust=async url=>{
+ const bytes=await fetch(url,{cache:'no-store'}).then(r=>r.arrayBuffer()),module=await WebAssembly.compile(bytes);
+ if(WebAssembly.Module.imports(module).length)throw Error('Shared mixer must not import browser synthesis');exports=(await WebAssembly.instantiate(module,{})).exports;
+ if(exports.note_mixer_dsp_version()!==1)throw Error('Mixer ABI mismatch');return {imports:WebAssembly.Module.imports(module),sha256:await sha(bytes)};
+};
+function metrics(actual,reference,tap,limit){
+ let power=0,error=0,maxError=0,maxSample=0;
+ for(let frame=0;frame<reference.length/6;frame++)for(let ch=0;ch<2;ch++){const i=frame*6+tap*2+ch,x=actual[i],y=reference[i];if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('Nonfinite mixer output');const d=x-y;power+=y*y;error+=d*d;if(Math.abs(d)>maxError){maxError=Math.abs(d);maxSample=frame*2+ch;}}
+ const snr=error?10*Math.log10(power/error):Infinity;return {maxError,maxSample,snrDb:Number.isFinite(snr)?snr:null,pass:maxError<=limit&&(power?snr>=80:error===0)};
+}
+async function reference(config,input,traceInput=false){
+ const count=config.slots.length,stride=count*2+4,frames=input.length/stride;
+ const outputs=traceInput?8:6,ctx=new OfflineAudioContext(outputs,frames,config.rate),graph=buildGraph(ctx,config.settings,{tracks:config.parameters.length,muted:config.muted,silent:true});
+ const merger=ctx.createChannelMerger(outputs);merger.connect(ctx.destination);
+ for(const [tap,node]of[[0,graph.nodes.preMaster],[1,graph.nodes.masterGain],[2,graph.nodes.strips.master.level],...(traceInput?[[3,graph.nodes.strips.master.input]]:[])]){const split=ctx.createChannelSplitter(2);node.connect(split);split.connect(merger,0,tap*2);split.connect(merger,1,tap*2+1);}
+ const source=(offset,first,destination)=>{
+  const buffer=ctx.createBuffer(2,frames-first,config.rate);
+  for(let ch=0;ch<2;ch++){const data=buffer.getChannelData(ch);for(let i=first;i<frames;i++)data[i-first]=input[i*stride+offset+ch];}
+  const node=ctx.createBufferSource();node.buffer=buffer;node.connect(destination);node.start(ctx.currentTime);return node;
+ };
+ source(count*2,0,graph.nodes.externalBus);source(count*2+2,0,graph.nodes.metroGain);
+ let muted=config.muted,volume=config.volume;const sources=new Map(),names=['level','pan','low','mid','high'];
+ function apply(action){
+  if(action.kind==='activate'){if(!sources.has(action.slot)){const slot=config.slots[action.slot],channel=slot.destination===config.parameters.length?'backing':'track'+slot.destination;sources.set(action.slot,source(action.slot*2,action.frame,graph.input(channel,ids[slot.instrument])));}return;}
+  if(action.kind==='strip'){
+   const name=action.strip===config.parameters.length?'master':'track'+action.strip,strip=graph.nodes.strips[name],key=names[action.field],setting=action.settingValue??action.value;
+   const changed=strip.values[key]!==setting;strip.values={...strip.values,[key]:setting};
+   if(changed){const instances=name==='master'?[strip]:[...strip.instances.values()];for(const instance of instances){const param=action.field===0?instance.level.gain:action.field===1?instance.pan.pan:instance[key].gain;param.setTargetAtTime(action.value,ctx.currentTime,action.tau);}}return;
+  }
+  if(action.kind==='reverb'){graph.nodes.dryGain.gain.setTargetAtTime(1-action.value,ctx.currentTime,.05);graph.nodes.wetGain.gain.setTargetAtTime(action.value,ctx.currentTime,.05);return;}
+  if(action.kind==='volume'){volume=action.value;if(!muted)graph.nodes.masterGain.gain.setTargetAtTime(volume,ctx.currentTime,.05);return;}
+  if(action.kind==='mute'){muted=action.value;graph.nodes.masterGain.gain.setTargetAtTime(muted?0:volume,ctx.currentTime,.01);return;}
+  throw Error('Unknown original mixer action');
+ }
+ const groups=new Map();for(const action of config.actions){if(action.frame===0){apply(action);continue;}if(action.frame%128)throw Error('Live controls must be quantum aligned');const list=groups.get(action.frame)||[];list.push(action);groups.set(action.frame,list);}
+ const pauses=[...groups].map(([frame,actions])=>({frame,actions,wait:ctx.suspend((frame+.01)/config.rate)}));const rendering=ctx.startRendering();
+ for(const pause of pauses){await pause.wait;if(Math.round(ctx.currentTime*config.rate)!==pause.frame)throw Error('Reference control clock mismatch');pause.actions.forEach(apply);await ctx.resume();}
+ const rendered=await rendering,out=new Float32Array(frames*6);for(let ch=0;ch<6;ch++){const data=rendered.getChannelData(ch);for(let i=0;i<frames;i++)out[i*6+ch]=data[i];}
+ if(traceInput){const input=new Float32Array(frames*2);for(let ch=0;ch<2;ch++){const data=rendered.getChannelData(ch+6);for(let i=0;i<frames;i++)input[i*2+ch]=data[i];}return {out,input};}return out;
+}
+window.compareMixerNative=async(configUrl,inputUrl,nativeUrl)=>{
+ const [config,inputBytes,nativeBytes]=await Promise.all([fetch(configUrl,{cache:'no-store'}).then(r=>r.json()),fetch(inputUrl,{cache:'no-store'}).then(r=>r.arrayBuffer()),fetch(nativeUrl,{cache:'no-store'}).then(r=>r.arrayBuffer())]);
+ const input=new Float32Array(inputBytes),native=new Float32Array(nativeBytes),trace=await reference(config,input,true),actualReference=trace.out;if(native.length!==actualReference.length)throw Error('Output length mismatch');
+ comparison={config,input,native,reference:actualReference,referenceInput:trace.input};
+ const taps=[metrics(native,actualReference,0,1e-4),metrics(native,actualReference,1,1e-4),metrics(native,actualReference,2,1e-4)];
+ return {frames:actualReference.length/6,outputs:6,userAgent:navigator.userAgent,taps,strictTaps:[0,1].map(t=>metrics(native,actualReference,t,1e-5)),pass:taps.every(t=>t.pass),hashes:{input:await sha(inputBytes),native:await sha(nativeBytes),reference:await sha(actualReference.buffer)}};
+};
+window.compareMixerRust=async(chunks=[1,127,2048,31,128,511,37])=>{
+ const e=exports,{config,input,native,reference}=comparison,frames=reference.length/6,stride=config.slots.length*2+4,out=new Float32Array(reference.length);
+ const h=e.note_mixer_dsp_new(config.rate,config.parameters.length,config.slots.length,...config.bands);if(!h)throw Error('Mixer host construction failed');
+ const check=n=>{if(n!==0)throw Error('Mixer status '+n);};
+ try{
+  config.parameters.forEach((p,i)=>check(e.note_mixer_dsp_initial(h,i,...p)));check(e.note_mixer_dsp_initial(h,config.parameters.length,...config.master));
+  config.slots.forEach((s,i)=>check(e.note_mixer_dsp_define(h,i,s.destination,s.instrument)));check(e.note_mixer_dsp_prepare(h,config.reverb,config.volume,Number(config.muted),0));
+  if(e.note_mixer_dsp_stride(h)!==stride)throw Error('Mixer input geometry mismatch');
+  const ip=e.note_mixer_dsp_input(h),op=e.note_mixer_dsp_output(h),memoryBytes=e.memory.buffer.byteLength;let iteration=0,action=0;
+  const apply=a=>{if(a.kind==='activate')check(e.note_mixer_dsp_activate(h,a.slot));else if(a.kind==='strip')check(e.note_mixer_dsp_strip(h,a.strip,a.field,a.value,a.tau));else if(a.kind==='reverb')check(e.note_mixer_dsp_reverb(h,a.value));else if(a.kind==='volume')check(e.note_mixer_dsp_volume(h,a.value));else if(a.kind==='mute')check(e.note_mixer_dsp_muted(h,Number(a.value)));else throw Error('Unknown Rust mixer action');};
+  for(let frame=0;frame<frames;){
+   while(config.actions[action]?.frame===frame)apply(config.actions[action++]);
+   const next=config.actions[action]?.frame??Infinity,count=Math.min(chunks[iteration++%chunks.length],frames-frame,next-frame);
+   new Float32Array(e.memory.buffer,ip,count*stride).set(input.subarray(frame*stride,(frame+count)*stride));check(e.note_mixer_dsp_process(h,count));out.set(new Float32Array(e.memory.buffer,op,count*6),frame*6);frame+=count;
+  }
+  if(e.note_mixer_dsp_frame(h)!==frames)throw Error('Mixer sample clock changed');if(e.memory.buffer.byteLength!==memoryBytes||e.note_mixer_dsp_input(h)!==ip||e.note_mixer_dsp_output(h)!==op)throw Error('Mixer prepared storage moved');
+  comparison.wasm=out;const taps=[metrics(out,reference,0,1e-4),metrics(out,reference,1,1e-4),metrics(out,reference,2,1e-4)],nativeWasm=[0,1,2].map(i=>metrics(out,native,i,1e-6));
+  return {frames,taps,nativeWasm,memoryBytes,memoryStable:true,hashes:{wasm:await sha(out.buffer)},pass:taps.every(t=>t.pass)&&nativeWasm.every(t=>t.pass)};
+ }finally{e.note_mixer_dsp_free(h);if(e.note_mixer_dsp_live_handles()!==0)throw Error('Mixer proof handle leaked');}
+};
+window.diagnoseMixerMaster=async flatNativeUrl=>{
+ const {config,input,native}=comparison,trace={out:comparison.reference,input:comparison.referenceInput},flat=new Float32Array(await fetch(flatNativeUrl,{cache:'no-store'}).then(r=>r.arrayBuffer())),frames=trace.out.length/6,e=exports;
+ const expectedInput=new Float32Array(trace.out.length);for(let i=0;i<frames;i++){expectedInput[i*6+4]=trace.input[i*2];expectedInput[i*6+5]=trace.input[i*2+1];}
+ async function isolated(source){
+  const h=e.note_strip_new(config.rate,0,...config.bands),check=n=>{if(n!==0)throw Error('Diagnostic strip status '+n);};if(!h)throw Error('Diagnostic strip preparation failed');
+  try{check(e.note_strip_initial(h,...config.master));const ip=e.note_strip_input(h),op=e.note_strip_output(h),out=new Float32Array(trace.out.length),actions=config.actions.filter(a=>a.kind==='strip'&&a.strip===config.parameters.length);let action=0;
+   for(let frame=0;frame<frames;){while(actions[action]?.frame===frame){const a=actions[action++];check(e.note_strip_target(h,a.field,a.value,a.tau));}const count=Math.min(2048,frames-frame,(actions[action]?.frame??Infinity)-frame);new Float32Array(e.memory.buffer,ip,count*2).set(source.subarray(frame*2,(frame+count)*2));check(e.note_strip_process(h,count));const data=new Float32Array(e.memory.buffer,op,count*2);for(let i=0;i<count;i++){out[(frame+i)*6+4]=data[i*2];out[(frame+i)*6+5]=data[i*2+1];}frame+=count;}return out;
+  }finally{e.note_strip_free(h);}
+ }
+ const flatInput=new Float32Array(frames*2);for(let i=0;i<frames;i++){flatInput[i*2]=flat[i*6+4];flatInput[i*2+1]=flat[i*6+5];}
+ const exact=await isolated(trace.input),reconstructed=await isolated(flatInput);
+ return {tracePreservesOutput:(await sha(trace.out.buffer))===(await sha(comparison.reference.buffer)),upstreamInputDifference:metrics(flat,expectedInput,2,1e-5),isolatedStripOnExactReferenceInput:metrics(exact,trace.out,2,1e-7),reconstructedNativeMaster:metrics(reconstructed,native,2,1e-7),hashes:{referenceInput:await sha(trace.input.buffer),nativeInput:await sha(flatInput.buffer),exactStripOutput:await sha(exact.buffer)}};
+};
+window.diagnoseMixerRepeat=async(count=4)=>{
+ const {config,input,reference:baseline}=comparison,runs=[];
+ for(let i=0;i<count;i++){
+  const output=await reference(config,input);
+  runs.push({hash:await sha(output.buffer),taps:[0,1,2].map(t=>metrics(output,baseline,t,1e-5))});
+ }
+ return runs;
+};
+window.readMixerReferencePCM=(offset,length)=>{const bytes=new Uint8Array(comparison.reference.buffer).subarray(offset,offset+length);let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);};
+window.readMixerRustPCM=(offset,length)=>{const bytes=new Uint8Array(comparison.wasm.buffer).subarray(offset,offset+length);let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);};
+window.releaseMixerComparison=()=>{comparison=null;};
+window.mixerReady=true;
+</script>

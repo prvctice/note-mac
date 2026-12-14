@@ -1,0 +1,153 @@
+/* Base layer. The instrument is black; everything is type set on it. Reset, loader, corners and
+   readouts, the record popover, tempo and the legacy panel mechanics. Linked in <head> after
+   instrument-tokens.css; the keys follow in keyboard.css. */
+html.note-loading, html.note-loading body { background:var(--note-casing); }
+html.pool-loading #light-canvas { visibility:hidden; }
+/* Loader: the NOTE mark and, beneath it, the scene name in 12px muted type. */
+#pool-loader { position:fixed; inset:0; z-index:90; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--note-pad); background:var(--note-casing); opacity:0; visibility:hidden; pointer-events:none; transition:opacity 800ms var(--note-ease),visibility 0s 800ms; }
+html.note-loading #pool-loader { opacity:1; visibility:visible; pointer-events:auto; transition:none; }
+.loading-scene { min-height:1.35em; margin:0; color:var(--note-text-muted); font:var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font); text-align:center; }
+.loading-mark { width:64px; height:64px; opacity:0; animation:note-arrive 480ms var(--note-ease) 100ms forwards; }
+html:not(.note-loading) .loading-mark { animation:none; opacity:0; transition:opacity var(--note-dur) var(--note-ease); }
+@keyframes note-arrive { to { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { #pool-loader { transition:none; } .loading-mark { animation:none; opacity:1; } }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+/* iOS ignores user-scalable=no for double-tap zoom; 'manipulation' disables
+   double-tap-to-zoom on every control while keeping taps instant. Playing
+   surfaces get 'none' (all gestures are ours). */
+* { touch-action: manipulation; }
+#light-canvas, #keys, .key { touch-action: none; }
+html, body { height: 100%; overflow: hidden; background: var(--note-casing); }
+body {
+  font-family: var(--note-font);
+  font-variant-numeric: var(--note-numeric);
+  color: var(--note-text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+button, input, select, textarea { font-family: inherit; }
+
+#light-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---- the corners ---- */
+#corner-tr, #corner-bl, #corner-br {
+  position: fixed;
+  z-index: 21;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+#corner-tr { top: 10px; right: 10px; }
+#corner-bl { left: 14px; bottom: 14px; }
+#corner-br { right: 14px; bottom: 14px; }
+#corner-bl, #corner-br { transition: bottom var(--note-dur-frame) var(--note-ease); }
+/* while the console is up it owns the bottom edge; the clusters step above it */
+body:not(.kb-min) #corner-bl,
+body:not(.kb-min) #corner-br { bottom: calc(var(--kb-h) + 20px); }
+
+/* Readouts and corner controls are words, not chips. */
+.chip, .corner-btn {
+  display: flex; align-items: center; gap: 8px;
+  min-height: var(--note-target);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--note-text);
+  font: var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font);
+  font-variant-numeric: var(--note-numeric);
+  cursor: pointer;
+}
+.corner-btn:hover { color: var(--note-text); }
+
+/* record */
+#record-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(320px, calc(100vw - 24px));
+  z-index: 22;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--note-pad);
+}
+#record-menu.open { display: flex; }
+
+/* pitch guide while touching the dark */
+#pitch-guide { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; transition: opacity var(--note-dur) var(--note-ease); }
+#pitch-guide.show { opacity: 1; }
+#note-tag {
+  position: absolute; transform: translate(-50%, -160%);
+  font: var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font);
+  color: var(--note-text);
+  text-shadow: var(--note-legibility);
+  white-space: nowrap;
+}
+
+/* playback overlay: the take, on black */
+#player-overlay {
+  position: fixed; inset: 0;
+  z-index: 60;
+  display: none;
+  align-items: center; justify-content: center;
+  background: var(--note-casing);
+}
+#player-overlay.open { display: flex; }
+#player-box { display: flex; flex-direction: column; gap: 16px; align-items: center; max-width: 86vw; }
+#player-video { max-width: 86vw; max-height: 78vh; border-radius: 0; }
+#player-close {
+  min-height: var(--note-target);
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--note-text);
+  font: var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font);
+  cursor: pointer;
+}
+#record-menu button {
+  padding: 0;
+  font-size: var(--note-text-sm);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--note-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* The Sound panel's knob rows (sound-panel.ts keeps them as .panel-row, hidden for an instrument without them). */
+.panel-row {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 8px;
+  font-size: var(--note-text-sm);
+}
+.panel-row label { flex: initial; color: var(--note-text-muted); }
+.panel-row input[type=range] { flex: 1; }
+
+#stats {
+  position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+  font: var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font);
+  color: var(--note-text-muted);
+  text-shadow: var(--note-legibility);
+  z-index: 15;
+  display: none;
+  font-variant-numeric: var(--note-numeric);
+}
+
+/* Type on a bright scene keeps a stronger shadow. */
+body.pale-scene #note-tag { text-shadow: 0 0 12px #000a, 0 0 2px #0008; }
+
+#fatal-overlay {
+  position: fixed; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: var(--note-casing); color: var(--note-text);
+  font-size: var(--note-text-sm); padding: 40px; text-align: center; z-index: 100;
+}

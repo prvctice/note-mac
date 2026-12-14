@@ -1,0 +1,14 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "spring-tank",
+  "name": "Spring tank",
+  "description": "Three springs in an amp's reverb tank: a dark, splashy tail that chirps on every hard note, nothing below the low mids and nothing bright. Far sends more into the tank and darkens it; vast lengthens the springs' ring.",
+  "words": ["spring", "splashy", "drippy", "vintage", "surf", "dark"],
+  "axes": { "x": 0.4, "y": 0.45 },
+  "chain": [
+    { "type": "spring", "id": "tank", "springs": 3,
+      "decay": "lerp(1.2, 2.8, y)", "tone": "lerp(4500, 3000, x)", "drive_db": "6 + 6 * x",
+      "width": 0.9, "mix": "lerp(0.09, 0.2, x)" }
+  ]
+}

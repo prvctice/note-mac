@@ -1,0 +1,5971 @@
+{
+  "chains": [
+    {
+      "builtin": true,
+      "cost": 32,
+      "description": "A slow four-stage phaser after a little tube drive, the top rolled back.",
+      "id": "phased-seventies",
+      "name": "Phased seventies",
+      "units": [
+        {
+          "cost": 23,
+          "id": "preamp",
+          "name": "Saturation",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "tape",
+                "tube",
+                "transformer"
+              ],
+              "name": "curve",
+              "value": "tube"
+            },
+            {
+              "choices": [
+                1,
+                2,
+                4
+              ],
+              "name": "oversampling",
+              "value": 2
+            }
+          ],
+          "params": [
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.preamp.drive_db",
+              "key": "drive_db",
+              "label": "Drive",
+              "max": 36.0,
+              "min": 0.0,
+              "text": "+6.1",
+              "unit": "dB",
+              "value": 6.1
+            },
+            {
+              "default": 18000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.preamp.tone",
+              "key": "tone",
+              "label": "Tone",
+              "max": 20000.0,
+              "min": 1000.0,
+              "text": "18 kHz",
+              "unit": "Hz",
+              "value": 18000.0
+            },
+            {
+              "default": -2.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.preamp.output_db",
+              "key": "output_db",
+              "label": "Output",
+              "max": 12.0,
+              "min": -24.0,
+              "text": "+3.8",
+              "unit": "dB",
+              "value": 3.81
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.preamp.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.preamp.bias",
+              "key": "bias",
+              "label": "Bias",
+              "max": 1.0,
+              "min": -1.0,
+              "text": "5",
+              "unit": "",
+              "value": 0.05
+            }
+          ],
+          "type": "saturation"
+        },
+        {
+          "cost": 6,
+          "id": "phaser",
+          "name": "Phaser",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                4,
+                6,
+                8
+              ],
+              "name": "stages",
+              "value": 4
+            }
+          ],
+          "params": [
+            {
+              "default": 0.4,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 0,
+              "glide": 0.1,
+              "id": "rack.phaser.rate",
+              "key": "rate",
+              "label": "Rate",
+              "max": 10.0,
+              "min": 0.02,
+              "text": "0.43 Hz",
+              "unit": "Hz",
+              "value": 0.428
+            },
+            {
+              "default": 3.6,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 6.0
+              },
+              "front": 1,
+              "glide": 0.05,
+              "id": "rack.phaser.depth",
+              "key": "depth",
+              "label": "Depth",
+              "max": 6.0,
+              "min": 0.0,
+              "text": "49",
+              "unit": "oct",
+              "value": 2.96
+            },
+            {
+              "default": 0.36,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 0.9
+              },
+              "front": 2,
+              "glide": 0.03,
+              "id": "rack.phaser.feedback",
+              "key": "feedback",
+              "label": "Feedback",
+              "max": 0.9,
+              "min": -0.9,
+              "text": "21",
+              "unit": "",
+              "value": 0.19
+            },
+            {
+              "default": 0.5,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.phaser.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "85",
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "default": 650.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.phaser.centre",
+              "key": "centre",
+              "label": "Centre",
+              "max": 4000.0,
+              "min": 100.0,
+              "text": "632 Hz",
+              "unit": "Hz",
+              "value": 632.0
+            },
+            {
+              "default": 0.3,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.phaser.spread",
+              "key": "spread",
+              "label": "Spread",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "25",
+              "unit": "",
+              "value": 0.25
+            }
+          ],
+          "type": "phaser"
+        },
+        {
+          "cost": 3,
+          "id": "tone",
+          "name": "EQ",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.gain_db",
+              "key": "bands.0.gain_db",
+              "label": "Low",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "+1.0",
+              "unit": "dB",
+              "value": 1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.gain_db",
+              "key": "bands.1.gain_db",
+              "label": "Mid",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.gain_db",
+              "key": "bands.2.gain_db",
+              "label": "High",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "−1.9",
+              "unit": "dB",
+              "value": -1.85
+            },
+            {
+              "default": 100.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.frequency",
+              "key": "bands.0.frequency",
+              "label": "Band 1 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "140 Hz",
+              "unit": "Hz",
+              "value": 140.0
+            },
+            {
+              "default": 0.7,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.q",
+              "key": "bands.0.q",
+              "label": "Band 1 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "4",
+              "unit": "",
+              "value": 0.7
+            },
+            {
+              "default": 1000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.frequency",
+              "key": "bands.1.frequency",
+              "label": "Band 2 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "1 kHz",
+              "unit": "Hz",
+              "value": 1000.0
+            },
+            {
+              "default": 0.8,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.q",
+              "key": "bands.1.q",
+              "label": "Band 2 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "4",
+              "unit": "",
+              "value": 0.8
+            },
+            {
+              "default": 5000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.frequency",
+              "key": "bands.2.frequency",
+              "label": "Band 3 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "7 kHz",
+              "unit": "Hz",
+              "value": 7000.0
+            },
+            {
+              "default": 0.7,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.q",
+              "key": "bands.2.q",
+              "label": "Band 3 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "4",
+              "unit": "",
+              "value": 0.7
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "eq"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 37,
+      "description": "A cassette deck: tape drive, wow and flutter, the top worn off, a gentle glue. No hiss.",
+      "id": "worn-cassette",
+      "name": "Worn cassette",
+      "units": [
+        {
+          "cost": 23,
+          "id": "record",
+          "name": "Saturation",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "tape",
+                "tube",
+                "transformer"
+              ],
+              "name": "curve",
+              "value": "tape"
+            },
+            {
+              "choices": [
+                1,
+                2,
+                4
+              ],
+              "name": "oversampling",
+              "value": 2
+            }
+          ],
+          "params": [
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.record.drive_db",
+              "key": "drive_db",
+              "label": "Drive",
+              "max": 36.0,
+              "min": 0.0,
+              "text": "+5.7",
+              "unit": "dB",
+              "value": 5.7
+            },
+            {
+              "default": 18000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.record.tone",
+              "key": "tone",
+              "label": "Tone",
+              "max": 20000.0,
+              "min": 1000.0,
+              "text": "15.5 kHz",
+              "unit": "Hz",
+              "value": 15500.0
+            },
+            {
+              "default": -2.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.record.output_db",
+              "key": "output_db",
+              "label": "Output",
+              "max": 12.0,
+              "min": -24.0,
+              "text": "−1.5",
+              "unit": "dB",
+              "value": -1.525
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.record.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.record.bias",
+              "key": "bias",
+              "label": "Bias",
+              "max": 1.0,
+              "min": -1.0,
+              "text": "4",
+              "unit": "",
+              "value": 0.04
+            }
+          ],
+          "type": "saturation"
+        },
+        {
+          "cost": 9,
+          "id": "deck",
+          "name": "Tape",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 12.0,
+              "display": {
+                "from": 30.0,
+                "kind": "percent",
+                "to": -30.0
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.deck.saturation_db",
+              "key": "saturation_db",
+              "label": "Drive",
+              "max": 30.0,
+              "min": -30.0,
+              "text": "0",
+              "unit": "dBFS",
+              "value": 30.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 1,
+              "glide": 0.05,
+              "id": "rack.deck.wow",
+              "key": "wow",
+              "label": "Wow",
+              "max": 2.0,
+              "min": 0.0,
+              "text": "25",
+              "unit": "%",
+              "value": 0.25
+            },
+            {
+              "default": 0.04,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 0.25
+              },
+              "front": 2,
+              "glide": 0.05,
+              "id": "rack.deck.flutter",
+              "key": "flutter",
+              "label": "Flutter",
+              "max": 0.5,
+              "min": 0.0,
+              "text": "32",
+              "unit": "%",
+              "value": 0.08
+            },
+            {
+              "default": 15000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.deck.hf_loss",
+              "key": "hf_loss",
+              "label": "Tone",
+              "max": 22000.0,
+              "min": 1500.0,
+              "text": "11.5 kHz",
+              "unit": "Hz",
+              "value": 11500.0
+            },
+            {
+              "default": 0.55,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.deck.wow_rate",
+              "key": "wow_rate",
+              "label": "Wow rate",
+              "max": 4.0,
+              "min": 0.1,
+              "text": "0.55 Hz",
+              "unit": "Hz",
+              "value": 0.55
+            },
+            {
+              "default": 7.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.deck.flutter_rate",
+              "key": "flutter_rate",
+              "label": "Flutter rate",
+              "max": 25.0,
+              "min": 2.0,
+              "text": "8.5 Hz",
+              "unit": "Hz",
+              "value": 8.5
+            },
+            {
+              "default": 0.3,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.deck.drift",
+              "key": "drift",
+              "label": "Drift",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "50",
+              "unit": "",
+              "value": 0.5
+            },
+            {
+              "default": 1.5,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.deck.bump_db",
+              "key": "bump_db",
+              "label": "Bump",
+              "max": 6.0,
+              "min": 0.0,
+              "text": "+0.5",
+              "unit": "dB",
+              "value": 0.5
+            },
+            {
+              "default": 80.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.deck.bump_hz",
+              "key": "bump_hz",
+              "label": "Bump",
+              "max": 200.0,
+              "min": 30.0,
+              "text": "72 Hz",
+              "unit": "Hz",
+              "value": 72.0
+            },
+            {
+              "default": -120.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.deck.hiss_db",
+              "key": "hiss_db",
+              "label": "Hiss",
+              "max": -40.0,
+              "min": -120.0,
+              "text": "−120.0",
+              "unit": "dBFS",
+              "value": -120.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.deck.age",
+              "key": "age",
+              "label": "Age",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "45",
+              "unit": "",
+              "value": 0.45
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.deck.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "tape"
+        },
+        {
+          "cost": 5,
+          "id": "glue",
+          "name": "Compressor",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "peak",
+                "rms"
+              ],
+              "name": "detector",
+              "value": "rms"
+            }
+          ],
+          "params": [
+            {
+              "default": -18.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.glue.threshold_db",
+              "key": "threshold_db",
+              "label": "Threshold",
+              "max": 0.0,
+              "min": -60.0,
+              "text": "−17.5",
+              "unit": "dB",
+              "value": -17.5
+            },
+            {
+              "default": 3.0,
+              "display": {
+                "kind": "ratio"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.glue.ratio",
+              "key": "ratio",
+              "label": "Ratio",
+              "max": 30.0,
+              "min": 1.0,
+              "text": "2.2:1",
+              "unit": ":1",
+              "value": 2.16
+            },
+            {
+              "default": 0.01,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.glue.attack",
+              "key": "attack",
+              "label": "Attack",
+              "max": 0.5,
+              "min": 0.0001,
+              "text": "15 ms",
+              "unit": "s",
+              "value": 0.015
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 3,
+              "glide": 0.02,
+              "id": "rack.glue.release",
+              "key": "release",
+              "label": "Release",
+              "max": 3.0,
+              "min": 0.005,
+              "text": "250 ms",
+              "unit": "s",
+              "value": 0.25
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.glue.knee_db",
+              "key": "knee_db",
+              "label": "Knee",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+9.0",
+              "unit": "dB",
+              "value": 9.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.glue.makeup_db",
+              "key": "makeup_db",
+              "label": "Makeup",
+              "max": 24.0,
+              "min": -12.0,
+              "text": "+1.8",
+              "unit": "dB",
+              "value": 1.8194750000000002
+            },
+            {
+              "default": 60.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.glue.range_db",
+              "key": "range_db",
+              "label": "Range",
+              "max": 60.0,
+              "min": 0.0,
+              "text": "+60.0",
+              "unit": "dB",
+              "value": 60.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.glue.key_highpass",
+              "key": "key_highpass",
+              "label": "Key highpass",
+              "max": 12000.0,
+              "min": 0.0,
+              "text": "0 Hz",
+              "unit": "Hz",
+              "value": 0.0
+            },
+            {
+              "default": 20000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.glue.key_lowpass",
+              "key": "key_lowpass",
+              "label": "Key lowpass",
+              "max": 20000.0,
+              "min": 500.0,
+              "text": "20 kHz",
+              "unit": "Hz",
+              "value": 20000.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.glue.key_decay",
+              "key": "key_decay",
+              "label": "Key decay",
+              "max": 2.0,
+              "min": 0.005,
+              "text": "120 ms",
+              "unit": "s",
+              "value": 0.12
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.glue.key_gain_db",
+              "key": "key_gain_db",
+              "label": "Key gain",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.glue.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "compressor"
+        },
+        {
+          "cost": 1,
+          "id": "image",
+          "name": "Width",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 1.3,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.image.width",
+              "key": "width",
+              "label": "Width",
+              "max": 2.0,
+              "min": 0.0,
+              "text": "78",
+              "unit": "",
+              "value": 0.775
+            },
+            {
+              "default": 120.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.05,
+              "id": "rack.image.bass_mono",
+              "key": "bass_mono",
+              "label": "Mono bass",
+              "max": 500.0,
+              "min": 0.0,
+              "text": "140 Hz",
+              "unit": "Hz",
+              "value": 140.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 2,
+              "glide": 0.03,
+              "id": "rack.image.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "width"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 53,
+      "description": "A tube preamp, an opto leveller and a console's transformer: warm and held together.",
+      "id": "warm-tube-studio",
+      "name": "Warm tube studio",
+      "units": [
+        {
+          "cost": 23,
+          "id": "preamp",
+          "name": "Saturation",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "tape",
+                "tube",
+                "transformer"
+              ],
+              "name": "curve",
+              "value": "tube"
+            },
+            {
+              "choices": [
+                1,
+                2,
+                4
+              ],
+              "name": "oversampling",
+              "value": 2
+            }
+          ],
+          "params": [
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.preamp.drive_db",
+              "key": "drive_db",
+              "label": "Drive",
+              "max": 36.0,
+              "min": 0.0,
+              "text": "+8.6",
+              "unit": "dB",
+              "value": 8.6
+            },
+            {
+              "default": 18000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.preamp.tone",
+              "key": "tone",
+              "label": "Tone",
+              "max": 20000.0,
+              "min": 1000.0,
+              "text": "18 kHz",
+              "unit": "Hz",
+              "value": 18000.0
+            },
+            {
+              "default": -2.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.preamp.output_db",
+              "key": "output_db",
+              "label": "Output",
+              "max": 12.0,
+              "min": -24.0,
+              "text": "−0.9",
+              "unit": "dB",
+              "value": -0.9
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.preamp.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.preamp.bias",
+              "key": "bias",
+              "label": "Bias",
+              "max": 1.0,
+              "min": -1.0,
+              "text": "9",
+              "unit": "",
+              "value": 0.085
+            }
+          ],
+          "type": "saturation"
+        },
+        {
+          "cost": 5,
+          "id": "opto",
+          "name": "Compressor",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "peak",
+                "rms"
+              ],
+              "name": "detector",
+              "value": "rms"
+            }
+          ],
+          "params": [
+            {
+              "default": -18.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.opto.threshold_db",
+              "key": "threshold_db",
+              "label": "Threshold",
+              "max": 0.0,
+              "min": -60.0,
+              "text": "−17.8",
+              "unit": "dB",
+              "value": -17.8
+            },
+            {
+              "default": 3.0,
+              "display": {
+                "kind": "ratio"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.opto.ratio",
+              "key": "ratio",
+              "label": "Ratio",
+              "max": 30.0,
+              "min": 1.0,
+              "text": "2.6:1",
+              "unit": ":1",
+              "value": 2.56
+            },
+            {
+              "default": 0.01,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.opto.attack",
+              "key": "attack",
+              "label": "Attack",
+              "max": 0.5,
+              "min": 0.0001,
+              "text": "12 ms",
+              "unit": "s",
+              "value": 0.012
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 3,
+              "glide": 0.02,
+              "id": "rack.opto.release",
+              "key": "release",
+              "label": "Release",
+              "max": 3.0,
+              "min": 0.005,
+              "text": "400 ms",
+              "unit": "s",
+              "value": 0.4
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.opto.knee_db",
+              "key": "knee_db",
+              "label": "Knee",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+12.0",
+              "unit": "dB",
+              "value": 12.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.opto.makeup_db",
+              "key": "makeup_db",
+              "label": "Makeup",
+              "max": 24.0,
+              "min": -12.0,
+              "text": "+1.5",
+              "unit": "dB",
+              "value": 1.5317
+            },
+            {
+              "default": 60.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.opto.range_db",
+              "key": "range_db",
+              "label": "Range",
+              "max": 60.0,
+              "min": 0.0,
+              "text": "+60.0",
+              "unit": "dB",
+              "value": 60.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.opto.key_highpass",
+              "key": "key_highpass",
+              "label": "Key highpass",
+              "max": 12000.0,
+              "min": 0.0,
+              "text": "0 Hz",
+              "unit": "Hz",
+              "value": 0.0
+            },
+            {
+              "default": 20000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.opto.key_lowpass",
+              "key": "key_lowpass",
+              "label": "Key lowpass",
+              "max": 20000.0,
+              "min": 500.0,
+              "text": "20 kHz",
+              "unit": "Hz",
+              "value": 20000.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.opto.key_decay",
+              "key": "key_decay",
+              "label": "Key decay",
+              "max": 2.0,
+              "min": 0.005,
+              "text": "120 ms",
+              "unit": "s",
+              "value": 0.12
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.opto.key_gain_db",
+              "key": "key_gain_db",
+              "label": "Key gain",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.opto.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "compressor"
+        },
+        {
+          "cost": 23,
+          "id": "console",
+          "name": "Saturation",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "tape",
+                "tube",
+                "transformer"
+              ],
+              "name": "curve",
+              "value": "transformer"
+            },
+            {
+              "choices": [
+                1,
+                2,
+                4
+              ],
+              "name": "oversampling",
+              "value": 2
+            }
+          ],
+          "params": [
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.console.drive_db",
+              "key": "drive_db",
+              "label": "Drive",
+              "max": 36.0,
+              "min": 0.0,
+              "text": "+3.8",
+              "unit": "dB",
+              "value": 3.75
+            },
+            {
+              "default": 18000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.console.tone",
+              "key": "tone",
+              "label": "Tone",
+              "max": 20000.0,
+              "min": 1000.0,
+              "text": "16.9 kHz",
+              "unit": "Hz",
+              "value": 16900.0
+            },
+            {
+              "default": -2.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.console.output_db",
+              "key": "output_db",
+              "label": "Output",
+              "max": 12.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.console.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.console.bias",
+              "key": "bias",
+              "label": "Bias",
+              "max": 1.0,
+              "min": -1.0,
+              "text": "0",
+              "unit": "",
+              "value": 0.0
+            }
+          ],
+          "type": "saturation"
+        },
+        {
+          "cost": 3,
+          "id": "tone",
+          "name": "EQ",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.gain_db",
+              "key": "bands.0.gain_db",
+              "label": "Low",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "+1.5",
+              "unit": "dB",
+              "value": 1.5
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.gain_db",
+              "key": "bands.1.gain_db",
+              "label": "Mid",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "−0.9",
+              "unit": "dB",
+              "value": -0.85
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.gain_db",
+              "key": "bands.2.gain_db",
+              "label": "High",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "−0.1",
+              "unit": "dB",
+              "value": -0.05
+            },
+            {
+              "default": 100.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.frequency",
+              "key": "bands.0.frequency",
+              "label": "Band 1 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "120 Hz",
+              "unit": "Hz",
+              "value": 120.0
+            },
+            {
+              "default": 0.7,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.0.q",
+              "key": "bands.0.q",
+              "label": "Band 1 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "4",
+              "unit": "",
+              "value": 0.7
+            },
+            {
+              "default": 1000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.frequency",
+              "key": "bands.1.frequency",
+              "label": "Band 2 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "3.2 kHz",
+              "unit": "Hz",
+              "value": 3200.0
+            },
+            {
+              "default": 0.8,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.1.q",
+              "key": "bands.1.q",
+              "label": "Band 2 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "5",
+              "unit": "",
+              "value": 0.9
+            },
+            {
+              "default": 5000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.frequency",
+              "key": "bands.2.frequency",
+              "label": "Band 3 frequency",
+              "max": 20000.0,
+              "min": 20.0,
+              "text": "11 kHz",
+              "unit": "Hz",
+              "value": 11000.0
+            },
+            {
+              "default": 0.7,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 18.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.bands.2.q",
+              "key": "bands.2.q",
+              "label": "Band 3 q",
+              "max": 18.0,
+              "min": 0.1,
+              "text": "4",
+              "unit": "",
+              "value": 0.7
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tone.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "eq"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 16,
+      "description": "A bright, dense plate with a short pre-delay.",
+      "id": "seventies-plate",
+      "name": "Seventies plate",
+      "units": [
+        {
+          "cost": 16,
+          "id": "plate",
+          "name": "Plate",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 2.1,
+              "display": {
+                "kind": "seconds"
+              },
+              "front": 0,
+              "glide": 0.05,
+              "id": "rack.plate.decay",
+              "key": "decay",
+              "label": "Decay",
+              "max": 8.0,
+              "min": 0.5,
+              "text": "2.5 s",
+              "unit": "s",
+              "value": 2.5
+            },
+            {
+              "default": 0.02,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 1,
+              "glide": 0.0,
+              "id": "rack.plate.predelay",
+              "key": "predelay",
+              "label": "Pre-delay",
+              "max": 0.15,
+              "min": 0.0,
+              "text": "25 ms",
+              "unit": "s",
+              "value": 0.0247
+            },
+            {
+              "default": 5000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 2,
+              "glide": 0.05,
+              "id": "rack.plate.damping_hz",
+              "key": "damping_hz",
+              "label": "Tone",
+              "max": 16000.0,
+              "min": 1000.0,
+              "text": "6.5 kHz",
+              "unit": "Hz",
+              "value": 6500.0
+            },
+            {
+              "default": 0.22,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.plate.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "24",
+              "unit": "",
+              "value": 0.2445
+            },
+            {
+              "default": 0.5,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.plate.damping",
+              "key": "damping",
+              "label": "Damping",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "30",
+              "unit": "",
+              "value": 0.3
+            },
+            {
+              "default": 150.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.plate.low_cut",
+              "key": "low_cut",
+              "label": "Low cut",
+              "max": 1000.0,
+              "min": 20.0,
+              "text": "170 Hz",
+              "unit": "Hz",
+              "value": 170.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.plate.width",
+              "key": "width",
+              "label": "Width",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "plate"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 24,
+      "description": "A three-spring tank: the drip and splash of an amp's reverb.",
+      "id": "spring-tank",
+      "name": "Spring tank",
+      "units": [
+        {
+          "cost": 24,
+          "id": "tank",
+          "name": "Spring",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                2,
+                3
+              ],
+              "name": "springs",
+              "value": 3
+            }
+          ],
+          "params": [
+            {
+              "default": 2.0,
+              "display": {
+                "kind": "seconds"
+              },
+              "front": 0,
+              "glide": 0.05,
+              "id": "rack.tank.decay",
+              "key": "decay",
+              "label": "Decay",
+              "max": 6.0,
+              "min": 0.5,
+              "text": "1.9 s",
+              "unit": "s",
+              "value": 1.92
+            },
+            {
+              "default": 4000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 1,
+              "glide": 0.03,
+              "id": "rack.tank.tone",
+              "key": "tone",
+              "label": "Tone",
+              "max": 4500.0,
+              "min": 1000.0,
+              "text": "3.9 kHz",
+              "unit": "Hz",
+              "value": 3900.0
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 2,
+              "glide": 0.03,
+              "id": "rack.tank.drive_db",
+              "key": "drive_db",
+              "label": "Drive",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+8.4",
+              "unit": "dB",
+              "value": 8.4
+            },
+            {
+              "default": 0.2,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.tank.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "13",
+              "unit": "",
+              "value": 0.134
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tank.width",
+              "key": "width",
+              "label": "Width",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "90",
+              "unit": "",
+              "value": 0.9
+            }
+          ],
+          "type": "spring"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 16,
+      "description": "A small, warm room close around the sound.",
+      "id": "small-wood-room",
+      "name": "Small wood room",
+      "units": [
+        {
+          "cost": 16,
+          "id": "room",
+          "name": "Room reverb",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 0.3,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 0,
+              "glide": 0.3,
+              "id": "rack.room.size",
+              "key": "size",
+              "label": "Size",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "18",
+              "unit": "",
+              "value": 0.18
+            },
+            {
+              "default": 0.9,
+              "display": {
+                "kind": "seconds"
+              },
+              "front": 1,
+              "glide": 0.05,
+              "id": "rack.room.decay",
+              "key": "decay",
+              "label": "Decay",
+              "max": 20.0,
+              "min": 0.1,
+              "text": "0.5 s",
+              "unit": "s",
+              "value": 0.51
+            },
+            {
+              "default": 0.012,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.1,
+              "id": "rack.room.predelay",
+              "key": "predelay",
+              "label": "Pre-delay",
+              "max": 0.3,
+              "min": 0.0,
+              "text": "8 ms",
+              "unit": "s",
+              "value": 0.008
+            },
+            {
+              "default": 0.2,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.room.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "24",
+              "unit": "",
+              "value": 0.236
+            },
+            {
+              "default": 0.5,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.room.damping",
+              "key": "damping",
+              "label": "Damping",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "55",
+              "unit": "",
+              "value": 0.55
+            },
+            {
+              "default": 5000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.room.damping_hz",
+              "key": "damping_hz",
+              "label": "Damping",
+              "max": 16000.0,
+              "min": 500.0,
+              "text": "3.5 kHz",
+              "unit": "Hz",
+              "value": 3500.0
+            },
+            {
+              "default": 0.7,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.room.diffusion",
+              "key": "diffusion",
+              "label": "Diffusion",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "65",
+              "unit": "",
+              "value": 0.65
+            },
+            {
+              "default": 0.15,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.room.modulation",
+              "key": "modulation",
+              "label": "Modulation",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "10",
+              "unit": "",
+              "value": 0.1
+            },
+            {
+              "default": 0.9,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.room.width",
+              "key": "width",
+              "label": "Width",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "85",
+              "unit": "",
+              "value": 0.85
+            },
+            {
+              "default": 0.4,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.room.early",
+              "key": "early",
+              "label": "Early",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "59",
+              "unit": "",
+              "value": 0.59
+            },
+            {
+              "default": 120.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.room.low_cut",
+              "key": "low_cut",
+              "label": "Low cut",
+              "max": 1000.0,
+              "min": 20.0,
+              "text": "100 Hz",
+              "unit": "Hz",
+              "value": 100.0
+            },
+            {
+              "default": 11000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.room.high_cut",
+              "key": "high_cut",
+              "label": "High cut",
+              "max": 20000.0,
+              "min": 1000.0,
+              "text": "11 kHz",
+              "unit": "Hz",
+              "value": 11000.0
+            },
+            {
+              "default": 20.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.room.mono_below",
+              "key": "mono_below",
+              "label": "Mono below",
+              "max": 1000.0,
+              "min": 20.0,
+              "text": "20 Hz",
+              "unit": "Hz",
+              "value": 20.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 2.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.room.bass_ratio",
+              "key": "bass_ratio",
+              "label": "Bass ratio",
+              "max": 2.0,
+              "min": 0.5,
+              "text": "50",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "reverb"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 5,
+      "description": "Tames louder passages by up to 2 dB. Keeps the attack and adds no volume.",
+      "id": "master-gentle",
+      "name": "Master: gentle",
+      "units": [
+        {
+          "cost": 5,
+          "id": "compressor",
+          "name": "Compressor",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "peak",
+                "rms"
+              ],
+              "name": "detector",
+              "value": "rms"
+            }
+          ],
+          "params": [
+            {
+              "default": -18.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.compressor.threshold_db",
+              "key": "threshold_db",
+              "label": "Threshold",
+              "max": 0.0,
+              "min": -60.0,
+              "text": "−20.0",
+              "unit": "dB",
+              "value": -20.0
+            },
+            {
+              "default": 3.0,
+              "display": {
+                "kind": "ratio"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.compressor.ratio",
+              "key": "ratio",
+              "label": "Ratio",
+              "max": 30.0,
+              "min": 1.0,
+              "text": "1.5:1",
+              "unit": ":1",
+              "value": 1.5
+            },
+            {
+              "default": 0.01,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.compressor.attack",
+              "key": "attack",
+              "label": "Attack",
+              "max": 0.5,
+              "min": 0.0001,
+              "text": "35 ms",
+              "unit": "s",
+              "value": 0.035
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 3,
+              "glide": 0.02,
+              "id": "rack.compressor.release",
+              "key": "release",
+              "label": "Release",
+              "max": 3.0,
+              "min": 0.005,
+              "text": "200 ms",
+              "unit": "s",
+              "value": 0.2
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.knee_db",
+              "key": "knee_db",
+              "label": "Knee",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+8.0",
+              "unit": "dB",
+              "value": 8.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.makeup_db",
+              "key": "makeup_db",
+              "label": "Makeup",
+              "max": 24.0,
+              "min": -12.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 60.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.range_db",
+              "key": "range_db",
+              "label": "Range",
+              "max": 60.0,
+              "min": 0.0,
+              "text": "+2.0",
+              "unit": "dB",
+              "value": 2.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_highpass",
+              "key": "key_highpass",
+              "label": "Key highpass",
+              "max": 12000.0,
+              "min": 0.0,
+              "text": "75 Hz",
+              "unit": "Hz",
+              "value": 75.0
+            },
+            {
+              "default": 20000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_lowpass",
+              "key": "key_lowpass",
+              "label": "Key lowpass",
+              "max": 20000.0,
+              "min": 500.0,
+              "text": "20 kHz",
+              "unit": "Hz",
+              "value": 20000.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_decay",
+              "key": "key_decay",
+              "label": "Key decay",
+              "max": 2.0,
+              "min": 0.005,
+              "text": "120 ms",
+              "unit": "s",
+              "value": 0.12
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_gain_db",
+              "key": "key_gain_db",
+              "label": "Key gain",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "compressor"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 21,
+      "description": "For the master: a gentle bus compressor into tape, a transparent limiter last.",
+      "id": "master-tape-glue",
+      "name": "Master: tape glue",
+      "units": [
+        {
+          "cost": 5,
+          "id": "compressor",
+          "name": "Compressor",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "peak",
+                "rms"
+              ],
+              "name": "detector",
+              "value": "rms"
+            }
+          ],
+          "params": [
+            {
+              "default": -18.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.compressor.threshold_db",
+              "key": "threshold_db",
+              "label": "Threshold",
+              "max": 0.0,
+              "min": -60.0,
+              "text": "−16.0",
+              "unit": "dB",
+              "value": -16.0
+            },
+            {
+              "default": 3.0,
+              "display": {
+                "kind": "ratio"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.compressor.ratio",
+              "key": "ratio",
+              "label": "Ratio",
+              "max": 30.0,
+              "min": 1.0,
+              "text": "2:1",
+              "unit": ":1",
+              "value": 2.0
+            },
+            {
+              "default": 0.01,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.compressor.attack",
+              "key": "attack",
+              "label": "Attack",
+              "max": 0.5,
+              "min": 0.0001,
+              "text": "30 ms",
+              "unit": "s",
+              "value": 0.03
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 3,
+              "glide": 0.02,
+              "id": "rack.compressor.release",
+              "key": "release",
+              "label": "Release",
+              "max": 3.0,
+              "min": 0.005,
+              "text": "250 ms",
+              "unit": "s",
+              "value": 0.25
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.knee_db",
+              "key": "knee_db",
+              "label": "Knee",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+9.0",
+              "unit": "dB",
+              "value": 9.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.makeup_db",
+              "key": "makeup_db",
+              "label": "Makeup",
+              "max": 24.0,
+              "min": -12.0,
+              "text": "+1.0",
+              "unit": "dB",
+              "value": 1.0
+            },
+            {
+              "default": 60.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.range_db",
+              "key": "range_db",
+              "label": "Range",
+              "max": 60.0,
+              "min": 0.0,
+              "text": "+60.0",
+              "unit": "dB",
+              "value": 60.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_highpass",
+              "key": "key_highpass",
+              "label": "Key highpass",
+              "max": 12000.0,
+              "min": 0.0,
+              "text": "0 Hz",
+              "unit": "Hz",
+              "value": 0.0
+            },
+            {
+              "default": 20000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_lowpass",
+              "key": "key_lowpass",
+              "label": "Key lowpass",
+              "max": 20000.0,
+              "min": 500.0,
+              "text": "20 kHz",
+              "unit": "Hz",
+              "value": 20000.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_decay",
+              "key": "key_decay",
+              "label": "Key decay",
+              "max": 2.0,
+              "min": 0.005,
+              "text": "120 ms",
+              "unit": "s",
+              "value": 0.12
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_gain_db",
+              "key": "key_gain_db",
+              "label": "Key gain",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "compressor"
+        },
+        {
+          "cost": 9,
+          "id": "tape",
+          "name": "Tape",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": 12.0,
+              "display": {
+                "from": 30.0,
+                "kind": "percent",
+                "to": -30.0
+              },
+              "front": 0,
+              "glide": 0.03,
+              "id": "rack.tape.saturation_db",
+              "key": "saturation_db",
+              "label": "Drive",
+              "max": 30.0,
+              "min": -30.0,
+              "text": "35",
+              "unit": "dBFS",
+              "value": 9.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": 1,
+              "glide": 0.05,
+              "id": "rack.tape.wow",
+              "key": "wow",
+              "label": "Wow",
+              "max": 2.0,
+              "min": 0.0,
+              "text": "4",
+              "unit": "%",
+              "value": 0.04
+            },
+            {
+              "default": 0.04,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 0.25
+              },
+              "front": 2,
+              "glide": 0.05,
+              "id": "rack.tape.flutter",
+              "key": "flutter",
+              "label": "Flutter",
+              "max": 0.5,
+              "min": 0.0,
+              "text": "6",
+              "unit": "%",
+              "value": 0.015
+            },
+            {
+              "default": 15000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": 3,
+              "glide": 0.03,
+              "id": "rack.tape.hf_loss",
+              "key": "hf_loss",
+              "label": "Tone",
+              "max": 22000.0,
+              "min": 1500.0,
+              "text": "17 kHz",
+              "unit": "Hz",
+              "value": 17000.0
+            },
+            {
+              "default": 0.55,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.tape.wow_rate",
+              "key": "wow_rate",
+              "label": "Wow rate",
+              "max": 4.0,
+              "min": 0.1,
+              "text": "0.5 Hz",
+              "unit": "Hz",
+              "value": 0.5
+            },
+            {
+              "default": 7.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.tape.flutter_rate",
+              "key": "flutter_rate",
+              "label": "Flutter rate",
+              "max": 25.0,
+              "min": 2.0,
+              "text": "7 Hz",
+              "unit": "Hz",
+              "value": 7.0
+            },
+            {
+              "default": 0.3,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.tape.drift",
+              "key": "drift",
+              "label": "Drift",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "20",
+              "unit": "",
+              "value": 0.2
+            },
+            {
+              "default": 1.5,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tape.bump_db",
+              "key": "bump_db",
+              "label": "Bump",
+              "max": 6.0,
+              "min": 0.0,
+              "text": "+1.0",
+              "unit": "dB",
+              "value": 1.0
+            },
+            {
+              "default": 80.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tape.bump_hz",
+              "key": "bump_hz",
+              "label": "Bump",
+              "max": 200.0,
+              "min": 30.0,
+              "text": "70 Hz",
+              "unit": "Hz",
+              "value": 70.0
+            },
+            {
+              "default": -120.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tape.hiss_db",
+              "key": "hiss_db",
+              "label": "Hiss",
+              "max": -40.0,
+              "min": -120.0,
+              "text": "−120.0",
+              "unit": "dBFS",
+              "value": -120.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.05,
+              "id": "rack.tape.age",
+              "key": "age",
+              "label": "Age",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "0",
+              "unit": "",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.tape.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "tape"
+        },
+        {
+          "cost": 8,
+          "id": "limiter",
+          "name": "Limiter",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": -1.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.limiter.ceiling_db",
+              "key": "ceiling_db",
+              "label": "Ceiling",
+              "max": 0.0,
+              "min": -24.0,
+              "text": "−1.0",
+              "unit": "dBTP",
+              "value": -1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.limiter.push_db",
+              "key": "push_db",
+              "label": "Push",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+1.0",
+              "unit": "dB",
+              "value": 1.0
+            },
+            {
+              "default": 0.06,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.limiter.release",
+              "key": "release",
+              "label": "Release",
+              "max": 1.0,
+              "min": 0.005,
+              "text": "60 ms",
+              "unit": "s",
+              "value": 0.06
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.limiter.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "limiter"
+        }
+      ]
+    },
+    {
+      "builtin": true,
+      "cost": 13,
+      "description": "For the master: a slow gentle compressor and a limiter pushed for level.",
+      "id": "master-clean-and-loud",
+      "name": "Master: clean and loud",
+      "units": [
+        {
+          "cost": 5,
+          "id": "compressor",
+          "name": "Compressor",
+          "on": true,
+          "options": [
+            {
+              "choices": [
+                "peak",
+                "rms"
+              ],
+              "name": "detector",
+              "value": "rms"
+            }
+          ],
+          "params": [
+            {
+              "default": -18.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.compressor.threshold_db",
+              "key": "threshold_db",
+              "label": "Threshold",
+              "max": 0.0,
+              "min": -60.0,
+              "text": "−14.0",
+              "unit": "dB",
+              "value": -14.0
+            },
+            {
+              "default": 3.0,
+              "display": {
+                "kind": "ratio"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.compressor.ratio",
+              "key": "ratio",
+              "label": "Ratio",
+              "max": 30.0,
+              "min": 1.0,
+              "text": "1.8:1",
+              "unit": ":1",
+              "value": 1.8
+            },
+            {
+              "default": 0.01,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.compressor.attack",
+              "key": "attack",
+              "label": "Attack",
+              "max": 0.5,
+              "min": 0.0001,
+              "text": "30 ms",
+              "unit": "s",
+              "value": 0.03
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 3,
+              "glide": 0.02,
+              "id": "rack.compressor.release",
+              "key": "release",
+              "label": "Release",
+              "max": 3.0,
+              "min": 0.005,
+              "text": "300 ms",
+              "unit": "s",
+              "value": 0.3
+            },
+            {
+              "default": 6.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.knee_db",
+              "key": "knee_db",
+              "label": "Knee",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+10.0",
+              "unit": "dB",
+              "value": 10.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.makeup_db",
+              "key": "makeup_db",
+              "label": "Makeup",
+              "max": 24.0,
+              "min": -12.0,
+              "text": "+0.5",
+              "unit": "dB",
+              "value": 0.5
+            },
+            {
+              "default": 60.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.range_db",
+              "key": "range_db",
+              "label": "Range",
+              "max": 60.0,
+              "min": 0.0,
+              "text": "+60.0",
+              "unit": "dB",
+              "value": 60.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_highpass",
+              "key": "key_highpass",
+              "label": "Key highpass",
+              "max": 12000.0,
+              "min": 0.0,
+              "text": "0 Hz",
+              "unit": "Hz",
+              "value": 0.0
+            },
+            {
+              "default": 20000.0,
+              "display": {
+                "kind": "hz"
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.key_lowpass",
+              "key": "key_lowpass",
+              "label": "Key lowpass",
+              "max": 20000.0,
+              "min": 500.0,
+              "text": "20 kHz",
+              "unit": "Hz",
+              "value": 20000.0
+            },
+            {
+              "default": 0.12,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_decay",
+              "key": "key_decay",
+              "label": "Key decay",
+              "max": 2.0,
+              "min": 0.005,
+              "text": "120 ms",
+              "unit": "s",
+              "value": 0.12
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": null,
+              "glide": 0.02,
+              "id": "rack.compressor.key_gain_db",
+              "key": "key_gain_db",
+              "label": "Key gain",
+              "max": 24.0,
+              "min": -24.0,
+              "text": "0.0",
+              "unit": "dB",
+              "value": 0.0
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.compressor.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "compressor"
+        },
+        {
+          "cost": 8,
+          "id": "limiter",
+          "name": "Limiter",
+          "on": true,
+          "options": [],
+          "params": [
+            {
+              "default": -1.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 0,
+              "glide": 0.02,
+              "id": "rack.limiter.ceiling_db",
+              "key": "ceiling_db",
+              "label": "Ceiling",
+              "max": 0.0,
+              "min": -24.0,
+              "text": "−1.0",
+              "unit": "dBTP",
+              "value": -1.0
+            },
+            {
+              "default": 0.0,
+              "display": {
+                "kind": "db"
+              },
+              "front": 1,
+              "glide": 0.02,
+              "id": "rack.limiter.push_db",
+              "key": "push_db",
+              "label": "Push",
+              "max": 24.0,
+              "min": 0.0,
+              "text": "+3.0",
+              "unit": "dB",
+              "value": 3.0
+            },
+            {
+              "default": 0.06,
+              "display": {
+                "kind": "ms",
+                "scale": 1000.0
+              },
+              "front": 2,
+              "glide": 0.02,
+              "id": "rack.limiter.release",
+              "key": "release",
+              "label": "Release",
+              "max": 1.0,
+              "min": 0.005,
+              "text": "80 ms",
+              "unit": "s",
+              "value": 0.08
+            },
+            {
+              "default": 1.0,
+              "display": {
+                "from": 0.0,
+                "kind": "percent",
+                "to": 1.0
+              },
+              "front": null,
+              "glide": 0.03,
+              "id": "rack.limiter.mix",
+              "key": "mix",
+              "label": "Mix",
+              "max": 1.0,
+              "min": 0.0,
+              "text": "100",
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "type": "limiter"
+        }
+      ]
+    }
+  ],
+  "maxUnits": 8,
+  "menu": [
+    {
+      "name": "Level and tone",
+      "units": [
+        {
+          "cost": 3,
+          "name": "EQ",
+          "type": "eq"
+        },
+        {
+          "cost": 5,
+          "name": "Compressor",
+          "type": "compressor"
+        },
+        {
+          "cost": 8,
+          "name": "Limiter",
+          "type": "limiter"
+        }
+      ]
+    },
+    {
+      "name": "Colour",
+      "units": [
+        {
+          "cost": 23,
+          "name": "Saturation",
+          "type": "saturation"
+        },
+        {
+          "cost": 9,
+          "name": "Tape",
+          "type": "tape"
+        },
+        {
+          "cost": 34,
+          "name": "Amp",
+          "type": "amp"
+        },
+        {
+          "cost": 5,
+          "name": "Crush",
+          "type": "crush"
+        }
+      ]
+    },
+    {
+      "name": "Movement",
+      "units": [
+        {
+          "cost": 6,
+          "name": "Phaser",
+          "type": "phaser"
+        },
+        {
+          "cost": 7,
+          "name": "Flanger",
+          "type": "flanger"
+        },
+        {
+          "cost": 6,
+          "name": "Chorus",
+          "type": "chorus"
+        },
+        {
+          "cost": 1,
+          "name": "Tremolo",
+          "type": "tremolo"
+        },
+        {
+          "cost": 14,
+          "name": "Rotary",
+          "type": "rotary"
+        },
+        {
+          "cost": 2,
+          "name": "Envelope filter",
+          "type": "envelope_filter"
+        }
+      ]
+    },
+    {
+      "name": "Space",
+      "units": [
+        {
+          "cost": 5,
+          "name": "Delay",
+          "type": "delay"
+        },
+        {
+          "cost": 16,
+          "name": "Plate",
+          "type": "plate"
+        },
+        {
+          "cost": 18,
+          "name": "Spring",
+          "type": "spring"
+        },
+        {
+          "cost": 16,
+          "name": "Room reverb",
+          "type": "reverb"
+        },
+        {
+          "cost": 1,
+          "name": "Width",
+          "type": "width"
+        }
+      ]
+    }
+  ],
+  "sessionBudget": 480,
+  "stripBudget": 160,
+  "units": {
+    "amp": {
+      "cost": 34,
+      "id": "amp",
+      "name": "Amp",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            "combo",
+            "suitcase",
+            "bass",
+            "none"
+          ],
+          "name": "cabinet",
+          "value": "combo"
+        }
+      ],
+      "params": [
+        {
+          "default": 12.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.03,
+          "id": "rack.amp.drive_db",
+          "key": "drive_db",
+          "label": "Drive",
+          "max": 36.0,
+          "min": 0.0,
+          "text": "+12.0",
+          "unit": "dB",
+          "value": 12.0
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.amp.bass",
+          "key": "bass",
+          "label": "Bass",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.amp.mid",
+          "key": "mid",
+          "label": "Middle",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.05,
+          "id": "rack.amp.treble",
+          "key": "treble",
+          "label": "Treble",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.amp.sag",
+          "key": "sag",
+          "label": "Sag",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "30",
+          "unit": "",
+          "value": 0.3
+        },
+        {
+          "default": -6.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.amp.output_db",
+          "key": "output_db",
+          "label": "Output",
+          "max": 12.0,
+          "min": -24.0,
+          "text": "−6.0",
+          "unit": "dB",
+          "value": -6.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.amp.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "amp"
+    },
+    "chorus": {
+      "cost": 6,
+      "id": "chorus",
+      "name": "Chorus",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 0.6,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 0,
+          "glide": 0.05,
+          "id": "rack.chorus.rate",
+          "key": "rate",
+          "label": "Rate",
+          "max": 8.0,
+          "min": 0.05,
+          "text": "0.6 Hz",
+          "unit": "Hz",
+          "value": 0.6
+        },
+        {
+          "default": 2.5,
+          "display": {
+            "kind": "ms",
+            "scale": 1.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.chorus.depth",
+          "key": "depth",
+          "label": "Depth",
+          "max": 10.0,
+          "min": 0.0,
+          "text": "2.5 ms",
+          "unit": "ms",
+          "value": 2.5
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.chorus.spread",
+          "key": "spread",
+          "label": "Spread",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.chorus.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 8.0,
+          "display": {
+            "kind": "ms",
+            "scale": 1.0
+          },
+          "front": null,
+          "glide": 0.2,
+          "id": "rack.chorus.delay",
+          "key": "delay",
+          "label": "Delay",
+          "max": 30.0,
+          "min": 1.0,
+          "text": "8 ms",
+          "unit": "ms",
+          "value": 8.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 0.6
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.chorus.feedback",
+          "key": "feedback",
+          "label": "Feedback",
+          "max": 0.6,
+          "min": -0.6,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        }
+      ],
+      "type": "chorus"
+    },
+    "compressor": {
+      "cost": 5,
+      "id": "compressor",
+      "name": "Compressor",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            "peak",
+            "rms"
+          ],
+          "name": "detector",
+          "value": "rms"
+        }
+      ],
+      "params": [
+        {
+          "default": -18.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.02,
+          "id": "rack.compressor.threshold_db",
+          "key": "threshold_db",
+          "label": "Threshold",
+          "max": 0.0,
+          "min": -60.0,
+          "text": "−18.0",
+          "unit": "dB",
+          "value": -18.0
+        },
+        {
+          "default": 3.0,
+          "display": {
+            "kind": "ratio"
+          },
+          "front": 1,
+          "glide": 0.02,
+          "id": "rack.compressor.ratio",
+          "key": "ratio",
+          "label": "Ratio",
+          "max": 30.0,
+          "min": 1.0,
+          "text": "3:1",
+          "unit": ":1",
+          "value": 3.0
+        },
+        {
+          "default": 0.01,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 2,
+          "glide": 0.02,
+          "id": "rack.compressor.attack",
+          "key": "attack",
+          "label": "Attack",
+          "max": 0.5,
+          "min": 0.0001,
+          "text": "10 ms",
+          "unit": "s",
+          "value": 0.01
+        },
+        {
+          "default": 0.12,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 3,
+          "glide": 0.02,
+          "id": "rack.compressor.release",
+          "key": "release",
+          "label": "Release",
+          "max": 3.0,
+          "min": 0.005,
+          "text": "120 ms",
+          "unit": "s",
+          "value": 0.12
+        },
+        {
+          "default": 6.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.compressor.knee_db",
+          "key": "knee_db",
+          "label": "Knee",
+          "max": 24.0,
+          "min": 0.0,
+          "text": "+6.0",
+          "unit": "dB",
+          "value": 6.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.compressor.makeup_db",
+          "key": "makeup_db",
+          "label": "Makeup",
+          "max": 24.0,
+          "min": -12.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 60.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.compressor.range_db",
+          "key": "range_db",
+          "label": "Range",
+          "max": 60.0,
+          "min": 0.0,
+          "text": "+60.0",
+          "unit": "dB",
+          "value": 60.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.compressor.key_highpass",
+          "key": "key_highpass",
+          "label": "Key highpass",
+          "max": 12000.0,
+          "min": 0.0,
+          "text": "0 Hz",
+          "unit": "Hz",
+          "value": 0.0
+        },
+        {
+          "default": 20000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.compressor.key_lowpass",
+          "key": "key_lowpass",
+          "label": "Key lowpass",
+          "max": 20000.0,
+          "min": 500.0,
+          "text": "20 kHz",
+          "unit": "Hz",
+          "value": 20000.0
+        },
+        {
+          "default": 0.12,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.compressor.key_decay",
+          "key": "key_decay",
+          "label": "Key decay",
+          "max": 2.0,
+          "min": 0.005,
+          "text": "120 ms",
+          "unit": "s",
+          "value": 0.12
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.compressor.key_gain_db",
+          "key": "key_gain_db",
+          "label": "Key gain",
+          "max": 24.0,
+          "min": -24.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.compressor.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "compressor"
+    },
+    "crush": {
+      "cost": 5,
+      "id": "crush",
+      "name": "Crush",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            "none",
+            "sampler"
+          ],
+          "name": "filter",
+          "value": "sampler"
+        }
+      ],
+      "params": [
+        {
+          "default": 26040.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 0,
+          "glide": 0.05,
+          "id": "rack.crush.rate",
+          "key": "rate",
+          "label": "Rate",
+          "max": 48000.0,
+          "min": 1000.0,
+          "text": "26 kHz",
+          "unit": "Hz",
+          "value": 26040.0
+        },
+        {
+          "default": 12.0,
+          "display": {
+            "kind": "plain",
+            "suffix": "bits"
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.crush.bits",
+          "key": "bits",
+          "label": "Bits",
+          "max": 24.0,
+          "min": 1.0,
+          "text": "12 bits",
+          "unit": "bits",
+          "value": 12.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.crush.jitter",
+          "key": "jitter",
+          "label": "Jitter",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.crush.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "crush"
+    },
+    "delay": {
+      "cost": 5,
+      "id": "delay",
+      "name": "Delay",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 0.375,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 0,
+          "glide": 0.25,
+          "id": "rack.delay.time",
+          "key": "time",
+          "label": "Time",
+          "max": 2.0,
+          "min": 0.01,
+          "text": "375 ms",
+          "unit": "s",
+          "value": 0.375
+        },
+        {
+          "default": 0.35,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 0.95
+          },
+          "front": 1,
+          "glide": 0.03,
+          "id": "rack.delay.feedback",
+          "key": "feedback",
+          "label": "Feedback",
+          "max": 0.95,
+          "min": 0.0,
+          "text": "37",
+          "unit": "",
+          "value": 0.35
+        },
+        {
+          "default": 4500.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.delay.tone",
+          "key": "tone",
+          "label": "Tone",
+          "max": 20000.0,
+          "min": 500.0,
+          "text": "4.5 kHz",
+          "unit": "Hz",
+          "value": 4500.0
+        },
+        {
+          "default": 0.2,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.delay.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "20",
+          "unit": "",
+          "value": 0.2
+        },
+        {
+          "default": 120.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.delay.low_cut",
+          "key": "low_cut",
+          "label": "Low cut",
+          "max": 1000.0,
+          "min": 20.0,
+          "text": "120 Hz",
+          "unit": "Hz",
+          "value": 120.0
+        },
+        {
+          "default": 0.2,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.delay.wobble",
+          "key": "wobble",
+          "label": "Wobble",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "20",
+          "unit": "",
+          "value": 0.2
+        },
+        {
+          "default": 0.2,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.delay.spread",
+          "key": "spread",
+          "label": "Spread",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "20",
+          "unit": "",
+          "value": 0.2
+        },
+        {
+          "default": 0.1,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.delay.drive",
+          "key": "drive",
+          "label": "Drive",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "10",
+          "unit": "",
+          "value": 0.1
+        }
+      ],
+      "type": "delay"
+    },
+    "envelope_filter": {
+      "cost": 2,
+      "id": "envelope_filter",
+      "name": "Envelope filter",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            "lowpass",
+            "bandpass"
+          ],
+          "name": "shape",
+          "value": "lowpass"
+        }
+      ],
+      "params": [
+        {
+          "default": 12.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.02,
+          "id": "rack.envelope_filter.sensitivity_db",
+          "key": "sensitivity_db",
+          "label": "Sense",
+          "max": 48.0,
+          "min": -24.0,
+          "text": "+12.0",
+          "unit": "dB",
+          "value": 12.0
+        },
+        {
+          "default": 3.0,
+          "display": {
+            "kind": "plain",
+            "suffix": "oct"
+          },
+          "front": 1,
+          "glide": 0.03,
+          "id": "rack.envelope_filter.range",
+          "key": "range",
+          "label": "Range",
+          "max": 5.0,
+          "min": -5.0,
+          "text": "3 oct",
+          "unit": "oct",
+          "value": 3.0
+        },
+        {
+          "default": 3.0,
+          "display": {
+            "kind": "plain",
+            "suffix": ""
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.envelope_filter.q",
+          "key": "q",
+          "label": "Peak",
+          "max": 12.0,
+          "min": 0.5,
+          "text": "3",
+          "unit": "",
+          "value": 3.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.envelope_filter.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "default": 320.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.envelope_filter.frequency",
+          "key": "frequency",
+          "label": "Frequency",
+          "max": 5000.0,
+          "min": 60.0,
+          "text": "320 Hz",
+          "unit": "Hz",
+          "value": 320.0
+        },
+        {
+          "default": 0.004,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.envelope_filter.attack",
+          "key": "attack",
+          "label": "Attack",
+          "max": 0.2,
+          "min": 0.0005,
+          "text": "4 ms",
+          "unit": "s",
+          "value": 0.004
+        },
+        {
+          "default": 0.15,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": null,
+          "glide": 0.02,
+          "id": "rack.envelope_filter.release",
+          "key": "release",
+          "label": "Release",
+          "max": 2.0,
+          "min": 0.005,
+          "text": "150 ms",
+          "unit": "s",
+          "value": 0.15
+        }
+      ],
+      "type": "envelope_filter"
+    },
+    "eq": {
+      "cost": 3,
+      "id": "eq",
+      "name": "EQ",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.03,
+          "id": "rack.eq.bands.0.gain_db",
+          "key": "bands.0.gain_db",
+          "label": "Low",
+          "max": 24.0,
+          "min": -24.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 1,
+          "glide": 0.03,
+          "id": "rack.eq.bands.1.gain_db",
+          "key": "bands.1.gain_db",
+          "label": "Mid",
+          "max": 24.0,
+          "min": -24.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.eq.bands.2.gain_db",
+          "key": "bands.2.gain_db",
+          "label": "High",
+          "max": 24.0,
+          "min": -24.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 100.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.0.frequency",
+          "key": "bands.0.frequency",
+          "label": "Band 1 frequency",
+          "max": 20000.0,
+          "min": 20.0,
+          "text": "100 Hz",
+          "unit": "Hz",
+          "value": 100.0
+        },
+        {
+          "default": 0.7,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 18.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.0.q",
+          "key": "bands.0.q",
+          "label": "Band 1 q",
+          "max": 18.0,
+          "min": 0.1,
+          "text": "4",
+          "unit": "",
+          "value": 0.7
+        },
+        {
+          "default": 1000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.1.frequency",
+          "key": "bands.1.frequency",
+          "label": "Band 2 frequency",
+          "max": 20000.0,
+          "min": 20.0,
+          "text": "1 kHz",
+          "unit": "Hz",
+          "value": 1000.0
+        },
+        {
+          "default": 0.8,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 18.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.1.q",
+          "key": "bands.1.q",
+          "label": "Band 2 q",
+          "max": 18.0,
+          "min": 0.1,
+          "text": "4",
+          "unit": "",
+          "value": 0.8
+        },
+        {
+          "default": 5000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.2.frequency",
+          "key": "bands.2.frequency",
+          "label": "Band 3 frequency",
+          "max": 20000.0,
+          "min": 20.0,
+          "text": "5 kHz",
+          "unit": "Hz",
+          "value": 5000.0
+        },
+        {
+          "default": 0.7,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 18.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.2.q",
+          "key": "bands.2.q",
+          "label": "Band 3 q",
+          "max": 18.0,
+          "min": 0.1,
+          "text": "4",
+          "unit": "",
+          "value": 0.7
+        },
+        {
+          "default": 12000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.3.frequency",
+          "key": "bands.3.frequency",
+          "label": "Band 4 frequency",
+          "max": 20000.0,
+          "min": 20.0,
+          "text": "12 kHz",
+          "unit": "Hz",
+          "value": 12000.0
+        },
+        {
+          "default": 0.7,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 18.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.3.q",
+          "key": "bands.3.q",
+          "label": "Band 4 q",
+          "max": 18.0,
+          "min": 0.1,
+          "text": "4",
+          "unit": "",
+          "value": 0.7
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.bands.3.gain_db",
+          "key": "bands.3.gain_db",
+          "label": "Band 4 gain",
+          "max": 24.0,
+          "min": -24.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.eq.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "eq"
+    },
+    "flanger": {
+      "cost": 7,
+      "id": "flanger",
+      "name": "Flanger",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            false,
+            true
+          ],
+          "name": "through_zero",
+          "value": null
+        }
+      ],
+      "params": [
+        {
+          "default": 0.2,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 0,
+          "glide": 0.1,
+          "id": "rack.flanger.rate",
+          "key": "rate",
+          "label": "Rate",
+          "max": 5.0,
+          "min": 0.02,
+          "text": "0.2 Hz",
+          "unit": "Hz",
+          "value": 0.2
+        },
+        {
+          "default": 0.7,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.flanger.depth",
+          "key": "depth",
+          "label": "Depth",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "70",
+          "unit": "",
+          "value": 0.7
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 0.95
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.flanger.feedback",
+          "key": "feedback",
+          "label": "Feedback",
+          "max": 0.95,
+          "min": -0.95,
+          "text": "32",
+          "unit": "",
+          "value": 0.3
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.flanger.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 2.0,
+          "display": {
+            "kind": "ms",
+            "scale": 1.0
+          },
+          "front": null,
+          "glide": 0.1,
+          "id": "rack.flanger.delay",
+          "key": "delay",
+          "label": "Delay",
+          "max": 10.0,
+          "min": 0.1,
+          "text": "2 ms",
+          "unit": "ms",
+          "value": 2.0
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.flanger.spread",
+          "key": "spread",
+          "label": "Spread",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "30",
+          "unit": "",
+          "value": 0.3
+        },
+        {
+          "default": 16000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.flanger.tone",
+          "key": "tone",
+          "label": "Tone",
+          "max": 20000.0,
+          "min": 1000.0,
+          "text": "16 kHz",
+          "unit": "Hz",
+          "value": 16000.0
+        }
+      ],
+      "type": "flanger"
+    },
+    "limiter": {
+      "cost": 8,
+      "id": "limiter",
+      "name": "Limiter",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": -1.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.02,
+          "id": "rack.limiter.ceiling_db",
+          "key": "ceiling_db",
+          "label": "Ceiling",
+          "max": 0.0,
+          "min": -24.0,
+          "text": "−1.0",
+          "unit": "dBTP",
+          "value": -1.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 1,
+          "glide": 0.02,
+          "id": "rack.limiter.push_db",
+          "key": "push_db",
+          "label": "Push",
+          "max": 24.0,
+          "min": 0.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 0.06,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 2,
+          "glide": 0.02,
+          "id": "rack.limiter.release",
+          "key": "release",
+          "label": "Release",
+          "max": 1.0,
+          "min": 0.005,
+          "text": "60 ms",
+          "unit": "s",
+          "value": 0.06
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.limiter.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "limiter"
+    },
+    "phaser": {
+      "cost": 6,
+      "id": "phaser",
+      "name": "Phaser",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            4,
+            6,
+            8
+          ],
+          "name": "stages",
+          "value": 4
+        }
+      ],
+      "params": [
+        {
+          "default": 0.4,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 0,
+          "glide": 0.1,
+          "id": "rack.phaser.rate",
+          "key": "rate",
+          "label": "Rate",
+          "max": 10.0,
+          "min": 0.02,
+          "text": "0.4 Hz",
+          "unit": "Hz",
+          "value": 0.4
+        },
+        {
+          "default": 3.6,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 6.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.phaser.depth",
+          "key": "depth",
+          "label": "Depth",
+          "max": 6.0,
+          "min": 0.0,
+          "text": "60",
+          "unit": "oct",
+          "value": 3.6
+        },
+        {
+          "default": 0.36,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 0.9
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.phaser.feedback",
+          "key": "feedback",
+          "label": "Feedback",
+          "max": 0.9,
+          "min": -0.9,
+          "text": "40",
+          "unit": "",
+          "value": 0.36
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.phaser.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 650.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.phaser.centre",
+          "key": "centre",
+          "label": "Centre",
+          "max": 4000.0,
+          "min": 100.0,
+          "text": "650 Hz",
+          "unit": "Hz",
+          "value": 650.0
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.phaser.spread",
+          "key": "spread",
+          "label": "Spread",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "30",
+          "unit": "",
+          "value": 0.3
+        }
+      ],
+      "type": "phaser"
+    },
+    "plate": {
+      "cost": 16,
+      "id": "plate",
+      "name": "Plate",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 2.1,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": 0,
+          "glide": 0.05,
+          "id": "rack.plate.decay",
+          "key": "decay",
+          "label": "Decay",
+          "max": 8.0,
+          "min": 0.5,
+          "text": "2.1 s",
+          "unit": "s",
+          "value": 2.1
+        },
+        {
+          "default": 0.02,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 1,
+          "glide": 0.0,
+          "id": "rack.plate.predelay",
+          "key": "predelay",
+          "label": "Pre-delay",
+          "max": 0.15,
+          "min": 0.0,
+          "text": "20 ms",
+          "unit": "s",
+          "value": 0.02
+        },
+        {
+          "default": 5000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.plate.damping_hz",
+          "key": "damping_hz",
+          "label": "Tone",
+          "max": 16000.0,
+          "min": 1000.0,
+          "text": "5 kHz",
+          "unit": "Hz",
+          "value": 5000.0
+        },
+        {
+          "default": 0.22,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.plate.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "22",
+          "unit": "",
+          "value": 0.22
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.plate.damping",
+          "key": "damping",
+          "label": "Damping",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 150.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.plate.low_cut",
+          "key": "low_cut",
+          "label": "Low cut",
+          "max": 1000.0,
+          "min": 20.0,
+          "text": "150 Hz",
+          "unit": "Hz",
+          "value": 150.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.plate.width",
+          "key": "width",
+          "label": "Width",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "plate"
+    },
+    "reverb": {
+      "cost": 16,
+      "id": "reverb",
+      "name": "Room reverb",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 0,
+          "glide": 0.3,
+          "id": "rack.reverb.size",
+          "key": "size",
+          "label": "Size",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "30",
+          "unit": "",
+          "value": 0.3
+        },
+        {
+          "default": 0.9,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.reverb.decay",
+          "key": "decay",
+          "label": "Decay",
+          "max": 20.0,
+          "min": 0.1,
+          "text": "0.9 s",
+          "unit": "s",
+          "value": 0.9
+        },
+        {
+          "default": 0.012,
+          "display": {
+            "kind": "ms",
+            "scale": 1000.0
+          },
+          "front": 2,
+          "glide": 0.1,
+          "id": "rack.reverb.predelay",
+          "key": "predelay",
+          "label": "Pre-delay",
+          "max": 0.3,
+          "min": 0.0,
+          "text": "12 ms",
+          "unit": "s",
+          "value": 0.012
+        },
+        {
+          "default": 0.2,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.reverb.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "20",
+          "unit": "",
+          "value": 0.2
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.reverb.damping",
+          "key": "damping",
+          "label": "Damping",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 5000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.reverb.damping_hz",
+          "key": "damping_hz",
+          "label": "Damping",
+          "max": 16000.0,
+          "min": 500.0,
+          "text": "5 kHz",
+          "unit": "Hz",
+          "value": 5000.0
+        },
+        {
+          "default": 0.7,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.reverb.diffusion",
+          "key": "diffusion",
+          "label": "Diffusion",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "70",
+          "unit": "",
+          "value": 0.7
+        },
+        {
+          "default": 0.15,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.reverb.modulation",
+          "key": "modulation",
+          "label": "Modulation",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "15",
+          "unit": "",
+          "value": 0.15
+        },
+        {
+          "default": 0.9,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.reverb.width",
+          "key": "width",
+          "label": "Width",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "90",
+          "unit": "",
+          "value": 0.9
+        },
+        {
+          "default": 0.4,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.reverb.early",
+          "key": "early",
+          "label": "Early",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "40",
+          "unit": "",
+          "value": 0.4
+        },
+        {
+          "default": 120.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.reverb.low_cut",
+          "key": "low_cut",
+          "label": "Low cut",
+          "max": 1000.0,
+          "min": 20.0,
+          "text": "120 Hz",
+          "unit": "Hz",
+          "value": 120.0
+        },
+        {
+          "default": 11000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.reverb.high_cut",
+          "key": "high_cut",
+          "label": "High cut",
+          "max": 20000.0,
+          "min": 1000.0,
+          "text": "11 kHz",
+          "unit": "Hz",
+          "value": 11000.0
+        },
+        {
+          "default": 20.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.reverb.mono_below",
+          "key": "mono_below",
+          "label": "Mono below",
+          "max": 1000.0,
+          "min": 20.0,
+          "text": "20 Hz",
+          "unit": "Hz",
+          "value": 20.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 2.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.reverb.bass_ratio",
+          "key": "bass_ratio",
+          "label": "Bass ratio",
+          "max": 2.0,
+          "min": 0.5,
+          "text": "50",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "reverb"
+    },
+    "rotary": {
+      "cost": 14,
+      "id": "rotary",
+      "name": "Rotary",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 0,
+          "glide": 0.02,
+          "id": "rack.rotary.speed",
+          "key": "speed",
+          "label": "Speed",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 2.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.rotary.doppler",
+          "key": "doppler",
+          "label": "Doppler",
+          "max": 2.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "default": 0.75,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.rotary.width",
+          "key": "width",
+          "label": "Width",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "75",
+          "unit": "",
+          "value": 0.75
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.rotary.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "default": 0.8,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.horn_slow",
+          "key": "horn_slow",
+          "label": "Horn slow",
+          "max": 3.0,
+          "min": 0.0,
+          "text": "0.8 Hz",
+          "unit": "Hz",
+          "value": 0.8
+        },
+        {
+          "default": 6.75,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.horn_fast",
+          "key": "horn_fast",
+          "label": "Horn fast",
+          "max": 10.0,
+          "min": 2.0,
+          "text": "6.75 Hz",
+          "unit": "Hz",
+          "value": 6.75
+        },
+        {
+          "default": 0.67,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.drum_slow",
+          "key": "drum_slow",
+          "label": "Drum slow",
+          "max": 3.0,
+          "min": 0.0,
+          "text": "0.67 Hz",
+          "unit": "Hz",
+          "value": 0.67
+        },
+        {
+          "default": 5.7,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.drum_fast",
+          "key": "drum_fast",
+          "label": "Drum fast",
+          "max": 10.0,
+          "min": 2.0,
+          "text": "5.7 Hz",
+          "unit": "Hz",
+          "value": 5.7
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.horn_rise",
+          "key": "horn_rise",
+          "label": "Horn rise",
+          "max": 5.0,
+          "min": 0.05,
+          "text": "0.3 s",
+          "unit": "s",
+          "value": 0.3
+        },
+        {
+          "default": 0.6,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.horn_fall",
+          "key": "horn_fall",
+          "label": "Horn fall",
+          "max": 5.0,
+          "min": 0.05,
+          "text": "0.6 s",
+          "unit": "s",
+          "value": 0.6
+        },
+        {
+          "default": 1.7,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.drum_rise",
+          "key": "drum_rise",
+          "label": "Drum rise",
+          "max": 10.0,
+          "min": 0.1,
+          "text": "1.7 s",
+          "unit": "s",
+          "value": 1.7
+        },
+        {
+          "default": 2.2,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.drum_fall",
+          "key": "drum_fall",
+          "label": "Drum fall",
+          "max": 10.0,
+          "min": 0.1,
+          "text": "2.2 s",
+          "unit": "s",
+          "value": 2.2
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.rotary.horn_db",
+          "key": "horn_db",
+          "label": "Horn",
+          "max": 12.0,
+          "min": -12.0,
+          "text": "0.0",
+          "unit": "dB",
+          "value": 0.0
+        },
+        {
+          "default": 0.4,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.rotary.reflection",
+          "key": "reflection",
+          "label": "Reflection",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "40",
+          "unit": "",
+          "value": 0.4
+        }
+      ],
+      "type": "rotary"
+    },
+    "saturation": {
+      "cost": 23,
+      "id": "saturation",
+      "name": "Saturation",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            "tape",
+            "tube",
+            "transformer"
+          ],
+          "name": "curve",
+          "value": "tube"
+        },
+        {
+          "choices": [
+            1,
+            2,
+            4
+          ],
+          "name": "oversampling",
+          "value": 2
+        }
+      ],
+      "params": [
+        {
+          "default": 6.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 0,
+          "glide": 0.03,
+          "id": "rack.saturation.drive_db",
+          "key": "drive_db",
+          "label": "Drive",
+          "max": 36.0,
+          "min": 0.0,
+          "text": "+6.0",
+          "unit": "dB",
+          "value": 6.0
+        },
+        {
+          "default": 18000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 1,
+          "glide": 0.03,
+          "id": "rack.saturation.tone",
+          "key": "tone",
+          "label": "Tone",
+          "max": 20000.0,
+          "min": 1000.0,
+          "text": "18 kHz",
+          "unit": "Hz",
+          "value": 18000.0
+        },
+        {
+          "default": -2.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 2,
+          "glide": 0.02,
+          "id": "rack.saturation.output_db",
+          "key": "output_db",
+          "label": "Output",
+          "max": 12.0,
+          "min": -24.0,
+          "text": "−2.0",
+          "unit": "dB",
+          "value": -2.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.saturation.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.saturation.bias",
+          "key": "bias",
+          "label": "Bias",
+          "max": 1.0,
+          "min": -1.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        }
+      ],
+      "type": "saturation"
+    },
+    "spring": {
+      "cost": 18,
+      "id": "spring",
+      "name": "Spring",
+      "on": true,
+      "options": [
+        {
+          "choices": [
+            2,
+            3
+          ],
+          "name": "springs",
+          "value": 2
+        }
+      ],
+      "params": [
+        {
+          "default": 2.0,
+          "display": {
+            "kind": "seconds"
+          },
+          "front": 0,
+          "glide": 0.05,
+          "id": "rack.spring.decay",
+          "key": "decay",
+          "label": "Decay",
+          "max": 6.0,
+          "min": 0.5,
+          "text": "2 s",
+          "unit": "s",
+          "value": 2.0
+        },
+        {
+          "default": 4000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 1,
+          "glide": 0.03,
+          "id": "rack.spring.tone",
+          "key": "tone",
+          "label": "Tone",
+          "max": 4500.0,
+          "min": 1000.0,
+          "text": "4 kHz",
+          "unit": "Hz",
+          "value": 4000.0
+        },
+        {
+          "default": 6.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.spring.drive_db",
+          "key": "drive_db",
+          "label": "Drive",
+          "max": 24.0,
+          "min": 0.0,
+          "text": "+6.0",
+          "unit": "dB",
+          "value": 6.0
+        },
+        {
+          "default": 0.2,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.spring.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "20",
+          "unit": "",
+          "value": 0.2
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.spring.width",
+          "key": "width",
+          "label": "Width",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "spring"
+    },
+    "tape": {
+      "cost": 9,
+      "id": "tape",
+      "name": "Tape",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 12.0,
+          "display": {
+            "from": 30.0,
+            "kind": "percent",
+            "to": -30.0
+          },
+          "front": 0,
+          "glide": 0.03,
+          "id": "rack.tape.saturation_db",
+          "key": "saturation_db",
+          "label": "Drive",
+          "max": 30.0,
+          "min": -30.0,
+          "text": "30",
+          "unit": "dBFS",
+          "value": 12.0
+        },
+        {
+          "default": 0.12,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.tape.wow",
+          "key": "wow",
+          "label": "Wow",
+          "max": 2.0,
+          "min": 0.0,
+          "text": "12",
+          "unit": "%",
+          "value": 0.12
+        },
+        {
+          "default": 0.04,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 0.25
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.tape.flutter",
+          "key": "flutter",
+          "label": "Flutter",
+          "max": 0.5,
+          "min": 0.0,
+          "text": "16",
+          "unit": "%",
+          "value": 0.04
+        },
+        {
+          "default": 15000.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 3,
+          "glide": 0.03,
+          "id": "rack.tape.hf_loss",
+          "key": "hf_loss",
+          "label": "Tone",
+          "max": 22000.0,
+          "min": 1500.0,
+          "text": "15 kHz",
+          "unit": "Hz",
+          "value": 15000.0
+        },
+        {
+          "default": 0.55,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.tape.wow_rate",
+          "key": "wow_rate",
+          "label": "Wow rate",
+          "max": 4.0,
+          "min": 0.1,
+          "text": "0.55 Hz",
+          "unit": "Hz",
+          "value": 0.55
+        },
+        {
+          "default": 7.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.tape.flutter_rate",
+          "key": "flutter_rate",
+          "label": "Flutter rate",
+          "max": 25.0,
+          "min": 2.0,
+          "text": "7 Hz",
+          "unit": "Hz",
+          "value": 7.0
+        },
+        {
+          "default": 0.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.tape.drift",
+          "key": "drift",
+          "label": "Drift",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "30",
+          "unit": "",
+          "value": 0.3
+        },
+        {
+          "default": 1.5,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.tape.bump_db",
+          "key": "bump_db",
+          "label": "Bump",
+          "max": 6.0,
+          "min": 0.0,
+          "text": "+1.5",
+          "unit": "dB",
+          "value": 1.5
+        },
+        {
+          "default": 80.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.tape.bump_hz",
+          "key": "bump_hz",
+          "label": "Bump",
+          "max": 200.0,
+          "min": 30.0,
+          "text": "80 Hz",
+          "unit": "Hz",
+          "value": 80.0
+        },
+        {
+          "default": -120.0,
+          "display": {
+            "kind": "db"
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.tape.hiss_db",
+          "key": "hiss_db",
+          "label": "Hiss",
+          "max": -40.0,
+          "min": -120.0,
+          "text": "−120.0",
+          "unit": "dBFS",
+          "value": -120.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.05,
+          "id": "rack.tape.age",
+          "key": "age",
+          "label": "Age",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.tape.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "tape"
+    },
+    "tremolo": {
+      "cost": 1,
+      "id": "tremolo",
+      "name": "Tremolo",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 4.5,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 0,
+          "glide": 0.12,
+          "id": "rack.tremolo.rate",
+          "key": "rate",
+          "label": "Rate",
+          "max": 16.0,
+          "min": 0.1,
+          "text": "4.5 Hz",
+          "unit": "Hz",
+          "value": 4.5
+        },
+        {
+          "default": 0.5,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.tremolo.depth",
+          "key": "depth",
+          "label": "Depth",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "50",
+          "unit": "",
+          "value": 0.5
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.05,
+          "id": "rack.tremolo.shape",
+          "key": "shape",
+          "label": "Shape",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        },
+        {
+          "default": 0.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 3,
+          "glide": 0.05,
+          "id": "rack.tremolo.spread",
+          "key": "spread",
+          "label": "Spread",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "0",
+          "unit": "",
+          "value": 0.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": null,
+          "glide": 0.03,
+          "id": "rack.tremolo.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "tremolo"
+    },
+    "width": {
+      "cost": 1,
+      "id": "width",
+      "name": "Width",
+      "on": true,
+      "options": [],
+      "params": [
+        {
+          "default": 1.3,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 0,
+          "glide": 0.03,
+          "id": "rack.width.width",
+          "key": "width",
+          "label": "Width",
+          "max": 2.0,
+          "min": 0.0,
+          "text": "130",
+          "unit": "",
+          "value": 1.3
+        },
+        {
+          "default": 120.0,
+          "display": {
+            "kind": "hz"
+          },
+          "front": 1,
+          "glide": 0.05,
+          "id": "rack.width.bass_mono",
+          "key": "bass_mono",
+          "label": "Mono bass",
+          "max": 500.0,
+          "min": 0.0,
+          "text": "120 Hz",
+          "unit": "Hz",
+          "value": 120.0
+        },
+        {
+          "default": 1.0,
+          "display": {
+            "from": 0.0,
+            "kind": "percent",
+            "to": 1.0
+          },
+          "front": 2,
+          "glide": 0.03,
+          "id": "rack.width.mix",
+          "key": "mix",
+          "label": "Mix",
+          "max": 1.0,
+          "min": 0.0,
+          "text": "100",
+          "unit": "",
+          "value": 1.0
+        }
+      ],
+      "type": "width"
+    }
+  }
+}

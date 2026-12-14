@@ -1,0 +1,95 @@
+{
+  "format": "note.instrument/1",
+  "id": "rhodes",
+  "version": 1,
+  "name": "Rhodes",
+  "gm_program": 4,
+  "tags": ["electric piano", "tine", "fm"],
+  "license": "NOTE built-in",
+  "description": "Warm tine piano with suitcase motion.",
+  "instrument": {
+    "modulators": [
+      { "name": "pan_motion", "lfos": [{ "shape": "sine", "rate": 3.9, "depth": 0.62 }] },
+      { "name": "chorus_motion", "lfos": [{ "shape": "sine", "rate": 0.38, "depth": 0.0016 }] }
+    ]
+  },
+  "voice": {
+    "velocity": { "min": 0, "max": 1 },
+    "sources": [
+      {
+        "type": "fm",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            { "to": "0.26 + v * 0.3", "end": 0.004 },
+            { "to": 0.12, "end": 0.5 },
+            { "to": 0.008, "end": "(8.5 + (2.4 - 8.5) * pitch_t) * 0.8" }
+          ]
+        },
+        "modulator": {
+          "ratio": 14.02,
+          "index": {
+            "from": "hz * (0.3 + v * v * 3.2)",
+            "to": "max(hz * (0.3 + v * v * 3.2) * 0.03, 0.01)",
+            "end": [0.14, "v * 0.22"]
+          }
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            { "to": 1, "end": 0.005 },
+            { "to": 0.36, "end": "(8.5 + (2.4 - 8.5) * pitch_t) * 0.35" },
+            { "to": 0.05, "end": "8.5 + (2.4 - 8.5) * pitch_t" }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 3.98,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            { "to": "0.03 + v * v * 0.2", "end": 0.002 },
+            { "to": 0.0005, "end": "0.5 + (1 - pitch_t) * 0.6" }
+          ]
+        }
+      },
+      {
+        "type": "noise",
+        "burst": { "seconds": 0.06, "fade": { "power": 1.6 }, "random": "host" },
+        "filter": { "type": "bandpass", "frequency": "1500 + v * 1800", "q": 1 },
+        "level": "(0.08 + v * v * 0.42) * 0.4"
+      }
+    ],
+    "chain": [
+      { "type": "shaper", "curve": "rhodes", "oversample": 2, "drive": "lerp(0.18 + v * v * 0.18, 0.32 + v * v * 0.55, pitch_t)" },
+      { "type": "highpass", "cutoff": 12, "q": 0.7071067811865476 },
+      { "type": "gain", "value": "0.55 * (0.35 + v * 0.65)" },
+      { "type": "low_shelf", "frequency": 180, "q": 1, "gain_db": 0.5 },
+      { "type": "high_shelf", "frequency": 4600, "q": 1, "gain_db": -6.5 },
+      { "type": "lowpass", "cutoff": "clamp((1000 + v * v * 3800) * b, 400, 12000)", "q": 0.9 },
+      { "type": "delay", "time": { "base": 0.011, "mod": "chorus_motion" }, "mix": 0.28 },
+      { "type": "pan", "position": { "base": 0, "mod": "pan_motion" } }
+    ],
+    "envelope": { "curve": "exponential", "level": 1 },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.002 },
+    "release": { "seconds": "min(release, 1.2) * 0.55 + 0.06", "inverse": "(min(heard, 0.72) - 0.06) / 0.55" }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.6 },
+    { "type": "lowpass", "cutoff": 8500 },
+    { "type": "compressor", "preset": "rhodes" },
+    { "type": "trim", "balance_db": 1.8, "gain": 0.6 }
+  ]
+}

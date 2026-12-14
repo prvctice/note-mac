@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>NOTE sample-source verification fixture</title>
+<script type="module">
+let wasm,recordingPCM;
+const encode=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+window.prepareSource=async encoded=>{const module=await WebAssembly.compile(decode(encoded));if(WebAssembly.Module.imports(module).length)throw Error('Sample source must not import browser synthesis');wasm=(await WebAssembly.instantiate(module)).exports;return {version:wasm.note_sample_source_version(),live:wasm.note_sample_source_live(),userAgent:navigator.userAgent};};
+window.decodeSourceRecording=async(rate,path)=>{
+ const ctx=new OfflineAudioContext(2,128,rate);const response=await fetch(path);if(!response.ok)throw Error('Missing reference recording');const pcm=await ctx.decodeAudioData(await response.arrayBuffer());
+ const input=new Float32Array(pcm.length*pcm.numberOfChannels);for(let i=0;i<pcm.length;i++)for(let c=0;c<pcm.numberOfChannels;c++)input[i*pcm.numberOfChannels+c]=pcm.getChannelData(c)[i];
+ recordingPCM=new Uint8Array(input.buffer);return {rate:pcm.sampleRate,frames:pcm.length,channels:pcm.numberOfChannels,bytes:recordingPCM.byteLength};
+};
+window.readSourceRecording=(offset,length)=>{if(!recordingPCM||offset<0||length<0||offset+length>recordingPCM.byteLength)throw Error('Invalid recording range');return encode(recordingPCM.subarray(offset,offset+length));};
+window.releaseSourceRecording=()=>{recordingPCM=null;};
+const inputFor=async config=>{const response=await fetch(config.input);if(!response.ok)throw Error('Missing input PCM');const bytes=await response.arrayBuffer();if(bytes.byteLength%(4*config.channels))throw Error('Bad input geometry');return new Float32Array(bytes);};
+window.renderSourceReference=async config=>{
+ const input=await inputFor(config),ctx=new OfflineAudioContext(2,config.frames,config.rate),buffer=ctx.createBuffer(config.channels,input.length/config.channels,config.bufferRate);
+ for(let c=0;c<config.channels;c++){const data=buffer.getChannelData(c);for(let i=0;i<data.length;i++)data[i]=input[i*config.channels+c];}
+ let source,ended=false;
+ const construct=()=>{source=ctx.createBufferSource();source.buffer=buffer;source.playbackRate.value=config.playbackRate;source.connect(ctx.destination);source.onended=()=>{ended=true;};source.start(config.start,config.offset);};
+ const groups=new Map();for(const action of [{kind:'construct',frame:config.callFrame},...config.actions]){if(!groups.has(action.frame))groups.set(action.frame,[]);groups.get(action.frame).push(action);}
+ const actions=[];const apply=group=>{for(const action of group){if(action.kind==='construct'){construct();continue;}if(!source)throw Error('Control before construction');const frame=Math.round(ctx.currentTime*config.rate);if(action.kind==='detune')source.detune.setTargetAtTime(action.value,ctx.currentTime,action.tau);else if(action.kind==='stop')source.stop(action.at);else throw Error('Unknown reference control');actions.push({...action,frame});}};
+ const suspended=[];for(const [frame,group]of [...groups].sort(([a],[b])=>a-b)){if(frame===0){apply(group);continue;}suspended.push(ctx.suspend(frame/config.rate).then(()=>{apply(group);return ctx.resume();}));}
+ const rendered=await ctx.startRendering();await Promise.all(suspended);const output=new Float32Array(config.frames*2);for(let i=0;i<config.frames;i++){output[i*2]=rendered.getChannelData(0)[i];output[i*2+1]=rendered.getChannelData(1)[i];}
+ source.disconnect();return {pcm:encode(new Uint8Array(output.buffer)),actions,ended};
+};
+window.renderSourceRust=async config=>{
+ const input=await inputFor(config),count=input.length/config.channels;
+ const h=wasm.note_sample_source_new(config.rate,config.bufferRate,count,config.channels,config.callFrame,config.start,config.offset,config.playbackRate);if(!h)throw Error('Rust source admission failed');
+ const check=n=>{if(n!==0)throw Error('Rust source effect failed '+n);};
+ try{
+  const upload=wasm.note_sample_source_upload(h);let view=new Float32Array(wasm.memory.buffer,upload,input.length);for(let c=0;c<config.channels;c++)for(let i=0;i<count;i++)view[c*count+i]=input[i*config.channels+c];
+  check(wasm.note_sample_source_prepare(h));if(wasm.note_sample_source_prepare(h)!==-1)throw Error('Repeated preparation accepted');
+  // Upload is not a writable alias of retained PCM.
+  view=new Float32Array(wasm.memory.buffer,upload,input.length);view.fill(1234);
+  const memory=wasm.memory.buffer.byteLength,left=wasm.note_sample_source_output(h,0),right=wasm.note_sample_source_output(h,1),output=new Float32Array(config.frames*2);let next=0,iteration=0;
+  for(let frame=config.callFrame;frame<config.frames;){
+   while(next<config.actions.length&&config.actions[next].frame===frame){const a=config.actions[next++];if(a.kind==='detune')check(wasm.note_sample_source_detune(h,a.value,a.tau));else if(a.kind==='stop')check(wasm.note_sample_source_stop(h,a.at));else throw Error('Unknown Rust control');}
+   const until=config.actions[next]?.frame??config.frames;if(until<frame)throw Error('Backward Rust control');
+   const size=Math.min([1,73,2048,17,128,511][iteration++%6],config.frames-frame,until-frame);if(!size)throw Error('Rust fixture did not advance');check(wasm.note_sample_source_process(h,size));
+   const l=new Float32Array(wasm.memory.buffer,left,size),r=new Float32Array(wasm.memory.buffer,right,size);for(let i=0;i<size;i++){output[(frame+i)*2]=l[i];output[(frame+i)*2+1]=r[i];}frame+=size;
+  }
+  if(next!==config.actions.length||wasm.note_sample_source_field(h,0)!==config.frames)throw Error('Unconsumed Rust trace');
+  if(wasm.memory.buffer.byteLength!==memory||wasm.note_sample_source_upload(h)!==upload||wasm.note_sample_source_output(h,0)!==left||wasm.note_sample_source_output(h,1)!==right)throw Error('Rust memory moved during processing');
+  return {pcm:encode(new Uint8Array(output.buffer)),endedFrame:wasm.note_sample_source_field(h,1),memoryStable:true};
+ }finally{wasm.note_sample_source_free(h);if(wasm.note_sample_source_live()!==0)throw Error('Leaked source handle');}
+};
+window.sourceReady=true;
+</script>

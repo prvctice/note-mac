@@ -1,0 +1,42 @@
+{
+  "format": "note.instrument/1",
+  "id": "vibraphone",
+  "version": 1,
+  "name": "Vibraphone",
+  "gm_program": 11,
+  "tags": ["mallet", "metal", "struck"],
+  "license": "NOTE built-in",
+  "description": "Modeled metal bars with a soft mallet attack and gently pulsing sustain.",
+  "voice": {
+    "velocity": { "min": 0.01, "max": 1 },
+    "sources": [
+      {
+        "type": "modal",
+        "waveform": "sine",
+        "drop_above": { "fraction_of_sr": 0.42, "at_limit": "drop" },
+        "if_empty": "reject",
+        "modes": [
+          { "ratio": 1.0, "level": 0.8, "attack": 0.003, "decay": "5.8 * (1.3 - pitch_t * 0.65)" },
+          { "ratio": 4.0, "level": "0.12 + v * 0.13", "attack": 0.003, "decay": "1.1 * (1.3 - pitch_t * 0.65)" },
+          { "ratio": 9.8, "level": "0.025 + v * v * 0.055", "attack": 0.003, "decay": "0.22 * (1.3 - pitch_t * 0.65)" }
+        ]
+      }
+    ],
+    "chain": [
+      { "type": "lowpass", "q": 0.707, "cutoff": "clamp((6500 + v * 5000) * b, 0, 0.45 * sr)" },
+      { "type": "tremolo", "rate": 5.2, "base": 0.8, "depth": 0.2 }
+    ],
+    "envelope": { "curve": "linear", "level": "0.46 * (0.25 + 0.75 * v)" },
+    "ends": "max_length"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.004 },
+    "release": { "seconds": "0.07 + release * 0.28", "inverse": "(heard - 0.07) / 0.28" }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": -1.1 }
+  ]
+}

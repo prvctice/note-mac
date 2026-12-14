@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>NOTE strip engineering comparison</title>
+<p>Muted automated EQ, stereo pan and fader comparison.</p>
+<script type="module">
+import {bands} from '../reference/strip-shape.mjs';
+const base64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+let input=null,pcm=null,exports=null;
+window.beginStripInput=frames=>{input=new Uint8Array(frames*8);};
+window.putStripInput=(offset,text)=>input.set(Uint8Array.from(atob(text),c=>c.charCodeAt(0)),offset);
+window.prepareStrip=async bytes=>{
+ const module=await WebAssembly.compile(Uint8Array.from(atob(bytes),c=>c.charCodeAt(0)));
+ if(WebAssembly.Module.imports(module).length)throw Error('DSP imports browser services');
+ exports=(await WebAssembly.instantiate(module,{})).exports;
+ if(exports.note_strip_version()!==1)throw Error('Strip ABI mismatch');
+ return {userAgent:navigator.userAgent,imports:WebAssembly.Module.imports(module),exports:WebAssembly.Module.exports(module).length};
+};
+window.renderStripReference=async config=>{
+ const data=new Float32Array(input.buffer),frames=data.length/2,ctx=new OfflineAudioContext(2,frames,config.rate);
+ const buffer=ctx.createBuffer(config.mono?1:2,frames,config.rate);
+ for(let ch=0;ch<buffer.numberOfChannels;ch++){const channel=buffer.getChannelData(ch);for(let i=0;i<frames;i++)channel[i]=data[i*2+ch];}
+ const source=ctx.createBufferSource(),entry=ctx.createGain();source.buffer=buffer;
+ entry.channelCount=2;entry.channelCountMode='explicit';entry.channelInterpretation='speakers';source.connect(entry);
+ let node=entry;const eq=bands.map((band,i)=>{const f=ctx.createBiquadFilter();f.type=band.type;f.frequency.value=band.frequency;f.Q.value=band.Q;f.gain.value=config.parameters[i+2];node.connect(f);node=f;return f;});
+ let panner=null;if(config.pan){panner=ctx.createStereoPanner();panner.pan.value=config.parameters[1];node.connect(panner);node=panner;}
+ const level=ctx.createGain();level.gain.value=config.parameters[0];node.connect(level);level.connect(ctx.destination);
+ const controls=[level.gain,panner?.pan,...eq.map(f=>f.gain)];
+ const apply=event=>controls[event.field].setTargetAtTime(event.value,config.live?ctx.currentTime:event.frame/config.rate,event.tau);
+ const groups=new Map();
+ for(const event of config.changes){
+  if(!config.live||event.frame===0){apply(event);continue;}
+  if(event.frame%128)throw Error('Live browser controls must use current render quantum');
+  const group=groups.get(event.frame)||[];group.push(event);groups.set(event.frame,group);
+ }
+ // Website controls insert targets at currentTime. Publishing every future
+ // target before rendering has different timeline-pruning/convergence behavior.
+ const pauses=[...groups].map(([frame,events])=>({frame,events,wait:ctx.suspend((frame+.01)/config.rate)}));
+ source.start(0);const rendering=ctx.startRendering();
+ for(const group of pauses){await group.wait;if(Math.round(ctx.currentTime*config.rate)!==group.frame)throw Error('Live insertion clock mismatch');group.events.forEach(apply);await ctx.resume();}
+ const rendered=await rendering,out=new Float32Array(frames*2);
+ for(let ch=0;ch<2;ch++){const channel=rendered.getChannelData(ch);for(let i=0;i<frames;i++)out[i*2+ch]=channel[i];}
+ pcm=new Uint8Array(out.buffer);return {frames,channels:2};
+};
+window.renderStripRust=config=>{
+ const e=exports,data=new Float32Array(input.buffer),frames=data.length/2,out=new Float32Array(data.length);
+ const h=e.note_strip_new(config.rate,Number(config.pan),bands[0].frequency,bands[1].frequency,bands[1].Q,bands[2].frequency);
+ if(!h)throw Error('Strip preparation failed');
+ const ip=e.note_strip_input(h),op=e.note_strip_output(h),memory=e.memory.buffer.byteLength;
+ let change=0,iteration=0;const chunks=config.chunks||[1,31,127,2048,73,128,511];
+ try{
+  if(e.note_strip_initial(h,...config.parameters)!==0)throw Error('Initial controls rejected');
+  for(let frame=0;frame<frames;){
+   while(config.changes[change]?.frame===frame){const event=config.changes[change++];if(e.note_strip_target(h,event.field,event.value,event.tau)!==0)throw Error('Live control rejected');}
+   const next=config.changes[change]?.frame??Infinity,count=Math.min(chunks[iteration++%chunks.length],frames-frame,next-frame);
+   new Float32Array(e.memory.buffer,ip,count*2).set(data.subarray(frame*2,(frame+count)*2));
+   if(e.note_strip_process(h,count)!==0)throw Error('Strip render rejected');
+   out.set(new Float32Array(e.memory.buffer,op,count*2),frame*2);frame+=count;
+  }
+  if(e.memory.buffer.byteLength!==memory||e.note_strip_input(h)!==ip||e.note_strip_output(h)!==op)throw Error('Strip storage moved');
+  if(e.note_strip_frame(h)!==frames)throw Error('Strip clock skipped samples');
+  pcm=new Uint8Array(out.buffer);return {frames,memoryBytes:memory,memoryStable:true};
+ }finally{e.note_strip_free(h);if(e.note_strip_live_handles()!==0)throw Error('Strip handle leaked');}
+};
+window.readStripPCM=(offset,length)=>base64(pcm.subarray(offset,offset+length));
+window.releaseStripPCM=()=>{pcm=null;};
+window.stripReady=true;
+</script>

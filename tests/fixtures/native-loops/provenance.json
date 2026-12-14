@@ -1,0 +1,24 @@
+{
+  "scope": "Generated only by isolated, silent native QA; no user performance data",
+  "evidenceDirectory": "artifacts/desktop-phase2-2026-11-04/",
+  "files": [
+    {
+      "name": "midi-recorded.json",
+      "source": "refused-input-midi-validation/run/session-data/current-loop.json",
+      "sha256": "408a2c8111cf34d1dfe4efa741f6ed70deb71c5fb18b5d21044439ff049ce968",
+      "bytes": 640
+    },
+    {
+      "name": "cycle-recorded.json",
+      "source": "capture-validation-final/capture/session-data/current-loop.json",
+      "sha256": "7ade28658d6d86e84343347dfff3f69f4c671be7ffe7619ed9e367abfe3f8a2c",
+      "bytes": 775
+    },
+    {
+      "name": "timeline-edited.json",
+      "source": "edit-validation-native3/run/session-data/current-loop.json",
+      "sha256": "542430270bd3da6712e74f01e00f57b0a678a6da82b315a99c29be0559ec0796",
+      "bytes": 1210
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "big-hall",
+  "name": "Big hall",
+  "description": "A concert hall: a wide, lush tail with soft early reflections and air-damped highs. Far moves you back in the seats (more hall, sooner after the sound); vast lengthens the tail.",
+  "words": ["spacious", "lush", "concert", "hall", "wide"],
+  "axes": { "x": 0.45, "y": 0.5 },
+  "chain": [
+    { "type": "reverb", "id": "hall", "algorithm": "fdn",
+      "size": 0.82, "decay": "lerp(2.0, 3.8, y)", "predelay": "lerp(0.06, 0.015, x)",
+      "damping": 0.45, "damping_hz": 4000, "diffusion": 0.8, "modulation": 0.35,
+      "width": 1.0, "early": "0.42 - 0.14 * y", "low_cut": 60, "high_cut": 10000,
+      "mix": "lerp(0.2, 0.5, x)" }
+  ]
+}

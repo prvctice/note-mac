@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>NOTE compressor engineering comparison</title>
+<p>This is a muted, automated Web Audio/Rust comparison fixture.</p>
+<script type="module">
+const base64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+let input=null,pcm=null,exports=null;
+window.beginCompressorInput=frames=>{input=new Uint8Array(frames*8);};
+window.putCompressorInput=(offset,text)=>input.set(Uint8Array.from(atob(text),c=>c.charCodeAt(0)),offset);
+window.prepareCompressor=async bytes=>{
+ const binary=Uint8Array.from(atob(bytes),c=>c.charCodeAt(0));
+ const module=await WebAssembly.compile(binary);if(WebAssembly.Module.imports(module).length)throw Error('DSP must not import browser services');
+ exports=(await WebAssembly.instantiate(module,{})).exports;
+ if(exports.note_compressor_version()!==1)throw Error('Compressor ABI mismatch');
+ return {userAgent:navigator.userAgent,imports:WebAssembly.Module.imports(module),exports:WebAssembly.Module.exports(module).length};
+};
+const names=['threshold','knee','ratio','attack','release'];
+window.renderCompressorReference=async config=>{
+ const data=new Float32Array(input.buffer),frames=data.length/2;
+ const ctx=new OfflineAudioContext(2,frames,config.rate),buffer=ctx.createBuffer(config.mono?1:2,frames,config.rate);
+ for(let ch=0;ch<buffer.numberOfChannels;ch++){const channel=buffer.getChannelData(ch);for(let i=0;i<frames;i++)channel[i]=data[i*2+ch];}
+ const source=ctx.createBufferSource(),compressor=ctx.createDynamicsCompressor();source.buffer=buffer;
+ names.forEach((name,i)=>compressor[name].value=config.parameters[i]);
+ for(const event of config.changes)names.forEach((name,i)=>compressor[name].setValueAtTime(event.parameters[i],event.frame/config.rate));
+ source.connect(compressor);compressor.connect(ctx.destination);source.start(0);
+ const rendered=await ctx.startRendering(),out=new Float32Array(frames*2);
+ for(let ch=0;ch<2;ch++){const channel=rendered.getChannelData(ch);for(let i=0;i<frames;i++)out[i*2+ch]=channel[i];}
+ pcm=new Uint8Array(out.buffer);return {frames,channels:2,reduction:compressor.reduction};
+};
+window.renderCompressorRust=config=>{
+ const e=exports,data=new Float32Array(input.buffer),frames=data.length/2,out=new Float32Array(data.length);
+ const handle=e.note_compressor_new(config.rate,...config.parameters);if(!handle)throw Error('Compressor preparation failed');
+ const inputPointer=e.note_compressor_input(handle),outputPointer=e.note_compressor_output(handle),memory=e.memory.buffer.byteLength;
+ const chunks=config.chunks||[1,31,17,2048,73,128,511];let iteration=0,change=0;
+ try{
+  for(let frame=0;frame<frames;){
+   if(config.changes[change]?.frame===frame){const event=config.changes[change++];if(e.note_compressor_set(handle,...event.parameters)!==0)throw Error('Parameter change rejected');}
+   const next=config.changes[change]?.frame??Infinity;
+   const count=Math.min(chunks[iteration++%chunks.length],frames-frame,next-frame);
+   new Float32Array(e.memory.buffer,inputPointer,count*2).set(data.subarray(frame*2,(frame+count)*2));
+   if(e.note_compressor_process(handle,count)!==0)throw Error('Compressor render failed');
+   out.set(new Float32Array(e.memory.buffer,outputPointer,count*2),frame*2);frame+=count;
+  }
+  if(e.memory.buffer.byteLength!==memory||e.note_compressor_input(handle)!==inputPointer||e.note_compressor_output(handle)!==outputPointer)throw Error('Compressor storage moved');
+  if(e.note_compressor_frame(handle)!==frames)throw Error('Compressor clock skipped samples');
+  pcm=new Uint8Array(out.buffer);
+  return {frames,channels:2,reduction:e.note_compressor_reduction(handle),latency:e.note_compressor_latency(handle),memoryBytes:memory,memoryStable:true};
+ }finally{e.note_compressor_free(handle);if(e.note_compressor_live_handles()!==0)throw Error('Compressor proof handle leaked');}
+};
+window.readCompressorPCM=(offset,length)=>base64(pcm.subarray(offset,offset+length));
+window.releaseCompressorPCM=()=>{pcm=null;};
+window.compressorReady=true;
+</script>

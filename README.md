@@ -1,0 +1,169 @@
+# NOTE
+
+Play an instrument, record a take and build a song on your Mac. Use the computer keyboard, a MIDI controller or the on-screen keys. The visuals follow what you play.
+
+[**Download NOTE 0.9.19 for Mac**](https://prvctice.com/note/test-builds/bae035b56b09936eac06de21bb733a48/index.html) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source)
+
+![NOTE playing the Constellation scene](site/download/note-constellation-1440.jpg)
+
+## Install on Mac
+
+The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
+
+The download page also offers the exact source for the DMG. This branch also fixes browser protocol compatibility, reduces stack use during audio export, removes an obsolete feedback link and updates the contributor documentation.
+
+## Make a first recording
+
+1. Choose **Piano** on an empty track. Select **MIDI** for a built-in instrument or **Audio** for a mic or interface.
+2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
+3. Export WAV, MP3, stems or MIDI, or [play into a DAW](#connect-to-a-daw-on-a-mac).
+
+## Privacy and connections
+
+NOTE keeps songs on your Mac. The app contains no usage analytics or automatic crash reporter.
+Release builds check for updates at prvctice.com at most once a day. Turn off **Check for updates** under **Settings → General → Updates** to check manually. The update server can see the IP address used for the request.
+
+MIDI Out, Link and Link Audio start off. MIDI Out sends notes to local apps. Link shares timing, and Link Audio can share the stereo mix and monitored inputs with listeners on your network. Enable only the connections you want. When you connect a local assistant, review the permissions and data handling of that assistant.
+
+## Updates and backups
+
+Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
+An automatic check puts **Update** in the title bar. Click it to see the same notes. Choose **Update & Restart** when you’re ready.
+Keep the app in a writable Applications folder.
+
+Library backups are in `~/Library/Application Support/NOTE Backups/`. In Finder, press **Shift-Command-G**
+and paste that folder path. Each `Library-…` snapshot includes songs, recordings, instruments and settings.
+The Terminal installer also saves a ZIP of the previous app in the `Apps` subfolder.
+See [recovery instructions](docs/release/BUILD.md#recover-a-library) if you need an older Library.
+
+## Playing and exporting a song
+
+In Tracks, drag **End** to change the song length. Drag the colored bar above the ruler to set a loop.
+Hold a part at the edge of the timeline to scroll, or choose **Add 8 bars** from the Tracks menu.
+Hold **Option** before dragging a part’s top strip or empty area to copy it. To copy an entire song, open
+the song’s **…** menu in the Library and choose **Duplicate song**. The original stays open.
+**Fit whole song** brings the full timeline into view.
+
+When you export audio or video from the open song, **Loop** prints the marked bars once. **Last part** goes
+through the last instrument or audio part when it ends before the timeline. You can also type the first and
+last bars to keep. These cuts stop every track, including repeating drums, without changing your song.
+**Song + release** keeps the normal song ending and lets the last sounds ring out.
+
+**Sound → Output** controls how loud NOTE plays on your computer. It has no effect on the exported mix.
+To hear the full mix, turn your speakers down first, then choose **Match export · 0 dB**.
+
+## Record a microphone or audio input on a Mac
+
+On an empty track, click the instrument dropdown (for example, **Piano ▾**). Choose **Audio**,
+select your microphone or interface and input, then press **Record**. Choose **MIDI** on an
+empty track to play an instrument again. If a track already has parts, use another empty track.
+
+## Connect to a DAW on a Mac
+
+Open **Settings → MIDI → Connect to a DAW**. Pick a recording app under **Setup guide**
+to see its instrument, recording and timing steps. The picker only shows instructions.
+Turn on **MIDI Out** to send notes. **Link** is optional for timing. To capture NOTE’s
+own sound, use **File → Export stems…** or a compatible Link Audio receiver.
+
+See [DAW setup references](docs/DAW-SETUP.md) for the host manuals and test checklist.
+
+### Record NOTE in Ableton Live
+
+Choose either route or both under **Connect to a DAW**.
+An empty NOTE song works. Play the keys, touch the canvas, tap drum pads or play an arrangement.
+The switches reset on quit.
+
+**Editable notes.** Enable **MIDI Out**. In [Live’s MIDI settings](https://help.ableton.com/hc/en-us/articles/209774205-Live-s-MIDI-Settings),
+turn **Track** on for the **NOTE** input. On a MIDI track choose **MIDI From → NOTE → All Channels**,
+set Monitor to **Auto** and arm the track. Click **Arrangement Record** at the top of Live, then play in NOTE.
+Stop in Live and double-click the recorded clip to edit the notes. To separate instruments, use one
+armed track per channel. Channels 1–6 follow NOTE’s tracks and channel 10 carries the drums.
+The counter confirms notes leaving NOTE. The input meter in Live confirms reception.
+MIDI Out works without Link. Use the audio route to keep the sound of NOTE’s instruments and effects.
+
+**Hear just the Live instrument.** With MIDI Out enabled, the speaker beside Loop becomes
+**NOTE + MIDI**. Click it to switch to **MIDI Only**. Click again to hear NOTE too.
+Leave the individual track unmuted so its notes reach Live. If you see **MIDI + Mix**,
+Link Audio is still sharing the stereo mix. Switch off **Link Audio** for MIDI Only.
+
+**Stereo sound.** In Live 12.4 or newer, enable **Link**, then **Link Audio** in its dropdown.
+Enable those two switches in NOTE. Choose **Audio From → Link Audio** on a Live audio track
+and select **NOTE** and its **Mix** stream. Arm that track and click **Arrangement Record**.
+When listening through NOTE, set the Live audio track’s Monitor to **Off** to avoid hearing a delayed second copy.
+See [Ableton’s Link Audio setup](https://help.ableton.com/hc/en-us/articles/25425913328924-Link-Audio-FAQ).
+
+Use a trusted network. While enabled, Link Audio makes the stereo master, including monitored inputs,
+available to other Link Audio peers. NOTE’s speaker mute and listening level are local.
+Turn off **Link Audio** to stop sharing the mix. Turning off **Link** also ends audio sharing.
+The independent **MIDI Out** switch controls the local MIDI port.
+
+### Optional timing and playback sync
+
+In **Settings → MIDI → Connect to a DAW**, turn on **Link**. Enable Link in Live or another compatible app
+on this Mac or the same local network. Allow local network access if macOS asks. The peer count
+and tempo appear in Settings. NOTE joins at the existing tempo. A tempo change in either app reaches
+the other. With a peer connected, Play queues the current song position for the next four-beat bar.
+Press Space again to cancel. Without a peer, Play works immediately.
+
+Turn on **Sync Start/Stop** in both apps to share playback commands. Leave it off for independent
+transport. Neither switch is saved when you quit. Join only sessions you trust. If the peer leaves,
+NOTE keeps its last tempo and continues playing. Each app keeps its own song position and recording controls.
+Recorded audio keeps its original speed when the tempo changes.
+
+## Build from source
+
+You need a Mac with the Xcode command line tools, CMake 3.14 or later, Rust (with its WebAssembly target) and Node 22 or
+later. `scripts/setup.sh` checks for each and prints the command that installs anything missing; it installs nothing
+itself. Start in the folder containing this README after extracting the source archive or cloning the repository.
+Use Rust 1.95 or later. The source builds without an Apple developer account or access to any publisher credentials. For a prebuilt copy, use the DMG above.
+
+```sh
+npm ci
+rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
+sh scripts/setup.sh --universal
+npm run fetch:media      # optional: the scenes' footage, about 700 MB from prvctice.com
+npm run check            # type-check the interface
+npm run release:mac -- --universal  # add --without-media if you skipped fetch:media
+```
+
+The universal command builds the app, MCP helper and MP3 library for Intel and Apple silicon, signs locally and writes `dist/release-universal/NOTE-mac-universal.zip`. Unzip it and
+open `NOTE.app`. Without the footage, the Signal and Shimmer scenes show stills. Rust build output goes to `$CARGO_TARGET_DIR` if you set it, else to your temporary folder.
+
+For a build without the optional footage, skip the media download and run `npm run release:mac -- --universal --without-media`. See the [build and test guide](docs/release/BUILD.md) for verification steps.
+
+| command | what it does |
+|---|---|
+| `npm run dev` | builds the web version and serves it at http://127.0.0.1:8882 |
+| `npm run test:quick` | the quick check: interface logic, the sound against its baseline, the engine's tests (a few minutes) |
+| `npm run notices` | regenerates THIRD_PARTY_NOTICES.md from the Cargo lockfiles |
+
+## What is where
+
+| folder | what |
+|---|---|
+| `rust/` | the engine and shared logic, one crate per folder: `dsp` and `instrument` (the sound), `native-audio` (the desktop engine), `audio-render`, `note-file` (song files), `note-mcp` (the local MCP server for assistants), `note-mp3` (the separate LGPL MP3 add-on), and the core in `rust/src` that the interface uses as WebAssembly |
+| `src-tauri/` | the macOS app (Tauri 2): windows, files, devices, the bridge to the engine |
+| `src/` | the interface, in TypeScript; each `.ts` is compiled to a `.js` beside it |
+| `scenes/` | the scenes (WebGL and three.js) |
+| `styles/`, `assets/`, `index.html` | the interface's styles, images, models and page |
+| `scripts/` | build, packaging, release and test scripts |
+| `tests/` | tests and their fixtures |
+| `tools/` | small listening and rendering tools for instrument work |
+| `docs/` | how it works: start with the [architecture](docs/architecture.md), [systems](docs/SYSTEMS.md) and [testing](docs/testing.md) guides. The [instrument guide](rust/instrument/README.md) links to the JSON schema |
+| `site/download/` | the screenshot used in this README |
+
+## Contributing and security
+
+For small, focused code changes, see [Contributing](CONTRIBUTING.md). Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
+
+## Licence
+
+Copyright (C) 2026 Tim Moore.
+
+NOTE is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+See [LICENSE](LICENSE). The MP3 add-on in `rust/note-mp3` is a separate library under the LGPL-3.0. Third-party code
+and data are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The footage in the scenes is Tim Moore's own and isn't covered by the GPL. The films are downloaded from prvctice.com
+(`npm run fetch:media`) rather than kept in this repo; their stills are in `scenes/signal/assets/`.

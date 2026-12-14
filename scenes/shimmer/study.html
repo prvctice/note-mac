@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shimmer — study</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+  #readout { position: absolute; left: 14px; bottom: 10px; font: 11px/1.5 ui-monospace, Menlo, monospace; color: rgba(255,255,255,.42); white-space: pre; pointer-events: none; }
+  #help { position: absolute; left: 14px; bottom: 30px; font: 11px/1.6 ui-monospace, Menlo, monospace; color: rgba(255,255,255,.7); white-space: pre; display: none; }
+  #help.on { display: block; }
+  #picker { position: absolute; right: 14px; top: 12px; max-width: 46vw; display: none; text-align: right; font: 12px/1.5 ui-monospace, Menlo, monospace; color: rgba(255,255,255,.85); }
+  #picker.on { display: block; }
+  #pick-name { font-size: 18px; letter-spacing: .04em; text-shadow: 0 1px 3px #000; }
+  #pick-keep { margin: 6px 0; font: 14px ui-monospace, Menlo, monospace; padding: 6px 18px; border-radius: 6px; border: 1px solid rgba(255,255,255,.5); background: rgba(0,0,0,.55); color: #fff; cursor: pointer; }
+  #pick-keep.kept { background: #f2c230; color: #000; border-color: #f2c230; }
+  #pick-list { color: rgba(255,255,255,.6); text-shadow: 0 1px 3px #000; white-space: normal; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="help">Z X C V ... /   low row      A S D F ... '   middle row      Q W E R ... P   high row
+hold Shift to play hard      left / right arrow  clip      M  connect MIDI      ?  this help</div>
+<div id="readout"></div>
+<div id="picker"><div id="pick-name"></div><button id="pick-keep" type="button">Keep</button><div id="pick-list"></div></div>
+<script type="module" src="./study.js"></script>
+</body>
+</html>

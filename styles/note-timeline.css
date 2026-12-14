@@ -1,0 +1,8 @@
+/* NoteTimeline (note-timeline.js): the Tracks band's lanes. Flat and open (BRIEF, REVISION 1): no
+   well, no bevel. The canvas paints two faint strips straight on the casing, the ruler above them and
+   the notes; it reads the text colours, the font and --note-casing from here. */
+.note-timeline{position:relative}
+/* Focused by a press only (tabindex -1, never tabbed to): it holds the keys and draws no ring of its own; the
+   selection is the canvas's ring. Important and :root: release.css rings every :focus-visible while the keys navigate. */
+:root .note-timeline:is(:focus,:focus-visible){outline:none!important}
+.note-timeline-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}

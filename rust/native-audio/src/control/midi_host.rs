@@ -1,0 +1,779 @@
+//! Ordinary-thread host for the existing shared MIDI note/pedal/wheel policy.
+//! No OS callback enters this interpreter or the music owner directly.
+use super::*;
+pub use note_core::held_notes::Forget;
+use note_core::{midi_input as midi, take::FieldValue as V};
+
+#[derive(Default)]
+pub struct MidiPlayer {
+    model: midi::MidiInput,
+    pub configuration: midi::NativeConfiguration,
+    running: f64,
+    release_revision: u64,
+    pub messages: u64,
+}
+fn number(v: &V) -> f64 {
+    if let V::Number(n) = v {
+        *n
+    } else {
+        f64::NAN
+    }
+}
+fn text(v: &V) -> String {
+    if let V::Text(v) = v {
+        String::from_utf16_lossy(v)
+    } else {
+        String::new()
+    }
+}
+fn property(v: &V, key: &str) -> V {
+    if let V::Object(values) = v {
+        values
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or(V::Undefined, |(_, v)| v.clone())
+    } else {
+        V::Undefined
+    }
+}
+fn value(v: &V, key: &str) -> f64 {
+    number(&property(v, key))
+}
+
+impl MidiPlayer {
+    /// Instrument/track changes can release the player inside the shared music
+    /// owner. Forget those MIDI mappings before admitting or releasing another
+    /// note; do not depend on a later frontend projection to discover it.
+    pub fn synchronize(&mut self, host: &mut Host) -> Result<()> {
+        host.flush_instrument_follow()?;
+        if self.release_revision != host.player_release_revision {
+            self.reset(host)?;
+        }
+        Ok(())
+    }
+    pub fn configure(
+        &mut self,
+        host: &mut Host,
+        configuration: midi::NativeConfiguration,
+    ) -> Result<()> {
+        if !configuration.valid() {
+            return Err("Invalid native MIDI configuration.".into());
+        }
+        self.synchronize(host)?;
+        if self.configuration.channel != configuration.channel {
+            self.panic(host)?;
+        }
+        self.configuration = configuration;
+        Ok(())
+    }
+    pub fn packet(&mut self, host: &mut Host, bytes: &[u8]) -> Result<()> {
+        self.packet_at(host, bytes, None).map(|_| ())
+    }
+    /// A packet the keyboard sent at `mono_ns` (`audio_input::mono_ns`):
+    /// its notes, pedal and releases record where the player heard them
+    /// ([`Host::struck`]) and sound at once.
+    /// Reports a strike only when the keyboard policy delivered a press
+    /// or the drum machine accepted a mapped pad. One packet can contain
+    /// several messages or continue the previous packet's running status.
+    pub fn packet_at(
+        &mut self,
+        host: &mut Host,
+        bytes: &[u8],
+        mono_ns: Option<u64>,
+    ) -> Result<bool> {
+        host.struck(mono_ns, |host| self.interpret(host, bytes))
+    }
+    fn interpret(&mut self, host: &mut Host, bytes: &[u8]) -> Result<bool> {
+        let mut struck = false;
+        self.synchronize(host)?;
+        let bytes = bytes.iter().map(|v| f64::from(*v)).collect::<Vec<_>>();
+        let (messages, running) = midi::parse_packet(&bytes, self.running);
+        self.running = running;
+        for message in messages {
+            // Channel 10 is the drums (General MIDI): its notes play the
+            // drum machine's pads, unless the keyboard is set to channel 10.
+            if let Some(pad) = drum_pad(&message, self.configuration.channel) {
+                self.messages = self.messages.saturating_add(1);
+                if let Some((pad, velocity)) = pad {
+                    host.midi_pad(pad, velocity)?;
+                    struck = true;
+                }
+                continue;
+            }
+            if self
+                .configuration
+                .channel
+                .is_some_and(|c| message.status as u8 & 15 != c)
+            {
+                continue;
+            }
+            self.messages = self.messages.saturating_add(1);
+            struck |= self.execute(host, midi::Command::HandleNative(message))?;
+        }
+        Ok(struck && !host.stopped())
+    }
+    fn execute(&self, host: &mut Host, command: midi::Command) -> Result<bool> {
+        let mut adapter = PolicyHost {
+            host,
+            configuration: self.configuration,
+            error: None,
+            struck: false,
+        };
+        let result = midi::run(&self.model, command, &mut adapter);
+        if let Some(error) = adapter.error {
+            return Err(error);
+        }
+        result
+            .map(|_| adapter.struck)
+            .map_err(|e| format!("Native MIDI policy: {e:?}"))
+    }
+    /// Release every MIDI note and forget the device: its port closed or
+    /// another one was chosen, so its pedal, wheel and running status are
+    /// unknown now ([`Forget::NotesAndPedal`]).
+    pub fn release(&mut self, host: &mut Host) -> Result<()> {
+        self.forget(host, Forget::NotesAndPedal)
+    }
+    /// Release every MIDI note, saying what else is forgotten. With
+    /// [`Forget::Notes`] (packets were lost, or input paused) the keyboard is
+    /// still there: the player's foot still holds the pedal, the wheel stays
+    /// where it is, and later notes sustain as before. Running status is
+    /// always forgotten: the next packet may not continue the last one.
+    pub fn forget(&mut self, host: &mut Host, forget: Forget) -> Result<()> {
+        self.synchronize(host)?;
+        match forget {
+            Forget::Notes => {
+                self.execute(host, midi::Command::ReleaseNotes)?;
+            }
+            Forget::NotesAndPedal => {
+                self.execute(host, midi::Command::Panic)?;
+                self.model = midi::MidiInput::new();
+                host.set_sustain(false)?;
+            }
+        }
+        self.running = 0.0;
+        Ok(())
+    }
+    /// The browser's panic (a channel change): every note and the pedal.
+    pub fn panic(&mut self, host: &mut Host) -> Result<()> {
+        self.synchronize(host)?;
+        self.execute(host, midi::Command::Panic)?;
+        host.set_sustain(self.model.sustain())
+    }
+    /// A packet that arrived while input is paused: nothing sounds, but its
+    /// pedal and wheel moves are the player's, so they are kept.
+    pub fn observe(&mut self, host: &mut Host, bytes: &[u8]) -> Result<()> {
+        let bytes = bytes.iter().map(|v| f64::from(*v)).collect::<Vec<_>>();
+        let (messages, running) = midi::parse_packet(&bytes, self.running);
+        self.running = running;
+        for message in messages {
+            if self
+                .configuration
+                .channel
+                .is_some_and(|c| message.status as u8 & 15 != c)
+            {
+                continue;
+            }
+            self.execute(host, midi::Command::Observe(message))?;
+        }
+        Ok(())
+    }
+    /// All player voices were already released by the session's independent lane.
+    /// Preserve the shared policy's physical pedal/wheel and running status.
+    pub fn reset(&mut self, host: &mut Host) -> Result<()> {
+        self.execute(host, midi::Command::Reset)?;
+        self.release_revision = host.player_release_revision;
+        Ok(())
+    }
+    pub fn held(&self) -> Vec<(u8, u8)> {
+        self.model
+            .held()
+            .iter()
+            .map(|(a, b)| (number(a) as u8, number(b) as u8))
+            .collect()
+    }
+    pub fn pedalled(&self) -> Vec<u8> {
+        self.model
+            .pedalled()
+            .iter()
+            .map(|v| number(v) as u8)
+            .collect()
+    }
+    pub fn sustain(&self) -> bool {
+        self.model.sustain()
+    }
+    pub fn wheel(&self) -> f64 {
+        self.model.wheel()
+    }
+}
+/// The General MIDI drum channel (10, zero-based 9).
+pub const DRUM_CHANNEL: u8 = 9;
+/// A channel-10 note message (when the keyboard is not itself set to
+/// channel 10): `Some(Some((pad, velocity)))` for a struck pad of the drum
+/// machine, `Some(None)` for anything else the drums take (a note-off, a
+/// note no pad plays), `None` when it is not the drums'.
+fn drum_pad(message: &midi::Message, channel: Option<u8>) -> Option<Option<(u8, f64)>> {
+    let status = message.status as u8;
+    if status & 15 != DRUM_CHANNEL || channel == Some(DRUM_CHANNEL) {
+        return None;
+    }
+    match status & 0xF0 {
+        0x90 if message.data2 > 0.0 => {
+            let pad = message.data1 as u8;
+            Some(
+                note_core::drum_machine::voice_for_pad(pad)
+                    .map(|_| (pad, (message.data2 / 127.0).clamp(0.0, 1.0))),
+            )
+        }
+        0x80 | 0x90 => Some(None),
+        _ => None,
+    }
+}
+struct PolicyHost<'a> {
+    host: &'a mut Host,
+    configuration: midi::NativeConfiguration,
+    error: Option<String>,
+    struck: bool,
+}
+impl PolicyHost<'_> {
+    fn invoke(&mut self, method: V, args: Vec<V>) -> Result<V> {
+        let arg = args.first().unwrap_or(&V::Undefined);
+        match text(&method).as_str() {
+            "ensure" => {} // The native device is already owned by this worker.
+            "normalize" => {
+                // The low octave playing the plate keeps its own keys.
+                let note = value(arg, "note");
+                if note.is_finite() && (0.0..=127.0).contains(&note) && self.host.chord_low_key(note as u8) {
+                    return Ok(V::Object(vec![
+                        ("midi".into(), V::Number(note)),
+                        ("velocity".into(), V::Number(pitch::note_velocity(2, value(arg, "velocity")))),
+                    ]));
+                }
+                let c = self.configuration;
+                let root = f64::from(c.root);
+                let mask = (0..pitch::note_scale_len(u32::from(c.scale))).fold(0, |mask, i| {
+                    mask | (1 << pitch::note_scale_pc(u32::from(c.scale), i, root) as u32)
+                });
+                return Ok(V::Object(vec![
+                    (
+                        "midi".into(),
+                        V::Number(pitch::note_quantize(
+                            value(arg, "note"),
+                            root,
+                            mask,
+                            u32::from(c.in_key),
+                        )),
+                    ),
+                    (
+                        "velocity".into(),
+                        V::Number(pitch::note_velocity(2, value(arg, "velocity"))),
+                    ),
+                ]));
+            }
+            "on" => {
+                let midi = value(arg, "midi");
+                let velocity = value(arg, "velocity");
+                if (0.0..=127.0).contains(&midi) && self.host.chord_low_key(midi as u8) {
+                    self.host.chord_low(midi as u8, true)?;
+                    self.struck = true;
+                    return Ok(V::Undefined);
+                }
+                self.host
+                    .midi_event(midi::NativeEvent::Press { midi, velocity });
+                self.host.player_on_normalized(midi as u8, velocity)?;
+                self.struck = true;
+            }
+            "keyUp" => {
+                let midi = value(arg, "midi");
+                if (0.0..=127.0).contains(&midi) && self.host.chord_low_held(midi as u8) {
+                    self.host.chord_low(midi as u8, false)?;
+                    return Ok(V::Undefined);
+                }
+                // Like the original Tracks subscription, only the later bus
+                // Release ends the recorded note. Finger lift is separate feedback.
+                self.host.midi_event(midi::NativeEvent::KeyUp { midi });
+            }
+            "pedal" => {
+                let v = value(arg, "value");
+                self.host.midi_event(midi::NativeEvent::Pedal { value: v });
+                self.host.set_sustain(v >= 64.0)?;
+            }
+            "control" => self.host.midi_event(midi::NativeEvent::Control {
+                program: text(&property(arg, "type")) == "program",
+                number: value(arg, "number"),
+                value: value(arg, "value"),
+                channel: value(arg, "channel"),
+            }),
+            _ => return Err("Unexpected native MIDI invocation.".into()),
+        }
+        Ok(V::Undefined)
+    }
+    fn effect(&mut self, effect: midi::Effect) -> Result<midi::Reply> {
+        use midi::{BusMethod as B, Effect as E, Reply as R};
+        Ok(match effect {
+            E::CaptureHook(midi::Hook::EnsureAudio) => R::Value(V::text("ensure")),
+            E::CaptureBus(method) => R::Value(V::text(match method {
+                B::Normalize => "normalize",
+                B::On => "on",
+                B::KeyUp => "keyUp",
+                B::Pedal => "pedal",
+                B::Control => "control",
+                B::Bend => "bend",
+                B::Off => "off",
+            })),
+            E::Invoke { method, args } => R::Value(self.invoke(method, args)?),
+            E::Get { object, key } => R::Value(property(&object, &text(&key))),
+            E::SetHeld { .. }
+            | E::DeleteHeld(_)
+            | E::AddPedalled(_)
+            | E::DeletePedalled(_)
+            | E::Clear(_) => R::None,
+            E::Release { midi, .. } => {
+                let midi = number(&midi);
+                if (0.0..=127.0).contains(&midi) && self.host.chord_low_end(midi as u8)? {
+                    return Ok(R::None);
+                }
+                self.host.player_off(midi as u8)?;
+                self.host.midi_event(midi::NativeEvent::Release { midi });
+                R::None
+            }
+            E::Bend {
+                midis, semitones, ..
+            } => {
+                let semitones = number(&semitones);
+                let midis = midis.iter().map(number).collect::<Vec<_>>();
+                self.host.bus_command(bus::Command::Bend {
+                    midis: midis.clone(),
+                    semitones,
+                })?;
+                for midi in midis {
+                    self.host
+                        .midi_event(midi::NativeEvent::Bend { midi, semitones });
+                }
+                R::None
+            }
+            _ => return Err("Unexpected native MIDI policy effect.".into()),
+        })
+    }
+}
+impl midi::Host for PolicyHost<'_> {
+    fn effect(&mut self, effect: midi::Effect) -> midi::Reply {
+        match self.effect(effect) {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.error = Some(error.clone());
+                midi::Reply::Thrown(V::text(&error))
+            }
+        }
+    }
+}
+impl Host {
+    /// The sustain pedal down or up, to the renderer's resonator pianos
+    /// (their open strings, docs/piano/LIVE.md). Sent only on a change.
+    pub fn set_sustain(&mut self, down: bool) -> Result<()> {
+        if self.sustain_sent == Some(down) {
+            return Ok(());
+        }
+        self.port
+            .commands
+            .sustain(down)
+            .map_err(|_| "Control queue full; the sustain pedal was not sent.".to_owned())?;
+        self.sustain_sent = Some(down);
+        Ok(())
+    }
+    fn midi_event(&mut self, event: midi::NativeEvent) {
+        let frame = self.port.shared.frame.load(Ordering::Acquire);
+        if let Some(visual) = self.visual.as_mut() {
+            visual.publish(VisualEventKind::Midi(event), frame, self.wall);
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::{Renderer, BLOCK};
+    fn fixture() -> (Renderer, Host, MidiPlayer) {
+        let (r, p) = Renderer::new(48000).unwrap();
+        (
+            r,
+            Host::interactive(p, 48000, None).unwrap(),
+            MidiPlayer::default(),
+        )
+    }
+    fn step(r: &mut Renderer, h: &mut Host, seconds: f64) {
+        let end = h.now() + seconds;
+        while h.now() < end {
+            r.output(&mut [0.0; BLOCK * 2], 2, false);
+            h.pump(h.now()).unwrap();
+        }
+    }
+    fn close(r: &mut Renderer, h: &mut Host, m: &mut MidiPlayer) {
+        m.release(h).unwrap();
+        h.stop("midi-test").unwrap();
+        step(r, h, crate::render::DRAIN_SECONDS);
+        assert!(h.drained(), "{}", h.cleanup());
+    }
+    #[test]
+    fn normalized_strikes_keep_their_mapping_until_note_off_and_follow_channel() {
+        let (mut r, mut h, mut m) = fixture();
+        m.configure(
+            &mut h,
+            midi::NativeConfiguration {
+                root: 2,
+                scale: 3,
+                in_key: true,
+                channel: Some(1),
+            },
+        )
+        .unwrap();
+        m.packet(&mut h, &[0x90, 60, 127]).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        m.packet(&mut h, &[0x91, 61, 100, 248, 65, 80]).unwrap();
+        assert_eq!(m.held(), vec![(61, 64), (65, 67)]);
+        assert_eq!(h.snapshot().held, 2);
+        m.configure(
+            &mut h,
+            midi::NativeConfiguration {
+                root: 0,
+                ..m.configuration
+            },
+        )
+        .unwrap();
+        m.packet(&mut h, &[0x81, 61, 0, 65, 0]).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        assert!(m.held().is_empty());
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn releasing_notes_after_lost_packets_keeps_the_pedal_down() {
+        let (mut r, mut h, mut m) = fixture();
+        m.packet(&mut h, &[0xB0, 64, 127, 0x90, 60, 100]).unwrap();
+        assert_eq!(h.snapshot().held, 1);
+        // Packets were lost: notes are released, the foot is still down.
+        m.forget(&mut h, Forget::Notes).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        assert!(m.held().is_empty() && m.pedalled().is_empty());
+        assert!(m.sustain(), "the pedal is not forgotten while it is down");
+        // So the next note sustains after its key-up, until the pedal lifts.
+        m.packet(&mut h, &[0x90, 62, 100]).unwrap();
+        step(&mut r, &mut h, 0.05);
+        m.packet(&mut h, &[0x80, 62, 0]).unwrap();
+        assert_eq!(m.pedalled(), vec![62]);
+        assert_eq!(h.snapshot().held, 1, "sustained by the pedal");
+        m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        // A closed port forgets the pedal too: that device is gone.
+        m.packet(&mut h, &[0xB0, 64, 127]).unwrap();
+        m.release(&mut h).unwrap();
+        assert!(!m.sustain());
+        // Paused input tracks the pedal without sounding anything.
+        m.observe(&mut h, &[0xB0, 64, 127, 0x90, 64, 100]).unwrap();
+        assert!(m.sustain());
+        assert_eq!(h.snapshot().held, 0);
+        m.observe(&mut h, &[0xB0, 64, 0]).unwrap();
+        assert!(!m.sustain());
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn recall_keeps_the_low_keys_and_the_length_heard_through_the_pedal() {
+        use note_core::recall::RecallAction;
+        let (mut r, mut h, mut m) = fixture();
+        h.configure_chords(note_core::chords::Settings {
+            shown: true,
+            ..Default::default()
+        }).unwrap();
+        m.packet(&mut h, &[0x90, 38, 80, 0xB0, 64, 127]).unwrap();
+        step(&mut r, &mut h, 0.25);
+        m.packet(&mut h, &[0x80, 38, 0]).unwrap();
+        step(&mut r, &mut h, 0.50);
+        m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
+        let super::super::RecallResult::View(v) = h.recall(RecallAction::Open).unwrap()
+        else { panic!() };
+        assert_eq!(v.count, 1);
+        assert_eq!(v.marks[0][2], 38.);
+        assert!((v.seconds - 0.75).abs() < 0.01);
+        h.recall(RecallAction::Close { token: v.token }).unwrap();
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn sustain_keeps_the_track_note_open_until_pedal_lift_and_logs_key_up() {
+        let (mut r, mut h, mut m) = fixture();
+        h.set_count_in(0).unwrap();
+        h.set_loop_tempo(120.0).unwrap();
+        h.loop_command(note_core::looper::Command::Record).unwrap();
+        m.packet(&mut h, &[0x90, 60, 100, 0xB0, 64, 127]).unwrap();
+        step(&mut r, &mut h, 0.25);
+        m.packet(&mut h, &[0x80, 60, 0]).unwrap();
+        assert!(m.sustain());
+        assert_eq!(m.pedalled(), vec![60]);
+        assert_eq!(h.snapshot().held, 1);
+        step(&mut r, &mut h, 0.5);
+        m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        h.loop_command(note_core::looper::Command::Stop(String::new()))
+            .unwrap();
+        let view = h.snapshot().looper.unwrap();
+        assert_eq!(view.notes.len(), 1);
+        assert!(
+            (view.notes[0].duration - 1.5).abs() < 0.02,
+            "{:?}",
+            view.notes
+        );
+        close(&mut r, &mut h, &mut m);
+    }
+    /// A late batch of timestamped packets records as played: each note at
+    /// its own moment, and the pedal lift ending the sustained note at the
+    /// lift's.
+    #[test]
+    fn timestamped_packets_record_where_they_were_played_including_the_pedal_lift() {
+        let (mut r, mut h, mut m) = fixture();
+        h.set_count_in(0).unwrap();
+        h.set_loop_tempo(120.0).unwrap();
+        step(&mut r, &mut h, 0.5);
+        let anchor = std::sync::Arc::new(crate::audio_input::AnchorCell::new());
+        h.attach_output_clock(anchor.clone());
+        // The latest callback: its first frame is heard 20 ms later.
+        let callback = 9_000_000_000u64;
+        let frame = h.port.shared.frame.load(Ordering::Acquire);
+        anchor.write(frame, callback + 20_000_000, callback, callback, 48000);
+        h.loop_command(note_core::looper::Command::Record).unwrap();
+        let ms = |t: f64| Some(callback - 200_000_000 + (t * 1e6) as u64);
+        // All arrive together, long after they were played.
+        m.packet_at(&mut h, &[0x90, 60, 100], ms(0.0)).unwrap();
+        m.packet_at(&mut h, &[0xB0, 64, 127], ms(10.0)).unwrap();
+        m.packet_at(&mut h, &[0x80, 60, 0], ms(50.0)).unwrap();
+        m.packet_at(&mut h, &[0x90, 64, 100], ms(125.0)).unwrap();
+        m.packet_at(&mut h, &[0xB0, 64, 0], ms(175.0)).unwrap();
+        m.packet_at(&mut h, &[0x80, 64, 0], ms(187.5)).unwrap();
+        h.loop_command(note_core::looper::Command::Stop(String::new()))
+            .unwrap();
+        let view = h.snapshot().looper.unwrap();
+        let mut notes = view.notes.to_vec();
+        notes.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+        let found: Vec<_> = notes.iter().map(|n| (n.midi, n.beat, n.duration)).collect();
+        // 120 bpm: a beat is 500 ms. The first note is beat 0 (no count-in).
+        let expected = [(60.0, 0.0, 0.35), (64.0, 0.25, 0.125)];
+        assert_eq!(found.len(), 2, "{found:?}");
+        for ((midi, beat, duration), (m0, b0, d0)) in found.iter().zip(expected) {
+            assert_eq!(*midi, m0);
+            assert!((beat - b0).abs() < 1e-6, "{found:?}");
+            assert!((duration - d0).abs() < 1e-6, "{found:?}");
+        }
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn wheel_and_reset_are_owned_by_midi_and_do_not_stop_other_player_notes() {
+        let (mut r, mut h, mut m) = fixture();
+        let (sender, events) = std::sync::mpsc::sync_channel(128);
+        h.attach_visual_events(sender).unwrap();
+        h.player_on_normalized(72, 0.7).unwrap();
+        m.packet(&mut h, &[0x90, 60, 100, 0xE0, 127, 127]).unwrap();
+        assert_eq!(m.wheel(), 2.0);
+        m.packet(&mut h, &[0xB0, 64, 127, 0x80, 60, 0, 0xB0, 121, 0])
+            .unwrap();
+        assert_eq!(m.wheel(), 0.0);
+        assert!(!m.sustain());
+        assert!(m.pedalled().is_empty());
+        assert_eq!(h.snapshot().held, 1);
+        m.packet(&mut h, &[0x90, 64, 90, 0xE0, 0, 0]).unwrap();
+        m.release(&mut h).unwrap();
+        assert_eq!(h.snapshot().held, 1);
+        assert_eq!(m.wheel(), 0.0);
+        let events = events.try_iter().collect::<Vec<_>>();
+        assert!(events.iter().any(|e| matches!(
+            e.kind,
+            VisualEventKind::Midi(midi::NativeEvent::Bend {
+                midi: 60.0,
+                semitones: 2.0
+            })
+        )));
+        assert!(!events.iter().any(|e| matches!(
+            e.kind,
+            VisualEventKind::Midi(midi::NativeEvent::Bend { midi: 72.0, .. })
+        )));
+        h.release_player().unwrap();
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn lifecycle_reset_and_panic_preserve_the_shared_controller_policy() {
+        let (mut r, mut h, mut m) = fixture();
+        m.packet(&mut h, &[0x90, 60, 100, 0xE0, 127, 127, 0xB0, 64, 127])
+            .unwrap();
+        h.release_player().unwrap();
+        m.reset(&mut h).unwrap();
+        assert!(m.held().is_empty());
+        assert!(m.pedalled().is_empty());
+        assert!(m.sustain());
+        assert_eq!(m.wheel(), 2.0);
+        m.packet(&mut h, &[0x90, 64, 100, 0x80, 64, 0]).unwrap();
+        assert_eq!(m.pedalled(), vec![64]);
+        assert_eq!(h.snapshot().held, 1);
+        m.panic(&mut h).unwrap();
+        assert!(!m.sustain());
+        assert_eq!(m.wheel(), 2.0);
+        assert_eq!(h.snapshot().held, 0);
+        m.release(&mut h).unwrap();
+        assert_eq!(m.wheel(), 0.0);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn changing_track_target_forgets_released_midi_before_a_later_player_note() {
+        let (mut r, mut h, mut m) = fixture();
+        h.set_track_instrument(0, Instrument::Glass).unwrap();
+        h.set_track_instrument(1, Instrument::Rhodes).unwrap();
+        m.configure(
+            &mut h,
+            midi::NativeConfiguration {
+                root: 2,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        m.packet(&mut h, &[0x90, 60, 100]).unwrap();
+        assert_eq!(m.held(), vec![(60, 62)]);
+        h.loop_command(note_core::looper::Command::Arm(1.0))
+            .unwrap();
+        h.pump(h.now()).unwrap();
+        assert_eq!(
+            h.snapshot().held,
+            0,
+            "The shared instrument controller releases old player voices"
+        );
+        m.packet(&mut h, &[]).unwrap();
+        assert!(
+            m.held().is_empty(),
+            "Native MIDI must forget ownership released by the shared instrument controller"
+        );
+        h.player_on_normalized(62, 0.7).unwrap();
+        m.panic(&mut h).unwrap();
+        assert_eq!(
+            h.snapshot().held,
+            1,
+            "A later MIDI panic cannot release the new non-MIDI player note"
+        );
+        h.release_player().unwrap();
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn sustained_chord_passages_record_and_retire_without_session_failure() {
+        let (mut r, mut h, mut m) = fixture();
+        h.select_instrument(Instrument::Rhodes).unwrap();
+        h.set_count_in(0).unwrap();
+        h.set_loop_tempo(120.0).unwrap();
+        h.loop_command(note_core::looper::Command::Record).unwrap();
+        m.packet(&mut h, &[0xB0, 64, 127]).unwrap();
+        for chord in 0..32 {
+            let root = 48 + [0, 5, 7, 2][chord % 4];
+            let notes = [0, 4, 7, 12, 16, 19].map(|n| root + n);
+            let on = notes
+                .iter()
+                .flat_map(|n| [0x90, *n, 100])
+                .collect::<Vec<_>>();
+            m.packet(&mut h, &on)
+                .unwrap_or_else(|e| panic!("Chord {chord}: {e}; {}", h.cleanup()));
+            step(&mut r, &mut h, 0.18);
+            let off = notes.iter().flat_map(|n| [0x80, *n, 0]).collect::<Vec<_>>();
+            m.packet(&mut h, &off).unwrap();
+            step(&mut r, &mut h, 0.12);
+            if chord % 4 == 3 {
+                m.packet(&mut h, &[0xB0, 64, 0, 0xB0, 64, 127]).unwrap();
+            }
+        }
+        m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
+        h.loop_command(note_core::looper::Command::Stop(String::new()))
+            .unwrap();
+        assert_eq!(
+            h.snapshot().looper.unwrap().notes.len(),
+            32 * 6,
+            "Each played note records once"
+        );
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn full_polyphony_chord_retriggers_keep_the_music_owner_alive() {
+        let (mut r, mut h, mut m) = fixture();
+        h.select_instrument(Instrument::Waves).unwrap();
+        h.set_sound(SoundSettings {
+            release: 3.0,
+            ..h.snapshot().sound
+        })
+        .unwrap();
+        let chord = (48..80).flat_map(|n| [0x90, n, 100]).collect::<Vec<_>>();
+        for strike in 0..5 {
+            m.packet(&mut h, &chord)
+                .unwrap_or_else(|e| panic!("Chord {strike}: {e}; {}", h.cleanup()));
+            step(&mut r, &mut h, 0.1);
+        }
+        assert_eq!(h.snapshot().held, 32);
+        assert_eq!(h.refused_voice_starts, 0);
+        assert_eq!(h.voices.counts().allocated, 5 * 32);
+        assert!(!h.snapshot().stopped);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn input_burst_without_a_render_callback_refuses_starts_and_recovers() {
+        let (mut r, mut h, mut m) = fixture();
+        let (sender, events) = std::sync::mpsc::sync_channel(4096);
+        h.attach_visual_events(sender).unwrap();
+        h.select_instrument(Instrument::Waves).unwrap();
+        // Deliberately withhold the renderer: no owner may pretend that a
+        // stopped voice has physically retired merely to admit another one.
+        for strike in 0..200 {
+            m.packet(&mut h, &[0x90, 24 + (strike % 80) as u8, 100])
+                .unwrap();
+        }
+        assert!(h.refused_voice_starts > 0);
+        let refused = events
+            .try_iter()
+            .filter(|event| {
+                matches!(
+                    event.kind,
+                    VisualEventKind::VoiceRefused {
+                        owner: bus::Owner::Player,
+                        ..
+                    }
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(refused.len() as u64, h.refused_voice_starts);
+        assert!(refused.iter().all(|event| event.audio_frame == 0));
+        assert_eq!(h.snapshot().held, 32);
+        assert!(!h.snapshot().stopped);
+        assert_eq!(h.voices.counts().forced, 0);
+        m.panic(&mut h).unwrap();
+        step(&mut r, &mut h, 1.0);
+        let admitted = h.voices.counts().allocated;
+        m.packet(&mut h, &[0x90, 108, 100]).unwrap();
+        assert_eq!(h.voices.counts().allocated, admitted + 1);
+        assert_eq!(h.snapshot().held, 1);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn long_release_glissando_keeps_the_music_owner_alive() {
+        // Suite and Rhodes have different release/stop interpreters.
+        for instrument in [Instrument::Waves, Instrument::Rhodes] {
+            let (mut r, mut h, mut m) = fixture();
+            h.select_instrument(instrument).unwrap();
+            h.set_sound(SoundSettings {
+                release: 3.0,
+                ..h.snapshot().sound
+            })
+            .unwrap();
+            h.set_count_in(0).unwrap();
+            h.loop_command(note_core::looper::Command::Record).unwrap();
+            for strike in 0..100 {
+                let note = 48 + (strike % 36) as u8;
+                m.packet(&mut h, &[0x90, note, 100]).unwrap_or_else(|e| {
+                    panic!("{instrument:?} strike {strike}: {e}; {}", h.cleanup())
+                });
+                step(&mut r, &mut h, 0.02);
+                m.packet(&mut h, &[0x80, note, 0]).unwrap();
+                step(&mut r, &mut h, 0.02);
+            }
+            h.loop_command(note_core::looper::Command::Stop(String::new()))
+                .unwrap();
+            assert_eq!(h.snapshot().looper.unwrap().notes.len(), 100);
+            assert!(!h.snapshot().stopped);
+            close(&mut r, &mut h, &mut m);
+        }
+    }
+}

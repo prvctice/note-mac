@@ -1,0 +1,51 @@
+[package]
+name = "note-instrument-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Offline, silent instrument renders and analysis for NOTE's instrument tools (render_phrase, compare_to_reference)"
+
+[lib]
+crate-type = ["rlib"]
+
+[[bin]]
+name = "render-phrase"
+path = "src/bin/render-phrase.rs"
+
+[[bin]]
+name = "piano-study"
+path = "src/bin/piano-study.rs"
+
+[dependencies]
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+note-instrument = { path = "../instrument", features = ["bundled-piano", "lab-tables"] }
+note-audio-render = { path = "../audio-render", features = ["native-headroom", "bundled-piano"] }
+note-audio-control = { path = "../audio-control" }
+note-audio-assets = { path = "../audio-assets" }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+rustfft = { version = "=6.4.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+
+# Renders and analysis run seconds of audio; keep debug tests usable.
+[profile.dev]
+opt-level = 2
+
+[features]
+# The lab only: counts what the restruck-string fold does (examples/fold_stats.rs).
+fold-stats = ["note-dsp/fold-stats"]
+
+[[example]]
+name = "fold_stats"
+required-features = ["fold-stats"]
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

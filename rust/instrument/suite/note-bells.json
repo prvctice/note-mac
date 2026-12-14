@@ -1,0 +1,362 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-bells",
+  "version": 1,
+  "name": "Bells",
+  "author": "NOTE",
+  "gm_program": 11,
+  "tags": [
+    "bell",
+    "mallet",
+    "vibraphone",
+    "celesta",
+    "glass",
+    "pad"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "Mallet bars that can bloom into a pad. At rest, a vibraphone as a 1977 session had it: soft yarn mallets, the motor turning slowly, miked close in a wooden room onto 2-inch tape at 15 ips; then celesta and glass bars, then slow detuned glass partials. Up opens it to shimmer.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Struck to bloom",
+      "default": 0.12,
+      "poles": [
+        "struck",
+        "bloom"
+      ]
+    },
+    {
+      "name": "pad_y",
+      "label": "Close to shimmer",
+      "default": 0.15,
+      "poles": [
+        "close",
+        "shimmer"
+      ]
+    },
+    {
+      "name": "k1",
+      "label": "Mallet",
+      "default": 0.25,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Decay",
+      "default": 0.5,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Space",
+      "default": 0.35,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "modal",
+        "knock": {
+          "level": "0.3 * pow(v, 2)",
+          "hz": 3500,
+          "decay": 0.006
+        },
+        "waveform": "sine",
+        "drop_above": {
+          "fraction_of_sr": 0.42
+        },
+        "modes": [
+          {
+            "ratio": 1,
+            "level": "((0.30 + 0.12 * v) * (1 - 0.5 * clamp((pad_x - 0.3) / 0.7, 0, 1)) * (1 - 0.2 * k1 * v)) * (0.95 + 0.1 * rand2)",
+            "attack": "lerp(0.0045, 0.0012, k1) * lerp(1.8, 0.76, v)",
+            "decay": "lerp(91.6 / max(2.5, 3 + 0.05 * (key - 57)) * lerp(0.35, 2.6, k2) / 1.475, lerp(5.5, 2.4, pitch_t) * lerp(0.35, 2.6, k2), clamp(pad_x * 2.8, 0, 1))",
+            "tube": 1
+          },
+          {
+            "ratio": 4,
+            "level": "(clamp(1 - pad_x * 2.8, 0, 1) * (0.014 + 0.34 * v * v * (0.25 + 0.75 * k1))) * (0.86 + 0.28 * rand)",
+            "attack": "lerp(0.004, 0.001, k1)",
+            "decay": "81 / (7 + 1.4 * clamp(key - 57, 0, 19) - 2.2 * clamp(key - 76, 0, 13)) * lerp(0.55, 1.5, k2) / 1.025"
+          },
+          {
+            "ratio": "lerp(9.92, 8.933, clamp(pad_x * 2.8, 0, 1))",
+            "level": "((0.003 + 0.15 * v * v * (0.25 + 0.75 * k1) * (0.25 + 0.75 * k1)) * (1 - 0.6 * clamp((pad_x - 0.3) / 0.7, 0, 1))) * (0.86 + 0.28 * rand3)",
+            "attack": "lerp(0.003, 0.0008, k1)",
+            "decay": "lerp(0.5, 0.22, pitch_t) * lerp(0.55, 1.5, k2)"
+          },
+          {
+            "ratio": 2.756,
+            "level": "(clamp(pad_x * 2.8, 0, 1) * (0.03 + 0.30 * v * v * (0.25 + 0.75 * k1)) * (1 - 0.4 * clamp((pad_x - 0.3) / 0.7, 0, 1))) * (0.86 + 0.28 * rand)",
+            "attack": "lerp(0.003, 0.001, k1)",
+            "decay": "lerp(2.4, 1.0, pitch_t) * lerp(0.55, 1.5, k2)"
+          },
+          {
+            "ratio": 5.404,
+            "level": "(clamp(pad_x * 2.8, 0, 1) * (0.006 + 0.18 * v * v * (0.25 + 0.75 * k1) * (0.25 + 0.75 * k1)) * (1 - 0.4 * clamp((pad_x - 0.3) / 0.7, 0, 1))) * (0.86 + 0.28 * rand3)",
+            "attack": "lerp(0.0025, 0.0008, k1)",
+            "decay": "lerp(1.2, 0.5, pitch_t) * lerp(0.55, 1.5, k2)"
+          },
+          {
+            "ratio": 15.7,
+            "level": "((0.003 + 0.06 * v * v) * pow(k1, 1.4)) * (0.7 + 0.6 * rand2)",
+            "attack": 0.0004,
+            "decay": "lerp(0.018, 0.008, k1)"
+          },
+          {
+            "ratio": 1,
+            "level": "clamp((pad_x - 0.3) / 0.7, 0, 1) * 0.17",
+            "attack": "lerp(lerp(0.5, 0.3, v), lerp(0.9, 0.6, v), clamp((pad_x - 0.3) / 0.7, 0, 1))",
+            "decay": "lerp(14, 7, pitch_t) * lerp(0.35, 2.6, k2)",
+            "detune": "lerp(4, 7, pad_y)"
+          },
+          {
+            "ratio": 1,
+            "level": "clamp((pad_x - 0.3) / 0.7, 0, 1) * 0.17",
+            "attack": "lerp(lerp(0.75, 0.45, v), lerp(1.2, 0.8, v), clamp((pad_x - 0.3) / 0.7, 0, 1))",
+            "decay": "lerp(14, 7, pitch_t) * lerp(0.35, 2.6, k2)",
+            "detune": "0 - lerp(4, 7, pad_y)"
+          },
+          {
+            "ratio": 2,
+            "level": "clamp((pad_x - 0.3) / 0.7, 0, 1) * (0.07 + 0.04 * v)",
+            "attack": "lerp(0.5, 0.9, pad_x)",
+            "decay": "lerp(10, 5, pitch_t) * lerp(0.35, 2.6, k2)",
+            "detune": "lerp(2.5, 4.5, pad_y)"
+          },
+          {
+            "ratio": 2,
+            "level": "clamp((pad_x - 0.3) / 0.7, 0, 1) * (0.07 + 0.04 * v)",
+            "attack": "lerp(0.8, 1.2, pad_x)",
+            "decay": "lerp(10, 5, pitch_t) * lerp(0.35, 2.6, k2)",
+            "detune": "0 - lerp(2.5, 4.5, pad_y)"
+          },
+          {
+            "ratio": 0.5,
+            "level": "clamp((pad_x - 0.3) / 0.7, 0, 1) * 0.055 * (1 - pitch_t)",
+            "attack": 0.9,
+            "decay": "12 * lerp(0.35, 2.6, k2)"
+          }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.6,
+        "cutoff": "min(clamp(hz * (4 + (6 + 20 * v) * (0.25 + 0.75 * k1)) * b, 900, 15000), 0.42 * sr)",
+        "sweep": {
+          "from": "cutoff",
+          "to": "min(cutoff * lerp(1, 0.55, clamp((pad_x - 0.3) / 0.7, 0, 1)), 0.42 * sr)",
+          "duration": 2.5
+        }
+      },
+      {
+        "type": "pan",
+        "position": "clamp((key - 66) / 60, -0.4, 0.4) * lerp(0.7, 1, pad_y)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "0.071 + 0.55 * pow(v, 1.26)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "lerp(0.09, 1.8, pow(pad_x, 1.5)) * lerp(0.7, 1.5, k2) * (0.5 + 0.5 * release)",
+      "inverse": "heard / (lerp(0.09, 1.8, pow(pad_x, 1.5)) * lerp(0.7, 1.5, k2)) * 2 - 1"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 1000,
+      "brightness": 6200,
+      "reverb": 0.3
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 1.45
+    }
+  ],
+  "attitude": {
+    "name": "Motor and two-inch tape",
+    "description": "The bars' motor turning on one shaft, a 1977 desk's transformers and levelling amp and a 2-inch machine at 15 ips when close; up, the motor speeds up and a slow chorus and air open out into shimmer.",
+    "words": [
+      "warm",
+      "turning",
+      "shimmering",
+      "intimate",
+      "tape"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "shape",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 70
+          },
+          {
+            "shape": "peak",
+            "frequency": 420,
+            "q": 0.9,
+            "gain_db": "lerp(1.2, -1.2, pad_y)"
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 8000,
+            "gain_db": "lerp(-3.5, 1.5, pad_y)"
+          }
+        ]
+      },
+      {
+        "type": "motor",
+        "id": "motor",
+        "rate": "lerp(3.6, 6.4, pad_y)",
+        "depth": "clamp(1 - pad_x * 2.8, 0, 1) * lerp(0.5, 0.62, pad_y)",
+        "per_bar": 1
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": -28,
+        "ratio": 2,
+        "attack": 0.02,
+        "release": 0.35
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": -11.0
+      },
+      {
+        "type": "chorus",
+        "id": "shimmer",
+        "rate": 0.31,
+        "depth": "lerp(2, 4.5, pad_y)",
+        "delay": 9,
+        "spread": 1,
+        "mix": "lerp(0.04, 0.4, pad_y) * lerp(0.6, 1, clamp((pad_x - 0.3) / 0.7, 0, 1))"
+      },
+      {
+        "type": "chorus",
+        "id": "slow",
+        "rate": 0.11,
+        "depth": 3.5,
+        "delay": 16,
+        "spread": 0.7,
+        "mix": "lerp(0, 0.25, pad_y * clamp((pad_x - 0.3) / 0.7, 0, 1))"
+      },
+      {
+        "type": "width",
+        "id": "wide",
+        "width": "lerp(0.8, 1.3, pad_y)",
+        "bass_mono": 160
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "Room to hall",
+    "description": "A real wooden room around the bars at rest; turned up, a big soft hall with a faint echo in the roof, so struck notes keep blooming after you let go.",
+    "words": [
+      "room",
+      "wooden",
+      "hall",
+      "soft",
+      "floating"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.4
+    },
+    "chain": [
+      {
+        "type": "delay",
+        "id": "echo",
+        "time": 0.43,
+        "feedback": 0.3,
+        "tone": 3200,
+        "low_cut": 300,
+        "wobble": 0.15,
+        "spread": 0.5,
+        "drive": 0.05,
+        "mix": "lerp(0, 0.16, k3 * k3) * lerp(0.5, 1, pad_y)"
+      },
+      {
+        "type": "reverb",
+        "id": "space",
+        "size": "lerp(0.3, 0.85, k3)",
+        "decay": "0.6 * pow(5, k3)",
+        "predelay": "lerp(0.006, 0.03, k3)",
+        "early": "lerp(0.6, 0.15, k3)",
+        "diffusion": 0.75,
+        "damping": 0.55,
+        "damping_hz": "lerp(4200, 6000, pad_y)",
+        "modulation": "lerp(0.3, 0.6, k3)",
+        "low_cut": 20,
+        "mono_below": 130,
+        "bass_ratio": 1.0,
+        "high_cut": 11000,
+        "mix": "lerp(0.14, 0.3, k3)"
+      }
+    ]
+  }
+}

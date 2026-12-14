@@ -1,0 +1,11 @@
+{
+  "commit": "4d31f6ad429ab3efb2748fd7acf523ce21727ad8",
+  "source": "src/ui/note-timeline.ts",
+  "sourceSha256": "6fdcb097bf7cbd5eb2cc9e65d8b3e5e462010b87af1c97fbe5d9ba1b32941b10",
+  "compiled": "src/ui/note-timeline.js",
+  "compiledSha256": "6af60ed778b13dbb08d4e6b129b27e9cd2fd7e815387863d433ec20e511d5bd1",
+  "reference": "tests/reference/note-timeline-before-notes.mjs",
+  "referenceSha256": "6af60ed778b13dbb08d4e6b129b27e9cd2fd7e815387863d433ec20e511d5bd1",
+  "baselineRelease": "3e538798a25a0d00",
+  "runtimeFallback": false
+}

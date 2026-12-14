@@ -1,0 +1,81 @@
+NOTE: open-source notices
+=========================
+
+MP3 export in NOTE uses LAME, through NOTE's MP3 add-on.
+
+The MP3 add-on
+--------------
+
+File:     NOTE.app/Contents/Frameworks/libnote_mp3.dylib
+Holds:    LAME {{LAME_VERSION}}, the LAME MP3 encoding library
+          https://lame.sourceforge.io/
+          Copyright (c) 1999-2000 Mark Taylor
+          Copyright (c) 2000-2005 Takehiro Tominaga
+          Copyright (c) 2000-2019 Robert Hegemann
+          Copyright (c) 2000-2005 Gabriel Bouvigne
+          Copyright (c) 2000-2004 Alexander Leidinger
+          and the other LAME developers (LAME's source, the files' headers).
+          Licence: GNU Library General Public License, version 2 or (at
+          your option) any later version (LGPL). The full text is below.
+
+          mp3lame-sys {{SYS_VERSION}}, Rust bindings to LAME that build its
+          C source (https://crates.io/crates/mp3lame-sys,
+          https://github.com/DoumanAsh/mp3lame-sys). Licence: GNU Lesser
+          General Public License, version 3 (LGPL-3.0). The full text is
+          below, with the GNU General Public License version 3 it adds to.
+
+          note-mp3 {{NOTE_MP3_VERSION}}, NOTE's small C interface to LAME
+          (rust/note-mp3 in NOTE's source). Distributed with the add-on
+          under the LGPL-3.0, as the add-on as a whole is.
+
+          Built from the crates.io sources (cc {{CC_VERSION}} compiles
+          LAME's C files; nothing is downloaded at build time).
+
+Where the source is
+-------------------
+
+- LAME {{LAME_VERSION}}: https://sourceforge.net/projects/lame/files/lame/{{LAME_VERSION}}/
+  (lame-{{LAME_VERSION}}.tar.gz, sha256 {{LAME_TARBALL_SHA256}}).
+- The exact sources this add-on was built from are in this app:
+  Contents/Resources/Open-source/mp3lame-sys-{{SYS_VERSION}}.crate (a gzipped
+  tar of the crate as published on crates.io, sha256 {{SYS_SHA256}}; it
+  holds LAME {{LAME_VERSION}}'s library source, byte for byte as released),
+  and Contents/Resources/Open-source/note-mp3/ (NOTE's interface: its
+  Cargo.toml, Cargo.lock, build.rs and src/lib.rs).
+
+NOTE does not link LAME
+-----------------------
+
+NOTE's own program (Contents/MacOS/note-desktop) contains no LAME code. It
+opens the add-on only when you export an MP3, from the one place above
+(the app's Frameworks folder, which is its run-path,
+@executable_path/../Frameworks), and calls only the seven functions of the
+add-on's interface. Without the add-on, MP3 export says "MP3 export needs
+the MP3 add-on, which is missing from this copy of NOTE." and every other
+format works as before.
+
+Replacing the add-on
+--------------------
+
+You may replace libnote_mp3.dylib with your own build: of LAME as
+published, of a changed LAME, or of anything else that provides the same
+interface. NOTE will use it. Build rust/note-mp3 from the source above
+(cargo build --release; the result is libnote_mp3.dylib, install name
+@rpath/libnote_mp3.dylib), or write your own library exporting these C
+functions (ABI 1):
+
+    uint32_t    note_mp3_abi(void);                 /* returns 1 */
+    const char *note_mp3_version(void);             /* e.g. "4.0" */
+    void       *note_mp3_open(uint32_t rate, uint32_t channels, uint32_t kbps);
+    int32_t     note_mp3_encode_float(void *h, const float *left, const float *right,
+                                      uint32_t frames, uint8_t *out, uint32_t cap);
+    int32_t     note_mp3_flush(void *h, uint8_t *out, uint32_t cap);
+    uintptr_t   note_mp3_lametag(void *h, uint8_t *out, uintptr_t cap);
+    void        note_mp3_close(void *h);
+
+(rust/note-mp3/src/lib.rs describes each.) Put it at
+NOTE.app/Contents/Frameworks/libnote_mp3.dylib. If you sign NOTE.app, sign
+it again after replacing the file.
+
+NOTE's MP3 files: 320 kbps constant bit rate, joint stereo, LAME quality 2,
+with a Xing/LAME tag frame first (exact length, encoder delay and padding).

@@ -1,0 +1,1071 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://note.app/schema/note.instrument-1.schema.json",
+  "title": "NOTE instrument definition, format version 1",
+  "description": "An instrument is inert data wiring NOTE's native DSP blocks. The validator in rust/instrument also enforces what a schema cannot: expression names and arity, finite results over probe inputs, the release inverse, ranges of evaluated expressions and the per-voice cost budget. Block lists grow in later steps by adding new 'type' values; existing documents stay valid.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "name", "gm_program", "license", "voice", "controls", "bus"],
+  "properties": {
+    "format": { "const": "note.instrument/1" },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+    "version": { "type": "integer", "minimum": 1, "default": 1, "description": "Definition version, increased by its author." },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "author": { "type": "string", "maxLength": 128 },
+    "gm_program": { "type": "integer", "minimum": 0, "maximum": 127, "description": "General MIDI program for MIDI and DAW export." },
+    "tags": { "type": "array", "maxItems": 16, "items": { "type": "string", "maxLength": 32 } },
+    "license": { "type": "string", "maxLength": 128 },
+    "description": { "type": "string", "maxLength": 500 },
+    "origin": { "enum": ["recording", "builder", "import"], "default": "import", "description": "Who made it: NOTE's maker from a recording, the instrument builder (note-mcp), or anything else. Absent: import." },
+    "instrument": { "$ref": "#/$defs/instrument" },
+    "voice": { "$ref": "#/$defs/voice" },
+    "controls": { "$ref": "#/$defs/controls" },
+    "bus": { "$ref": "#/$defs/bus" },
+    "attitude": { "$ref": "#/$defs/attitude_section" },
+    "environment": { "$ref": "#/$defs/environment_section" },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chain"],
+      "description": "The instrument's own processing, first on its bus after the bus head (an organ's busbar drawbars, amp and rotating cabinet). Part of the instrument, not a field: a character never replaces it. Takes the attitude's block types; parameter ids are body.<block>.<name>; expressions read the macros.",
+      "properties": {
+        "description": { "type": "string", "maxLength": 280 },
+        "chain": { "$ref": "#/$defs/attitude_chain" }
+      }
+    },
+    "macros": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "Up to eight named knobs. A macro's name is an expression input of the voice and of the attitude and environment chains. The player controls are pad_x and pad_y (the pad's two axes, with poles) and k1, k2 and k3 (the three knobs, with a label and readout); each is 0..1 and its default is the instrument's resting position.",
+      "items": { "$ref": "#/$defs/macro" }
+    },
+    "values": {
+      "type": "object",
+      "maxProperties": 16,
+      "description": "Hidden named numbers (not knobs) that variations may set. Each name is an expression input.",
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "type": "number" }
+    },
+    "variations": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "Named versions. Picking one resets every macro and value to its default, then applies these settings.",
+      "items": { "$ref": "#/$defs/variation" }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,23}$",
+      "not": { "enum": ["v", "key", "hz", "pitch_t", "b", "sr", "attack", "release", "key_hash", "heard", "cutoff", "rand", "rand2", "rand3", "min", "max", "clamp", "lerp", "pow", "exp", "log", "f32", "x", "y"] }
+    },
+    "expression": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "Pure numeric formula. Operators + - * / (also × ÷ −), parentheses, unary minus. Functions: min(a,b), max(a,b), clamp(x,lo,hi), lerp(a,b,t), pow(a,b), exp(x), log(x) (natural), f32(x) (round to single precision, as audio parameters store values). Note inputs: v (velocity after the voice's velocity clamp), key (MIDI note, may be fractional), hz, pitch_t = clamp((key-36)/48,0,1), b (brightness multiplier), sr (sample rate), attack and release (the user's settings in seconds), key_hash (deterministic per-key value in [0,1)), rand, rand2 and rand3 (three per-note uniforms in [0,1), drawn from the note's onset frame and key: repeated strikes differ, a render repeats exactly; probed at 0 and 1), macro names and value names. Context inputs: heard (only in controls.release.inverse), cutoff (only in a lowpass sweep). Any NaN or infinity is an error."
+    },
+    "number": {
+      "description": "A constant or an expression.",
+      "oneOf": [{ "type": "number" }, { "$ref": "#/$defs/expression" }]
+    },
+    "waveform": {
+      "enum": ["sine", "sine_table", "sawtooth", "triangle", "square"],
+      "description": "'sine' is the direct sine oscillator; the others read prepared band-limited tables."
+    },
+    "voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "chain", "envelope"],
+      "properties": {
+        "velocity": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Velocity is clamped to this range before expressions read v.",
+          "properties": {
+            "min": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+            "max": { "type": "number", "minimum": 0, "maximum": 1, "default": 1 },
+            "response": { "enum": ["on", "ignored"], "default": "on", "description": "'ignored': the voice does not respond to velocity (Organ); no expression may read v." }
+          }
+        },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/source" } },
+        "chain": {
+          "type": "array",
+          "description": "Processors in signal order. Modal voices: one lowpass, then an optional tremolo, then an optional pan. Sampled and resonator piano voices: an optional lowpass, then an optional low_shelf (each omitted block passes the signal through). Tonewheel voices: one lowpass (cutoff 0..sr/2, no sweep). FM (tine) voices, exactly: shaper (curve rhodes or pickup), highpass, gain, low_shelf, high_shelf, lowpass, delay, pan. String voices, exactly: lowpass (optional sweep), amp, shaper (curve tape), gain, high_shelf, highpass.",
+          "items": { "$ref": "#/$defs/chain_block" }
+        },
+        "envelope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["level"],
+          "description": "Output envelope. Its attack and release are the standard controls' heard mappings (controls.attack.seconds, controls.release.seconds).",
+          "properties": {
+            "curve": { "enum": ["linear", "exponential"], "default": "linear", "description": "'linear' (modal, sampled and string voices). 'exponential' (FM voices, required there): from 0.0001 to level over the attack, and from the held level to 0.0001 over the release." },
+            "level": { "$ref": "#/$defs/number" },
+            "release_scale": { "$ref": "#/$defs/number", "description": "FM (tine) voices only: a note expression (0.05..20) multiplying the heard release, so the damper can stop high notes faster than low ones. Default 1." },
+            "lift": { "$ref": "#/$defs/number", "description": "FM (tine) voices only: a note expression (0..1), the damper felt's height off the tine at the key up (the Pedal): 0 lands it as the release fade, above it grazes the tine (it rings on, losing energy only while it swings into the felt), 1 lets it ring free at its own decay. Default 0." }
+          }
+        },
+        "parameter_start": { "enum": ["first_pull", "admission"], "default": "first_pull", "description": "When the host supplies no parameter initialization time, the voice's oscillator and tremolo parameters start at the first quantum it renders ('first_pull') or when the voice is admitted ('admission': Web Audio parameters set as the nodes are built, as Waves, Ice and the Organ do). Modal, string and tonewheel voices; sampled and FM voices accept only 'first_pull'." },
+        "ends": { "enum": ["release", "max_length", "samples", "resonator", "percussion"], "default": "release", "description": "End rule. Drum kits (drum_kit) must write 'percussion': a hit is one-shot, its key up changes nothing, and it ends when its layers have died, reporting source end so the host cleans it. Tonewheel voices: 'release' (the voice falls silent after its release and waits for the host's cleanup, which also clears its key from the destination ledger). Modal voices: 'release' (the voice ends after its release) or 'max_length' (in addition, the sources stop 9 s after the note starts and the voice reports source end so the host cleans it; the struck instruments' rule, the release still ends it earlier). Sampled voices must write 'samples': the voice ends when its recordings end, after the release stops them or when a held note outlives them, and reports source end so the host cleans it. Resonator piano voices must write 'resonator': the key up lands the damper (no fade) and the voice ends when its modes have died, reporting source end so the host cleans it." }
+      }
+    },
+    "source": {
+      "description": "Voice sources. The first source's type selects the renderer family: modal banks (any number, at most 11 modes in all); one samples source; a tonewheel voice, one drawbars source, then an optional percussion, then an optional noise (key click); an FM (tine) voice, exactly fm, oscillator (tone), oscillator (bell), an optional oscillator (the tonebar, summed with the tine before the pickup), noise (hammer), an optional noise with start release (the damper, replaying the hammer's burst at the key up); or a string voice, exactly string, string, string, oscillator (body), oscillator (partial), noise (thump); or one resonator_piano source (the fitted piano, synthesized from tables); or one drum_kit source (synthesized drum pads mapped to notes). Sources are summed in this order.",
+      "oneOf": [
+        { "$ref": "#/$defs/modal" },
+        { "$ref": "#/$defs/samples" },
+        { "$ref": "#/$defs/drawbars" },
+        { "$ref": "#/$defs/percussion" },
+        { "$ref": "#/$defs/fm" },
+        { "$ref": "#/$defs/string" },
+        { "$ref": "#/$defs/oscillator" },
+        { "$ref": "#/$defs/noise" },
+        { "$ref": "#/$defs/resonator_piano" },
+        { "$ref": "#/$defs/drum_kit" },
+        { "$ref": "#/$defs/partials" },
+        { "$ref": "#/$defs/bowed" }
+      ]
+    },
+    "bowed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "position", "pressure", "speed", "level"],
+      "description": "Modal voices: a section of bowed strings (one per voice, summed with the modes before the lowpass, its stereo width added after the pan). Each player's string is a waveguide driven by the stick-slip of a bow (rosin's friction curve), so the attack's scratch, Helmholtz motion, tone following force and position, bow changes and the ring after the bow lifts come from the string, through two instrument bodies. Every field a number or note expression.",
+      "properties": {
+        "type": { "const": "bowed" },
+        "players": { "$ref": "#/$defs/number", "description": "Players per note, 1..4. Default 1." },
+        "position": { "$ref": "#/$defs/number", "description": "The bow's distance from the bridge, a fraction of the string, 0.01..0.45." },
+        "pressure": { "$ref": "#/$defs/number", "description": "The bow's force within Schelleng's playable range for its speed and position, 0..1 (0 airy, 1 pressed)." },
+        "speed": { "$ref": "#/$defs/number", "description": "The bow's speed, m/s (0.001..5): the note's loudness." },
+        "attack": { "$ref": "#/$defs/number", "description": "Seconds for the bow to reach its speed. Default 0.05." },
+        "bite": { "$ref": "#/$defs/number", "description": "The force at the onset times the settled force, 1..10, back to 1 over the attack. Default 1." },
+        "settle": { "$ref": "#/$defs/number", "description": "How much later than the bow's speed its force arrives, in attacks (0: together; a soft player draws the bow before leaning on it). Default 0." },
+        "release": { "$ref": "#/$defs/number", "description": "Seconds for the bow to stop at the key up; then it lifts and the string rings out. Default 0.1." },
+        "vibrato": { "type": "object", "additionalProperties": false, "required": ["rate", "depth"], "description": "The left hand: rate (Hz), depth (cents), delay (s) before it comes in.", "properties": { "rate": { "$ref": "#/$defs/number" }, "depth": { "$ref": "#/$defs/number" }, "delay": { "$ref": "#/$defs/number" } } },
+        "detune": { "$ref": "#/$defs/number", "description": "Players' tuning spread, cents. Default 0." },
+        "stagger": { "$ref": "#/$defs/number", "description": "Players' onset spread, seconds. Default 0." },
+        "noise": { "$ref": "#/$defs/number", "description": "The bow hair's roughness: the force's noise, a fraction of it, 0..1. Default 0." },
+        "brightness": { "$ref": "#/$defs/number", "description": "The bridge's low-pass corner in harmonics of the note, 0.5..1000. Default 16." },
+        "loss": { "$ref": "#/$defs/number", "description": "The bridge's loss per reflection, 0..0.49. Default 0.02." },
+        "body": { "$ref": "#/$defs/number", "description": "The body's size as a frequency scale (1 a violin, about 0.85 a viola, 0.45 a cello, 0.33 a bass), 0.05..4. Default 1." },
+        "bow_change": { "$ref": "#/$defs/number", "description": "Seconds per bow stroke; 0 is one stroke. Default 0." },
+        "level": { "$ref": "#/$defs/number", "description": "Output gain, 0..4." },
+        "width": { "$ref": "#/$defs/number", "description": "The bow's width, a fraction of the string (0..0.2; 0 a point): the hair meets the string at three places across it, each with its share of the force. Default 0." },
+        "live": { "type": "array", "items": { "enum": ["speed", "pressure", "position"] }, "uniqueItems": true, "description": "Bow fields a held note follows when the controls move (glided to over 20 ms). Default none." }
+      }
+    },
+    "partials": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "excitation", "position", "partials", "level"],
+      "description": "Modal voices: a string played as its partials (one per voice, summed with the modes before the lowpass). Each partial's frequency and level follow the string's physics: pluck or bow position notches, the finger's width, a velocity-reading pickup's comb, inharmonicity, loss b1 + b3 (2 pi f)^2 while held and after the key up, the body's resonances, a section of players with their own tuning, timing and vibrato, and a finger or bow noise. Every field a number or note expression.",
+      "properties": {
+        "type": { "const": "partials" },
+        "excitation": { "enum": ["pluck", "bow"] },
+        "position": { "$ref": "#/$defs/number", "description": "Where the string is plucked or bowed, fraction of its length from the bridge, 0..0.5." },
+        "width": { "$ref": "#/$defs/number", "description": "Pluck: the finger's contact width, fraction of the length, 0..0.5." },
+        "attack": { "$ref": "#/$defs/number", "description": "Bow: seconds for the Helmholtz motion to build." },
+        "partials": { "$ref": "#/$defs/number", "description": "Partials per player, 1..128 (those above 16 kHz are not played)." },
+        "level": { "$ref": "#/$defs/number", "description": "0..4." },
+        "stiffness": { "$ref": "#/$defs/number", "description": "Inharmonicity B (f_k = k f0 sqrt(1 + B k^2)). Default 0." },
+        "loss": { "type": "object", "additionalProperties": false, "required": ["b1", "b3"], "description": "While held: each partial's amplitude falls at b1 + b3 (2 pi f)^2 per second (pluck).", "properties": { "b1": { "$ref": "#/$defs/number" }, "b3": { "$ref": "#/$defs/number" } } },
+        "release": { "type": "object", "additionalProperties": false, "required": ["b1", "b3"], "description": "After the key up, the same law (the fretting finger or the bow leaving).", "properties": { "b1": { "$ref": "#/$defs/number" }, "b3": { "$ref": "#/$defs/number" } } },
+        "pickup": { "$ref": "#/$defs/number", "description": "A coil pickup at this fraction from the bridge (0..0.5): reads velocity, partial k times k sin(pi k q). Absent: the string's force." },
+        "body": { "type": "array", "maxItems": 8, "description": "Bow: body resonances weighting each partial at its current frequency.", "items": { "type": "object", "additionalProperties": false, "required": ["hz", "q", "gain"], "properties": { "hz": { "$ref": "#/$defs/number" }, "q": { "$ref": "#/$defs/number" }, "gain": { "$ref": "#/$defs/number" } } } },
+        "players": { "$ref": "#/$defs/number", "description": "Players in the section, 1..4." },
+        "detune": { "$ref": "#/$defs/number", "description": "Each player's tuning within +- this many cents." },
+        "stagger": { "$ref": "#/$defs/number", "description": "Each player's start within this many seconds after the onset." },
+        "vibrato": { "type": "object", "additionalProperties": false, "required": ["rate", "depth"], "properties": { "rate": { "$ref": "#/$defs/number" }, "depth": { "$ref": "#/$defs/number", "description": "Cents." }, "delay": { "$ref": "#/$defs/number", "description": "Seconds to build in." } } },
+        "noise": { "type": "object", "additionalProperties": false, "required": ["level", "hz"], "description": "The finger's noise at the pluck, or the bow's hiss (louder as it takes hold).", "properties": { "level": { "$ref": "#/$defs/number" }, "hz": { "$ref": "#/$defs/number" } } },
+        "onset": { "$ref": "#/$defs/number", "description": "Pluck: seconds the finger or thumb takes to let the string go; every partial rises over it. Default 0." },
+        "fret": { "type": "object", "additionalProperties": false, "required": ["level", "hz"], "description": "Pluck: the string slapping the frets at a firm pluck: its partials above hz struck up to (1 + level) times brighter for a moment (falling by 1/e in 15 ms), as a string clipped by a fret adds to its own upper harmonics.", "properties": { "level": { "$ref": "#/$defs/number" }, "hz": { "$ref": "#/$defs/number" } } },
+        "glide": { "type": "object", "additionalProperties": false, "required": ["cents", "time"], "description": "Tension modulation: the pitch at the pluck, cents above the note, falling by 1/e every time seconds (a hard pluck stretches the string; it sounds sharp until its swing dies).", "properties": { "cents": { "$ref": "#/$defs/number" }, "time": { "$ref": "#/$defs/number" } } }
+      }
+    },
+    "limit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hz", "rule"],
+      "description": "A frequency limit evaluated at note start (Hz, 10..sr/2). 'fold_back': while hz*ratio is above it, halve the ratio (an octave down; tonewheel fold-back). 'clamp': above it, the tone plays at the limit (ratio = limit / hz).",
+      "properties": {
+        "hz": { "$ref": "#/$defs/number" },
+        "rule": { "enum": ["fold_back", "clamp"] }
+      }
+    },
+    "drawbars": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "bars"],
+      "description": "Tonewheel voice: sustained tones (no decay), one per drawbar, in source slots 0, 1, ... Velocity-independent levels typically read hidden values that variations (registrations) set.",
+      "properties": {
+        "type": { "const": "drawbars" },
+        "waveform": { "$ref": "#/$defs/waveform", "default": "sine_table" },
+        "limit": { "$ref": "#/$defs/limit" },
+        "leakage": { "type": "number", "minimum": 0, "maximum": 0.1, "description": "Play from the engine's tonewheel generator: 91 wheels (C1 to F#8, equal temperament) always turning, shared by every key, each carrying this much of its two terminal-strip neighbours and its compartment partner four octaves away (0.01 is -40 dB each, setBfree's model). Absent: each key's own oscillators." },
+        "contacts": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The key's contacts: each drawbar switches on at its own time after the onset (spread over 0..spread seconds), bounces open once (bounce_after..2 x bounce_after after closing, for bounce seconds) and switches off at its own time after the release (0..release); each switching takes ramp seconds. That is the key click, coloured by the registration and different on every press. Without it every drawbar starts with the envelope.",
+          "properties": {
+            "spread": { "type": "number", "minimum": 0, "maximum": 0.05, "default": 0.003 },
+            "bounce_after": { "type": "number", "minimum": 0, "maximum": 0.05, "default": 0.0004 },
+            "bounce": { "type": "number", "minimum": 0, "maximum": 0.01, "default": 0.0002 },
+            "release": { "type": "number", "minimum": 0, "maximum": 0.05, "default": 0.002 },
+            "ramp": { "type": "number", "minimum": 0.00002, "maximum": 0.01, "default": 0.00008 },
+            "vary": { "type": "number", "minimum": 0, "maximum": 0.9, "default": 0, "description": "Each press scales the closing spread by 1 +- vary (from the note's per-note uniforms): a tighter press clicks sharper." },
+            "press": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["below", "spread", "ramp"],
+              "description": "A slow press: below velocity `below` the key travels slower: the contacts close one after another in drawbar order, the last `spread` seconds after its own closing, and each switches over `ramp`; both in proportion to 1 - v / below (reached at velocity 0). At `below` and above, the press is the contacts' own.",
+              "properties": {
+                "below": { "type": "number", "minimum": 0.01, "maximum": 1 },
+                "spread": { "type": "number", "minimum": 0, "maximum": 0.05 },
+                "ramp": { "type": "number", "minimum": 0.00002, "maximum": 0.01 }
+              }
+            }
+          }
+        },
+        "bars": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 9,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ratio", "level"],
+            "properties": {
+              "ratio": { "$ref": "#/$defs/number", "description": "Frequency ratio to the note before the limit rule, (0, 64]." },
+              "level": { "$ref": "#/$defs/number", "description": "Gain, 0..4." },
+              "phase": { "$ref": "#/$defs/number", "description": "The wheel's phase when the key closes (cycles, 0..1; default 0). A tonewheel never stops, so a press catches it anywhere: read rand, rand2, rand3." }
+            }
+          }
+        }
+      }
+    },
+    "percussion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "ratio", "level", "decay", "stop"],
+      "description": "Tonewheel voice: a decaying tone in the slot after the drawbars.",
+      "properties": {
+        "type": { "const": "percussion" },
+        "when": { "enum": ["always", "first_key", "shared"], "default": "always", "description": "'first_key': only when no other key is held on the note's destination (single-trigger percussion; legato notes do not retrigger it). 'shared': the tonewheel organ's one envelope on one busbar: a key pressed with none held strikes it, every key held with it sounds it (a chord's notes all do), a key added later sounds it at its decayed level. The host passes the decision at note start." },
+        "enabled": { "$ref": "#/$defs/number", "description": "Sounds when above 0 (0..1). Default 1." },
+        "waveform": { "$ref": "#/$defs/waveform", "default": "sine_table" },
+        "ratio": { "$ref": "#/$defs/number", "description": "Frequency ratio before the limit rule, (0, 64]." },
+        "limit": { "$ref": "#/$defs/limit" },
+        "level": { "$ref": "#/$defs/number", "description": "Gain, 0..4." },
+        "decay": { "$ref": "#/$defs/number", "description": "Exponential decay seconds to -100 dB, 0.001..120." },
+        "stop": { "$ref": "#/$defs/number", "description": "The tone stops this many seconds after the onset, 0..10." }
+      }
+    },
+    "instrument": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Instrument scope: blocks that run once per instrument on an engine and are shared by all its voices. FM and string voices only.",
+      "properties": {
+        "modulators": {
+          "type": "array",
+          "maxItems": 2,
+          "description": "Named modulators. Each is the sum of its LFOs, depth * sine(rate), computed once per sample for the whole instrument; voice parameters follow one by name ({ \"base\": ..., \"mod\": name }). The clock starts with the instrument's first voice and pauses while none sounds.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "lfos"],
+            "properties": {
+              "name": { "$ref": "#/$defs/name" },
+              "lfos": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["rate", "depth"],
+                  "properties": {
+                    "shape": { "enum": ["sine"], "default": "sine", "description": "Reads the voice family's prepared sine table." },
+                    "rate": { "type": "number", "minimum": 0.001, "maximum": 40, "description": "Hz." },
+                    "depth": { "type": "number", "minimum": -2400, "maximum": 2400, "description": "Peak value, in the unit of the parameter that follows it (cents, seconds, pan position)." }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "modulated": {
+      "description": "A constant or expression, or a base plus an instrument modulator's current value (added every sample).",
+      "oneOf": [
+        { "$ref": "#/$defs/number" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["base"],
+          "properties": {
+            "base": { "$ref": "#/$defs/number" },
+            "mod": { "$ref": "#/$defs/name", "description": "A modulator declared in instrument.modulators." }
+          }
+        }
+      ]
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "stages"],
+      "description": "A multi-stage exponential level, in seconds after the note's onset. Stage k moves from the previous level to 'to' and ends at 'end' (ends increase); its curve is from * (to / from)^((t - start) / over), with 'over' defaulting to the stage's own length. After the last stage the level holds. Levels are above 0.",
+      "properties": {
+        "from": { "$ref": "#/$defs/number" },
+        "stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["to", "end"],
+            "properties": {
+              "to": { "$ref": "#/$defs/number", "description": "Level, above 0 and at most 4." },
+              "end": { "$ref": "#/$defs/number", "description": "Seconds after onset, 0.0001..60." },
+              "over": { "$ref": "#/$defs/number", "description": "Seconds the curve is normalized over. Default: end minus the stage's start." }
+            }
+          }
+        }
+      }
+    },
+    "level": {
+      "description": "A constant level, or exponential stages.",
+      "oneOf": [{ "$ref": "#/$defs/number" }, { "$ref": "#/$defs/stages" }]
+    },
+    "fm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "level", "modulator"],
+      "description": "FM pair (first source of a tine voice): a sine carrier whose frequency the modulator's output times the index sweep moves. Both read the family's sine table.",
+      "properties": {
+        "type": { "const": "fm" },
+        "ratio": { "$ref": "#/$defs/number", "description": "Carrier frequency ratio. Default 1." },
+        "level": { "$ref": "#/$defs/level", "description": "Carrier level." },
+        "modulator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["ratio", "index"],
+          "properties": {
+            "ratio": { "$ref": "#/$defs/number" },
+            "index": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["from", "to", "end"],
+              "description": "Carrier deviation in Hz per unit of modulator output, falling exponentially from 'from' to 'to'.",
+              "properties": {
+                "from": { "$ref": "#/$defs/number" },
+                "to": { "$ref": "#/$defs/number" },
+                "end": {
+                  "description": "When the index reaches 'to': seconds after onset, or two terms added to the onset time in order.",
+                  "oneOf": [{ "$ref": "#/$defs/number" }, { "type": "array", "minItems": 1, "maxItems": 2, "items": { "$ref": "#/$defs/number" } }]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "oscillator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "level"],
+      "description": "A table oscillator (tine tone and bell: 'sine_table' only, no detune; string body and partial: any table waveform, detune following the voice's tape). The string body's level is constant.",
+      "properties": {
+        "type": { "const": "oscillator" },
+        "waveform": { "enum": ["sine_table", "sawtooth", "triangle", "square"], "default": "sine_table" },
+        "ratio": { "$ref": "#/$defs/number", "description": "Frequency ratio, default 1." },
+        "detune": { "$ref": "#/$defs/modulated", "description": "Cents (string voices)." },
+        "level": { "$ref": "#/$defs/level" }
+      }
+    },
+    "string": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "detune", "level", "saw"],
+      "description": "A string pair (string voices): a triangle plus a sawtooth at saw times its level, both detuned alike. Every tone source of a string voice follows the same modulator, or none.",
+      "properties": {
+        "type": { "const": "string" },
+        "ratio": { "$ref": "#/$defs/number", "description": "Frequency ratio, default 1." },
+        "detune": { "$ref": "#/$defs/modulated", "description": "Cents." },
+        "level": { "$ref": "#/$defs/number" },
+        "saw": { "$ref": "#/$defs/number", "description": "Sawtooth level relative to the triangle." }
+      }
+    },
+    "noise": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "burst", "filter", "level"],
+      "description": "A prepared noise burst played once from the onset, then one filter and its gain. One block for every family: the tine hammer (bandpass, host noise, power fade), the string thump (lowpass, seeded, power fade) and the tonewheel key click (highpass, seeded, decay fade, optional enabled; played at the note's k-rate detune). The filter kind and the noise's origin are fixed by the family.",
+      "properties": {
+        "type": { "const": "noise" },
+        "start": { "enum": ["onset", "release"], "default": "onset", "description": "'release': plays at the key up (a release, not a stop) instead of the onset, after the output envelope. Only a tine voice's damper (its second noise source, with the hammer's burst)." },
+        "enabled": { "$ref": "#/$defs/number", "description": "Sounds when above 0 (0..1). Default 1. Tonewheel voices only." },
+        "burst": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["seconds", "fade", "random"],
+          "description": "Prepared once per engine and shared by the voices: 'seconds' long (rounded to samples by 'round'), white noise times the fade.",
+          "properties": {
+            "seconds": { "type": "number", "minimum": 0.0001, "maximum": 1 },
+            "round": { "enum": ["floor", "ceil"], "default": "floor", "description": "The length in samples: floor(sr * seconds) or ceil(sr * seconds)." },
+            "fade": {
+              "description": "Sample i of a burst n samples long times (1 - i / n)^power, or times exp(-i / (sr * decay)).",
+              "oneOf": [
+                { "type": "object", "additionalProperties": false, "required": ["power"], "properties": { "power": { "type": "number", "minimum": 0, "maximum": 16 } } },
+                { "type": "object", "additionalProperties": false, "required": ["decay"], "properties": { "decay": { "type": "number", "minimum": 0.00001, "maximum": 10, "description": "Exponential time constant in seconds." } } }
+              ]
+            },
+            "random": {
+              "description": "'host': uniforms the host supplies, mapped to 2u - 1. { seed }: the 32-bit generator seed = seed * 1664525 + 1013904223, read as seed / 2^31.",
+              "oneOf": [
+                { "const": "host" },
+                { "type": "object", "additionalProperties": false, "required": ["seed"], "properties": { "seed": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 } } }
+              ]
+            }
+          }
+        },
+        "filter": {
+          "oneOf": [
+            {
+              "type": "object", "additionalProperties": false, "required": ["type", "frequency"],
+              "properties": { "type": { "const": "bandpass" }, "frequency": { "$ref": "#/$defs/number" }, "q": { "$ref": "#/$defs/number" } }
+            },
+            {
+              "type": "object", "additionalProperties": false, "required": ["type", "cutoff"],
+              "properties": { "type": { "const": "lowpass" }, "cutoff": { "$ref": "#/$defs/number" }, "q": { "$ref": "#/$defs/number" } }
+            },
+            {
+              "type": "object", "additionalProperties": false, "required": ["type", "cutoff"],
+              "properties": { "type": { "const": "highpass" }, "cutoff": { "$ref": "#/$defs/number" }, "q": { "$ref": "#/$defs/number" } }
+            }
+          ]
+        },
+        "level": { "$ref": "#/$defs/number", "description": "Gain after the filter, 0..4." }
+      }
+    },
+    "samples": {
+      "description": "One samples source: an asset-service set on a grid of roots and velocity layers, or file zones.",
+      "type": "object",
+      "properties": { "type": { "const": "samples" } },
+      "oneOf": [
+    {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "set", "roots", "layers"],
+          "description": "One sample set from the asset services, mapped onto key zones and velocity layers. Recordings are loaded by the host; the definition names the set and describes its zones. Every (root, layer) zone must exist in the set. A zone plays its recording at 2^((key - root)/12) of its rate, and the voice ends when the recordings end.",
+          "properties": {
+            "type": { "const": "samples" },
+            "set": { "enum": ["salamander-grand"], "description": "Asset-service sample set id. 'salamander-grand': Salamander Grand Piano V3 (CC BY 3.0), roots every 3 keys from MIDI 21 to 108, velocity layers 3, 7, 11 and 15 of 16." },
+            "roots": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["lowest", "highest", "step"],
+              "description": "Zone roots lowest, lowest + step, ..., highest. A key plays the nearest root, ties to the higher (lowest + floor((key - lowest) / step + 0.5) * step), clamped to lowest..highest.",
+              "properties": {
+                "lowest": { "type": "integer", "minimum": 0, "maximum": 127 },
+                "highest": { "type": "integer", "minimum": 0, "maximum": 127 },
+                "step": { "type": "integer", "minimum": 1, "maximum": 127 }
+              }
+            },
+            "layers": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["velocities", "out_of"],
+              "description": "Velocity layers, named by their recorded velocity on a 1..out_of scale, increasing and evenly spaced. The layer position is clamp((v * out_of - velocities[0]) / spacing, 0, count - 1).",
+              "properties": {
+                "velocities": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "integer", "minimum": 1, "maximum": 127 } },
+                "out_of": { "type": "number", "minimum": 1, "maximum": 127 },
+                "crossfade": { "enum": ["neighbors", "equal_power", "none"], "default": "neighbors", "description": "'neighbors': blend the two layers around the position linearly; both must be resident before the note sounds, even when one has zero weight. 'equal_power': the same two layers at cos/sin gains, so two different recordings keep their loudness through the blend (a linear blend dips 3 dB at its middle). 'none': play the nearest layer (ties to the higher)." }
+              }
+            },
+            "offset": { "$ref": "#/$defs/number", "description": "Seconds into each recording where playback starts (skips pre-roll), 0..1. Default 0." },
+            "variation": { "$ref": "#/$defs/sample_variation" },
+            "mechanics": { "$ref": "#/$defs/sample_mechanics" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "zones"],
+          "description": "File zones: each zone a WAV recording in the instrument's folder (a captured instrument, or a user's own samples) with its root key and tuning, the keys and velocities it plays and a level. A key plays the zones covering it; with crossfade 'neighbors' the two zones whose velocity centres surround the velocity blend linearly, else the zone whose velocity range holds it. A key no zone covers does not sound. Zones that share a key must not share a velocity. Zone i plays as the sample key Key::zone(i); hosts load zones[i].file.",
+          "properties": {
+            "type": { "const": "samples" },
+            "zones": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 256,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["file", "root_key", "keys"],
+                "properties": {
+                  "file": { "type": "string", "maxLength": 200, "pattern": "^([A-Za-z0-9_-][A-Za-z0-9._-]*/){0,3}[A-Za-z0-9_-][A-Za-z0-9._-]*\\.[wW][aA][vV]$", "description": "Relative path of the WAV file in the instrument's folder, for example samples/45-1.wav: plain names (not starting with '.', so no '.' or '..' parts) joined by '/', at most 4 parts." },
+                  "root_key": { "type": "integer", "minimum": 0, "maximum": 127, "description": "The MIDI key the recording sounds at." },
+                  "cents": { "type": "number", "minimum": -100, "maximum": 100, "default": 0, "description": "The recording's tuning from root_key: it plays at 2^((key - root_key - cents / 100) / 12) of its rate." },
+                  "keys": { "$ref": "#/$defs/zone_range", "description": "Keys the zone plays (inclusive)." },
+                  "velocities": { "$ref": "#/$defs/zone_range", "description": "Velocities the zone plays on 1..127 (inclusive). Default 1..127." },
+                  "gain_db": { "type": "number", "minimum": -40, "maximum": 24, "default": 0, "description": "Level trim of the recording (dB)." },
+                  "loop": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["start", "end"],
+                    "description": "The recording's sustain loop (seconds into the file), when one was found. The voice plays recordings once (no looping yet); the points are kept for hosts and later voices.",
+                    "properties": {
+                      "start": { "type": "number", "minimum": 0, "maximum": 3600 },
+                      "end": { "type": "number", "minimum": 0, "maximum": 3600 },
+                      "crossfade": { "type": "number", "minimum": 0, "maximum": 0.5 }
+                    }
+                  }
+                }
+              }
+            },
+            "crossfade": { "enum": ["neighbors", "equal_power", "none"], "default": "neighbors", "description": "'neighbors': blend the two zones whose velocity centres surround the velocity linearly; 'equal_power': at cos/sin gains; 'none': play the zone whose velocity range holds it." },
+            "offset": { "$ref": "#/$defs/number", "description": "Seconds into each recording where playback starts, 0..1. Default 0." },
+            "variation": { "$ref": "#/$defs/sample_variation" },
+            "mechanics": { "$ref": "#/$defs/sample_mechanics" }
+          }
+        }
+      ]
+    },
+    "resonator_piano": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "tables"],
+      "description": "One resonator piano: every partial of every key a few damped resonators, with the hammer's knock, the soundboard and the spaced pair's image, all fitted from recordings into tables (no recorded audio plays). Native hosts only (the bundled tables); a build without them refuses the definition. Chain: an optional lowpass, then an optional low_shelf. The key up lands the damper; write ends 'resonator'.",
+      "properties": {
+        "type": { "const": "resonator_piano" },
+        "tables": { "enum": ["note-grand"], "description": "The table set: 'note-grand', the Salamander-fitted grand (BASS2's plain bake)." },
+        "hardness": { "$ref": "#/$defs/number", "description": "The hammer's voicing in octaves of velocity, -2 (soft felt) to 2 (hard): the brightness and contact of a strike 2^h as hard, not its loudness. 0 plays the hammer as fitted. Default 0." },
+        "damper": { "$ref": "#/$defs/number", "description": "The plain damper's T60 at the key up, seconds (0.005..60), for keys whose tables carry no felt (the bundled grand's all do). Default 0.15." },
+        "lift": { "$ref": "#/$defs/number", "description": "How far the damper is lifted off the strings at the key up, 0..1 (the sustain pedal's travel): the felt's rates, buzz and thump scale by 1 - lift; at 1 the strings ring on. Default 0." },
+        "felt": { "$ref": "#/$defs/number", "description": "A felt strip between hammer and strings, 0..1: the knock's contact as long as a strike 1.5 octaves softer and the knock 9 dB quieter at 1. The strings' tone is the hammer's and the voice chain's; the dampers are untouched. Default 0." },
+        "centre": { "$ref": "#/$defs/number", "description": "Modes under this many Hz (0..500) sit in the middle of the image, in phase, at their channels' mean power, fading to the fitted image an octave up: a low end that holds in mono and on headphones. Default 0 (the fitted image)." },
+        "sympathy": { "$ref": "#/$defs/number", "description": "The open strings' coupling through the bridge (0..1): the strings whose dampers are off (the top keys always; every key with the sustain pedal down or the damper lift) ring with what is played, each partial they share. Default 0 (none)." },
+        "gain": { "$ref": "#/$defs/number", "description": "Level on the voice, 0..4, with the envelope's. Default 1." }
+      }
+    },
+    "drum_kit": {"type": "object", "additionalProperties": false, "description": "A drum kit: notes mapped to synthesized pads (pinged body resonators under a pitch sweep, filtered noise with clap bursts, a band-limited metal bank, a click, drive). Velocity changes each hit's timbre and every hit varies a little. The voice chain is empty; write ends 'percussion'.", "properties": {"type": {"const": "drum_kit"}, "pads": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "object", "additionalProperties": false, "description": "One pad: a note, a recipe, its choke group and its player controls (numbers or note expressions).", "properties": {"note": {"type": "integer", "minimum": 0, "maximum": 127, "description": "The pad's MIDI note (General MIDI drums: 36 kick, 37 rim, 38 snare, 39 clap, 42 closed hat, 46 open hat, 41/45/48 toms, 49 crash, 51 ride, 56 cowbell)."}, "name": {"$ref": "#/$defs/name"}, "label": {"type": "string", "maxLength": 24}, "recipe": {"enum": ["kick", "snare", "clap", "rim", "tom", "closed_hat", "open_hat", "crash", "ride", "cowbell", "shaker", "clave", "tambourine"], "description": "The voice the pad starts from."}, "choke": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Choke group; 0 is none. A hit fades out (4 ms) every earlier hit of its pad and of its group."}, "tune": {"$ref": "#/$defs/number", "description": "Semitones, -48..48. Default 0."}, "decay": {"$ref": "#/$defs/number", "description": "0..1, 0.5 as the recipe: every decay times 2^(4 (decay - 0.5))."}, "tone": {"$ref": "#/$defs/number", "description": "0..1, 0.5 as the recipe: filters and click 3 (tone - 0.5) octaves, partials 12 (tone - 0.5) dB."}, "drive": {"$ref": "#/$defs/number", "description": "Soft-clip drive, 0..1. Default 0."}, "level": {"$ref": "#/$defs/number", "description": "0..4. Default 1."}, "pan": {"$ref": "#/$defs/number", "description": "-1..1. Default 0."}, "punch": {"$ref": "#/$defs/number", "description": "0..1, 0.5 as the recipe: the pitch sweep's depth (0 to double) and the click 12 (punch - 0.5) dB."}, "snap": {"$ref": "#/$defs/number", "description": "0..1, 0.5 as the recipe: the noise layer 24 (snap - 0.5) dB."}, "spread": {"$ref": "#/$defs/number", "description": "0..1, 0.5 as the recipe: a clap's burst spacing times 2^(2 (spread - 0.5)); the metal's ratios stretched."}, "highpass": {"$ref": "#/$defs/number", "description": "Output highpass, 0..2000 Hz (0 is none). Default 0."}, "base": {"type": "object", "additionalProperties": false, "description": "Constants over the recipe's underlying parameters (every field optional).", "properties": {"body": {"type": "object", "additionalProperties": false, "description": "Pinged resonators under one pitch sweep.", "properties": {"level": {"type": "number", "description": "Amplitude of the fundamental, 0..8 (0 with no partials: no body)."}, "hz": {"type": "number", "description": "The fundamental the sweep settles on, 5..20000 Hz."}, "decay": {"type": "number", "description": "Seconds to fall 60 dB, 0.001..30."}, "sweep": {"type": "number", "description": "Semitones above hz the pitch starts, -48..72 (negative rises)."}, "sweep_time": {"type": "number", "description": "The sweep's time constant, 0.0001..2 s."}, "strike": {"type": "number", "description": "The strike pulse's width, 0..0.01 s: 0 is a phase-reset sine; wider rounds the attack."}, "partials": {"type": "array", "maxItems": 2, "items": {"type": "object", "additionalProperties": false, "description": "A body partial.", "properties": {"ratio": {"type": "number", "description": "Frequency ratio to the body's, 0.05..40."}, "level": {"type": "number", "description": "Amplitude, 0..8."}, "decay": {"type": "number", "description": "Seconds to fall 60 dB, 0.001..30."}}, "required": ["ratio", "level", "decay"]}}}}, "noise": {"type": "object", "additionalProperties": false, "description": "White noise through a highpass, band-pass and lowpass on its own envelope.", "properties": {"level": {"type": "number", "description": "0..8."}, "attack": {"type": "number", "description": "Linear rise of each burst, 0..0.1 s."}, "decay": {"type": "number", "description": "The last burst's seconds to fall 60 dB, 0.001..30."}, "highpass": {"type": "number", "description": "Hz, 0 is none."}, "bandpass": {"type": "number", "description": "Hz, 0 is none."}, "lowpass": {"type": "number", "description": "Hz, 0 is none."}, "q": {"type": "number", "description": "The band-pass's Q, 0.1..40."}, "bursts": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Strikes of the noise (a clap: 3 or 4)."}, "spacing": {"type": "number", "description": "Seconds between bursts, 0.0005..0.1."}, "burst_decay": {"type": "number", "description": "Every burst but the last falls 60 dB in this time, 0.001..2 s."}}}, "metal": {"type": "object", "additionalProperties": false, "description": "Band-limited squares at inharmonic ratios through two bands.", "properties": {"level": {"type": "number", "description": "High band amplitude, 0..8."}, "hz": {"type": "number", "description": "The lowest square's frequency, 10..8000 Hz."}, "ratios": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "number"}, "description": "The squares' frequency ratios (0.1..40); their count is how many sound."}, "highpass": {"type": "number", "description": "High band highpass, Hz (0 is none)."}, "bandpass": {"type": "number", "description": "High band band-pass centre, Hz."}, "q": {"type": "number", "description": "Band-pass Q, 0.1..40."}, "decay": {"type": "number", "description": "High band seconds to fall 60 dB."}, "low_bandpass": {"type": "number", "description": "Low band band-pass centre, Hz."}, "low_level": {"type": "number", "description": "Low band amplitude, 0..8."}, "low_decay": {"type": "number", "description": "Low band seconds to fall 60 dB."}}}, "click": {"type": "object", "additionalProperties": false, "description": "The beater's contact.", "properties": {"level": {"type": "number", "description": "0..8."}, "hz": {"type": "number", "description": "The click resonator, 20..40000 Hz."}, "decay": {"type": "number", "description": "Seconds to fall 60 dB, 0.0001..0.2."}, "noise": {"type": "number", "description": "The share of white noise, 0..1."}}}, "wires": {"type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "Amount of snare wire excitation from the vibrating head."}, "bias": {"type": "number", "description": "The drive's bias (even harmonics), -0.5..0.5."}, "response": {"type": "object", "additionalProperties": false, "description": "How velocity changes the hit's timbre.", "properties": {"curve": {"type": "number", "description": "Level is v^curve, 0.1..6."}, "tone": {"type": "number", "description": "Octaves every filter sits lower at v = 0, 0..6."}, "decay": {"type": "number", "description": "Fraction the decays shorten at v = 0, 0..0.95."}, "sweep": {"type": "number", "description": "Fraction the pitch sweep shallows at v = 0, 0..1."}, "noise_db": {"type": "number", "description": "dB the noise layer moves at v = 0, -48..24."}}}, "variation": {"type": "object", "additionalProperties": false, "description": "How much each hit varies (seeded from its onset frame and pad).", "properties": {"cents": {"type": "number", "description": "Tuning spread, +- cents, 0..100."}, "db": {"type": "number", "description": "Level spread, +- dB, 0..6."}, "decay": {"type": "number", "description": "Decay spread, +- fraction, 0..0.5."}}}}}}, "required": ["note", "name", "recipe"]}}}, "required": ["type", "pads"]},
+    "sample_variation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Each strike a little different (no machine gun), from a per-strike uniform seeded as rand is (the onset frame and the key), so renders repeat. Note-start expressions.",
+      "properties": {
+        "cents": { "$ref": "#/$defs/number", "description": "Tuning spread, +- cents, 0..50. Default 0." },
+        "gain_db": { "$ref": "#/$defs/number", "description": "Level spread, +- dB, 0..6. Default 0." },
+        "offset": { "$ref": "#/$defs/number", "description": "Extra seconds into the recording, 0..this, 0..0.05. Default 0." },
+        "tone": { "$ref": "#/$defs/number", "description": "Lowpass cutoff spread, +- this fraction, 0..0.5. Default 0." },
+        "alternate": { "type": "number", "minimum": 0, "maximum": 3, "description": "On about half the strikes play the neighbouring root on the key's other side (another recording of a nearby string) when it is within this many semitones; 0 never. A set source only." }
+      }
+    },
+    "sample_burst": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "hz", "decay"],
+      "description": "A noise burst: white noise through a bandpass at hz (Q q) with an exponential decay (time constant decay seconds), at level (linear, against the recording). Note-start expressions.",
+      "properties": {
+        "level": { "$ref": "#/$defs/number", "description": "0..4." },
+        "hz": { "$ref": "#/$defs/number", "description": "20..20000 Hz." },
+        "q": { "$ref": "#/$defs/number", "description": "0.1..20, default 0.8." },
+        "decay": { "$ref": "#/$defs/number", "description": "0.0005..1 s." }
+      }
+    },
+    "sample_mechanics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A piano's action on a sampled voice: the hammer's strike noise at the onset, the dampers after the key up (time constant damper seconds; a key without dampers passes a long one) with the damper felt's landing noise, and the voice's stereo width and pan. Note-start expressions. Omitted parts add nothing.",
+      "properties": {
+        "hammer": { "$ref": "#/$defs/sample_burst" },
+        "damper": { "$ref": "#/$defs/number", "description": "Seconds, 0..60: after the key up the strings fall exp(-t / damper). 0 (default): no damper model, the release alone." },
+        "damper_noise": { "$ref": "#/$defs/sample_burst" },
+        "width": { "$ref": "#/$defs/number", "description": "The recording's side scale, 0..2 (1 as recorded, 0 mono). Default 1." },
+        "pan": { "$ref": "#/$defs/number", "description": "-1 (left) .. 1 (right), equal power. Default 0." },
+        "align": { "type": "number", "minimum": 0, "maximum": 0.05, "description": "Seconds: when above 0 each recording starts this long before its own detected attack (plus offset), so a note's layers line up and the pre-roll's latency is gone. 0 (default): every recording starts at offset." }
+      }
+    },
+    "zone_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lowest", "highest"],
+      "properties": {
+        "lowest": { "type": "integer", "minimum": 0, "maximum": 127 },
+        "highest": { "type": "integer", "minimum": 0, "maximum": 127 }
+      }
+    },
+    "modal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "modes"],
+      "properties": {
+        "type": { "const": "modal" },
+        "waveform": { "$ref": "#/$defs/waveform", "default": "sine" },
+        "drop_above": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fraction_of_sr"],
+          "description": "Drop modes whose frequency hz*ratio is above fraction_of_sr * sr. at_limit decides a mode exactly at the limit.",
+          "properties": {
+            "fraction_of_sr": { "type": "number", "minimum": 0.01, "maximum": 0.5 },
+            "at_limit": { "enum": ["keep", "drop"], "default": "keep" }
+          }
+        },
+        "if_empty": { "enum": ["silent", "reject"], "default": "silent", "description": "When every mode of this source is dropped: play silently, or refuse the note." },
+        "knock": { "type": "object", "additionalProperties": false, "required": ["level", "hz", "decay"], "description": "A strike's knock (a mallet on a bar): white noise through a band round hz, falling by 1/e every decay seconds from the onset, summed with the modes. Each a number or note expression. One knock per voice.", "properties": { "level": { "$ref": "#/$defs/number" }, "hz": { "$ref": "#/$defs/number" }, "decay": { "$ref": "#/$defs/number" } } },
+        "drift": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cents", "rate"],
+          "description": "Each oscillator's own slow pitch wander, as an analog voice card's oscillators drift apart: every mode of the voice wanders independently (seeded per note), 'cents' rms (0..50) with 'rate' Hz bandwidth (0.01..5). One drift per voice.",
+          "properties": {
+            "cents": { "$ref": "#/$defs/number" },
+            "rate": { "$ref": "#/$defs/number" }
+          }
+        },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 11,
+          "description": "All sources together hold at most 11 modes.",
+          "items": { "$ref": "#/$defs/mode" }
+        }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ratio", "level"],
+      "properties": {
+        "ratio": { "$ref": "#/$defs/number", "description": "Frequency ratio to the note, (0, 64]." },
+        "level": { "$ref": "#/$defs/number", "description": "Gain, -4..4. A negative level inverts the mode (with phase, two table modes a fraction of a cycle apart make a pickup's comb)." },
+        "attack": { "$ref": "#/$defs/number", "description": "Linear attack seconds, 0..10. Default 0." },
+        "phase": { "$ref": "#/$defs/number", "description": "Start phase in cycles, 0..1. Default 0." },
+        "start": { "enum": ["onset", "release"], "default": "onset", "description": "'release': silent until the note's release, then the mode's attack and decay run from there (a key-off sound). It ends with the voice." },
+        "tube": { "$ref": "#/$defs/number", "description": "0..1, default 0: how much of this mode a resonator tube carries (a vibraphone bar's fundamental: 1). A per-bar motor (the attitude's motor with per_bar 1) swings the mode by 1 - depth * tube * closed." },
+        "decay": {
+          "description": "Exponential decay seconds to -100 dB (0.001..120, longer than attack). Omit or null to sustain.",
+          "oneOf": [{ "$ref": "#/$defs/number" }, { "type": "null" }]
+        },
+        "detune": { "$ref": "#/$defs/number", "description": "Cents, -2400..2400. Default 0." },
+        "waveform": { "$ref": "#/$defs/waveform", "description": "Overrides the source's waveform." }
+      }
+    },
+    "chain_block": {
+      "oneOf": [
+        { "$ref": "#/$defs/lowpass" },
+        { "$ref": "#/$defs/tremolo" },
+        { "$ref": "#/$defs/pan" },
+        { "$ref": "#/$defs/low_shelf" },
+        { "$ref": "#/$defs/highpass" },
+        { "$ref": "#/$defs/high_shelf" },
+        { "$ref": "#/$defs/shaper" },
+        { "$ref": "#/$defs/gain" },
+        { "$ref": "#/$defs/delay" },
+        { "$ref": "#/$defs/amp" },
+        { "$ref": "#/$defs/ladder" }
+      ]
+    },
+    "ladder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "cutoff", "filter_env", "amp_env"],
+      "description": "Modal voices, first in the chain: an analog voice's four-pole transistor ladder (zero-delay feedback, 2x oversampled, saturating at its input pair and in every stage; resonance 0..4.5 thins the lows as 1/(1+k) and self-oscillates past about 4), its own envelope adding env_octaves times the envelope to the cutoff, an amplifier envelope, and glide from the last note on the bus. Every field a number or note expression.",
+      "properties": {
+        "type": { "const": "ladder" },
+        "cutoff": { "$ref": "#/$defs/number", "description": "Hz at rest." },
+        "env_octaves": { "$ref": "#/$defs/number", "description": "The filter envelope's depth, -10..10 octaves. Default 0." },
+        "resonance": { "$ref": "#/$defs/number", "description": "Feedback 0..4.5. Default 0." },
+        "drive": { "$ref": "#/$defs/number", "description": "Into the saturation, 0.05..20. Default 1." },
+        "output": { "$ref": "#/$defs/number", "description": "Gain after the ladder, 0..16 (the voice's level, apart from how hard the saturation is driven). Default 1." },
+        "filter_env": { "$ref": "#/$defs/adsr" },
+        "amp_env": { "$ref": "#/$defs/adsr" },
+        "glide": { "$ref": "#/$defs/number", "description": "Seconds a legato note slides from the held note's pitch (mono only). Default 0." },
+        "mono": { "$ref": "#/$defs/number", "description": "One note at a time above 0.5 (a note expression, 0..1): a note played while one is held on the same track takes it over, its envelopes running on, sliding over glide; a note after a full release starts fresh. Default 0 (polyphonic)." },
+        "live": { "type": "array", "items": { "enum": ["cutoff", "env_octaves", "resonance", "drive", "output"] }, "uniqueItems": true, "description": "Fields a held note follows when the controls move (re-evaluated in the note's own context and glided to over 20 ms). Default none: the note keeps the values it started with." }
+      }
+    },
+    "adsr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attack", "decay", "sustain", "release"],
+      "properties": {
+        "attack": { "$ref": "#/$defs/number", "description": "Seconds, linear." },
+        "decay": { "$ref": "#/$defs/number", "description": "Seconds to fall 40 dB toward sustain." },
+        "sustain": { "$ref": "#/$defs/number", "description": "0..1." },
+        "release": { "$ref": "#/$defs/number", "description": "Seconds to fall 40 dB after the key up." }
+      }
+    },
+    "highpass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "cutoff"],
+      "description": "FM and string voices: a Web Audio highpass (cutoff 0..100000 Hz, clamped to sr/2 by the filter).",
+      "properties": {
+        "type": { "const": "highpass" },
+        "cutoff": { "$ref": "#/$defs/number" },
+        "q": { "$ref": "#/$defs/number", "description": "Default 0.707." }
+      }
+    },
+    "high_shelf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "frequency", "gain_db"],
+      "description": "FM and string voices: a Web Audio high shelf.",
+      "properties": {
+        "type": { "const": "high_shelf" },
+        "frequency": { "$ref": "#/$defs/number", "description": "Corner Hz, 0..100000 (clamped to sr/2 by the filter)." },
+        "q": { "$ref": "#/$defs/number", "description": "Default 0.707." },
+        "gain_db": { "$ref": "#/$defs/number", "description": "-40..40." }
+      }
+    },
+    "shaper": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "curve", "drive"],
+      "description": "FM and string voices: gain by drive, then a prepared curve, oversampled 2x.",
+      "properties": {
+        "type": { "const": "shaper" },
+        "curve": { "enum": ["rhodes", "tape", "pickup"], "description": "'rhodes' or 'pickup' in FM voices, 'tape' in string voices. 'pickup' computes a tine's pickup: the source mix times drive is the tine's swing (pickup widths) past a magnetic pole set 'offset' widths off its axis, blended toward an electrostatic reed by 'reed'; unit gain for small swings, folding (bark) as the swing grows." },
+        "oversample": { "const": 2 },
+        "drive": { "$ref": "#/$defs/number", "description": "0..4." },
+        "offset": { "$ref": "#/$defs/number", "description": "'pickup' only (required there): the tine's rest offset from the pole's axis in pickup widths, 0.15..3. Nearer bark sooner." },
+        "reed": { "$ref": "#/$defs/number", "description": "'pickup' only: 0 (magnetic, a Rhodes) .. 1 (electrostatic reed, a Wurlitzer). Default 0." },
+        "output": { "enum": ["flux", "emf"], "description": "'pickup' only: what the voice hears. 'flux' (default) the curve itself; 'emf' its rate of change, the voltage the coil delivers (harmonic k of the flux k times stronger, a swing's level in proportion to its frequency; unit gain for a small swing at 250 Hz). With 'emf' the voice's envelope (onset and key-up fade) moves the tine before the pickup, where the damper acts." }
+      }
+    },
+    "gain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value"],
+      "properties": {
+        "type": { "const": "gain" },
+        "value": { "$ref": "#/$defs/number", "description": "0..4." }
+      }
+    },
+    "delay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "time", "mix"],
+      "description": "FM voices: the dry signal plus a delayed copy times mix (a chorus when the time follows a modulator). The time plus the modulator's depth stays within 0..0.05 s.",
+      "properties": {
+        "type": { "const": "delay" },
+        "time": { "$ref": "#/$defs/modulated", "description": "Seconds." },
+        "mix": { "$ref": "#/$defs/number" }
+      }
+    },
+    "amp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "from", "stages"],
+      "description": "String voices: a multi-stage exponential gain (see the stages definition).",
+      "properties": {
+        "type": { "const": "amp" },
+        "from": { "$ref": "#/$defs/number" },
+        "stages": { "$ref": "#/$defs/stages/properties/stages" }
+      }
+    },
+    "lowpass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "cutoff"],
+      "properties": {
+        "type": { "const": "lowpass" },
+        "cutoff": { "$ref": "#/$defs/number", "description": "Hz: 10..sr/2 in modal and string voices (10..24000 at every rate when the lowpass sweeps; the sweep reads it), 0..sr/2 in sampled voices (stereo), 0..100000 in FM voices (clamped to sr/2 by the filter)." },
+        "q": { "$ref": "#/$defs/number", "description": "Web Audio lowpass Q. Default 0.707." },
+        "sweep": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration"],
+          "description": "Modal and string voices only. Exponential move from 'from' to 'to' over 'duration' seconds; the filter starts at 'from' and keeps the lowpass's q. Both are 10..24000 Hz at every sample rate (the voice lowpass computes its coefficients from the declared frequency, as the built-ins sweep past Nyquist at low rates); both may read the evaluated cutoff as 'cutoff' and both default to it.",
+          "properties": {
+            "from": { "$ref": "#/$defs/number" },
+            "to": { "$ref": "#/$defs/number" },
+            "duration": { "$ref": "#/$defs/number" }
+          }
+        },
+        "string_loss": { "$ref": "#/$defs/number", "description": "Modal voices only. A string's frequency-dependent loss b3 in seconds, 0..1e-6 (0: none): a partial at f decays an extra 8.686 b3 (2 pi f)^2 dB/s, so a held note darkens as the string's upper partials die first (a steel piano string: 6.25e-9, Chaigne and Askenfelt 1994). A second lowpass after this one, four real poles at sqrt(2) / (2 pi sqrt(b3 t))." }
+      }
+    },
+    "tremolo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "rate", "base", "depth"],
+      "description": "Per-voice amplitude tremolo on the filtered signal: gain = base + depth * sin(2 pi rate t), with the LFO starting at the note's onset. Values are evaluated at note start.",
+      "properties": {
+        "type": { "const": "tremolo" },
+        "rate": { "$ref": "#/$defs/number", "description": "LFO rate in Hz, 0.01..40." },
+        "base": { "$ref": "#/$defs/number", "description": "Gain the LFO swings around, 0..4." },
+        "depth": { "$ref": "#/$defs/number", "description": "LFO amplitude added to base, 0..4." }
+      }
+    },
+    "low_shelf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "frequency", "gain_db"],
+      "description": "Sampled voices: a Web Audio low shelf on both channels, after the lowpass. FM voices: a mono low shelf after the gain. Values are evaluated at note start.",
+      "properties": {
+        "type": { "const": "low_shelf" },
+        "frequency": { "$ref": "#/$defs/number", "description": "Corner Hz, 0..sr/2." },
+        "q": { "$ref": "#/$defs/number", "description": "Web Audio Q. Default 0.707." },
+        "gain_db": { "$ref": "#/$defs/number", "description": "Shelf gain in dB, -40..40." }
+      }
+    },
+    "pan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "position"],
+      "properties": {
+        "type": { "const": "pan" },
+        "position": { "$ref": "#/$defs/modulated", "description": "Equal-power pan, -1..1. FM voices may follow a modulator (position plus depth within -1..1); modal voices take a constant or expression." }
+      }
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attack", "release"],
+      "description": "How the global standard controls (attack, release, brightness, reverb) map into this instrument. Brightness reaches expressions as b.",
+      "properties": {
+        "shown": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["attack", "release", "brightness", "reverb"] }
+        },
+        "attack": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["seconds"],
+          "properties": {
+            "seconds": { "$ref": "#/$defs/number", "description": "Heard attack seconds; may read only 'attack'." },
+            "min_ms": { "type": "number", "minimum": 0, "maximum": 10000, "default": 0 }
+          }
+        },
+        "release": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["seconds", "inverse"],
+          "properties": {
+            "seconds": { "$ref": "#/$defs/number", "description": "Heard release seconds (display mapping); may read only 'release'." },
+            "inverse": { "$ref": "#/$defs/number", "description": "The release setting for a heard value; may read only 'heard'. Must invert 'seconds' on its image." }
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attack_ms", "release_ms", "brightness", "reverb"],
+          "description": "Starting standard-control values when this instrument is chosen.",
+          "properties": {
+            "attack_ms": { "type": "number", "minimum": 0, "maximum": 10000 },
+            "release_ms": { "type": "number", "minimum": 0, "maximum": 60000 },
+            "brightness": { "type": "number", "minimum": 0, "maximum": 24000 },
+            "reverb": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
+    "bus": {
+      "type": "array",
+      "description": "Instrument bus after all voices, in the order scanner_chorus, rotary_cabinet, gain, lowpass, compressor, trim (each at most once; compressor and trim required). The scanner chorus and rotary cabinet run once per Organ destination as one composite block: write both or neither, tonewheel voices only.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["type", "value"],
+            "properties": { "type": { "const": "gain" }, "value": { "type": "number", "minimum": 0, "maximum": 4 } }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["type", "cutoff"],
+            "properties": { "type": { "const": "lowpass" }, "cutoff": { "type": "number", "minimum": 20, "maximum": 20000 } }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["type", "preset"],
+            "properties": { "type": { "const": "compressor" }, "preset": { "enum": ["suite", "rhodes"] } }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["type", "balance_db"],
+            "description": "Output gain = gain * 10^((balance_db - 4.7) / 20); the 4.7 dB headroom is engine-wide.",
+            "properties": {
+              "type": { "const": "trim" },
+              "balance_db": { "type": "number", "minimum": -24, "maximum": 24 },
+              "gain": { "type": "number", "minimum": 0, "maximum": 4 }
+            }
+          },
+          { "$ref": "#/$defs/scanner_chorus" },
+          { "$ref": "#/$defs/rotary_cabinet" }
+        ]
+      }
+    },
+    "chorus_setting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mix", "depth"],
+      "properties": {
+        "mix": { "type": "number", "minimum": 0, "maximum": 1, "description": "Wet mix; the dry path gets 1 - mix." },
+        "depth": { "type": "number", "minimum": 0, "maximum": 0.05, "description": "Delay sweep depth in seconds." }
+      }
+    },
+    "scanner_chorus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "input_gain", "rate", "delay", "max_delay", "initial", "ramp", "settings", "default"],
+      "description": "Per destination: input * input_gain, mixed dry with a delay swept by a sine LFO. Live control: the runtime chorus command selects one of the settings, approached with time constant ramp.",
+      "properties": {
+        "type": { "const": "scanner_chorus" },
+        "input_gain": { "type": "number", "minimum": 0, "maximum": 4 },
+        "rate": { "type": "number", "minimum": 0, "maximum": 40, "description": "LFO Hz." },
+        "delay": { "type": "number", "minimum": 0, "maximum": 0.05, "description": "Centre delay seconds." },
+        "max_delay": { "type": "number", "minimum": 0.001, "maximum": 1, "description": "Delay line seconds; must hold delay plus every depth." },
+        "initial": { "$ref": "#/$defs/chorus_setting", "description": "State before the first setting applies." },
+        "ramp": { "type": "number", "minimum": 0.001, "maximum": 10, "description": "Time constant (s) of setting changes." },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["off", "warm", "wide"],
+          "description": "The three choices the app's organChorus setting names.",
+          "properties": {
+            "off": { "$ref": "#/$defs/chorus_setting" },
+            "warm": { "$ref": "#/$defs/chorus_setting" },
+            "wide": { "$ref": "#/$defs/chorus_setting" }
+          }
+        },
+        "default": { "enum": ["off", "warm", "wide"] }
+      }
+    },
+    "rotor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["initial_rate", "ramp", "delay", "max_delay", "doppler", "amplitude", "tremolo", "width"],
+      "description": "One rotor driven by a sine LFO at its speed: a Doppler delay of delay + lfo * doppler seconds, gain amplitude + lfo * tremolo, equal-power pan lfo * width.",
+      "properties": {
+        "initial_rate": { "type": "number", "minimum": 0, "maximum": 40, "description": "LFO Hz before the first speed applies." },
+        "ramp": { "type": "number", "minimum": 0.001, "maximum": 10, "description": "Time constant (s) of speed changes." },
+        "delay": { "type": "number", "minimum": 0, "maximum": 0.05 },
+        "max_delay": { "type": "number", "minimum": 0.001, "maximum": 1 },
+        "doppler": { "type": "number", "minimum": 0, "maximum": 0.05 },
+        "amplitude": { "type": "number", "minimum": 0, "maximum": 4 },
+        "tremolo": { "type": "number", "minimum": 0, "maximum": 4 },
+        "width": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "rotary_cabinet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "crossover", "drum", "horn", "speeds", "default"],
+      "description": "Per destination, after the scanner chorus: a crossover into a drum (lowpass band) and horn (highpass band) rotor, summed to stereo. Live control: the runtime rotary command selects one of the speeds. Rotation is shared by every key on the destination and never resets.",
+      "properties": {
+        "type": { "const": "rotary_cabinet" },
+        "crossover": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["frequency", "q"],
+          "properties": {
+            "frequency": { "type": "number", "minimum": 20, "maximum": 20000 },
+            "q": { "type": "number", "minimum": 0.0001, "maximum": 40 }
+          }
+        },
+        "drum": { "$ref": "#/$defs/rotor" },
+        "horn": { "$ref": "#/$defs/rotor" },
+        "speeds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["slow", "fast", "still"],
+          "description": "The three choices the app's rotary setting names: drum and horn LFO Hz.",
+          "properties": {
+            "slow": { "$ref": "#/$defs/rotor_speed" },
+            "fast": { "$ref": "#/$defs/rotor_speed" },
+            "still": { "$ref": "#/$defs/rotor_speed" }
+          }
+        },
+        "default": { "enum": ["slow", "fast", "still"] }
+      }
+    },
+    "rotor_speed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["drum", "horn"],
+      "properties": {
+        "drum": { "type": "number", "minimum": 0, "maximum": 40 },
+        "horn": { "type": "number", "minimum": 0, "maximum": 40 }
+      }
+    },
+    "macro": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "label": { "type": "string", "maxLength": 32 },
+        "min": { "type": "number", "default": 0 },
+        "max": { "type": "number", "default": 1 },
+        "default": { "type": "number", "description": "Defaults to min." },
+        "poles": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "A pad axis's words: the low end, then the high end (pad_x: left, right; pad_y: bottom, top).",
+          "items": { "type": "string", "minLength": 1, "maxLength": 24 }
+        },
+        "readout": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "to"],
+          "description": "How a knob shows its value: min..max maps onto from..to in unit.",
+          "properties": {
+            "from": { "type": "number" },
+            "to": { "type": "number" },
+            "unit": { "type": "string", "maxLength": 8 },
+            "curve": { "enum": ["linear", "exponential"], "description": "exponential needs from and to above 0." }
+          }
+        }
+      }
+    },
+    "variation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$" },
+        "label": { "type": "string", "maxLength": 32 },
+        "macros": { "type": "object", "additionalProperties": { "type": "number" } },
+        "values": { "type": "object", "additionalProperties": { "type": "number" } }
+      }
+    },
+    "attitude_chain": {"description": "The attitude blocks, in signal order.", "items": {"oneOf": [{"$ref": "#/$defs/chain_eq"}, {"$ref": "#/$defs/chain_dynamic_eq"}, {"$ref": "#/$defs/chain_compressor"}, {"$ref": "#/$defs/chain_limiter"}, {"$ref": "#/$defs/chain_saturation"}, {"$ref": "#/$defs/chain_tape"}, {"$ref": "#/$defs/chain_noise_floor"}, {"$ref": "#/$defs/chain_delay"}, {"$ref": "#/$defs/chain_chorus"}, {"$ref": "#/$defs/chain_width"}, {"$ref": "#/$defs/chain_gain"}, {"$ref": "#/$defs/chain_envelope_filter"}, {"$ref": "#/$defs/chain_rotary"}, {"$ref": "#/$defs/chain_motion"}, {"$ref": "#/$defs/chain_drawbars"}, {"$ref": "#/$defs/chain_motor"}, {"$ref": "#/$defs/chain_soundboard"}, {"$ref": "#/$defs/chain_string_resonance"}, {"$ref": "#/$defs/chain_tremolo"}, {"$ref": "#/$defs/chain_transient"}, {"$ref": "#/$defs/chain_scanner"}, {"$ref": "#/$defs/chain_phaser"}, {"$ref": "#/$defs/chain_flanger"}, {"$ref": "#/$defs/chain_spring"}, {"$ref": "#/$defs/chain_amp"}, {"$ref": "#/$defs/chain_crush"}]}, "maxItems": 24, "type": "array"},
+    "attitude_section": {"additionalProperties": false, "description": "How the instrument is treated: dynamics, colour, wear, noise, EQ. Runs after the bus head.", "properties": {"axes": {"additionalProperties": false, "description": "The 2D control's position: x clean \u2194 worn, y gentle \u2194 pushed.", "properties": {"x": {"maximum": 1, "minimum": 0, "type": "number"}, "y": {"maximum": 1, "minimum": 0, "type": "number"}}, "type": "object"}, "chain": {"$ref": "#/$defs/attitude_chain"}, "character": {"description": "The character document this field came from.", "maxLength": 64, "type": "string"}, "description": {"maxLength": 280, "type": "string"}, "name": {"maxLength": 48, "type": "string"}, "words": {"$ref": "#/$defs/chain_words"}}, "required": ["chain"], "type": "object"},
+    "chain_chorus": {"additionalProperties": false, "properties": {"delay": {"description": "1..30 ms, default 8. A number or an expression.", "oneOf": [{"maximum": 30.0, "minimum": 1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "depth": {"description": "0..10 ms, default 2.5. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "feedback": {"description": "-0.6..0.6, default 0. A number or an expression.", "oneOf": [{"maximum": 0.6, "minimum": -0.6, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0.05..8 Hz, default 0.6. A number or an expression.", "oneOf": [{"maximum": 8.0, "minimum": 0.05, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"enum": ["chorus", "ensemble"]}}, "required": ["type"], "type": "object"},
+    "chain_compressor": {"additionalProperties": false, "properties": {"attack": {"description": "0.0001..0.5 s, default 0.01. A number or an expression.", "oneOf": [{"maximum": 0.5, "minimum": 0.0001, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "detector": {"enum": ["peak", "rms"]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "key": {"description": "Where the detector listens: \"self\", \"notes\" (this bus's note-ons), \"beat\" (the transport grid) or {\"track\": n} (track n's post-chain sound).", "oneOf": [{"enum": ["self", "notes", "beat"]}, {"additionalProperties": false, "properties": {"track": {"maximum": 7, "minimum": 0, "type": "integer"}}, "required": ["track"], "type": "object"}]}, "key_decay": {"description": "0.005..2 s, default 0.12. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_gain_db": {"description": "-24..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_highpass": {"description": "0..12000 Hz, default 0. A number or an expression.", "oneOf": [{"maximum": 12000.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_lowpass": {"description": "500..20000 Hz, default 20000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "knee_db": {"description": "0..24 dB, default 6. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "makeup_db": {"description": "-12..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -12.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "range_db": {"description": "0..60 dB, default 60. A number or an expression.", "oneOf": [{"maximum": 60.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "ratio": {"description": "1..30 :1, default 3. A number or an expression.", "oneOf": [{"maximum": 30.0, "minimum": 1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "release": {"description": "0.005..3 s, default 0.15. A number or an expression.", "oneOf": [{"maximum": 3.0, "minimum": 0.005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "threshold_db": {"description": "-60..0 dB, default -18. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -60.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "compressor"}}, "required": ["type"], "type": "object"},
+    "chain_delay": {"additionalProperties": false, "properties": {"drive": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "feedback": {"description": "0..0.95, default 0.35. A number or an expression.", "oneOf": [{"maximum": 0.95, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "low_cut": {"description": "20..1000 Hz, default 120. A number or an expression.", "oneOf": [{"maximum": 1000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 0.25. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "time": {"description": "0.01..2 s, default 0.375. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.01, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "tone": {"description": "500..20000 Hz, default 4500. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "delay"}, "wobble": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_drawbars": {"additionalProperties": false, "properties": {"bar_1": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_16": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_1_13": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_1_35": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_2": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_2_23": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_4": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_5_13": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bar_8": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "level": {"description": "0..4, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "drawbars"}}, "required": ["type"], "type": "object"},
+    "chain_dynamic_eq": {"additionalProperties": false, "properties": {"bands": {"items": {"additionalProperties": false, "properties": {"attack": {"description": "0.0005..0.5 s, default 0.01. A number or an expression.", "oneOf": [{"maximum": 0.5, "minimum": 0.0005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "frequency": {"description": "20..20000 Hz, default 2000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "gain_db": {"description": "-24..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mode": {"enum": ["compress", "expand"]}, "q": {"description": "0.1..18, default 1. A number or an expression.", "oneOf": [{"maximum": 18.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "range_db": {"description": "0..24 dB, default 6. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "ratio": {"description": "1..20 :1, default 2. A number or an expression.", "oneOf": [{"maximum": 20.0, "minimum": 1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "release": {"description": "0.01..3 s, default 0.15. A number or an expression.", "oneOf": [{"maximum": 3.0, "minimum": 0.01, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "shape": {"enum": ["peak", "low_shelf", "high_shelf"]}, "threshold_db": {"description": "-80..0 dB, default -30. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -80.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["shape"], "type": "object"}, "maxItems": 8, "minItems": 1, "type": "array"}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "key": {"description": "Where the detector listens: \"self\", \"notes\" (this bus's note-ons), \"beat\" (the transport grid) or {\"track\": n} (track n's post-chain sound).", "oneOf": [{"enum": ["self", "notes", "beat"]}, {"additionalProperties": false, "properties": {"track": {"maximum": 7, "minimum": 0, "type": "integer"}}, "required": ["track"], "type": "object"}]}, "key_decay": {"description": "0.005..2 s, default 0.12. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_gain_db": {"description": "-24..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_highpass": {"description": "0..12000 Hz, default 0. A number or an expression.", "oneOf": [{"maximum": 12000.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "key_lowpass": {"description": "500..20000 Hz, default 20000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "knee_db": {"description": "0..24 dB, default 6. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "dynamic_eq"}}, "required": ["type", "bands"], "type": "object"},
+    "chain_envelope_filter": {"additionalProperties": false, "properties": {"attack": {"description": "0.0005..0.2 s, default 0.004. A number or an expression.", "oneOf": [{"maximum": 0.2, "minimum": 0.0005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "frequency": {"description": "60..5000 Hz, default 320. A number or an expression.", "oneOf": [{"maximum": 5000.0, "minimum": 60.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "q": {"description": "0.5..12, default 3. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": 0.5, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "range": {"description": "-5..5 oct, default 3. A number or an expression.", "oneOf": [{"maximum": 5.0, "minimum": -5.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "release": {"description": "0.005..2 s, default 0.15. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "sensitivity_db": {"description": "-24..48 dB, default 12. A number or an expression.", "oneOf": [{"maximum": 48.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "shape": {"description": "lowpass (default): the resonant peak rises q times above the passband; bandpass: unity gain at the centre.", "enum": ["lowpass", "bandpass"]}, "type": {"const": "envelope_filter"}}, "required": ["type"], "type": "object"},
+    "chain_eq": {"additionalProperties": false, "properties": {"bands": {"items": {"additionalProperties": false, "properties": {"frequency": {"description": "20..20000 Hz, default 1000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "gain_db": {"description": "-24..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "q": {"description": "0.1..18, default 0.7071. A number or an expression.", "oneOf": [{"maximum": 18.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "shape": {"enum": ["highpass", "lowpass", "low_shelf", "high_shelf", "peak", "bandpass"]}, "slope": {"description": "dB per octave; high- and low-pass only.", "enum": [12, 24]}}, "required": ["shape"], "type": "object"}, "maxItems": 8, "minItems": 1, "type": "array"}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "eq"}}, "required": ["type", "bands"], "type": "object"},
+    "chain_expression": {"description": "A chain parameter formula (same operators and functions as voice expressions). Inputs: x and y (this field's 2D control, 0..1: attitude clean-worn and gentle-pushed, environment close-far and small-vast), the instrument's macro names, and sr. Probed over the axes, macros and 44.1-192 kHz; every result must be in the parameter's range.", "maxLength": 512, "type": "string"},
+    "chain_gain": {"additionalProperties": false, "properties": {"gain_db": {"description": "-60..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -60.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "pan": {"description": "-1..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": -1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"enum": ["gain", "trim"]}}, "required": ["type"], "type": "object"},
+    "chain_impulse": {"additionalProperties": false, "properties": {"algorithm": {"const": "impulse"}, "gain_db": {"description": "-24..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "high_cut": {"description": "1000..20000 Hz, default 20000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "impulse": {"description": "A relative .wav path the host resolves in the instrument's folder, or inline samples.", "oneOf": [{"additionalProperties": false, "properties": {"path": {"description": "Relative path of the WAV file in the instrument's folder: plain names (not starting with '.') joined by '/', at most 4 parts.", "maxLength": 200, "pattern": "^([A-Za-z0-9_-][A-Za-z0-9._-]*/){0,3}[A-Za-z0-9_-][A-Za-z0-9._-]*\\.[wW][aA][vV]$", "type": "string"}}, "required": ["path"], "type": "object"}, {"additionalProperties": false, "properties": {"left": {"items": {"type": "number"}, "maxItems": 768000, "minItems": 1, "type": "array"}, "rate": {"maximum": 384000, "minimum": 8000, "type": "number"}, "right": {"items": {"type": "number"}, "maxItems": 768000, "minItems": 1, "type": "array"}}, "required": ["rate", "left"], "type": "object"}]}, "low_cut": {"description": "20..1000 Hz, default 20. A number or an expression.", "oneOf": [{"maximum": 1000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 0.25. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "predelay": {"description": "0..0.3 s, default 0. A number or an expression.", "oneOf": [{"maximum": 0.3, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "reverb"}, "width": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type", "algorithm", "impulse"], "type": "object"},
+    "chain_limiter": {"additionalProperties": false, "properties": {"ceiling_db": {"description": "-24..0 dBTP, default -1. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "push_db": {"description": "0..24 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "release": {"description": "0.005..1 s, default 0.08. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.005, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "limiter"}}, "required": ["type"], "type": "object"},
+    "chain_motion": {"additionalProperties": false, "properties": {"depth": {"description": "0..4 oct, default 1. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drift": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "frequency": {"description": "80..12000 Hz, default 1800. A number or an expression.", "oneOf": [{"maximum": 12000.0, "minimum": 80.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "pan": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "q": {"description": "0.5..6, default 0.9. A number or an expression.", "oneOf": [{"maximum": 6.0, "minimum": 0.5, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0.01..2 Hz, default 0.07. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.01, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "motion"}}, "required": ["type"], "type": "object"},
+    "chain_motor": {"additionalProperties": false, "properties": {"crossover": {"description": "150..5000 Hz, default 1400. A number or an expression.", "oneOf": [{"maximum": 5000.0, "minimum": 150.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "depth": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "per_bar": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0..12 Hz, default 4.5. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "motor"}, "upper": {"description": "0..1, default 0.2. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_noise_floor": {"additionalProperties": false, "properties": {"crackle": {"description": "0..60 /s, default 0. A number or an expression.", "oneOf": [{"maximum": 60.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "crackle_db": {"description": "-60..-6 dBFS, default -30. A number or an expression.", "oneOf": [{"maximum": -6.0, "minimum": -60.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "follow": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hiss_db": {"description": "-120..-30 dBFS, default -120. A number or an expression.", "oneOf": [{"maximum": -30.0, "minimum": -120.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hiss_tone": {"description": "500..20000 Hz, default 8000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hum_db": {"description": "-120..-30 dBFS, default -120. A number or an expression.", "oneOf": [{"maximum": -30.0, "minimum": -120.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hum_harmonics": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hum_hz": {"description": "45..65 Hz, default 60. A number or an expression.", "oneOf": [{"maximum": 65.0, "minimum": 45.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rumble_db": {"description": "-120..-30 dBFS, default -120. A number or an expression.", "oneOf": [{"maximum": -30.0, "minimum": -120.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "noise_floor"}}, "required": ["type"], "type": "object"},
+    "chain_reverb": {"additionalProperties": false, "properties": {"algorithm": {"const": "fdn"}, "bass_ratio": {"description": "0.5..2, default 1. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.5, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "damping": {"description": "0..1, default 0.4. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "damping_hz": {"description": "500..16000 Hz, default 4500. A number or an expression.", "oneOf": [{"maximum": 16000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "decay": {"description": "0.1..20 s, default 1.8. A number or an expression.", "oneOf": [{"maximum": 20.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "diffusion": {"description": "0..1, default 0.7. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "early": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "high_cut": {"description": "1000..20000 Hz, default 12000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "low_cut": {"description": "20..1000 Hz, default 80. A number or an expression.", "oneOf": [{"maximum": 1000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 0.25. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "modulation": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mono_below": {"description": "20..1000 Hz, default 20. A number or an expression.", "oneOf": [{"maximum": 1000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "predelay": {"description": "0..0.3 s, default 0.02. A number or an expression.", "oneOf": [{"maximum": 0.3, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "size": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "reverb"}, "width": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_rotary": {"additionalProperties": false, "properties": {"doppler": {"description": "0..2, default 1. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drum_fall": {"description": "0.1..10 s, default 2.2. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drum_fast": {"description": "2..10 Hz, default 5.7. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 2.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drum_rise": {"description": "0.1..10 s, default 1.7. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drum_slow": {"description": "0..3 Hz, default 0.67. A number or an expression.", "oneOf": [{"maximum": 3.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "horn_db": {"description": "-12..12 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": -12.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "horn_fall": {"description": "0.05..5 s, default 0.6. A number or an expression.", "oneOf": [{"maximum": 5.0, "minimum": 0.05, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "horn_fast": {"description": "2..10 Hz, default 6.75. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 2.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "horn_rise": {"description": "0.05..5 s, default 0.3. A number or an expression.", "oneOf": [{"maximum": 5.0, "minimum": 0.05, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "horn_slow": {"description": "0..3 Hz, default 0.8. A number or an expression.", "oneOf": [{"maximum": 3.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "reflection": {"description": "0..1, default 0.4. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "speed": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "rotary"}, "width": {"description": "0..1, default 0.75. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_saturation": {"additionalProperties": false, "properties": {"bias": {"description": "-1..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": -1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "curve": {"enum": ["tape", "tube", "transformer"]}, "drive_db": {"description": "0..36 dB, default 6. A number or an expression.", "oneOf": [{"maximum": 36.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "output_db": {"description": "-24..12 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "oversampling": {"enum": [1, 2, 4]}, "tone": {"description": "1000..20000 Hz, default 20000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "saturation"}}, "required": ["type"], "type": "object"},
+    "chain_string_resonance": {"additionalProperties": false, "properties": {"amount": {"description": "-60..0 dB, default -12. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -60.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "damping": {"description": "500..20000 Hz, default 4000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "decay": {"description": "0.2..20 s, default 5. A number or an expression.", "oneOf": [{"maximum": 20.0, "minimum": 0.2, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "highest": {"description": "The highest string's MIDI key (default 75, D#5), at least lowest; fixed when the chain is prepared.", "maximum": 108, "minimum": 21, "type": "integer"}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "lowest": {"description": "The lowest string's MIDI key (default 28, E1); fixed when the chain is prepared.", "maximum": 108, "minimum": 21, "type": "integer"}, "mix": {"description": "0..1, default 0.25. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0.6. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "step": {"description": "A string every 1 (default) or 2 keys (half the cost); at most 48 strings.", "enum": [1, 2]}, "type": {"const": "string_resonance"}}, "required": ["type"], "type": "object"},
+    "chain_tape": {"additionalProperties": false, "properties": {"age": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bump_db": {"description": "0..6 dB, default 1.5. A number or an expression.", "oneOf": [{"maximum": 6.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "bump_hz": {"description": "30..200 Hz, default 85. A number or an expression.", "oneOf": [{"maximum": 200.0, "minimum": 30.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drift": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "flutter": {"description": "0..0.5 %, default 0.03. A number or an expression.", "oneOf": [{"maximum": 0.5, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "flutter_rate": {"description": "2..25 Hz, default 7. A number or an expression.", "oneOf": [{"maximum": 25.0, "minimum": 2.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hf_loss": {"description": "1500..22000 Hz, default 16000. A number or an expression.", "oneOf": [{"maximum": 22000.0, "minimum": 1500.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "hiss_db": {"description": "-120..-40 dBFS, default -96. A number or an expression.", "oneOf": [{"maximum": -40.0, "minimum": -120.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "saturation_db": {"description": "-30..30 dBFS, default 30. A number or an expression.", "oneOf": [{"maximum": 30.0, "minimum": -30.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "tape"}, "wow": {"description": "0..2 %, default 0.08. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "wow_rate": {"description": "0.1..4 Hz, default 0.55. A number or an expression.", "oneOf": [{"maximum": 4.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_tremolo": {"additionalProperties": false, "properties": {"depth": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0.1..16 Hz, default 4.5. A number or an expression.", "oneOf": [{"maximum": 16.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "shape": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "tremolo"}}, "required": ["type"], "type": "object"},
+    "chain_scanner": {"additionalProperties": false, "properties": {"depth": {"description": "0..1.5 ms, default 0.65. A number or an expression.", "oneOf": [{"maximum": 1.5, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "1..12 Hz, default 7. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": 1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "scanner"}}, "required": ["type"], "type": "object"},
+    "chain_plate": {"additionalProperties": false, "properties": {"damping": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "damping_hz": {"description": "1000..16000 Hz, default 5000. A number or an expression.", "oneOf": [{"maximum": 16000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "decay": {"description": "0.5..8 s, default 2.4. A number or an expression.", "oneOf": [{"maximum": 8.0, "minimum": 0.5, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "low_cut": {"description": "20..1000 Hz, default 120. A number or an expression.", "oneOf": [{"maximum": 1000.0, "minimum": 20.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "predelay": {"description": "0..0.15 s, default 0.01. A number or an expression.", "oneOf": [{"maximum": 0.15, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "plate"}, "width": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_transient": {"additionalProperties": false, "properties": {"attack_db": {"description": "-18..18 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 18.0, "minimum": -18.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "release": {"description": "0.02..2 s, default 0.25. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.02, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "speed": {"description": "0.002..0.05 s, default 0.012. A number or an expression.", "oneOf": [{"maximum": 0.05, "minimum": 0.002, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "sustain_db": {"description": "-18..18 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 18.0, "minimum": -18.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "transient"}}, "required": ["type"], "type": "object"},
+    "chain_width": {"additionalProperties": false, "properties": {"bass_mono": {"description": "0..500 Hz, default 0. A number or an expression.", "oneOf": [{"maximum": 500.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "width"}, "width": {"description": "0..2, default 1. A number or an expression.", "oneOf": [{"maximum": 2.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_soundboard": {"additionalProperties": false, "properties": {"body": {"description": "-48..0 dB, default -14. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -48.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "decay": {"description": "0.03..0.8 s, default 0.18. A number or an expression.", "oneOf": [{"maximum": 0.8, "minimum": 0.03, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "early": {"description": "-48..0 dB, default -16. A number or an expression.", "oneOf": [{"maximum": 0.0, "minimum": -48.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "room": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "size": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "tone": {"description": "-1..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": -1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "soundboard"}, "width": {"description": "0..1, default 0.7. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_phaser": {"additionalProperties": false, "properties": {"centre": {"description": "100..4000 Hz, default 700. A number or an expression.", "oneOf": [{"maximum": 4000.0, "minimum": 100.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "depth": {"description": "0..6 oct, default 3. A number or an expression.", "oneOf": [{"maximum": 6.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "feedback": {"description": "-0.9..0.9, default 0. A number or an expression.", "oneOf": [{"maximum": 0.9, "minimum": -0.9, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0.02..10 Hz, default 0.4. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 0.02, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "stages": {"description": "All-pass stages (default 4, the Phase 90 and Small Stone family): stages/2 notches; fixed when the chain is prepared.", "enum": [4, 6, 8]}, "type": {"const": "phaser"}}, "required": ["type"], "type": "object"},
+    "chain_flanger": {"additionalProperties": false, "properties": {"delay": {"description": "0.1..10 ms, default 2. A number or an expression.", "oneOf": [{"maximum": 10.0, "minimum": 0.1, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "depth": {"description": "0..1, default 0.7. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "feedback": {"description": "-0.95..0.95, default 0. A number or an expression.", "oneOf": [{"maximum": 0.95, "minimum": -0.95, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "0.02..5 Hz, default 0.2. A number or an expression.", "oneOf": [{"maximum": 5.0, "minimum": 0.02, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "spread": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "through_zero": {"description": "false (default): the swept deck summed with the dry sound. true: the dry sound runs delay behind on a reference deck and the swept deck, in opposite polarity, passes through it: a full null where their times meet. Fixed when the chain is prepared.", "type": "boolean"}, "tone": {"description": "1000..20000 Hz, default 20000. A number or an expression.", "oneOf": [{"maximum": 20000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "flanger"}}, "required": ["type"], "type": "object"},
+    "chain_spring": {"additionalProperties": false, "properties": {"decay": {"description": "0.5..6 s, default 2. A number or an expression.", "oneOf": [{"maximum": 6.0, "minimum": 0.5, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "drive_db": {"description": "0..24 dB, default 6. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "springs": {"description": "Springs in the tank (default 2: left and right; 3 adds a longer one shared between them); fixed when the chain is prepared.", "enum": [2, 3]}, "tone": {"description": "1000..4500 Hz, default 4500. A number or an expression.", "oneOf": [{"maximum": 4500.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "spring"}, "width": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}}, "required": ["type"], "type": "object"},
+    "chain_amp": {"additionalProperties": false, "properties": {"bass": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "cabinet": {"description": "The speaker and box: combo (default; a 1x12 open-back combo), suitcase (a 2x12 closed electric-piano cabinet), bass (a sealed bass cabinet) or none (the line out); fixed when the chain is prepared.", "enum": ["combo", "suitcase", "bass", "none"]}, "drive_db": {"description": "0..36 dB, default 12. A number or an expression.", "oneOf": [{"maximum": 36.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "mid": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "output_db": {"description": "-24..12 dB, default 0. A number or an expression.", "oneOf": [{"maximum": 12.0, "minimum": -24.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "sag": {"description": "0..1, default 0.3. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "treble": {"description": "0..1, default 0.5. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "amp"}}, "required": ["type"], "type": "object"},
+    "chain_crush": {"additionalProperties": false, "properties": {"bits": {"description": "1..24 bits, default 12. A number or an expression.", "oneOf": [{"maximum": 24.0, "minimum": 1.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "filter": {"description": "none (default): the music goes to the converter as it is, and everything above half the rate folds back. sampler: a 24 dB/octave input low-pass at 0.45 of the rate, as a 12-bit sampler had (the images stay); fixed when the chain is prepared.", "enum": ["none", "sampler"]}, "id": {"$ref": "#/$defs/name", "description": "Stable block id within its field (default: the type, then type_2 ...); parameter ids are field.id.name."}, "jitter": {"description": "0..1, default 0. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "mix": {"description": "0..1, default 1. A number or an expression.", "oneOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "rate": {"description": "1000..48000 Hz, default 26040. A number or an expression.", "oneOf": [{"maximum": 48000.0, "minimum": 1000.0, "type": "number"}, {"$ref": "#/$defs/chain_expression"}]}, "type": {"const": "crush"}}, "required": ["type"], "type": "object"},
+    "chain_words": {"description": "A few words a person or a model reads and writes for this field.", "items": {"maxLength": 24, "minLength": 1, "type": "string"}, "maxItems": 8, "type": "array", "uniqueItems": true},
+    "environment_chain": {"description": "The environment blocks, in signal order.", "items": {"oneOf": [{"$ref": "#/$defs/chain_limiter"}, {"$ref": "#/$defs/chain_reverb"}, {"$ref": "#/$defs/chain_impulse"}, {"$ref": "#/$defs/chain_delay"}, {"$ref": "#/$defs/chain_width"}, {"$ref": "#/$defs/chain_gain"}, {"$ref": "#/$defs/chain_soundboard"}, {"$ref": "#/$defs/chain_string_resonance"}, {"$ref": "#/$defs/chain_plate"}, {"$ref": "#/$defs/chain_spring"}]}, "maxItems": 24, "type": "array"},
+    "environment_section": {"additionalProperties": false, "description": "Where the instrument lives. When present it replaces the shared song environment for this instrument.", "properties": {"axes": {"additionalProperties": false, "description": "The 2D control's position: x close \u2194 far, y small \u2194 vast.", "properties": {"x": {"maximum": 1, "minimum": 0, "type": "number"}, "y": {"maximum": 1, "minimum": 0, "type": "number"}}, "type": "object"}, "chain": {"$ref": "#/$defs/environment_chain"}, "character": {"description": "The character document this field came from.", "maxLength": 64, "type": "string"}, "description": {"maxLength": 280, "type": "string"}, "name": {"maxLength": 48, "type": "string"}, "words": {"$ref": "#/$defs/chain_words"}}, "required": ["chain"], "type": "object"}
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "seventies-plate",
+  "name": "Seventies plate",
+  "description": "A steel plate in a 1970s studio: dense, bright-but-soft, no early reflections, a smooth tail with the lows and the very top rolled off. Far sends more to it and it follows sooner; vast lengthens the tail.",
+  "words": ["dense", "smooth", "bright", "plate", "vintage"],
+  "axes": { "x": 0.45, "y": 0.5 },
+  "chain": [
+    { "type": "reverb", "id": "plate", "algorithm": "fdn",
+      "size": 0.52, "decay": "lerp(1.6, 3.4, y)", "predelay": "lerp(0.04, 0.006, x)",
+      "damping": 0.3, "damping_hz": 6500, "diffusion": 0.9, "modulation": 0.25,
+      "width": 1.0, "early": 0.0, "low_cut": 170, "high_cut": 9500,
+      "mix": "lerp(0.15, 0.36, x)" }
+  ]
+}

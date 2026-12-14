@@ -1,0 +1,52 @@
+[package]
+name = "note-dsp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "NOTE's shared sample renderer; faithful Glass voice migration under verification"
+
+[lib]
+# Native dependents use hashed Rust libraries. Browser drivers explicitly
+# request cdylib, avoiding native dynamic output and unversioned rlib collisions.
+crate-type = ["rlib"]
+
+[features]
+# The hand-written instruments (profiles built from today's constants, the
+# identity-keyed start commands and their preparation) and the JS parity
+# harnesses that drive them. The app never enables it: it plays compiled
+# instrument definitions (note-instrument). Parity and golden tests enable
+# it through the dev-dependency below; harness builds pass --features reference.
+reference = []
+# The lab only: counts what the restruck-string fold does (resonator_piano::fold_stats).
+fold-stats = []
+
+[dependencies]
+libm = { version = "=0.2.16", default-features = false }
+rustfft = { version = "=6.4.1", default-features = false }
+
+[dev-dependencies]
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+note-dsp = { path = ".", features = ["reference"] }
+
+[[bin]]
+name = "note-glass-render"
+path = "src/bin/note-glass-render.rs"
+required-features = ["reference"]
+
+[[bin]]
+name = "note-click-render"
+path = "src/bin/note-click-render.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

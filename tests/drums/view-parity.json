@@ -1,0 +1,84 @@
+{
+  "about": "Where the playhead is and which grid hits sound, with a pattern switched while playing (Pattern mode) and a chain (Song mode). A switched pattern is anchored at the switch point and counts its passes (First, A:B) from there. Each machine is built from a default one by its edits; play mirrors rust Playback {bar, switch {from, fromAnchor, at}, anchor}. A hit is [beat, voice, slot, step, pass]; windows are (from, to]. rust/src/drum_machine/tests.rs (DrumMachine::view_at, hits_between) and tests/drums-model.mjs (drum-model.ts viewAt, gridHits) both check this list.",
+  "machines": [
+    {
+      "name": "pattern mode: A1 straight kicks, A2 three beats long with First, 1st of 2 and a 2x hat lane",
+      "edits": [
+        {"kind": "paint", "pattern": 0, "voice": 0, "steps": [0, 4, 8, 12], "on": true, "velocity": 0.8},
+        {"kind": "paint", "pattern": 0, "voice": 4, "steps": [2], "on": true, "velocity": 0.8},
+        {"kind": "setSteps", "pattern": 0, "voice": 4, "steps": [2], "change": {"condition": {"kind": "first"}}},
+        {"kind": "setPattern", "pattern": 1, "change": {"length": 12}},
+        {"kind": "paint", "pattern": 1, "voice": 0, "steps": [0], "on": true, "velocity": 0.8},
+        {"kind": "setSteps", "pattern": 1, "voice": 0, "steps": [0], "change": {"condition": {"kind": "first"}}},
+        {"kind": "paint", "pattern": 1, "voice": 2, "steps": [6], "on": true, "velocity": 0.8},
+        {"kind": "setSteps", "pattern": 1, "voice": 2, "steps": [6], "change": {"condition": {"kind": "ratio", "a": 1, "b": 2}}},
+        {"kind": "setLaneSteps", "pattern": 1, "voice": 4, "length": 3, "rate": 2, "steps": [{"at": 0, "velocity": 0.5, "condition": {"kind": "ratio", "a": 2, "b": 4}}]},
+        {"kind": "select", "pattern": 1}
+      ],
+      "cases": [
+        {
+          "name": "A2 queued at beat 4: A1 plays from 0 until then, A2 from its first step after",
+          "play": {"bar": 4, "switch": {"from": 0, "fromAnchor": null, "at": 4}, "anchor": null},
+          "views": [
+            {"beat": 2, "expect": {"pattern": 0, "queued": 1, "steps": [8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8]}},
+            {"beat": 7.5, "expect": {"pattern": 1, "queued": null, "steps": [2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2]}}
+          ],
+          "hits": [
+            {"from": 3.5, "to": 6, "expect": [[4, 0, 1, 0, 0], [4.375, 4, 1, 0, 1], [5.5, 2, 1, 6, 0], [5.875, 4, 1, 0, 5]]}
+          ]
+        },
+        {
+          "name": "A2 took over at beat 4: it keeps that phase and counts its passes from there",
+          "play": {"bar": 4, "switch": null, "anchor": 4},
+          "views": [
+            {"beat": 13, "expect": {"pattern": 1, "queued": null, "steps": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]}},
+            {"beat": 2, "expect": {"pattern": null, "queued": null, "steps": [null, null, null, null, null, null, null, null, null, null, null, null]}}
+          ],
+          "hits": [
+            {"from": 3.5, "to": 4.5, "expect": [[4, 0, 1, 0, 0], [4.375, 4, 1, 0, 1]]},
+            {"from": 6.5, "to": 12, "expect": [[7.375, 4, 1, 0, 9], [8.875, 4, 1, 0, 13], [10.375, 4, 1, 0, 17], [11.5, 2, 1, 6, 2], [11.875, 4, 1, 0, 21]]}
+          ]
+        },
+        {
+          "name": "A1 itself took over at beat 2 and A2 waits for beat 8",
+          "play": {"bar": 4, "switch": {"from": 0, "fromAnchor": 2, "at": 8}, "anchor": null},
+          "views": [
+            {"beat": 3, "expect": {"pattern": 0, "queued": 1, "steps": [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]}},
+            {"beat": 1, "expect": {"pattern": null, "queued": 1, "steps": [null, null, null, null, null, null, null, null, null, null, null, null]}}
+          ],
+          "hits": [
+            {"from": 1, "to": 8.5, "expect": [[2, 0, 0, 0, 0], [2.5, 4, 0, 2, 0], [3, 0, 0, 4, 0], [4, 0, 0, 8, 0], [5, 0, 0, 12, 0], [6, 0, 0, 0, 1], [7, 0, 0, 4, 1], [8, 0, 1, 0, 0], [8.375, 4, 1, 0, 1]]}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "song mode: chain A1, A2, A2 (a run of A2 from bar 2)",
+      "edits": [
+        {"kind": "paint", "pattern": 0, "voice": 0, "steps": [0, 4, 8, 12], "on": true, "velocity": 0.8},
+        {"kind": "setPattern", "pattern": 1, "change": {"length": 12}},
+        {"kind": "paint", "pattern": 1, "voice": 0, "steps": [0], "on": true, "velocity": 0.8},
+        {"kind": "setSteps", "pattern": 1, "voice": 0, "steps": [0], "change": {"condition": {"kind": "first"}}},
+        {"kind": "paint", "pattern": 1, "voice": 2, "steps": [6], "on": true, "velocity": 0.8},
+        {"kind": "setSteps", "pattern": 1, "voice": 2, "steps": [6], "change": {"condition": {"kind": "ratio", "a": 1, "b": 2}}},
+        {"kind": "setLaneSteps", "pattern": 1, "voice": 4, "length": 3, "rate": 2, "steps": [{"at": 0, "velocity": 0.5, "condition": {"kind": "ratio", "a": 2, "b": 4}}]},
+        {"kind": "setMode", "mode": "song"},
+        {"kind": "setChain", "bar": 0, "bars": 1, "pattern": 0},
+        {"kind": "setChain", "bar": 1, "bars": 2, "pattern": 1}
+      ],
+      "cases": [
+        {
+          "name": "the A2 run plays and counts its passes from its first bar",
+          "play": {"bar": 4, "switch": null, "anchor": null},
+          "views": [
+            {"beat": 9, "expect": {"pattern": 1, "queued": null, "steps": [8, 8, 8, 8, 1, 8, 8, 8, 8, 8, 8, 8]}},
+            {"beat": 13, "expect": {"pattern": null, "queued": null, "steps": [null, null, null, null, null, null, null, null, null, null, null, null]}}
+          ],
+          "hits": [
+            {"from": 3.5, "to": 12, "expect": [[4, 0, 1, 0, 0], [4.375, 4, 1, 0, 1], [5.5, 2, 1, 6, 0], [5.875, 4, 1, 0, 5], [7.375, 4, 1, 0, 9], [8.875, 4, 1, 0, 13], [10.375, 4, 1, 0, 17], [11.5, 2, 1, 6, 2], [11.875, 4, 1, 0, 21]]}
+          ]
+        }
+      ]
+    }
+  ]
+}

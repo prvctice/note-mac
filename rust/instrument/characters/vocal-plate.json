@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "vocal-plate",
+  "name": "Vocal plate",
+  "description": "The classic lead-vocal plate: bright and silky, no early reflections, a long predelay so every word lands dry before the shine blooms behind it. Far sends more and the shine follows sooner (never under 60 ms); vast lengthens the tail.",
+  "words": ["silky", "bright", "plate", "smooth", "clear"],
+  "axes": { "x": 0.4, "y": 0.45 },
+  "chain": [
+    { "type": "reverb", "id": "plate", "algorithm": "fdn",
+      "size": 0.54, "decay": "lerp(1.4, 3.0, y)", "predelay": "lerp(0.12, 0.06, x)",
+      "damping": 0.22, "damping_hz": 7500, "diffusion": 0.95, "modulation": 0.3,
+      "width": 1.0, "early": 0.0, "low_cut": 260, "high_cut": 11500,
+      "mix": "lerp(0.14, 0.38, x)" }
+  ]
+}

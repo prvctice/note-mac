@@ -1,0 +1,67 @@
+/* Audio-part waveform geometry for the Tracks lanes (note-timeline.ts). Pure: no DOM, no canvas, no host; node tests
+   import it (tests/audio-waveform.mjs).
+
+   A take's overview is a mono min/max per bucket, bucketsPerSecond buckets a second. A part (a region) plays the take
+   from song beat `at` (where its first sample sits); its [start, end] is the part that sounds. For song beat b:
+     seconds into the take = (b − at) · 60 / bpm,   bucket = floor(seconds · bucketsPerSecond).
+   waveformColumns() turns a part into one column per `step` CSS px across its visible, sounding span (clipped to the
+   part, to the view and to the audio the take holds), each with the lowest and highest sample its buckets reach, so
+   the lanes can fill one symmetric flat shape. */
+
+/** A take's overview (the native AudioPeaks reply, or anything shaped like it). */
+export interface WaveformPeaks {
+  bucketsPerSecond: number;
+  seconds: number;
+  min: ArrayLike<number>;
+  max: ArrayLike<number>;
+}
+/** A part: the song beats it sounds over, and the beat its take starts at. */
+export interface WaveformPart { start: number; end: number; at: number }
+/** The lane's time axis: x = origin + (beat − scroll) · pixelsPerBeat, drawn over [0, width). */
+export interface WaveformView { scroll: number; pixelsPerBeat: number; origin: number; width: number }
+/** A column: its left x, its width and the sample range it covers (−1…1). */
+export interface WaveformColumn { x: number; w: number; min: number; max: number }
+
+/** Seconds into the take at song beat `beat`. */
+export const takeSeconds = (beat: number, at: number, bpm: number): number => (beat - at) * 60 / bpm;
+/** The bucket holding `seconds` into the take. */
+export const bucketAt = (seconds: number, bucketsPerSecond: number): number => Math.floor(seconds * bucketsPerSecond);
+/** The song beat where the take's audio ends (its last sample). */
+export const takeEnd = (at: number, seconds: number, bpm: number): number => at + seconds * bpm / 60;
+
+const finite = (v: number) => Number.isFinite(v);
+const sample = (v: number) => v < -1 ? -1 : v > 1 ? 1 : v;
+
+/** The columns of a part's waveform (see the header); [] when nothing of it is visible or there are no peaks. */
+export function waveformColumns(peaks: WaveformPeaks | null | undefined, part: WaveformPart, bpm: number, view: WaveformView, step = 1): WaveformColumn[] {
+  const out: WaveformColumn[] = [];
+  if (!peaks || !(bpm > 0) || !(view.pixelsPerBeat > 0) || !(step > 0)) return out;
+  const bps = peaks.bucketsPerSecond, count = Math.min(peaks.min.length, peaks.max.length);
+  if (!(bps > 0) || !count || ![part.start, part.end, part.at, view.scroll, view.origin, view.width].every(finite)) return out;
+  // The beats that sound and hold audio: the part, from the take's first sample to the last bucket it has.
+  const audioEnd = part.at + count / bps * bpm / 60;
+  const b0 = Math.max(part.start, part.at), b1 = Math.min(part.end, audioEnd);
+  if (!(b1 > b0)) return out;
+  const xOf = (b: number) => view.origin + (b - view.scroll) * view.pixelsPerBeat;
+  const beatOf = (x: number) => view.scroll + (x - view.origin) / view.pixelsPerBeat;
+  const x0 = Math.max(0, xOf(b0)), x1 = Math.min(view.width, xOf(b1));
+  if (!(x1 > x0)) return out;
+  for (let x = x0; x < x1 - 1e-9; x += step) {
+    const right = Math.min(x1, x + step);
+    const s0 = takeSeconds(beatOf(x), part.at, bpm), s1 = takeSeconds(beatOf(right), part.at, bpm);
+    // A hair of tolerance: beat arithmetic must not tip a column's edge into its neighbour's bucket.
+    let i0 = Math.floor(s0 * bps + 1e-7), i1 = Math.max(i0, Math.ceil(s1 * bps - 1e-7) - 1);
+    i0 = Math.max(0, i0); i1 = Math.min(count - 1, i1);
+    if (i1 < i0) continue;
+    let lo = Infinity, hi = -Infinity;
+    for (let i = i0; i <= i1; i++) {
+      const a = +peaks.min[i], b = +peaks.max[i];
+      if (finite(a) && a < lo) lo = a;
+      if (finite(b) && b > hi) hi = b;
+    }
+    if (lo === Infinity || hi === -Infinity) continue;
+    lo = sample(lo); hi = sample(hi);
+    out.push({x, w: right - x, min: Math.min(lo, hi), max: Math.max(lo, hi)});
+  }
+  return out;
+}

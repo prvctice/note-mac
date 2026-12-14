@@ -1,0 +1,351 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-organ",
+  "version": 1,
+  "name": "Organ",
+  "author": "NOTE",
+  "gm_program": 16,
+  "tags": [
+    "organ",
+    "tonewheel",
+    "drawbars",
+    "rotary"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "A tonewheel organ as a 1977 session had it: the classic three drawbars with soft third percussion, the scanner on chorus 3, the two-rotor cabinet on slow with its tube amp just breaking up, miked close in a wooden room and printed to 2-inch tape at 15 ips.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Drawbars",
+      "poles": [
+        "soft drawbars",
+        "full drawbars"
+      ],
+      "default": 0.5
+    },
+    {
+      "name": "pad_y",
+      "label": "Leslie",
+      "poles": [
+        "leslie slow",
+        "leslie fast"
+      ],
+      "default": 0.25
+    },
+    {
+      "name": "k1",
+      "label": "Percussion",
+      "default": 0.45,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Drive",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Room",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "response": "on"
+    },
+    "sources": [
+      {
+        "type": "drawbars",
+        "waveform": "sine_table",
+        "limit": {
+          "hz": "min(5900, 0.42 * sr)",
+          "rule": "fold_back"
+        },
+        "leakage": 0.01,
+        "contacts": {
+          "spread": 0.0035,
+          "bounce_after": 0.0005,
+          "bounce": 0.00025,
+          "release": 0.0025,
+          "ramp": 2e-05,
+          "vary": 0.3,
+          "press": {
+            "below": 0.69,
+            "spread": 0.03,
+            "ramp": 0.002
+          }
+        },
+        "bars": [
+          {
+            "ratio": 0.5,
+            "level": 1.0,
+            "phase": "rand"
+          },
+          {
+            "ratio": 1.498307077,
+            "level": 1.0,
+            "phase": "rand2"
+          },
+          {
+            "ratio": 1.0,
+            "level": 1.0,
+            "phase": "rand3"
+          },
+          {
+            "ratio": 2.0,
+            "level": 1.0,
+            "phase": "1 - rand"
+          },
+          {
+            "ratio": 2.996614154,
+            "level": 1.0,
+            "phase": "1 - rand2"
+          },
+          {
+            "ratio": 4.0,
+            "level": 1.0,
+            "phase": "1 - rand3"
+          },
+          {
+            "ratio": 5.0396842,
+            "level": 1.0,
+            "phase": "0.5 * (rand + rand2)"
+          },
+          {
+            "ratio": 5.993228308,
+            "level": 1.0,
+            "phase": "0.5 * (rand2 + rand3)"
+          },
+          {
+            "ratio": 8.0,
+            "level": 1.0,
+            "phase": "0.5 * (rand + rand3)"
+          }
+        ]
+      },
+      {
+        "type": "percussion",
+        "when": "shared",
+        "enabled": "clamp(50 * k1 - 1, 0, 1)",
+        "waveform": "sine_table",
+        "ratio": 3.0,
+        "limit": {
+          "hz": "min(5900, 0.42 * sr)",
+          "rule": "fold_back"
+        },
+        "level": "lerp(0.12, 0.33, k1) * (1 - 0.7 * clamp(1 - v / 0.69, 0, 1))",
+        "decay": "lerp(1.0, 3.0, k1 * k1)",
+        "stop": "lerp(1.0, 3.0, k1 * k1)"
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp(6400 * b, 0, 0.45 * sr)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": 1.0
+    },
+    "parameter_start": "admission",
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [],
+    "attack": {
+      "seconds": 0.0003
+    },
+    "release": {
+      "seconds": 0.012,
+      "inverse": "heard"
+    },
+    "defaults": {
+      "attack_ms": 1,
+      "release_ms": 12,
+      "brightness": 6200,
+      "reverb": 0.15
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": -2.35
+    }
+  ],
+  "body": {
+    "description": "The organ itself after its keys: the busbars the drawbars set (live under held notes), the chorus-vibrato scanner on chorus 3, a tube amp that growls when you lean on it, and the two-rotor cabinet.",
+    "chain": [
+      {
+        "type": "drawbars",
+        "id": "drawbars",
+        "bar_16": "min(6 * clamp(4 * pad_x, 0, 1) + 2 * clamp(4 * pad_x - 1, 0, 1), 1) * pow(10, (max(6 * clamp(4 * pad_x, 0, 1) + 2 * clamp(4 * pad_x - 1, 0, 1), 1) - 8) * 0.15)",
+        "bar_5_13": "min(8 * clamp(4 * pad_x - 1, 0, 1), 1) * pow(10, (max(8 * clamp(4 * pad_x - 1, 0, 1), 1) - 8) * 0.15)",
+        "bar_8": "min(8, 1) * pow(10, (max(8, 1) - 8) * 0.15)",
+        "bar_4": "min(4 + 1 * clamp(4 * pad_x, 0, 1) + -5 * clamp(4 * pad_x - 1, 0, 1) + 6 * clamp(4 * pad_x - 2, 0, 1) + 2 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(4 + 1 * clamp(4 * pad_x, 0, 1) + -5 * clamp(4 * pad_x - 1, 0, 1) + 6 * clamp(4 * pad_x - 2, 0, 1) + 2 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15)",
+        "bar_2_23": "min(3 * clamp(4 * pad_x - 2, 0, 1) + 5 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(3 * clamp(4 * pad_x - 2, 0, 1) + 5 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15)",
+        "bar_2": "min(8 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(8 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15)",
+        "bar_1_35": "min(8 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(8 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15)",
+        "bar_1_13": "min(8 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(8 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15)",
+        "bar_1": "min(4 * clamp(4 * pad_x - 2, 0, 1) + 4 * clamp(4 * pad_x - 3, 0, 1), 1) * pow(10, (max(4 * clamp(4 * pad_x - 2, 0, 1) + 4 * clamp(4 * pad_x - 3, 0, 1), 1) - 8) * 0.15) * clamp(1 - 50 * k1, 0, 1)",
+        "level": "0.465538 + -0.0319598 * clamp(4 * pad_x, 0, 1) + -0.123195 * clamp(4 * pad_x - 1, 0, 1) + 0.017632 * clamp(4 * pad_x - 2, 0, 1) + -0.102415 * clamp(4 * pad_x - 3, 0, 1)"
+      },
+      {
+        "type": "scanner",
+        "id": "scanner",
+        "rate": 7.0,
+        "depth": 0.65,
+        "mix": 0.5
+      },
+      {
+        "type": "saturation",
+        "id": "amp",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(1, 24, k2)",
+        "bias": 0.18,
+        "tone": "lerp(14000, 7000, k2)"
+      },
+      {
+        "type": "rotary",
+        "id": "cabinet",
+        "speed": "pad_y",
+        "horn_slow": 0.72,
+        "drum_slow": 0.57,
+        "doppler": 0.83,
+        "width": 0.9,
+        "reflection": 0.32,
+        "horn_db": "lerp(0.8, 1.8, k2)"
+      }
+    ]
+  },
+  "attitude": {
+    "name": "Two-inch tape",
+    "description": "A 1977 desk and a 2-inch machine at 15 ips: the console's transformers, a slow levelling amp, the tape's low bump and its highs softening when hit hard. No cassette wobble.",
+    "words": [
+      "warm",
+      "tape",
+      "1977",
+      "console"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.4
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "desk",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 30
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 160,
+            "gain_db": -0.5
+          },
+          {
+            "shape": "peak",
+            "frequency": 420,
+            "q": 0.8,
+            "gain_db": -1.0
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": -22,
+        "ratio": 1.8,
+        "attack": 0.03,
+        "release": 0.3,
+        "knee_db": 8
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": 0.0
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": "lerp(1.6, -3.4, k2)"
+      }
+    ]
+  },
+  "environment": {
+    "name": "Basement room",
+    "description": "A low-ceilinged wooden room: close and a little boxy at the bottom of the knob, a bigger, longer room at the top.",
+    "words": [
+      "wooden",
+      "close",
+      "warm",
+      "roomy"
+    ],
+    "axes": {
+      "x": 0.35,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": "lerp(0.22, 0.6, k3)",
+        "decay": "lerp(0.45, 1.6, k3)",
+        "predelay": "lerp(0.004, 0.018, k3)",
+        "early": 0.45,
+        "diffusion": 0.75,
+        "damping": 0.55,
+        "damping_hz": 4800,
+        "modulation": 0.2,
+        "low_cut": 20,
+        "mono_below": 140,
+        "bass_ratio": 1.1,
+        "high_cut": 9000,
+        "mix": "lerp(0.06, 0.24, k3)"
+      }
+    ]
+  }
+}

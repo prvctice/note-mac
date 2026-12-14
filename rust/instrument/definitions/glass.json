@@ -1,0 +1,46 @@
+{
+  "format": "note.instrument/1",
+  "id": "glass",
+  "version": 1,
+  "name": "Glass",
+  "gm_program": 8,
+  "tags": ["bell", "struck", "bright"],
+  "license": "NOTE built-in",
+  "description": "Clear, ringing tones with a gentle decay.",
+  "voice": {
+    "velocity": { "min": 0.01, "max": 1 },
+    "sources": [
+      {
+        "type": "modal",
+        "waveform": "sine",
+        "drop_above": { "fraction_of_sr": 0.42, "at_limit": "keep" },
+        "modes": [
+          { "ratio": 1.0, "level": 0.42, "decay": 5.0 },
+          { "ratio": 2.002, "level": 0.17, "decay": 2.2 },
+          { "ratio": 3.997, "level": 0.07, "decay": 0.9 },
+          { "ratio": 6.02, "level": 0.025, "decay": 0.4 }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.6,
+        "cutoff": "min(clamp(hz * (12 + 18 * v) * b, 500, 16000), 0.45 * sr)"
+      },
+      { "type": "pan", "position": "clamp((key - 60) / 80, -0.35, 0.35)" }
+    ],
+    "envelope": { "curve": "linear", "level": "0.28 + 0.32 * v" },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.004 },
+    "release": { "seconds": "max(0.2, 0.65 * release)", "inverse": "heard / 0.65" }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": 2.7 }
+  ]
+}

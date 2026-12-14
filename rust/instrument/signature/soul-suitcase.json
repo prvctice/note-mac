@@ -1,0 +1,325 @@
+{
+  "format": "note.instrument/1",
+  "id": "soul-suitcase",
+  "version": 1,
+  "name": "Soul Suitcase",
+  "author": "NOTE",
+  "gm_program": 4,
+  "tags": [
+    "electric piano",
+    "tine",
+    "suitcase",
+    "soul"
+  ],
+  "license": "NOTE signature instrument",
+  "description": "A warm suitcase electric piano for slow soul and gospel chords: round, creamy tines that only bark when you lean in, a deep stereo tremolo swinging between the speakers, tube warmth and a gentle plate.",
+  "instrument": {
+    "modulators": [
+      {
+        "name": "swing",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 4.4,
+            "depth": 0.85
+          }
+        ]
+      },
+      {
+        "name": "drift",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 0.21,
+            "depth": 0.0004
+          }
+        ]
+      }
+    ]
+  },
+  "voice": {
+    "velocity": {
+      "min": 0,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "fm",
+        "ratio": 2,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.05 + 0.30 * v * v",
+              "end": 0.004
+            },
+            {
+              "to": "0.03 + 0.12 * v",
+              "end": 0.5
+            },
+            {
+              "to": 0.0002,
+              "end": "lerp(18, 3.5, pitch_t) * 0.55"
+            }
+          ]
+        },
+        "modulator": {
+          "ratio": 1,
+          "index": {
+            "from": "hz * (0.45 + v * v * 1.7) * lerp(1, 0.45, pitch_t)",
+            "to": "hz * (0.12 + v * v * 0.3) * lerp(1, 0.45, pitch_t)",
+            "end": [
+              0.25,
+              "v * 0.3"
+            ]
+          }
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": 1,
+              "end": 0.004
+            },
+            {
+              "to": 0.6,
+              "end": 0.45
+            },
+            {
+              "to": 0.0006,
+              "end": "lerp(18, 3.5, pitch_t)"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 6.27,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.03 + v * v * 0.09",
+              "end": 0.002
+            },
+            {
+              "to": 0.0002,
+              "end": "lerp(0.55, 0.25, pitch_t)"
+            }
+          ]
+        }
+      },
+      {
+        "type": "noise",
+        "burst": {
+          "seconds": 0.03,
+          "fade": {
+            "power": 2.4
+          },
+          "random": "host"
+        },
+        "filter": {
+          "type": "bandpass",
+          "frequency": "500 + v * 900",
+          "q": 0.8
+        },
+        "level": "(0.04 + v * v * 0.18) * 0.35"
+      }
+    ],
+    "chain": [
+      {
+        "type": "shaper",
+        "curve": "rhodes",
+        "oversample": 2,
+        "drive": "lerp(0.55 + v * v * 0.45, 0.22 + v * v * 0.2, pitch_t)"
+      },
+      {
+        "type": "highpass",
+        "cutoff": 28,
+        "q": 0.7071067811865476
+      },
+      {
+        "type": "gain",
+        "value": "0.6 * (0.25 + v * 0.75) * lerp(1.05, 1.55, pitch_t)"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": 200,
+        "q": 0.8,
+        "gain_db": 2.5
+      },
+      {
+        "type": "high_shelf",
+        "frequency": 4200,
+        "q": 0.8,
+        "gain_db": -3
+      },
+      {
+        "type": "lowpass",
+        "cutoff": "clamp((2400 + v * v * 5200) * b, 700, 12000)",
+        "q": 0.75
+      },
+      {
+        "type": "delay",
+        "time": {
+          "base": 0.006,
+          "mod": "drift"
+        },
+        "mix": 0.0
+      },
+      {
+        "type": "pan",
+        "position": {
+          "base": 0,
+          "mod": "swing"
+        }
+      }
+    ],
+    "envelope": {
+      "curve": "exponential",
+      "level": 1
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release",
+      "brightness"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "min(release, 1.6) * 0.5 + 0.12",
+      "inverse": "(min(heard, 0.92) - 0.12) / 0.5"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 500,
+      "brightness": 6200,
+      "reverb": 0.3
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.6
+    },
+    {
+      "type": "lowpass",
+      "cutoff": 9000
+    },
+    {
+      "type": "compressor",
+      "preset": "rhodes"
+    },
+    {
+      "type": "trim",
+      "balance_db": 2,
+      "gain": 0.6
+    }
+  ],
+  "attitude": {
+    "name": "Suitcase tube amp",
+    "description": "The suitcase's own amp and speakers: a warm tube preamp, a slow leveller that keeps the chords creamy, round lows and a soft speaker top.",
+    "words": [
+      "warm",
+      "creamy",
+      "round",
+      "tube",
+      "vintage"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.4
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "speaker",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 45
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 140,
+            "gain_db": 1.5
+          },
+          {
+            "shape": "peak",
+            "frequency": 2600,
+            "q": 1.0,
+            "gain_db": -2
+          },
+          {
+            "shape": "lowpass",
+            "frequency": "lerp(12000, 3800, x)"
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "tube",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(3, 12, x)",
+        "bias": 0.12,
+        "tone": 12000
+      },
+      {
+        "type": "compressor",
+        "id": "leveller",
+        "detector": "rms",
+        "threshold_db": "lerp(-22, -30, y)",
+        "ratio": "lerp(2, 3.5, y)",
+        "attack": 0.02,
+        "release": 0.35,
+        "knee_db": 8
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "Gentle plate",
+    "description": "A smooth, slightly dark plate a little behind the piano: no slap, just a soft halo that thickens held chords.",
+    "words": [
+      "plate",
+      "smooth",
+      "soft",
+      "halo"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.45
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "plate",
+        "size": 0.55,
+        "decay": "lerp(1.4, 2.8, y)",
+        "predelay": "lerp(0.03, 0.012, x)",
+        "early": 0.0,
+        "diffusion": 0.85,
+        "damping": 0.5,
+        "damping_hz": 5000,
+        "modulation": 0.35,
+        "low_cut": 220,
+        "high_cut": 9000,
+        "mix": "lerp(0.1, 0.34, x)"
+      }
+    ]
+  }
+}

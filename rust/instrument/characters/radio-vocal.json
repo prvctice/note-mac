@@ -1,0 +1,28 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "radio-vocal",
+  "name": "Radio vocal",
+  "description": "A voice coming out of a small speaker: an AM radio band at clean, a telephone at worn, honky and driven hard. Worn narrows to the phone line and adds line noise; pushed drives the transformer and squashes it flat.",
+  "words": ["radio", "telephone", "honky", "pushed", "narrow"],
+  "axes": { "x": 0.5, "y": 0.6 },
+  "chain": [
+    { "type": "dynamic_eq", "id": "deess", "key_highpass": 4500, "knee_db": 6, "bands": [
+      {"shape": "peak", "mode": "compress", "frequency": 6500, "q": 1.2, "threshold_db": -38, "ratio": "3 + 3 * y", "range_db": "5 + 5 * y", "attack": 0.0015, "release": 0.08}
+    ] },
+    { "type": "eq", "id": "band", "bands": [
+      {"shape": "highpass", "slope": 24, "frequency": "lerp(220, 480, x)", "q": 0.8},
+      {"shape": "peak", "frequency": 1700, "q": 1.2, "gain_db": "3 + 2 * x"},
+      {"shape": "lowpass", "slope": 24, "frequency": "lerp(5000, 3000, x)", "q": 0.9}
+    ] },
+    { "type": "saturation", "id": "drive", "curve": "transformer", "oversampling": 2, "drive_db": "8 + 4 * x + 10 * y", "bias": 0.12, "output_db": "-3 - 3 * y" },
+    { "type": "compressor", "id": "squash", "detector": "peak", "threshold_db": "-16 - 8.4 * y", "ratio": "4 + 5.6 * y", "knee_db": 4, "attack": 0.001, "release": 0.09, "makeup_db": "4.5 + 6 * y" },
+    { "type": "eq", "id": "speaker", "bands": [
+      {"shape": "highpass", "slope": 12, "frequency": "lerp(250, 500, x)", "q": 0.9},
+      {"shape": "lowpass", "slope": 12, "frequency": "lerp(5500, 3200, x)", "q": 0.9}
+    ] },
+    { "type": "noise_floor", "id": "line", "hiss_db": "lerp(-90, -66, x)", "hiss_tone": 3500, "hum_db": "lerp(-100, -74, x)", "hum_hz": 60, "hum_harmonics": 0.6, "follow": 1 },
+    { "type": "gain", "id": "loudness", "gain_db": "-1.48 + 2.8 * x - 1.2 * y - 0.52 * x * y - 2.23 * x * x + 0.63 * y * y" },
+    { "type": "limiter", "id": "ceiling", "ceiling_db": -1.5, "release": 0.08 }
+  ]
+}

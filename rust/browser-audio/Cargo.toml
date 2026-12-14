@@ -1,0 +1,56 @@
+[package]
+name = "note-browser-audio"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Thin AudioWorklet buffers and numeric command boundary for NOTE's shared Rust renderer"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+note-audio-render = { path = "../audio-render" }
+note-dsp = { path = "../dsp" }
+# The `desktop` feature's engine (src/suite.rs): one playing session of the
+# desktop engine (rust/web-session).
+note-web-session = { path = "../web-session", optional = true }
+
+[features]
+# The desktop's engine in the browser (docs/web/ENGINE-BROWSER.md): the
+# desktop's renderer (`Renderer::desktop_at_frame`), its 96 voices, the
+# stock Piano's bundled tables, and the stock instruments' plans compiled
+# and played inside the instance with their pad, knobs and Sound square
+# (rust/web-session through src/suite.rs, exports `note_suite_*`).
+# Off by default: the website's nine-instrument build is unchanged.
+desktop = [
+  "dep:note-web-session",
+  "note-audio-render/native-headroom",
+  "note-audio-render/bundled-piano",
+]
+
+[dev-dependencies]
+serde_json = {version="1.0",features=["float_roundtrip"]}
+
+[profile.release]
+opt-level = 3
+
+# The desktop engine's WebAssembly (`--profile web`; built with the simd128
+# target feature): whole-program optimization, no unwinding.
+[profile.web]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[[example]]
+name = "suite-render"
+required-features = ["desktop"]
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

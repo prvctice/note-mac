@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "cathedral",
+  "name": "Cathedral",
+  "description": "A stone cathedral: a long, dark, enveloping tail that hangs in the air, with late, distant reflections. Far puts you at the back of the nave (more nave, sooner after the sound); vast stretches the tail.",
+  "words": ["vast", "sacred", "stone", "echoing", "cathedral"],
+  "axes": { "x": 0.5, "y": 0.5 },
+  "chain": [
+    { "type": "reverb", "id": "nave", "algorithm": "fdn",
+      "size": 0.92, "decay": "lerp(4.5, 8.0, y)", "predelay": "lerp(0.09, 0.03, x)",
+      "damping": 0.4, "damping_hz": 3000, "diffusion": 0.9, "modulation": 0.4,
+      "width": 1.0, "early": "0.3 - 0.1 * y", "low_cut": 50, "high_cut": 8000,
+      "mix": "lerp(0.18, 0.32, x)" }
+  ]
+}

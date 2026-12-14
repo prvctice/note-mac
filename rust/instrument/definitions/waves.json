@@ -1,0 +1,50 @@
+{
+  "format": "note.instrument/1",
+  "id": "waves",
+  "version": 1,
+  "name": "Waves",
+  "gm_program": 89,
+  "tags": ["pad", "analog", "warm"],
+  "license": "NOTE built-in",
+  "description": "A slowly opening analog pad.",
+  "voice": {
+    "velocity": { "min": 0.01, "max": 1 },
+    "sources": [
+      {
+        "type": "modal",
+        "modes": [
+          { "waveform": "sawtooth", "ratio": 1.0, "level": 0.13, "detune": -5 },
+          { "waveform": "sawtooth", "ratio": 1.0, "level": 0.13, "detune": 5 },
+          { "waveform": "triangle", "ratio": 1.0, "level": 0.36 },
+          { "waveform": "sine_table", "ratio": 0.5, "level": 0.15 }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.6,
+        "cutoff": "clamp(hz * (4 + 10 * v) * b, 500, 16000)",
+        "sweep": {
+          "from": "max(0.3 * f32(min(cutoff, 0.45 * sr)), 240)",
+          "to": "cutoff",
+          "duration": 0.7
+        }
+      },
+      { "type": "pan", "position": "clamp((key - 60) / 80, -0.35, 0.35)" }
+    ],
+    "envelope": { "curve": "linear", "level": "0.28 + 0.32 * v" },
+    "parameter_start": "admission",
+    "ends": "release"
+  },
+  "controls": {
+    "shown": ["attack", "release"],
+    "attack": { "seconds": "max(0.12, attack)", "min_ms": 120 },
+    "release": { "seconds": "max(0.4, release)", "inverse": "heard" }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": -1.0 }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "format": "note.instrument/1",
+  "id": "piano",
+  "version": 1,
+  "name": "Grand piano",
+  "gm_program": 0,
+  "tags": ["piano", "acoustic", "sampled"],
+  "license": "Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0",
+  "description": "A clear, responsive stereo grand.",
+  "voice": {
+    "velocity": { "min": 0.01, "max": 1 },
+    "sources": [
+      {
+        "type": "samples",
+        "set": "salamander-grand",
+        "roots": { "lowest": 21, "highest": 108, "step": 3 },
+        "layers": { "velocities": [3, 7, 11, 15], "out_of": 16, "crossfade": "neighbors" },
+        "offset": 0.004
+      }
+    ],
+    "chain": [
+      { "type": "lowpass", "q": 0.707, "cutoff": "clamp((6500 + v * v * 12000) * b, 0, 0.45 * sr)" },
+      { "type": "low_shelf", "frequency": "min(220, 0.45 * sr)", "q": 0.707, "gain_db": 0 }
+    ],
+    "envelope": { "curve": "linear", "level": "0.82 * (0.5 + 0.5 * v)" },
+    "ends": "samples"
+  },
+  "controls": {
+    "shown": ["release"],
+    "attack": { "seconds": 0.0015 },
+    "release": { "seconds": "0.12 + release * 0.2", "inverse": "(heard - 0.12) / 0.2" }
+  },
+  "bus": [
+    { "type": "gain", "value": 0.8 },
+    { "type": "compressor", "preset": "suite" },
+    { "type": "trim", "balance_db": 3.3 }
+  ]
+}

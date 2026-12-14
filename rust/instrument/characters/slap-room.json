@@ -1,0 +1,19 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "slap-room",
+  "name": "Slap room",
+  "description": "A single tape slapback off the back wall and a small, lively room around it: the rockabilly and early-rock vocal sound. Far turns the slap and the room up and the room answers sooner; vast lengthens the room and lets the slap repeat.",
+  "words": ["slapback", "lively", "roomy", "vintage", "punchy"],
+  "axes": { "x": 0.45, "y": 0.35 },
+  "chain": [
+    { "type": "delay", "id": "slap", "time": 0.11, "feedback": "0.06 + 0.2 * y",
+      "tone": 4200, "low_cut": 180, "wobble": 0.12, "spread": 0.15, "drive": 0.15,
+      "mix": "lerp(0.14, 0.32, x)" },
+    { "type": "reverb", "id": "room", "algorithm": "fdn",
+      "size": 0.13, "decay": "lerp(0.3, 0.75, y)", "predelay": "lerp(0.01, 0.001, x)",
+      "damping": 0.45, "damping_hz": 5000, "diffusion": 0.6, "modulation": 0.1,
+      "width": 0.8, "early": 0.6, "low_cut": 150, "high_cut": 10000,
+      "mix": "lerp(0.1, 0.3, x)" }
+  ]
+}

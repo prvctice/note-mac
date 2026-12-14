@@ -1,0 +1,53 @@
+{
+  "scope": "one complete normalized primitive sine period per table size; no played note, interpolation fitting, level adjustment or runtime browser dependency",
+  "periods": [
+    {
+      "file": "sine-2048.f32",
+      "config": {
+        "rate": 24000,
+        "frames": 2048,
+        "frequency": 11.71875,
+        "detune": 0,
+        "start": 0,
+        "shape": "sine"
+      },
+      "bytes": 8192,
+      "sha256": "1e109f38135fe37cb6e8970f09a8ac055a18248cb237c6631e5b1d309fd0cb83",
+      "peak": 1,
+      "mean": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+    },
+    {
+      "file": "sine-4096.f32",
+      "config": {
+        "rate": 48000,
+        "frames": 4096,
+        "frequency": 11.71875,
+        "detune": 0,
+        "start": 0,
+        "shape": "sine"
+      },
+      "bytes": 16384,
+      "sha256": "326b2d298b88702aca28aa3bd9f2458ec4d04b72279b2f3b28635acab2a1cf1b",
+      "peak": 1,
+      "mean": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+    },
+    {
+      "file": "sine-16384.f32",
+      "config": {
+        "rate": 96000,
+        "frames": 16384,
+        "frequency": 5.859375,
+        "detune": 0,
+        "start": 0,
+        "shape": "sine"
+      },
+      "bytes": 65536,
+      "sha256": "2f06201801373c24ac119285b127ab80e49c52fb2841ffdc3c2c76d5ddd829c8",
+      "peak": 1,
+      "mean": 0,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36"
+    }
+  ]
+}

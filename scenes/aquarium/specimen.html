@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>Aquarium specimen</title>
+<style>body{margin:0;background:#020b0d;color:#ccc;font:12px system-ui}canvas{width:100vw;height:100vh;display:block}aside{position:absolute;bottom:20px;left:20px;display:flex;gap:24px}label{display:grid;gap:10px}select{background:#132125;color:#ccc;padding:5px}</style><canvas></canvas><aside><label>Specimen<select id="kind"><option value="0">Common goldfish</option><option value="1">Gold fantail</option><option value="2">Red fantail</option><option value="3">Calico</option><option value="4">Bronze</option><option value="5">Round gold</option></select></label><label>Turn<input id="yaw" type="range" min="-180" max="180" value="0"></label><label>Stroke<input id="beat" type="range" min="0" max="6.28" step=".01" value="0"></label></aside>
+<script type="module">
+import * as T from '../shared-pool/vendor/three.module.js';import {createFish} from './fish.js';
+const renderer=new T.WebGLRenderer({canvas:document.querySelector('canvas'),antialias:true});renderer.setPixelRatio(devicePixelRatio);renderer.setSize(innerWidth,innerHeight);renderer.setClearColor(0x020a0c);renderer.outputColorSpace=T.SRGBColorSpace;
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(35,innerWidth/innerHeight,.1,40);camera.position.set(.35,.1,6.5);camera.lookAt(.35,0,0);
+const atlas=await new T.TextureLoader().loadAsync('./assets/fish-atlas.png');atlas.colorSpace=T.SRGBColorSpace;
+const kind=+new URLSearchParams(location.search).get('kind')||0;document.querySelector('#kind').value=kind;
+const school=createFish(scene,atlas,{specimen:true,kind});await school.ready;
+const f=school.fish[0];f.mesh.position.set(0,0,0);f.uniforms.lightPower.value=1.5;
+document.querySelector('#kind').onchange=e=>location.search='kind='+e.target.value;
+function frame(){f.mesh.rotation.y=+document.querySelector('#yaw').value*Math.PI/180;f.uniforms.beat.value=+document.querySelector('#beat').value;renderer.render(scene,camera);requestAnimationFrame(frame);}frame();
+</script>

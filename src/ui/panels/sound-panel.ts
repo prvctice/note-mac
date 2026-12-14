@@ -1,0 +1,560 @@
+/* The Sound panel (docs/ui-pass/PLAN.md stage 6): the instrument, and beside it that instrument's own controls, docked in
+   the split view (side-panel.ts) on the desktop and the website, and popped out into a window of its own on the desktop.
+   Its state is the main window's: in a window the same view is built in that window's page and driven by the same
+   controller over the main window's served state (src/ui/panels/controls-bridge.ts).
+
+   The view is built once, as this module is evaluated, which src/app.ts does before ./core/main.js, and waits in the
+   hidden, inert #panel-park (play-panel.ts makes it) until the panel mounts; unmount() moves it back, so every
+   getElementById keeps finding the ids the instrument's own modules have always read and written
+   (sound-controls.ts, sound-pad.ts, main.js, message-line.ts). The kit controls carry those ids:
+     #instrument-buttons   the choice of instrument (sound-controls' segmented() hands it to kitChoice): a list of kit
+                           rows, the stock suite (or the website's built-ins) first, then the library's own; the lit row
+                           is the one chosen. Each row's button keeps data-value, aria-label and aria-pressed.
+     #set-attack, #set-release, #set-brightness, #set-reverb, #set-k1, #set-k2, #set-k3, #set-volume
+                           the native ranges, each kept inside a standing knob (knobForRange) in a .panel-row that
+                           sound-controls hides when the instrument has no such control; their -val readouts (hidden)
+                           are the knobs' printed values, and k1..k3 take their names from the row's <label>.
+     #organ-registration-row, #organ-chorus-row, #rotary-row and their -buttons
+                           selectors, shown only for an instrument that has them.
+     #sound-pad (#sound-pad-surface), #sound-square (#sound-square-plane)
+                           the instrument's pad (sound-pad.ts draws and drives it) and the capture square.
+     #mute-buttons         the Mute latch, carried into the panel's head while it shows; on the website the head also
+                           holds #sound-devices, the door to Audio & MIDI (audio-midi-panel.ts).
+     #instrument-description, #instrument-status
+                           lines kept as text: the description is the display's hint; the status is message-line's.
+   The display reads out `sound` and the instrument, then each of its knobs by name; a touched control names itself
+   (the pad reads both axes). */
+import type {SidePanel, PanelContext} from '../side-panel.js';
+import {h, key, iconKey, latch, selector, knobForRange, section, row, scroller, reports, icon, openMenu} from '../kit.js';
+import {instrumentItems} from '../../desktop/instrument-files.js';
+import {chooseRecording} from '../../desktop/make.js';
+import {settingsBridge} from '../../desktop/settings.js';
+import {NoteStorage} from '../../core/storage.js';
+import {desktop} from '../../desktop/client.js';
+import {desktopCapabilities} from '../../desktop/capabilities.js';
+import type {DisplayPart, Option} from '../kit.js';
+import type {ChoiceOption} from '../sound-controls.js';
+import {readoutValue, levelFromText, LEVEL_FLOOR_DB, LEVEL_TOP_DB} from '../sound-controls.js';
+import {NoteInstruments} from '../../audio/audio-instruments.js';
+import type {GraphicPainter} from '../kit.js';
+import {footLive, ticker, fill, hline, word, dbShare} from './foot-live.js';
+import {trackChannel} from '../../core/tracks.js';
+
+// ===== The foot screen (the foot pass): the instrument's level over the last four seconds, from the armed track's
+// strip meter (the mixer's RMS, sampled twenty times a second while Sound is docked), a lamp column a sample in the
+// sound ink over a faint fill, the loudest of them held as a line. The four seconds run the whole width of the screen,
+// each sample a column or a few (the pad's position is on the pad itself; the touched control's line names it).
+const HISTORY = 80;
+const heard: number[] = [];
+function soundLevel(g: GraphicPainter): string {
+  const W = g.lampCols, H = g.lampRows, ink = g.ink('sound'), G = Math.max(8, Math.min(H - 4, 40)), y0 = H - G;
+  if (W < 60 || H < 12) return 'none';
+  const n = W, list = heard.slice(-HISTORY), off = HISTORY - list.length, col = (i: number) => Math.floor(i * n / HISTORY);
+  // The history: the newest sample at the right of its field, sample i over columns col(i) … col(i + 1) − 1.
+  const body: number[] = [], tops: number[] = [];
+  let loud = -Infinity;
+  list.forEach((db, i) => {
+    loud = Math.max(loud, db); const h = Math.round(dbShare(db) * G); if (h < 1) return;
+    const c0 = col(off + i), c1 = col(off + i + 1);
+    for (let c = c0; c < c1; c++) { tops.push(c, y0 + G - h); fill(body, c, y0 + G - h + 1, 1, h - 1); }
+  });
+  g.lamps(hline([], 0, H - 1, n, 2), g.white, .14);
+  g.lamps(body, ink, .22); g.lamps(tops, ink);
+  if (Number.isFinite(loud) && loud > -48) {
+    const y = y0 + G - Math.round(dbShare(loud) * G);
+    g.lamps(hline([], 0, y - 1, n, 2), g.white, .45);
+    word(g, 'peak ' + (loud < -.05 ? '−' : '') + Math.abs(Math.round(loud)), n - 1, y - 2, {right: true});
+  }
+  word(g, 'last 4 s', 0, y0 - 1);
+  const last = heard.length ? heard[heard.length - 1] : -Infinity;
+  return `level samples ${list.length} last ${Number.isFinite(last) ? last.toFixed(1) : '-inf'} width ${n}`;
+}
+const listen = ticker(() => {
+  const lp = footLive.looper(), m = footLive.meter(trackChannel(lp ? Math.max(0, lp.armed) : 0));
+  heard.push(m && Number.isFinite(m.rms) ? m.rms : -Infinity); if (heard.length > HISTORY) heard.splice(0, heard.length - HISTORY);
+  soundRedraw();
+});
+let soundRedraw = () => {};
+
+declare module '../side-panel.js' {
+  interface SidePanelIds { sound: true }
+}
+
+type Pick = (value: unknown) => void;
+interface ChoiceHost extends HTMLElement { kitChoice?(options: ChoiceOption<unknown>[], current: unknown, pick: Pick): void }
+
+/** The layout's measures (px): the list's column (its least in a narrow panel), the width from which the list and the
+    instrument stand side by side, the pad's least short side, the up axis's words' column (16 and 8 of air), the across
+    axis's words' row under the pad (6 and 16), a section label's block (16, 8, the rule, 16), a standing knob's height. */
+const LIST_W = 208, LIST_LEAST = 132, TWO_FROM = 440, PAD_MIN = 150, POLE = 24, WORDS = 22, HEAD = 41, KNOB_H = 78;
+
+export interface SoundView {
+  readonly el: HTMLElement;
+  /** The Mute latch's host (#mute-buttons): the panel puts it in its head. */
+  readonly mute: HTMLElement;
+  /** The square's Reset key (#sound-square-reset, desktop): in the head beside Mute, shown while the armed track's
+      sound was moved from the instrument as made; it gives the instrument's own sound back (sound-controls.ts). */
+  readonly reset: HTMLElement | null;
+  /** The rest readout. */
+  rest(): DisplayPart[];
+  /** The hint (the chosen instrument's description). */
+  hint(): string;
+  onChange(fn: () => void): () => void;
+  /** Lay out the columns for the room there is; the list ends on a whole row. */
+  fit(): void;
+  /** Bring the chosen row into the list's view. */
+  reveal(): void;
+}
+
+/** A selector over one of sound-controls' choices (organ registration, chorus, rotary). */
+function choiceSelector(id: string, label: string, changed: () => void): HTMLElement {
+  const el = h('div', 'sound-choice') as ChoiceHost; el.id = id;
+  let control: ReturnType<typeof selector<unknown>> | null = null, labels: Option<unknown>[] = [], current: unknown = null, pick: Pick = () => {};
+  el.kitChoice = (options, now, next) => {
+    const same = options.length === labels.length && options.every((o, i) => o.value === labels[i].value && o.label === labels[i].label);
+    labels = options.map(o => ({value: o.value, label: o.label})); current = now; pick = next;
+    if (!control) { control = selector({label, options: labels, value: () => current, choose: v => pick(v)}); el.replaceChildren(control.el); }
+    else if (!same) control.setOptions(labels);
+    control.sync(); changed();
+  };
+  return el;
+}
+
+/** Typed text to a range's value, in the units its readout prints (the value-entry rules the old Sound card had). */
+function fromDisplay(input: HTMLInputElement, text: string, instrument: () => string): number {
+  // An instrument's own knob (k1..k3) reads its own readout (sound-controls.ts sets it from the instrument).
+  if (input.dataset.readout) { try { return readoutValue({name: '', label: '', value: 0, default: 0, readout: JSON.parse(input.dataset.readout)}, text); } catch (_) { return NaN; } }
+  if (input.id === 'set-volume') return levelFromText(text);
+  const match = String(text).trim().match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(ms|s|%)?$/i);
+  if (!match) return NaN;
+  let value = Number(match[1]); const unit = (match[2] || '').toLowerCase();
+  if (input.id === 'set-reverb') return unit && unit !== '%' ? NaN : value / 100;
+  if (input.id === 'set-brightness') return unit && unit !== '%' ? NaN : value * 85;
+  if (unit === '%') return NaN;
+  if (unit === 's') value *= 1000;
+  // Each voice inverts its own release curve, caps and floors included (audio-instruments.ts).
+  if (input.id === 'set-release') { try { value = NoteInstruments.resolve(instrument()).releaseFromDisplay(value / 1000); } catch (_) { return NaN; } }
+  return value;
+}
+
+/** Build the view (once, before the instrument starts; src/app.ts imports this ahead of ./core/main.js). */
+/** Builder's "Set up…" (desktop): opens Settings at the Assistant page (soundPanel's setup). */
+let openSetup: (() => void) | null = null;
+/** An assistant is set up: Settings → Assistant shows a Connect done (an assistant's link lit) or a Last used line (an
+    assistant has started the engineer, note-mcp's assistant-used.json). The key then reads Edit…: it still opens that
+    page (… : a window follows, DIRECTION.md). Read again when the window comes back to the front or shows, and every
+    10 s while it shows, so a Connect in the Settings window is followed. */
+let assistantSetUp = false;
+const setupKey = desktop && desktopCapabilities.assistant ? key('Set up…', {compact: true, hint: () => assistantSetUp ? ['change or check the assistant that builds instruments', 'the assistant'] : ['connect an AI assistant to build instruments', 'connect an assistant'], run: () => openSetup?.()}) : null;
+if (setupKey) {
+  setupKey.classList.add('sound-setup');
+  const label = setupKey.querySelector('.kit-label')!;
+  const readAssistant = (): void => {
+    const bridge = settingsBridge();
+    if (!bridge || document.hidden) return;
+    bridge.assistant().then(a => {
+      assistantSetUp = !!a.lastUsed || a.codex.state === 'connected' || a.claudeCode.state === 'connected' || a.claudeApp.state === 'connected';
+      label.textContent = assistantSetUp ? 'Edit…' : 'Set up…';
+      setupKey.classList.toggle('is-set-up', assistantSetUp);
+    }, () => {});
+  };
+  readAssistant();
+  addEventListener('focus', readAssistant);
+  document.addEventListener('visibilitychange', readAssistant);
+  setInterval(readAssistant, 10000);
+}
+/** Custom's "New instrument…" (desktop): the system's file chooser for instruments and recordings (src/desktop/make.ts chooseRecording);
+    instrument files go to the library and recordings open the capture window. */
+const addKey = desktop && desktopCapabilities.userLibrary ? key('New instrument…', {compact: true, title: 'Import a .noteinstrument file or make an instrument from a recording', hint: ['import a NOTE instrument or use a recording', 'instrument or recording'], run: () => {
+  chooseRecording().catch(error => console.error(error));
+}}) : null;
+if (addKey) addKey.classList.add('sound-add');
+/** The website (a host that is not the desktop app: desktopCapabilities.desktopApp false, on the web host, where
+    `desktop` is true too): the list keeps System and Builder (no Custom: there is no library of the player's own), and
+    Builder's line carries Download in place of Set up…, opening "NOTE on the web" (src/ui/web-about.ts) as the rail's
+    Download key does. Its opener is set from src/app.ts once that plate exists (soundPanelGetApp). */
+const web = desktop && !desktopCapabilities.desktopApp;
+let openGetApp: (() => void) | null = null;
+export function soundPanelGetApp(open: (() => void) | null): void { openGetApp = open; }
+const getKey = web ? key('Download', {compact: true, hint: ['get the desktop app', 'get the app'], run: () => openGetApp?.()}) : null;
+if (getKey) { getKey.classList.add('sound-get'); getKey.setAttribute('aria-label', 'Download the app'); }
+export function buildSoundView(_doc: Document): SoundView {
+  const listeners = new Set<() => void>(), changed = () => { for (const fn of [...listeners]) fn(); };
+  const hidden = <K extends keyof HTMLElementTagNameMap>(tag: K, id: string, text = ''): HTMLElementTagNameMap[K] => { const e = h(tag, 'kit-sr'); e.id = id; e.textContent = text; return e; };
+  const watch = (el: Node) => new MutationObserver(changed).observe(el, {childList: true, characterData: true, subtree: true});
+
+  // ===== The instrument: a list of rows in a column of its own, scrolling inside it.
+  const list = scroller({lines: '.kit-row, .sound-folder-head, .sound-folder-empty'});
+  const rows = h('div', 'kit-list sound-list'); rows.setAttribute('role', 'list'); rows.setAttribute('aria-label', 'Instruments'); rows.dataset.kit = 'list';
+  const instruments = h('div', 'sound-instruments', rows) as ChoiceHost; instruments.id = 'instrument-buttons';
+  list.body.append(instruments);
+  let options: ChoiceOption<unknown>[] = [], current: unknown = null, pick: Pick = () => {};
+  let drawn: {el: HTMLElement; sync(): void}[] = [];
+  instruments.kitChoice = (given, now, next) => {
+    const same = given.length === options.length && given.every((o, i) => o.value === options[i].value && o.label === options[i].label && o.group === options[i].group && o.origin === options[i].origin
+      && !!o.disabled === !!options[i].disabled && (o.note || '') === (options[i].note || '') && (o.title || '') === (options[i].title || ''));
+    options = given; current = now; pick = next;
+    if (!same) {
+      drawn = given.map(o => {
+        // A library instrument's own Menu (Export as file…, Delete…): its ⋯ and its right-click, as a song's row in the
+        // Library (src/desktop/instrument-files.ts). Stock rows have none.
+        const items = () => o.group === 'library' ? instrumentItems({id: String(o.value), name: o.label}) : [];
+        const more = desktop && items().length ? iconKey('more', 'More', {compact: true}) : null;
+        const r = row({name: o.label, meta: o.note, lit: () => current === o.value, choose: () => pick(o.value), disabled: () => !!o.disabled, keys: more ? [more] : []});
+        const main = r.el.querySelector<HTMLButtonElement>('button.main')!;
+        main.dataset.value = String(o.value); main.setAttribute('aria-label', o.label);
+        if (o.title) main.title = o.title;
+        if (o.group === 'library') r.el.classList.add('is-library');
+        if (more) {
+          const label = 'Options for ' + o.label;
+          more.setAttribute('aria-label', label); more.classList.add('sound-more');
+          more.addEventListener('click', e => { openMenu(more, items(), {label, keyboard: e.detail === 0}); });
+          r.el.addEventListener('kit-touch', e => { const d = (e as CustomEvent<{label: string; value?: string; hint?: unknown}>).detail; if (d && e.target === more) Object.assign(d, {label: o.label, hint: 'export · delete'}); });
+          // A right-click on the row (at the pointer), or the ContextMenu key or ⇧F10 on it (under it): the same Menu.
+          r.el.addEventListener('contextmenu', e => { e.preventDefault(); openMenu({x: e.clientX, y: e.clientY}, items(), {label, keyboard: e.button !== 2}); });
+          r.el.addEventListener('keydown', e => {
+            if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+            e.preventDefault(); e.stopPropagation();
+            const b = r.el.getBoundingClientRect();
+            openMenu({x: b.left, y: b.bottom + 4}, items(), {label, keyboard: true});
+          });
+        }
+        return r;
+      });
+      rows.replaceChildren(...folderRows(given));
+      requestAnimationFrame(() => list.fit());
+    }
+    for (const r of drawn) r.sync();
+    lightHeads();
+    changed();
+  };
+  // ===== The folders (desktop): System (the stock suite), Custom (the player's own library instruments), Builder (the
+  // ones an assistant builds through NOTE's engineer (note-mcp): a library record whose \`origin\` is \`builder\`; a recording's or an
+  // import's is Custom). Custom's header carries "New instrument…" (an instrument file or recording). Each folder is a header
+  // (a chevron, its name, a quiet count) over its rows; closed, a header whose folder holds the chosen instrument lights
+  // its lamp. Open or closed is kept (note.sound-folders.v1). The website has System and Builder, Builder's line
+  // carrying Download (the desktop app).
+  type FolderId = 'system' | 'custom' | 'builder';
+  const FOLDERS: {id: FolderId; name: string; empty: string}[] = web ? [
+    {id: 'system', name: 'System', empty: ''},
+    {id: 'builder', name: 'Builder', empty: 'Build your own with an assistant in the desktop app.'}] : [
+    {id: 'system', name: 'System', empty: ''},
+    {id: 'custom', name: 'Custom', empty: 'Drop a NOTE instrument or recording here'},
+    {id: 'builder', name: 'Builder', empty: 'Instruments your assistant builds appear here.'}];
+  const closedNow = (): Partial<Record<FolderId, true>> => { try { return JSON.parse(NoteStorage.readText('soundFolders') || '{}') || {}; } catch (_) { return {}; } };
+  const heads: {id: FolderId; el: HTMLElement; values: unknown[]}[] = [];
+  // (The website has no Custom folder: anything that is not Builder's lists under System.)
+  function folderOf(o: ChoiceOption<unknown>): FolderId { return o.group !== 'library' ? 'system' : o.origin === 'builder' ? 'builder' : web ? 'system' : 'custom'; }
+  function folderRows(given: ChoiceOption<unknown>[]): HTMLElement[] {
+    heads.length = 0;
+    // One plain list without folders on a page with no host, and on a desktop host with no library of the player's own
+    // (the website has its two folders: System and Builder).
+    if (!desktop || (!desktopCapabilities.userLibrary && !web)) return drawn.map(r => r.el);
+    const closed = closedNow(), out: HTMLElement[] = [];
+    for (const f of FOLDERS) {
+      const mine = drawn.filter((_, i) => folderOf(given[i]) === f.id), values = given.filter(o => folderOf(o) === f.id).map(o => o.value);
+      const head = h('button', 'sound-folder'); head.type = 'button'; head.dataset.folder = f.id;
+      const shut = !!closed[f.id];
+      head.setAttribute('aria-expanded', String(!shut));
+      head.append(icon('chevron', head), h('i', 'lamp'), h('span', 'name', f.name), h('span', 'count', String(mine.length)));
+      head.addEventListener('click', () => toggle(f.id));
+      const line = h('div', 'sound-folder-head', head);
+      if (f.id === 'builder' && setupKey) line.append(setupKey);
+      if (f.id === 'builder' && getKey) line.append(getKey);
+      if (f.id === 'custom' && addKey) line.append(addKey);
+      const body = h('div', 'sound-folder-body'); body.hidden = shut;
+      if (mine.length) body.append(...mine.map(r => r.el));
+      else if (f.empty) { const e = h('div', 'sound-folder-empty', f.empty); body.append(e); }
+      const group = h('div', 'sound-folder-group', line, body); group.dataset.folder = f.id; group.setAttribute('role', 'group'); group.setAttribute('aria-label', f.name);
+      heads.push({id: f.id, el: head, values});
+      out.push(group);
+    }
+    return out;
+  }
+  function toggle(id: FolderId, open?: boolean) {
+    const closed = closedNow(), shut = open == null ? !closed[id] : !open;
+    if (shut) closed[id] = true; else delete closed[id];
+    NoteStorage.write('soundFolders', Object.keys(closed).length ? JSON.stringify(closed) : '');
+    const g = rows.querySelector<HTMLElement>(`.sound-folder-group[data-folder="${id}"]`);
+    if (g) { (g.querySelector('.sound-folder-body') as HTMLElement).hidden = shut; g.querySelector('.sound-folder')!.setAttribute('aria-expanded', String(!shut)); }
+    lightHeads(); requestAnimationFrame(() => list.fit());
+  }
+  // A closed folder holding the chosen instrument lights its header's lamp.
+  function lightHeads() { for (const f of heads) f.el.classList.toggle('holds', f.el.getAttribute('aria-expanded') === 'false' && f.values.includes(current)); }
+  rows.addEventListener('keydown', e => {
+    // Up and Down travel the rows and the folders' headers that show; Left/Right (or Enter) close and open a header.
+    const t = e.target as HTMLElement;
+    if (t.matches('.sound-folder')) {
+      const id = t.dataset.folder as FolderId, open = t.getAttribute('aria-expanded') === 'true';
+      if ((e.key === 'ArrowLeft' && open) || (e.key === 'ArrowRight' && !open) || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggle(id, !open); return; }
+    }
+    const mains = [...rows.querySelectorAll<HTMLButtonElement>('.sound-folder, .kit-row > button.main:not(:disabled)')].filter(b => b.getClientRects().length), at = mains.indexOf(t as HTMLButtonElement);
+    if (at < 0) return;
+    const to = e.key === 'ArrowDown' ? Math.min(mains.length - 1, at + 1) : e.key === 'ArrowUp' ? Math.max(0, at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? mains.length - 1 : -1;
+    if (to < 0) return; e.preventDefault(); e.stopPropagation(); mains[to].focus(); mains[to].scrollIntoView({block: 'nearest'});
+  });
+  const name = () => String(options.find(o => o.value === current)?.label || '');
+  const listSection = section('Instruments', list.el); listSection.classList.add('sound-list-col');
+
+  // ===== The instrument's own controls: the pad (or the capture square), its knobs, the organ's and rotary's selectors.
+  const pole = (side: string) => { const p = h('span', 'sound-pad-pole is-' + side); p.setAttribute('aria-hidden', 'true'); return p; };
+  const surface = h('div', 'sound-pad-surface'); surface.id = 'sound-pad-surface'; surface.tabIndex = 0;
+  Object.entries({role: 'slider', 'aria-roledescription': 'pad', 'aria-describedby': 'instrument-description', 'aria-valuemin': '0', 'aria-valuemax': '100'}).forEach(([k, v]) => surface.setAttribute(k, v));
+  const homeMark = h('span', 'sound-pad-home'), point = h('span', 'sound-pad-point');
+  homeMark.setAttribute('aria-hidden', 'true'); point.setAttribute('aria-hidden', 'true');
+  surface.append(homeMark, point);
+  const pad = h('div', 'sound-pad', pole('top'), pole('left'), surface, pole('right'), pole('bottom')); pad.id = 'sound-pad'; pad.hidden = true;
+  // Touched, the pad reads both axes: each one's name and where the point is along it.
+  const padTouch = reports(surface, () => {
+    const text = surface.getAttribute('aria-valuetext') || '';
+    return {label: 'pad', value: text.replace(/,\s*/g, ' · ').toLowerCase()};
+  });
+  new MutationObserver(() => padTouch.changed()).observe(surface, {attributes: true, attributeFilter: ['aria-valuetext']});
+
+  const plane = h('div', 'sound-plane'); plane.id = 'sound-square-plane'; plane.tabIndex = 0;
+  Object.entries({role: 'slider', 'aria-label': 'Clean to worn, close to far', 'aria-roledescription': 'two-way field', 'aria-valuemin': '0', 'aria-valuemax': '100'}).forEach(([k, v]) => plane.setAttribute(k, v));
+  const dot = h('span', 'sound-dot'); dot.setAttribute('aria-hidden', 'true'); plane.append(dot);
+  const word = (side: string, text: string) => { const w = h('span', 'sound-pole is-' + side, text); w.setAttribute('aria-hidden', 'true'); return w; };
+  const square = h('div', 'sound-field field-square', word('top', 'Far'), word('left', 'Clean'), plane, word('right', 'Worn'), word('bottom', 'Close')); square.id = 'sound-square'; square.hidden = true;
+  // Reset: the instrument's own sound back, as it was made (sound-controls.ts shows it and does it, on this event).
+  const squareReset = desktop ? key('Reset', {compact: true, hint: ['back to the instrument\'s own sound', 'its own sound'], run: () => { squareReset!.dispatchEvent(new Event('note-square-reset')); }}) : null;
+  if (squareReset) { squareReset.id = 'sound-square-reset'; squareReset.hidden = true; new MutationObserver(changed).observe(squareReset, {attributes: true, attributeFilter: ['hidden']}); }
+  const squareTouch = reports(plane, () => ({label: 'clean to worn · close to far', value: (plane.getAttribute('aria-valuetext') || '').replace(/,\s*/g, ' · ').toLowerCase()}));
+  new MutationObserver(() => squareTouch.changed()).observe(plane, {attributes: true, attributeFilter: ['aria-valuetext']});
+
+  // The knobs: each a native range in a standing knob, in the row sound-controls shows or hides; the value it prints is
+  // the readout sound-controls writes (-val), and a typed value is read in those units.
+  interface Dial { row: HTMLElement; label: HTMLLabelElement; value: HTMLElement; name(): string }
+  const dials: Dial[] = [];
+  const dial = (id: string, setting: string | null, label: string, range: [number, number, number], extra = ''): HTMLElement => {
+    const input = h('input'); input.type = 'range'; input.id = id; [input.min, input.max, input.step] = range.map(String) as [string, string, string];
+    if (setting) input.dataset.setting = setting;
+    input.setAttribute('aria-orientation', 'horizontal');
+    const value = hidden('span', id + '-val'), name = h('label', 'kit-sr', label); name.htmlFor = id;
+    const knob = knobForRange(input, {label, ...(id === 'set-volume' ? {
+      step: .5, target: () => input.dataset.channel, hint: 'Armed track level · double-click for 0 dB',
+      reset: () => { input.value = '0'; input.dispatchEvent(new Event('input', {bubbles: true})); },
+    } : /^set-k[123]$/.test(id) ? {
+      target: () => String(current) + ':' + input.ownerDocument.getElementById('set-volume')?.dataset.channel,
+      hint: 'Double-click to reset this knob',
+      reset: () => { input.dispatchEvent(new Event('note-knob-reset')); },
+    } : {}), format: () => value.textContent || '', parse: text => fromDisplay(input, text, () => String(current ?? ''))});
+    new MutationObserver(() => { knob.sync(); changed(); }).observe(value, {childList: true, characterData: true, subtree: true});
+    new MutationObserver(() => { knob.rename(name.textContent || label); changed(); }).observe(name, {childList: true, characterData: true, subtree: true});
+    const r = h('div', 'panel-row sound-dial' + extra, name, knob.el, value);
+    new MutationObserver(changed).observe(r, {attributes: true, attributeFilter: ['hidden']});
+    dials.push({row: r, label: name, value, name: () => name.textContent || label});
+    return r;
+  };
+  const attack = dial('set-attack', 'attackMs', 'Attack', [120, 500, 1]); attack.hidden = true;
+  const knobs = h('div', 'sound-dials',
+    attack,
+    dial('set-release', 'releaseMs', 'Release', [50, 3000, 10]),
+    dial('set-brightness', 'brightness', 'Tone', [1500, 14000, 100]),
+    dial('set-reverb', 'reverb', 'Reverb', [0, 1, 0.01]),
+    dial('set-k1', null, 'k1', [0, 1, 0.005], ' sound-pad-knob'),
+    dial('set-k2', null, 'k2', [0, 1, 0.005], ' sound-pad-knob'),
+    dial('set-k3', null, 'k3', [0, 1, 0.005], ' sound-pad-knob'),
+    dial('set-volume', null, 'Level', [LEVEL_FLOOR_DB, LEVEL_TOP_DB, .1], ' sound-level'));
+  for (const id of ['set-k1', 'set-k2', 'set-k3']) (knobs.querySelector('#' + id)!.closest('.panel-row') as HTMLElement).hidden = true;
+
+  const choiceRow = (id: string, label: string, buttons: string) => {
+    const r = h('div', 'kit-ctl sound-switch', h('span', 'lab', label), choiceSelector(buttons, label, changed)); r.id = id; r.hidden = true;
+    return r;
+  };
+  const switches = h('div', 'sound-switches',
+    choiceRow('organ-registration-row', 'Organ', 'organ-registration-buttons'),
+    choiceRow('organ-chorus-row', 'Chorus', 'organ-chorus-buttons'),
+    choiceRow('rotary-row', 'Rotary', 'rotary-buttons'));
+
+  const description = hidden('p', 'instrument-description'), status = hidden('p', 'instrument-status');
+  status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+  watch(description);
+  // sound-controls names the instrument in the section's title (.instrument-editor .space-subtitle) and keeps the knob
+  // count on .menu-character.
+  // The knobs and selectors share one column: in the tall layout it is no box of its own (display: contents); in the
+  // compact one (a short body) it stands at the right of the pad and scrolls inside itself.
+  const controls = scroller({lines: '.kit-knob, .kit-ctl > .lab, .kit-sel'}); controls.el.classList.add('sound-controls-col');
+  controls.body.append(knobs, switches);
+  const own = section('Instrument', h('div', 'menu-character sound-own', pad, square, controls.el), description, status);
+  own.classList.add('instrument-editor', 'sound-own-col');
+  own.querySelector('.sh')!.classList.add('space-subtitle');
+
+  // ===== Mute: the latch in the panel's head; sound-controls hands it Sound on / Muted.
+  const mute = h('div', 'sound-mute') as ChoiceHost; mute.id = 'mute-buttons';
+  // Older versions used Level for global monitoring. Never raise that gain without an explicit choice.
+  const restore = key('Output 0 dB', {compact: true, hint: ['listening level only', 'exports keep the full mix'], run: () => {
+    openMenu(restore, [{title: 'Playback only · ' + restore.dataset.output},
+      ...[-18, -12, -6, -3, 0].map(db => ({
+        label: db === 0 ? 'Match export · 0 dB' : '−' + Math.abs(db) + ' dB',
+        checked: restore.dataset.output === (db === 0 ? '0 dB' : '−' + Math.abs(db) + ' dB'),
+        run: () => restore.dispatchEvent(new CustomEvent('note-restore-monitor', {detail: db}))
+      }))]);
+  }});
+  restore.id = 'restore-monitor'; restore.hidden = true;
+  if (desktop) mute.append(restore);
+  let muted = false, setMuted: Pick = () => {}, muteLatch: ReturnType<typeof latch> | null = null;
+  mute.kitChoice = (_given, now, next) => {
+    muted = now === true; setMuted = next;
+    if (!muteLatch) { muteLatch = latch('Mute', {on: () => muted, set: v => setMuted(v), compact: true, hint: ['mute all sound', 'all sound']}); mute.prepend(muteLatch.el); }
+    muteLatch.sync(); changed();
+  };
+
+  // Credits wait here for Help (docs/ui-pass/PLAN.md stage 4): never shown in this panel.
+  const credits = h('p', 'audio-credit'); credits.id = 'sound-credits'; credits.hidden = true;
+  credits.innerHTML = '<a href="help.html" target="_blank" rel="noopener">Playing, keeping your song &amp; privacy</a>';
+
+  const cols = h('div', 'sound-cols', listSection, h('i', 'col-rule'), own);
+  const el = h('div', 'pg sound-view', cols, credits);
+  // ===== The layout (DIRECTION.md, Short panels; the owner: "this being so narrow is weird"). The pad is the hero: never
+  // narrower than it is tall, at most 1.6 times as wide, at least PAD_MIN on its short side where the panel has it.
+  //   stack   a narrow panel (under TWO_FROM inside): the list (whole: the body is its one scroller), then the pad at the
+  //           panel's width and its knobs in a row beneath.
+  //   under   the list in its column (scrolling inside it: its column's one scroller), past a hairline the pad at its
+  //           column's width and the knobs standing in a row beneath it.
+  //   beside  a short body: the pad and, at its right, the knobs in their compact form, one column.
+  // Under is taken whenever the pad can keep 1.6:1 at its column's width; else whichever gives the pad more area. The
+  // page declares its tall height (data-tall: under, with its section labels, at this width) so the shell knows when it is
+  // short; short, the section labels step out (the display names the instrument). Laid out from the box's size on a
+  // resize and when the knobs change, never per frame; CSS reads the sizes it writes.
+  const measure = document.createElement('canvas').getContext('2d');
+  /** The widest shown knob label, whole (line) and by its longest word (word: what it needs wrapped). */
+  const labelWidth = () => {
+    let line = 0, word = 0;
+    for (const d of dials) if (!d.row.hidden) {
+      const lab = d.row.querySelector<HTMLElement>('.kit-knob .lab'); if (!lab || !measure) continue;
+      const cs = getComputedStyle(lab), text = lab.textContent || ''; measure.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      line = Math.max(line, Math.ceil(measure.measureText(text).width));
+      for (const w of text.split(/\s+/)) word = Math.max(word, Math.ceil(measure.measureText(w).width));
+    }
+    return {line: line || 48, word: word || 48};
+  };
+  let laidOut = '';
+  const fit = () => {
+    if (!el.isConnected || !el.clientWidth) return;
+    const shortShell = !!el.closest('.kit-shell.short'), cs = getComputedStyle(el);
+    const W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const H = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const n = Math.max(1, dials.filter(d => !d.row.hidden).length), {line: lw, word: ww} = labelWidth();
+    const swH = [...switches.children].some(c => !(c as HTMLElement).hidden) ? switches.offsetHeight + 16 : 0;
+    const compactW = 36 + 8 + lw;
+    // A standing knob's column: its label on one line; or, where that would take the knobs a second row and wrapping
+    // them would not, every label in a two-line box (wrap).
+    const fits = (w: number, sw: number) => Math.floor((w + 4) / (sw + 4)) >= n;
+    let standW = Math.max(64, lw + 12), wrap = false;
+    const two = W >= TWO_FROM;
+    let layout: 'stack' | 'under' | 'beside', listW = 0, padW: number, padH: number, kcols: number, tall = 0, beside: [number, number] | null = null;
+    const knobRows = (w: number) => { const c = Math.max(1, Math.min(n, Math.floor((w + 4) / (standW + 4)))); const r = Math.ceil(n / c); return {c, h: r * (wrap ? KNOB_H + 16 : KNOB_H) + (r - 1) * 16}; };
+    if (!two) {
+      if (!fits(W, standW) && fits(W, Math.max(64, ww + 12))) { standW = Math.max(64, ww + 12); wrap = true; }
+      layout = 'stack'; padW = W - POLE; padH = padW / 1.25; kcols = knobRows(W).c;
+    } else {
+      listW = W >= 600 ? LIST_W : shortShell ? LIST_LEAST : Math.max(LIST_LEAST, Math.min(LIST_W, Math.round(W * .3)));
+      const ownTall = W - listW - 49, ownNow = W - listW - (shortShell ? 25 : 49), head = shortShell ? 0 : HEAD;
+      if (!fits(ownNow, standW) && fits(ownNow, Math.max(64, ww + 12))) { standW = Math.max(64, ww + 12); wrap = true; }
+      const kt = knobRows(ownTall);
+      tall = Math.ceil(44 + HEAD + (ownTall - POLE) / 1.6 + WORDS + 16 + kt.h + swH);
+      const k = knobRows(ownNow), fullW = ownNow - POLE, underH = H - head - WORDS - 16 - k.h - swH;
+      // An instrument with neither pad nor square (the website's): its knobs and selectors take the column's width.
+      if (pad.hidden && square.hidden) { layout = 'under'; padW = fullW; padH = 0; kcols = k.c; tall = Math.ceil(44 + HEAD + kt.h + swH); }
+      else if (underH >= fullW / 1.6) { layout = 'under'; padW = fullW; padH = Math.min(underH, fullW); kcols = k.c; }
+      else {
+        // Under, its width narrowed to 1.6 times what height it has; or beside, the knobs' column at its right.
+        const uH = underH, uW = Math.min(fullW, 1.6 * uH), bWa = ownNow - compactW - 12 - POLE, bHa = H - head - WORDS;
+        const bH = Math.min(bHa, bWa), bW = Math.min(bWa, 1.6 * bH); beside = [bW, bH];
+        if (uH >= PAD_MIN && uW * uH >= bW * bH) { layout = 'under'; padW = uW; padH = uH; kcols = Math.max(1, Math.min(n, Math.floor((uW + POLE + 4) / (standW + 4)))); }
+        else { layout = 'beside'; padW = bW; padH = bH; kcols = 1; }
+      }
+    }
+    padW = Math.max(0, Math.floor(padW)); padH = Math.max(0, Math.floor(padH));
+    // The list's own need, side by side: the page's height with every folder and row of the list in view (data-want).
+    // The list takes the room first, always: its column runs the body's full height (to the display row, whatever the
+    // pad and knobs beside it take: styles/panels.css), the shell gives it the height before the display's graphic, and
+    // where it cannot be had whole the display stays one line and the list scrolls in all the rest, with its cue.
+    // Measured on the column's box (list.el), not its view: the view is trimmed to a whole row and the cue's room only
+    // while it scrolls, which a whole list does not.
+    const lcs = getComputedStyle(list.body);
+    const listNeed = two && list.el.clientHeight ? Math.ceil(el.clientHeight - list.el.clientHeight + instruments.offsetHeight + parseFloat(lcs.paddingTop) + parseFloat(lcs.paddingBottom)) : 0;
+    const key = [layout, listW, padW, padH, kcols, compactW, tall, wrap && layout !== 'beside', listNeed].join(' ');
+    if (key !== laidOut) {
+      laidOut = key;
+      el.dataset.layout = layout; el.classList.toggle('two', two); el.toggleAttribute('data-wrap', wrap && layout !== 'beside');
+      for (const [k, v] of [['--sound-list-w', listW], ['--pad-w', padW], ['--pad-h', padH], ['--knob-cols', kcols], ['--knob-w', compactW]] as const) el.style.setProperty(k, k === '--knob-cols' ? String(v) : v + 'px');
+      if (tall) el.dataset.tall = String(tall); else delete el.dataset.tall;
+      // The display grows only past what the pad could use up to 1.25:1 (finding 22: a tall, mostly empty level screen).
+      el.dataset.natural = String(tall ? Math.round(tall + (W - listW - 49 - POLE) * (1 / 1.25 - 1 / 1.6)) : 0);
+      if (listNeed) el.dataset.want = String(listNeed); else delete el.dataset.want;
+    }
+    // The column as laid out must fit the page (its own scroller is the list's: one scroller per column). Where the
+    // knobs and selectors under the pad took more than the estimate gave them (in-between sizes), the pad gives way by
+    // as much, to PAD_MIN at 1.6:1; under that, the knobs go beside it.
+    if (layout === 'under' && padH > 0) {
+      const over = el.scrollHeight - el.clientHeight;
+      if (over > 1) {
+        const h2 = Math.floor(padH - over), w2 = Math.floor(Math.min(padW, 1.6 * h2));
+        if (h2 >= PAD_MIN && w2 >= h2) { el.style.setProperty('--pad-h', h2 + 'px'); el.style.setProperty('--pad-w', w2 + 'px'); laidOut += ' fitted ' + h2; }
+        else if (beside) {
+          el.dataset.layout = 'beside'; laidOut += ' beside';
+          el.style.setProperty('--pad-w', Math.floor(beside[0]) + 'px'); el.style.setProperty('--pad-h', Math.floor(beside[1]) + 'px'); el.style.setProperty('--knob-cols', '1');
+          el.toggleAttribute('data-wrap', false);
+        }
+      }
+    }
+    list.fit(); requestAnimationFrame(() => controls.fit());
+  };
+  const ro = new ResizeObserver(() => fit()); ro.observe(el);
+  // The list's rows (a folder opened or closed, an instrument added) change what it needs.
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(instruments);
+  // The knobs an instrument shows (sound-controls hides the rest) change what the layout needs.
+  for (const e of [...dials.map(d => d.row), pad, square, ...switches.children]) new MutationObserver(() => requestAnimationFrame(fit)).observe(e, {attributes: true, attributeFilter: ['hidden']});
+  return {el, mute, reset: squareReset, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    reveal() { rows.querySelector<HTMLElement>('.kit-row.lit')?.scrollIntoView({block: 'nearest'}); list.thumbs(); },
+    rest: () => [{label: 'sound', value: name()},
+      ...dials.filter(d => !d.row.hidden && d.value.textContent).map(d => ({label: d.name(), value: d.value.textContent || ''})),
+      ...(muted ? [{label: 'mute', value: 'on', ink: 'on'}] : [])],
+    hint: () => ''};   // the instrument's description is no hint: a sentence the display could only cut (2026-11-10)
+}
+
+/** The view, built as this module is evaluated (before ./core/main.js), parked until Sound mounts. */
+const park = typeof document !== 'undefined' ? (() => {
+  let p = document.getElementById('panel-park');
+  if (!p) { p = document.createElement('div'); p.id = 'panel-park'; p.hidden = true; p.inert = true; p.className = 'kit'; document.body.append(p); }
+  return p;
+})() : null;
+export const soundView: SoundView | null = park ? buildSoundView(document) : null;
+if (park && soundView) park.append(soundView.el, soundView.mute, ...(soundView.reset ? [soundView.reset] : []));
+
+/** The Sound panel: the parked view moved in on mount (its Mute latch into the head) and back on unmount. devices: the
+    website's Audio & MIDI (the browser's input and keyboard permissions), whose door is a key in this panel's head. */
+export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; setup?: (() => void) | null} = {}): SidePanel {
+  openSetup = o.setup || null;
+  let ctx: PanelContext | null = null, offChange: (() => void) | null = null;
+  const devices = o.devices ? key('Audio & MIDI', {compact: true, hint: 'your microphone and MIDI keyboard', run: () => o.devices!()}) : null;
+  if (devices) devices.id = 'sound-devices';
+  const show = (): void => {
+    if (!ctx || !soundView) return;
+    ctx.display?.rest(soundView.rest()); ctx.status(soundView.hint());
+    ctx.display?.graphic(footLive.connected && footLive.meter('master') ? soundLevel : null);
+  };
+  return {
+    id: 'sound', title: 'Sound',
+    // Opened from a press, focus goes to the chosen instrument's row.
+    focusRoot: () => soundView?.el.querySelector<HTMLElement>('#instrument-buttons .kit-row.lit > button.main') || null,
+    mount(root, context) {
+      if (!soundView) return;
+      ctx = context || null;
+      root.append(soundView.el);
+      ctx?.tools.prepend(...(devices ? [devices] : []), ...(soundView.reset ? [soundView.reset] : []), soundView.mute);
+      offChange = soundView.onChange(show);
+      show();
+      heard.length = 0; soundRedraw = () => ctx?.display?.redraw(); listen.start();
+      requestAnimationFrame(() => { soundView.fit(); soundView.reveal(); });
+    },
+    unmount() {
+      listen.stop(); soundRedraw = () => {}; ctx?.display?.graphic(null);
+      offChange?.(); offChange = null; ctx = null;
+      devices?.remove();
+      if (soundView && park) park.append(soundView.el, soundView.mute, ...(soundView.reset ? [soundView.reset] : []));
+    },
+  };
+}

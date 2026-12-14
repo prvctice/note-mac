@@ -1,0 +1,23 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "clean-studio",
+  "name": "Clean studio",
+  "description": "Clean but finished: a tidy low end, gentle glue compression and a little air on top, like a good mix bus. Worn adds a touch of console colour; pushed glues harder.",
+  "words": ["clean", "polished", "airy", "glued", "clear"],
+  "axes": { "x": 0.1, "y": 0.3 },
+  "chain": [
+    { "type": "eq", "id": "tidy", "bands": [
+      { "shape": "highpass", "slope": 24, "frequency": 28, "q": 0.7 },
+      { "shape": "peak", "frequency": 320, "q": 1.0, "gain_db": "-0.5 - 1 * y" }
+    ] },
+    { "type": "compressor", "id": "glue", "detector": "rms",
+      "threshold_db": "-18 - 6 * y", "ratio": "1.5 + 1 * y", "knee_db": 10, "attack": 0.03, "release": 0.25, "makeup_db": "0.5 + 1 * y" },
+    { "type": "saturation", "id": "console", "curve": "transformer", "oversampling": 2,
+      "drive_db": "0.5 + 7 * x", "tone": "lerp(20000, 15000, x)" },
+    { "type": "eq", "id": "air", "bands": [
+      { "shape": "high_shelf", "frequency": 12000, "q": 0.7, "gain_db": "2.5 - 4 * x" }
+    ] },
+    { "type": "gain", "id": "loudness", "gain_db": "0.12 + 0.05 * x + 0.67 * y + 0.06 * x * y - 0.07 * x * x + 1.07 * y * y" }
+  ]
+}

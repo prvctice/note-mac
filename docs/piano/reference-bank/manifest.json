@@ -1,0 +1,851 @@
+{
+  "source": "https://raw.githubusercontent.com/sfzinstruments/SalamanderGrandPiano/master/",
+  "layers": [
+    3,
+    7,
+    11,
+    15
+  ],
+  "samples": [
+    {
+      "midi": 21,
+      "layer": 3,
+      "file": "A0v3.flac",
+      "sha256": "c94c4affc2ab53b84fc456e629e7f4e9a8894cc4d148d3fe55976c289293018c",
+      "bytes": 1895062
+    },
+    {
+      "midi": 21,
+      "layer": 7,
+      "file": "A0v7.flac",
+      "sha256": "14bf914180b6b0bdff865fef73df2566c482a7a84d1ed9ebf0e68e6a60d4a26f",
+      "bytes": 1945506
+    },
+    {
+      "midi": 21,
+      "layer": 11,
+      "file": "A0v11.flac",
+      "sha256": "523100e635054fb4fc40e62e1abf39672d7cf42c2031655de55e82c832e3a63c",
+      "bytes": 1958136
+    },
+    {
+      "midi": 21,
+      "layer": 15,
+      "file": "A0v15.flac",
+      "sha256": "d34321477de79167893cb75b26588d3460e2ba2c05337fef861bbe579b51de54",
+      "bytes": 1972514
+    },
+    {
+      "midi": 24,
+      "layer": 3,
+      "file": "C1v3.flac",
+      "sha256": "e9f63f90a8bbe152eec64a8c7c16ef71f61c11ef5a442393f5d1f0ceaf7309e6",
+      "bytes": 1887495
+    },
+    {
+      "midi": 24,
+      "layer": 7,
+      "file": "C1v7.flac",
+      "sha256": "b312686eb1ef38ebff12d951086180efd360096ecfae55b7becb8e7036099a69",
+      "bytes": 1900375
+    },
+    {
+      "midi": 24,
+      "layer": 11,
+      "file": "C1v11.flac",
+      "sha256": "d9f2aa0ced2ee62f46d111ae39e4ea41dd525dc8931894a1e59911e1f1d1ecbb",
+      "bytes": 1916636
+    },
+    {
+      "midi": 24,
+      "layer": 15,
+      "file": "C1v15.flac",
+      "sha256": "6890f0bc117055a0f7fd450bcd62e8cbb56366f7a56ba7e46a40c7eb3338f2db",
+      "bytes": 1943786
+    },
+    {
+      "midi": 27,
+      "layer": 3,
+      "file": "Eb1v3.flac",
+      "sha256": "4996e52082a26e4ffe339f352ff5812c7683e9986501deb69dd77fc8e121fd6e",
+      "bytes": 2048588
+    },
+    {
+      "midi": 27,
+      "layer": 7,
+      "file": "Eb1v7.flac",
+      "sha256": "6db85fc53b517443bb316d3bc628fa7f6f443fba871a883e92cfbec7be3d833d",
+      "bytes": 2102002
+    },
+    {
+      "midi": 27,
+      "layer": 11,
+      "file": "Eb1v11.flac",
+      "sha256": "efe6a00fd1cf3bfc59851b23bd5ed0f51097c857aac1322d5135d3f786ea4246",
+      "bytes": 2123765
+    },
+    {
+      "midi": 27,
+      "layer": 15,
+      "file": "Eb1v15.flac",
+      "sha256": "071aa31058277edf8c51cdc797afffd3d82ba4ba1c34bfd34e312c969ff59e3d",
+      "bytes": 2155630
+    },
+    {
+      "midi": 30,
+      "layer": 3,
+      "file": "Gb1v3.flac",
+      "sha256": "84cda83f9e5f10d72a99a0f1c08ce3806e1fe478452a638623b336471570cda7",
+      "bytes": 1960117
+    },
+    {
+      "midi": 30,
+      "layer": 7,
+      "file": "Gb1v7.flac",
+      "sha256": "5299f59f2bf08ad16b234b4ce82dd2e71114f434eaf00048146ac0c01c455ed4",
+      "bytes": 2018487
+    },
+    {
+      "midi": 30,
+      "layer": 11,
+      "file": "Gb1v11.flac",
+      "sha256": "477a2f565cd12a748e7a125bcd81d83eaa7af13457fb53bbf53204add1103bd9",
+      "bytes": 2030350
+    },
+    {
+      "midi": 30,
+      "layer": 15,
+      "file": "Gb1v15.flac",
+      "sha256": "f95075cc8cde8e7fea4bb39d397b402bdd279194c8773afd9cc132d849ba31f5",
+      "bytes": 2056212
+    },
+    {
+      "midi": 33,
+      "layer": 3,
+      "file": "A1v3.flac",
+      "sha256": "72180e311e20aff503a971ff2406d00a7febba7dab9108f67a91e2f14c03bf82",
+      "bytes": 1966634
+    },
+    {
+      "midi": 33,
+      "layer": 7,
+      "file": "A1v7.flac",
+      "sha256": "ccf19d8f977b2230995072b130ad8b5bb858b7202105056f44158fd3c4ebd784",
+      "bytes": 2017836
+    },
+    {
+      "midi": 33,
+      "layer": 11,
+      "file": "A1v11.flac",
+      "sha256": "cb4c3432cdea95aa8882efc172e1a447e53c5a2d651ae0a25a4576c0006fa907",
+      "bytes": 2040676
+    },
+    {
+      "midi": 33,
+      "layer": 15,
+      "file": "A1v15.flac",
+      "sha256": "dadc2f0ab6e780f74ea19242e0bf4bf5857740e37d429cb8d5d3f3fd3abff7d5",
+      "bytes": 2091845
+    },
+    {
+      "midi": 36,
+      "layer": 3,
+      "file": "C2v3.flac",
+      "sha256": "5ade1714dfb754d42831dbe1d7375537b6cafd95aed13afc4db0699194ab8d5e",
+      "bytes": 1985921
+    },
+    {
+      "midi": 36,
+      "layer": 7,
+      "file": "C2v7.flac",
+      "sha256": "bbd305d52d37062efda92b2f1a2b1aaa521dbefa5b3c154f691ebd9a8f2c7603",
+      "bytes": 2033325
+    },
+    {
+      "midi": 36,
+      "layer": 11,
+      "file": "C2v11.flac",
+      "sha256": "e0ce94b9d7636defb53aba236dfad15eabf3c99011671d6f61cf6c304c61de10",
+      "bytes": 2061020
+    },
+    {
+      "midi": 36,
+      "layer": 15,
+      "file": "C2v15.flac",
+      "sha256": "c52afd369176150de9f31fc4f8c10823faec94d3f2422c69493db8a44ca83918",
+      "bytes": 2108178
+    },
+    {
+      "midi": 39,
+      "layer": 3,
+      "file": "Eb2v3.flac",
+      "sha256": "74c0154004968167dce1e7909eb0f0b982e02ff6696a8bee493373b9b798de76",
+      "bytes": 2025233
+    },
+    {
+      "midi": 39,
+      "layer": 7,
+      "file": "Eb2v7.flac",
+      "sha256": "271e577d602de06aed678c23899cc973dd6ab1c27bb26bff16c111223471cc6a",
+      "bytes": 2051577
+    },
+    {
+      "midi": 39,
+      "layer": 11,
+      "file": "Eb2v11.flac",
+      "sha256": "360a89b5f3034a76724db18b81d275d7647d4c1674404a02dbbd5e07ac9d3354",
+      "bytes": 2067471
+    },
+    {
+      "midi": 39,
+      "layer": 15,
+      "file": "Eb2v15.flac",
+      "sha256": "fc07b6ba9613e6c7e6bc3c31bf36277dc1c3a0208722f8dc34a3a27ce74b7aab",
+      "bytes": 2110929
+    },
+    {
+      "midi": 42,
+      "layer": 3,
+      "file": "Gb2v3.flac",
+      "sha256": "d28492ee6c56ffee5930f8f4f8ea5adea887730efff5d4cbebfcbba8dc5b9353",
+      "bytes": 1955449
+    },
+    {
+      "midi": 42,
+      "layer": 7,
+      "file": "Gb2v7.flac",
+      "sha256": "decb26d4ac341038403001a66673e37c87fc9e88611d903bfeef5d407369ed90",
+      "bytes": 1993152
+    },
+    {
+      "midi": 42,
+      "layer": 11,
+      "file": "Gb2v11.flac",
+      "sha256": "7aedd77728049d9076a09ea1d32ccf6913b79b3198327a126eae7b85f6e7f500",
+      "bytes": 2018147
+    },
+    {
+      "midi": 42,
+      "layer": 15,
+      "file": "Gb2v15.flac",
+      "sha256": "f77622287f4143ce8a5a13d4504fe272ec1ccda36ac872fff9e91e4f5c37dcf4",
+      "bytes": 2063773
+    },
+    {
+      "midi": 45,
+      "layer": 3,
+      "file": "A2v3.flac",
+      "sha256": "0e42bfb0f20328d136904b4286db7f679993dc759ad16e4d05c90f07909ea1f6",
+      "bytes": 1796018
+    },
+    {
+      "midi": 45,
+      "layer": 7,
+      "file": "A2v7.flac",
+      "sha256": "d96bcebd1aa7b12e8be1b1f4b56285700002f085718a97340bb05b72ca5616cc",
+      "bytes": 1838999
+    },
+    {
+      "midi": 45,
+      "layer": 11,
+      "file": "A2v11.flac",
+      "sha256": "bf4899afff6b7b6b76516dd38b47165f4ff247033d32bdb029ac92c0ab64d0d8",
+      "bytes": 1850134
+    },
+    {
+      "midi": 45,
+      "layer": 15,
+      "file": "A2v15.flac",
+      "sha256": "e8aed76c0937af75117a92d894366686ae43b43d8c256db9c38667bad3eef7b6",
+      "bytes": 1944770
+    },
+    {
+      "midi": 48,
+      "layer": 3,
+      "file": "C3v3.flac",
+      "sha256": "ba605da6d19d139008e17b291454789eeb1fe879ad29432a14ef1317ac2506cd",
+      "bytes": 1261563
+    },
+    {
+      "midi": 48,
+      "layer": 7,
+      "file": "C3v7.flac",
+      "sha256": "e1b06e745087e2c4861d891c6c66f73badde1dd2c74a3604696697ecc44779b6",
+      "bytes": 1286045
+    },
+    {
+      "midi": 48,
+      "layer": 11,
+      "file": "C3v11.flac",
+      "sha256": "a968dd578533b4e20891634587d6ba2c91ad54b2d0dec620ef0934f620b59537",
+      "bytes": 1307397
+    },
+    {
+      "midi": 48,
+      "layer": 15,
+      "file": "C3v15.flac",
+      "sha256": "070cf32fc479e6e6122b9ebeb33e37dcc7598732742b867659444467b364060f",
+      "bytes": 1344665
+    },
+    {
+      "midi": 51,
+      "layer": 3,
+      "file": "Eb3v3.flac",
+      "sha256": "ce30eece0237718f6d24a633fd1ddb1ac2c9d083d5a5360298d5356ad393d0b1",
+      "bytes": 1291938
+    },
+    {
+      "midi": 51,
+      "layer": 7,
+      "file": "Eb3v7.flac",
+      "sha256": "39b17bf709a28bd4e33c83bc6ece7e225f2ef1c203d3aa7d85f81c2109bf7985",
+      "bytes": 1315212
+    },
+    {
+      "midi": 51,
+      "layer": 11,
+      "file": "Eb3v11.flac",
+      "sha256": "1bfbafdb67d95787bc0803e6bb8923503aa91d2b576beee1813823cbc98dc3b6",
+      "bytes": 1331772
+    },
+    {
+      "midi": 51,
+      "layer": 15,
+      "file": "Eb3v15.flac",
+      "sha256": "870af97a024950045e48e01270086e59fe1f13fd57ded20acd3ad60f0da4762e",
+      "bytes": 1363779
+    },
+    {
+      "midi": 54,
+      "layer": 3,
+      "file": "Gb3v3.flac",
+      "sha256": "e1d47ca180ed2274eb3c40679b30c1d6506ff40d6519299db39516af353216ca",
+      "bytes": 1304616
+    },
+    {
+      "midi": 54,
+      "layer": 7,
+      "file": "Gb3v7.flac",
+      "sha256": "cd5eb23ffc377b81e0e55db7475a77371e4b2c7bce553fd48d0d56567ed539ae",
+      "bytes": 1336154
+    },
+    {
+      "midi": 54,
+      "layer": 11,
+      "file": "Gb3v11.flac",
+      "sha256": "05ee82cef4e767f9a71d9659993f1abac3c0346294436558ac6d1be99d35b357",
+      "bytes": 1353741
+    },
+    {
+      "midi": 54,
+      "layer": 15,
+      "file": "Gb3v15.flac",
+      "sha256": "29535105def366195475bb77ecc222a159fbb5b4b9d540877572aaf4ecc8e59f",
+      "bytes": 1385210
+    },
+    {
+      "midi": 57,
+      "layer": 3,
+      "file": "A3v3.flac",
+      "sha256": "6b6c0c95ae04ec96fa52f29db39fee2d35ecae0fa4ad6dd3da0eb88b7563cb2c",
+      "bytes": 1331470
+    },
+    {
+      "midi": 57,
+      "layer": 7,
+      "file": "A3v7.flac",
+      "sha256": "c222e9d14fd439727b58c2461ec4a488337e73fa0e8a7e08ca84d80707b7bb6d",
+      "bytes": 1352247
+    },
+    {
+      "midi": 57,
+      "layer": 11,
+      "file": "A3v11.flac",
+      "sha256": "df58da7a0dbf572ad0e821719a638e2730e68e2272ae95f6e4c6a10879c2cf76",
+      "bytes": 1380476
+    },
+    {
+      "midi": 57,
+      "layer": 15,
+      "file": "A3v15.flac",
+      "sha256": "0a9a0ec04c5227fbc6119c9e79155a705e2c75d3777f5b7a2a9339b3c145d194",
+      "bytes": 1408185
+    },
+    {
+      "midi": 60,
+      "layer": 3,
+      "file": "C4v3.flac",
+      "sha256": "22ccc2add992204424994fbe369739446c9e37ccb252e828f2e42968c4f68a1c",
+      "bytes": 1277245
+    },
+    {
+      "midi": 60,
+      "layer": 7,
+      "file": "C4v7.flac",
+      "sha256": "c1803012027da0d7c71a24e7fdb51456718a9e4c7a282fb945dd0cee6fab5655",
+      "bytes": 1301292
+    },
+    {
+      "midi": 60,
+      "layer": 11,
+      "file": "C4v11.flac",
+      "sha256": "e7e9015c93f03704d10b172b8d81488b11ee0a8c98757f3d144ec0b9a2b1e8c1",
+      "bytes": 1332340
+    },
+    {
+      "midi": 60,
+      "layer": 15,
+      "file": "C4v15.flac",
+      "sha256": "778a03caf5d88fda247fa6dc549c4cad180bd3a000d26d2b33855d22cc42f9cc",
+      "bytes": 1353418
+    },
+    {
+      "midi": 63,
+      "layer": 3,
+      "file": "Eb4v3.flac",
+      "sha256": "cb610ee87ef518856a2840fa714ff860ff38f51bf24ac7a6f85c335f62b75a84",
+      "bytes": 1212731
+    },
+    {
+      "midi": 63,
+      "layer": 7,
+      "file": "Eb4v7.flac",
+      "sha256": "ad8c214a025a568322fd24fffe87532ba1f34922488f766c3ea9bc3e22908010",
+      "bytes": 1230955
+    },
+    {
+      "midi": 63,
+      "layer": 11,
+      "file": "Eb4v11.flac",
+      "sha256": "d30d1abd32c90e79c7cfe23a9b626b95c772cba939115ce467e7d21b8a9a7e85",
+      "bytes": 1245777
+    },
+    {
+      "midi": 63,
+      "layer": 15,
+      "file": "Eb4v15.flac",
+      "sha256": "2aae5e56a14caf383c781395e473a9951af34ed151057a472edb6431bb8e0b82",
+      "bytes": 1265935
+    },
+    {
+      "midi": 66,
+      "layer": 3,
+      "file": "Gb4v3.flac",
+      "sha256": "3538e87094dc40f6b4e360428e1f83433cb85a77a59bce7f2ee39cd48d5aa89d",
+      "bytes": 1178387
+    },
+    {
+      "midi": 66,
+      "layer": 7,
+      "file": "Gb4v7.flac",
+      "sha256": "f2197f0d51a0a6ae1ef0a70cb773963fa5ca24a22414d3e79af2c4ea82f8d792",
+      "bytes": 1204489
+    },
+    {
+      "midi": 66,
+      "layer": 11,
+      "file": "Gb4v11.flac",
+      "sha256": "52926d472692e8b4cb549dc3fa7ab589486bbab57c1693ccf94d71be94353afc",
+      "bytes": 1220219
+    },
+    {
+      "midi": 66,
+      "layer": 15,
+      "file": "Gb4v15.flac",
+      "sha256": "b341dc0b9840f09fc8d7d8a071cab1036f7afd99398aa0aa7f6fe9d83984a5f5",
+      "bytes": 1242235
+    },
+    {
+      "midi": 69,
+      "layer": 3,
+      "file": "A4v3.flac",
+      "sha256": "3194dc056f9a50033bffa03e990c053514ed330c4685db7824209da18d59ecf2",
+      "bytes": 1208882
+    },
+    {
+      "midi": 69,
+      "layer": 7,
+      "file": "A4v7.flac",
+      "sha256": "21b34266d29b7eba3abdbfb395b39dd1b393d4f5f80d3c1615ce6f3d768999b1",
+      "bytes": 1239117
+    },
+    {
+      "midi": 69,
+      "layer": 11,
+      "file": "A4v11.flac",
+      "sha256": "724f3bc966d8d08253236d386de3becc93e763660ac876a818a90f2d4cc7a14d",
+      "bytes": 1256289
+    },
+    {
+      "midi": 69,
+      "layer": 15,
+      "file": "A4v15.flac",
+      "sha256": "ddf303ec6ec14ca5e1745430af13156c8a7780fdc5104a705ae5e0e0a5bc6102",
+      "bytes": 1278740
+    },
+    {
+      "midi": 72,
+      "layer": 3,
+      "file": "C5v3.flac",
+      "sha256": "a46426b19e865577ab76944328137753ff2ff807d56e387d7bb2b633381ce7ba",
+      "bytes": 770606
+    },
+    {
+      "midi": 72,
+      "layer": 7,
+      "file": "C5v7.flac",
+      "sha256": "d4808bb4850fa2f8389e2028e44d48aa4bd68559353bb3b907ed73f7fe7d2eab",
+      "bytes": 789110
+    },
+    {
+      "midi": 72,
+      "layer": 11,
+      "file": "C5v11.flac",
+      "sha256": "f9afcb7704551f9e10951dac2785805ef44a8fdb68c45dd492684315b79168a5",
+      "bytes": 800849
+    },
+    {
+      "midi": 72,
+      "layer": 15,
+      "file": "C5v15.flac",
+      "sha256": "ec7258e47fb7a8c9b0cae778a7d369d6bd528ddda556dbee825437e3858af77a",
+      "bytes": 820754
+    },
+    {
+      "midi": 75,
+      "layer": 3,
+      "file": "Eb5v3.flac",
+      "sha256": "94570064dabc4a7db8a04b30e76492cc9c3ac1f7bc9d545aca3944b843c8e93c",
+      "bytes": 765542
+    },
+    {
+      "midi": 75,
+      "layer": 7,
+      "file": "Eb5v7.flac",
+      "sha256": "4e0f981db5aea0351b531e0387c4f55637e540c1da14396548946fabfa3b8174",
+      "bytes": 776802
+    },
+    {
+      "midi": 75,
+      "layer": 11,
+      "file": "Eb5v11.flac",
+      "sha256": "f429eb99fa9a18ea5534c1da18e949b6e5d274be52cf84be05cc3c38bfe9a7ea",
+      "bytes": 794347
+    },
+    {
+      "midi": 75,
+      "layer": 15,
+      "file": "Eb5v15.flac",
+      "sha256": "fa6a8918f3b44e59384d83265a975289e9afbe11b39362955a3fecbe09cd8525",
+      "bytes": 827007
+    },
+    {
+      "midi": 78,
+      "layer": 3,
+      "file": "Gb5v3.flac",
+      "sha256": "f8dfffd8c816621b6f7aff98e3ef8026ee6363b12da085188dc90f3c2eb7f88c",
+      "bytes": 763144
+    },
+    {
+      "midi": 78,
+      "layer": 7,
+      "file": "Gb5v7.flac",
+      "sha256": "695d4be156c17e61f474142d7ead97737bbaae0fdfbe2b037e7ddd55daf30f43",
+      "bytes": 777956
+    },
+    {
+      "midi": 78,
+      "layer": 11,
+      "file": "Gb5v11.flac",
+      "sha256": "907469fc301592f6f87414c026b94e09add4e5edaf1d339054303b9f0d38948b",
+      "bytes": 789220
+    },
+    {
+      "midi": 78,
+      "layer": 15,
+      "file": "Gb5v15.flac",
+      "sha256": "e28975d507c2569a11476716afbe8542531940512018de180012d634fe95c94a",
+      "bytes": 807634
+    },
+    {
+      "midi": 81,
+      "layer": 3,
+      "file": "A5v3.flac",
+      "sha256": "b992fb14964e78da5505d5dcae3a7752ed02f40d9fb76ff796df8ac709906074",
+      "bytes": 696238
+    },
+    {
+      "midi": 81,
+      "layer": 7,
+      "file": "A5v7.flac",
+      "sha256": "bcb5bc7ae9fc6b08a0a9006262ab6041aacc3268dcf557d8ca9b9e3b699674c2",
+      "bytes": 825779
+    },
+    {
+      "midi": 81,
+      "layer": 11,
+      "file": "A5v11.flac",
+      "sha256": "3c985d061b2681922ce13250cfc20cd040967b38e2d316fdb0cb39475306a308",
+      "bytes": 841837
+    },
+    {
+      "midi": 81,
+      "layer": 15,
+      "file": "A5v15.flac",
+      "sha256": "d8b8330d7cf2ce49c7b7b66836090bd4bcac9662dfe003906e34c1de7be066ca",
+      "bytes": 862240
+    },
+    {
+      "midi": 84,
+      "layer": 3,
+      "file": "C6v3.flac",
+      "sha256": "51708f5f31f9e2c9a5354752d5d8192bee4f5cc1857d2c4d492c9ccbd5a92128",
+      "bytes": 557359
+    },
+    {
+      "midi": 84,
+      "layer": 7,
+      "file": "C6v7.flac",
+      "sha256": "a17bb0b3f2020dc0f08724596a909a5794e0e6c33626c751ae0fdf72fb7bc98d",
+      "bytes": 689126
+    },
+    {
+      "midi": 84,
+      "layer": 11,
+      "file": "C6v11.flac",
+      "sha256": "b8f94675890e0d6f0722e9ae58359823b645788a07e423d9f2d0f451206e82bb",
+      "bytes": 724126
+    },
+    {
+      "midi": 84,
+      "layer": 15,
+      "file": "C6v15.flac",
+      "sha256": "90daa655df7709210e2f1322b4fa1ae4f4678c316a547a6b09baa4e04f9ea751",
+      "bytes": 718117
+    },
+    {
+      "midi": 87,
+      "layer": 3,
+      "file": "Eb6v3.flac",
+      "sha256": "048ac9d72798d593b0990c779f7341b56de8c888105216544b40e143bee75ab5",
+      "bytes": 749712
+    },
+    {
+      "midi": 87,
+      "layer": 7,
+      "file": "Eb6v7.flac",
+      "sha256": "9f758a4c35f96e3ba7bcd5d2a0990ae1a7909d494c502aeff61505b7a80b6161",
+      "bytes": 767006
+    },
+    {
+      "midi": 87,
+      "layer": 11,
+      "file": "Eb6v11.flac",
+      "sha256": "5e5114c6e71a5d0d527988b0a9dc83b8285a9fcef4e194a804720cc212623813",
+      "bytes": 798046
+    },
+    {
+      "midi": 87,
+      "layer": 15,
+      "file": "Eb6v15.flac",
+      "sha256": "cdb56e298747d95bd3d103954c103a1fcc6a854f7935ccbb1a5b6c904edf775e",
+      "bytes": 800905
+    },
+    {
+      "midi": 90,
+      "layer": 3,
+      "file": "Gb6v3.flac",
+      "sha256": "2424cbbc939553883acf62fb759891a839d26bce04db02c8a4b795b60cb1f5a7",
+      "bytes": 595995
+    },
+    {
+      "midi": 90,
+      "layer": 7,
+      "file": "Gb6v7.flac",
+      "sha256": "8b0ca14e91544982fef50b52ed9d3090e59106ff6a0dbca08e6d62c81129b553",
+      "bytes": 677778
+    },
+    {
+      "midi": 90,
+      "layer": 11,
+      "file": "Gb6v11.flac",
+      "sha256": "402709e88fdd8206f6a168982ca182f13420b14155303deaf8e7ce88b609d6d1",
+      "bytes": 671025
+    },
+    {
+      "midi": 90,
+      "layer": 15,
+      "file": "Gb6v15.flac",
+      "sha256": "1b2cd1c51cd751e8d1a7d44034b3725e2c288405e6552f0b4dba2a53ae24d81d",
+      "bytes": 663003
+    },
+    {
+      "midi": 93,
+      "layer": 3,
+      "file": "A6v3.flac",
+      "sha256": "8cade42a6781ec1f09e663442bfac83d016d9b6f20ee9e5517ae9d59799b57a8",
+      "bytes": 559848
+    },
+    {
+      "midi": 93,
+      "layer": 7,
+      "file": "A6v7.flac",
+      "sha256": "c5747a85a451b4e69d5105fc1f01fcb60f60393449902481ecc833594852a5af",
+      "bytes": 659727
+    },
+    {
+      "midi": 93,
+      "layer": 11,
+      "file": "A6v11.flac",
+      "sha256": "8381c5af35c055f78c6d45d7097ea30854a8d25a065f6699263426f40f8964a2",
+      "bytes": 648539
+    },
+    {
+      "midi": 93,
+      "layer": 15,
+      "file": "A6v15.flac",
+      "sha256": "d22e26edbaa31cc2c58139d5e7babcc5020789f1d654ec7aacc95a70027c845b",
+      "bytes": 683232
+    },
+    {
+      "midi": 96,
+      "layer": 3,
+      "file": "C7v3.flac",
+      "sha256": "c9461482fd75226a8a5bceb9070e6f45bf0870a53477b850fa25c02dd9a5cd9e",
+      "bytes": 440994
+    },
+    {
+      "midi": 96,
+      "layer": 7,
+      "file": "C7v7.flac",
+      "sha256": "cef4430a9536ed08d33086e87d2e10edca2763260a552834573c4783498725a5",
+      "bytes": 443291
+    },
+    {
+      "midi": 96,
+      "layer": 11,
+      "file": "C7v11.flac",
+      "sha256": "9717600037209eea6d9f31458e8ec0ce0ca4fbda25b68b63403cf18493a7985e",
+      "bytes": 443661
+    },
+    {
+      "midi": 96,
+      "layer": 15,
+      "file": "C7v15.flac",
+      "sha256": "de02f3da91171505f9068b3fece30532b1c5b90f6350f7c0fa04de572ddc97e3",
+      "bytes": 442074
+    },
+    {
+      "midi": 99,
+      "layer": 3,
+      "file": "Eb7v3.flac",
+      "sha256": "857e68e840096c6dd335c509c36090b6e5ed3dd476e1996cf62a53b2ff7d578f",
+      "bytes": 496145
+    },
+    {
+      "midi": 99,
+      "layer": 7,
+      "file": "Eb7v7.flac",
+      "sha256": "33155b18312d3d0a0d4426fc04925b57b0584eea9eb3dac4efe1a574ca1b7ee1",
+      "bytes": 477874
+    },
+    {
+      "midi": 99,
+      "layer": 11,
+      "file": "Eb7v11.flac",
+      "sha256": "1370ec98bdbec34b1d93dfb5070e396b6c6fe10d1d8f2eb9f3d9401082f09330",
+      "bytes": 517165
+    },
+    {
+      "midi": 99,
+      "layer": 15,
+      "file": "Eb7v15.flac",
+      "sha256": "9c9786d7c7a7155330ec9ac6aef9eb4ebc32895ce3544827eb4175fac2551c6a",
+      "bytes": 529206
+    },
+    {
+      "midi": 102,
+      "layer": 3,
+      "file": "Gb7v3.flac",
+      "sha256": "2aeeb759659b7bfc56872b00a8a315f455e74ed43fb26ac6bfc80a3de2b05847",
+      "bytes": 558304
+    },
+    {
+      "midi": 102,
+      "layer": 7,
+      "file": "Gb7v7.flac",
+      "sha256": "b4a766bc7907ba89bffbc5690dc21fb7ed07f7e685f674e63652cfd2ddcfcefd",
+      "bytes": 561712
+    },
+    {
+      "midi": 102,
+      "layer": 11,
+      "file": "Gb7v11.flac",
+      "sha256": "98f9e83d5f301c81445abbbacdc1722f6ffdaceb296a4f230a66bb62f4ea6cdf",
+      "bytes": 597839
+    },
+    {
+      "midi": 102,
+      "layer": 15,
+      "file": "Gb7v15.flac",
+      "sha256": "626be5b4f74f88e6f57c69e7347580f36d53d263d1809e86e5083560e8afecd5",
+      "bytes": 592917
+    },
+    {
+      "midi": 105,
+      "layer": 3,
+      "file": "A7v3.flac",
+      "sha256": "49fb55108d720c509f83c8327bf2a23282c4063c23fef9ed65541555b34ad4ee",
+      "bytes": 373611
+    },
+    {
+      "midi": 105,
+      "layer": 7,
+      "file": "A7v7.flac",
+      "sha256": "a6a2665871e4921b42fbb00058377758b4e5f7ed812f8510c60c995af80732fe",
+      "bytes": 353851
+    },
+    {
+      "midi": 105,
+      "layer": 11,
+      "file": "A7v11.flac",
+      "sha256": "e82c1082ec41dc3c409af84db3e4c2791524e9259f3a474ee0c39f4fe2de5353",
+      "bytes": 382415
+    },
+    {
+      "midi": 105,
+      "layer": 15,
+      "file": "A7v15.flac",
+      "sha256": "82d710378dd650a1048888c568e9ed45a3b6cea74cd57d8e80b86093e1cd5b8f",
+      "bytes": 371529
+    },
+    {
+      "midi": 108,
+      "layer": 3,
+      "file": "C8v3.flac",
+      "sha256": "13e3935ce8d67f57cd0aabd0412f29c579a3abc4a663eef9a694811a515d68f9",
+      "bytes": 308906
+    },
+    {
+      "midi": 108,
+      "layer": 7,
+      "file": "C8v7.flac",
+      "sha256": "e84535bf2c397468ffc03d002e8df45a5ddcc48d566fa8c42aa8e79ad25d84c6",
+      "bytes": 398509
+    },
+    {
+      "midi": 108,
+      "layer": 11,
+      "file": "C8v11.flac",
+      "sha256": "2f9e77d0d666f53d4bea78d07940583186f8c9350ec3fc695d86c28690af4036",
+      "bytes": 432560
+    },
+    {
+      "midi": 108,
+      "layer": 15,
+      "file": "C8v15.flac",
+      "sha256": "e35584c59ed4b30e941b5934b874d0f78764b7929586195b31bbd3d2d636f685",
+      "bytes": 460597
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "night-drive-chorus",
+  "name": "Night drive chorus",
+  "description": "Eighties neon: a wide, shimmering ensemble and a dark, dotted echo trailing behind, polished and a little glossy. Worn darkens the echoes and lets the tape wander; pushed deepens the shimmer, feeds the echo and glues it harder.",
+  "words": ["shimmering", "wide", "neon", "dreamy", "eighties"],
+  "axes": { "x": 0.35, "y": 0.45 },
+  "chain": [
+    { "type": "eq", "id": "sheen", "bands": [
+      { "shape": "highpass", "frequency": 40, "q": 0.7 },
+      { "shape": "high_shelf", "frequency": 9000, "q": 0.7, "gain_db": "2 - 4 * x" }
+    ] },
+    { "type": "compressor", "id": "glue", "detector": "rms",
+      "threshold_db": "-18 - 8 * y", "ratio": "1.6 + 1.6 * y", "knee_db": 10, "attack": 0.02, "release": 0.25, "makeup_db": "1.5 + 2 * y" },
+    { "type": "ensemble", "id": "shimmer", "rate": 0.55, "depth": "2 + 2.5 * y", "delay": 7, "spread": 1,
+      "mix": "0.35 + 0.25 * y" },
+    { "type": "delay", "id": "echo", "time": 0.38, "feedback": "0.3 + 0.25 * y", "tone": "lerp(2600, 1500, x)",
+      "low_cut": 280, "wobble": "0.1 + 0.4 * x", "spread": 0.7, "drive": 0.15, "mix": "0.25 + 0.08 * y" },
+    { "type": "width", "id": "image", "width": "1.25 - 0.1 * x", "bass_mono": 140 },
+    { "type": "gain", "id": "loudness", "gain_db": "-0.78 + 0.25 * x - 1.65 * y + 0.14 * x * y + 3.39 * y * y" }
+  ]
+}

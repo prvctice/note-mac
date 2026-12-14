@@ -1,0 +1,378 @@
+//! Build a new MIDI/drum arrangement from a read-only desktop snapshot.
+//! No live edits. A failed recipe leaves the original and previous exports alone.
+use super::{drums, object, Ctx, Output, Tool};
+use crate::error::{ToolError, ToolResult};
+use note_core::{config::TRACK_COUNT, loop_format};
+use note_file::{pack_song, About, DataDir};
+use note_native_audio::bounce;
+use serde_json::{json, Value};
+use std::{fs::File, io, path::Path, sync::atomic::Ordering};
+
+pub fn tool() -> Tool {
+    Tool{
+        name:"sequence_song_copy", title:"Arrange a new editable song copy",
+        description:"Build a complete MIDI arrangement from source layers and new phrases. Read get_song_arrangement first. Place parts at one-based bars, assign a drum pattern per bar, and write a new .notesong without changing the session. Only listed MIDI parts are included. Optional automation applies editable volume keyframes, fades and ducking in order on the new timeline. Unmentioned curves are inherited at their original beats.",
+        schema, read_only:false, destructive:false, idempotent:false, long:false, run:export,
+    }
+}
+fn schema() -> Value {
+    let mut fields = drums::guard_properties();
+    let bars = json!({"type":"integer","minimum":1,"maximum":1024});
+    let track = json!({"type":"integer","minimum":0,"maximum":TRACK_COUNT-1});
+    let beat = json!({"type":"number","minimum":0,"maximum":4096});
+    let note = object(
+        json!({"beat":beat,"midi":{"type":"integer","minimum":0,"maximum":127},
+        "duration":{"type":"number","minimum":0.02,"maximum":4096},
+        "velocity":{"type":"number","minimum":0.001,"maximum":1}}),
+        &["beat", "midi", "duration", "velocity"],
+    );
+    let part = object(
+        json!({"track":track,"start_bar":bars,"bars":bars,
+            "source_layer":{"type":"integer","minimum":0,"maximum":65535,"description":"Copy the stored MIDI notes of this zero-based layer, or supply notes instead."},
+            "source_beat":{"type":"number","minimum":0,"maximum":4096,"description":"Absolute first beat to copy. Defaults to the source span start."},
+            "velocity_scale":{"type":"number","minimum":0.01,"maximum":2},
+            "notes":{"type":"array","minItems":1,"maxItems":65536,"items":note,"description":"Notes relative to this part, in beats."}
+        }),
+        &["track", "start_bar", "bars"],
+    );
+    fields.insert(
+        "parts".into(),
+        json!({"type":"array","minItems":1,"maxItems":1024,"items":part}),
+    );
+    fields.insert("bars".into(), bars);
+    fields.insert("automation".into(), json!({
+        "type":"array","minItems":1,"maxItems":512,
+        "description":"Ordered volume edits on the copy. Use absolute beats from zero, four per bar. A lane holds up to 512 points. Use clear_volume first to discard a source curve.",
+        "items":{"type":"object","oneOf":super::arrangement::automation_actions()}
+    }));
+    fields.insert(
+        "name".into(),
+        json!({"type":"string","minLength":1,"maxLength":96}),
+    );
+    fields.insert(
+        "output_directory".into(),
+        super::file_path("Existing absolute folder for the new .notesong."),
+    );
+    fields.insert("patterns".into(),json!({"type":"array","maxItems":128,"description":"New, unused slots only. Use the get_song_drums pattern format with 12 lanes and steps sorted by at. Supports swing, nudge, ratchet, flam and parameter locks.",
+        "items":object(json!({"slot":{"type":"integer","minimum":0,"maximum":127},
+        "name":{"type":"string","minLength":1,"maxLength":24},"length":{"type":"integer","minimum":1,"maximum":64},
+        "swing":{"type":"number","minimum":50,"maximum":75},"lanes":{"type":"array","minItems":12,"maxItems":12,"items":{"type":"object"}}}),&["slot","length","swing","lanes"])}));
+    fields.insert("chain".into(),json!({"type":"array","maxItems":1024,"description":"One zero-based slot per bar. Use null for silence. Consecutive identical slots continue a multi-bar pattern.","items":{"type":["integer","null"],"minimum":0,"maximum":127}}));
+    fields.insert("levels_db".into(),json!({"type":"array","maxItems":TRACK_COUNT,"description":"Optional absolute levels in track order.","items":{"type":"number","minimum":-60,"maximum":6}}));
+    fields.insert(
+        "drums_db".into(),
+        json!({"type":"number","minimum":-60,"maximum":6}),
+    );
+    fields.insert("clear_solos".into(), json!({"type":"boolean"}));
+    fields.insert("track_names".into(),json!({"type":"array","maxItems":TRACK_COUNT,"items":{"type":"string","minLength":1,"maxLength":24}}));
+    object(
+        Value::Object(fields),
+        &[
+            "session",
+            "song_id",
+            "revision",
+            "parts",
+            "bars",
+            "name",
+            "output_directory",
+        ],
+    )
+}
+
+fn number(v: &Value) -> usize {
+    v.as_f64().unwrap_or_default() as usize
+}
+fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
+    let mut doc = snapshot["document"].clone();
+    let original = doc["layers"]
+        .as_array()
+        .ok_or_else(|| ToolError::new("No song layers."))?;
+    if original.iter().any(|l| l["audio"].is_object()) {
+        return Err(ToolError::new(
+            "This tool supports MIDI and drum songs only.",
+        ));
+    }
+    let tracks = doc["instruments"].as_array().map_or(0, Vec::len);
+    let bars = number(&args["bars"]);
+    let length = (bars * 4) as f64;
+    let mut layers = vec![];
+    let mut id = 0;
+    for (i, p) in args["parts"].as_array().unwrap().iter().enumerate() {
+        let invalid = |s: &str| ToolError::arg(&format!("parts[{i}]"), s);
+        let track = number(&p["track"]);
+        let start = ((number(&p["start_bar"]) - 1) * 4) as f64;
+        let width = (number(&p["bars"]) * 4) as f64;
+        if track >= tracks || start + width > length {
+            return Err(invalid("Part outside the selected tracks or song length."));
+        }
+        let source = p.get("source_layer");
+        if source.is_some() == p.get("notes").is_some()
+            || source.is_none() && p.get("source_beat").is_some()
+        {
+            return Err(invalid("Specify notes or a source layer."));
+        }
+        let (notes, from) = if let Some(index) = source {
+            let l = original
+                .get(number(index))
+                .ok_or_else(|| invalid("Unknown source layer."))?;
+            let at = p["source_beat"]
+                .as_f64()
+                .or_else(|| l["span"][0].as_f64())
+                .unwrap_or(0.);
+            (&l["notes"], at)
+        } else {
+            (&p["notes"], 0.)
+        };
+        let scale = p["velocity_scale"].as_f64().unwrap_or(1.);
+        let mut placed = vec![];
+        for n in notes.as_array().ok_or_else(|| invalid("Missing notes."))? {
+            let t = n["beat"].as_f64().unwrap() - from;
+            if !(0.0..width).contains(&t) {
+                if source.is_some() {
+                    continue;
+                }
+                return Err(invalid("Note starts outside its part."));
+            }
+            id += 1;
+            if id > loop_format::MAX_NOTES {
+                return Err(invalid("Too many stored notes."));
+            }
+            let mut note = n.clone();
+            note["id"] = json!(id);
+            note["beat"] = json!(start + t);
+            note["duration"] = json!(n["duration"].as_f64().unwrap().min(width - t));
+            note["velocity"] = json!((n["velocity"].as_f64().unwrap() * scale).min(1.));
+            if let Some(raw) = n["raw"].as_f64() {
+                note["raw"] = json!((raw + start - from).clamp(0., loop_format::MAX_BEATS - 0.02))
+            }
+            placed.push(note);
+        }
+        if placed.is_empty() {
+            return Err(invalid("No notes start in this source range."));
+        }
+        layers
+            .push(json!({"track":track,"span":[start,start+width],"trimmed":true,"notes":placed}));
+    }
+    doc["layers"] = Value::Array(layers);
+    doc["length"] = json!(length);
+    doc["endSet"] = json!(true);
+    doc["cycle"] = json!([0., length]);
+    doc["mix"] = snapshot["song_mix"].clone();
+    doc["bpm"] = snapshot["tempo"].clone();
+    if let Some(names) = args["track_names"].as_array() {
+        if names.len() != tracks {
+            return Err(ToolError::arg("track_names", "Give one name per track."));
+        }
+        doc["names"] = json!(names);
+    }
+    if args["clear_solos"] == true {
+        doc["soloed"] = json!(vec![false; tracks]);
+        if doc["drums"]["strip"].is_object() {
+            doc["drums"]["strip"]["solo"] = json!(false)
+        }
+    }
+    for (i, v) in args["levels_db"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        if i >= tracks {
+            return Err(ToolError::arg("levels_db", "Missing track."));
+        }
+        doc["mix"]["mixer"][format!("track{i}")]["level"] = v.clone();
+    }
+    if args.get("chain").is_some()
+        || args.get("patterns").is_some()
+        || args.get("drums_db").is_some()
+    {
+        let d = &mut doc["drums"];
+        if !d.is_object() {
+            return Err(ToolError::new("Start from a song with a drum machine."));
+        }
+        if let Some(level) = args.get("drums_db") {
+            d["strip"]["level"] = level.clone()
+        }
+        if let Some(chain) = args["chain"].as_array() {
+            if chain.len() != bars {
+                return Err(ToolError::arg("chain", "Supply one slot per bar."));
+            }
+            let patterns = d["patterns"]
+                .as_array_mut()
+                .ok_or_else(|| ToolError::new("Missing patterns."))?;
+            for pat in args["patterns"].as_array().into_iter().flatten() {
+                if patterns
+                    .iter()
+                    .any(|v| number(&v["slot"]) == number(&pat["slot"]))
+                {
+                    return Err(ToolError::arg("patterns", "Use a free pattern slot."));
+                }
+                let clean = note_core::drum_machine::Pattern::read(pat)
+                    .ok_or_else(|| ToolError::new("Invalid drum pattern."))?;
+                if json!(clean) != *pat {
+                    return Err(ToolError::arg(
+                        "patterns",
+                        "Use canonical NOTE drum lanes without invalid or redundant fields.",
+                    ));
+                }
+                patterns.push(pat.clone());
+            }
+            if chain
+                .iter()
+                .any(|s| !s.is_null() && !patterns.iter().any(|p| number(&p["slot"]) == number(s)))
+            {
+                return Err(ToolError::arg("chain", "Unknown pattern slot."));
+            }
+            d["mode"] = json!("song");
+            d["chain"] = json!(chain);
+            if let Some(s) = chain.iter().find(|s| !s.is_null()) {
+                d["selected"] = s.clone()
+            }
+        } else if args.get("patterns").is_some() {
+            return Err(ToolError::arg("chain", "New patterns require a bar chain."));
+        }
+    }
+    if let Some(actions) = args["automation"].as_array() {
+        let mut racks = match doc.get("racks") {
+            Some(value) => serde_json::from_value::<loop_format::SongRacks>(value.clone())
+                .map_err(|e| ToolError::new(format!("Invalid source racks: {e}")))?,
+            None => loop_format::SongRacks::default(),
+        };
+        for (i, action) in actions.iter().enumerate() {
+            let path = format!("automation[{i}]");
+            let edit: note_native_audio::automation::Edit = serde_json::from_value(action.clone())
+                .map_err(|e| ToolError::arg(&path, e.to_string()))?;
+            let (strip, points) = edit.prepare(Some(&racks), tracks, length)
+                .map_err(|e| ToolError::arg(&path, e))?;
+            if points.is_empty() {
+                racks.volume.remove(&strip.volume_key());
+            } else {
+                racks.volume.insert(strip.volume_key(), points);
+            }
+        }
+        if racks.is_empty() {
+            doc.as_object_mut().unwrap().remove("racks");
+        } else {
+            doc["version"] = json!(loop_format::with_racks(number(&doc["version"]) as u8, Some(&racks)));
+            doc["racks"] = json!(racks);
+        }
+    }
+    let clean = loop_format::sanitize_audio(&doc, TRACK_COUNT)
+        .ok_or_else(|| ToolError::new("The arrangement is not a valid NOTE song."))?;
+    if clean.layers.iter().map(|l| l.notes.len()).sum::<usize>() != id {
+        return Err(ToolError::new(
+            "The editor could not preserve all the notes.",
+        ));
+    }
+    let saved = clean.racks.as_ref().map(|r| &r.volume).cloned().unwrap_or_default();
+    if doc["racks"]["volume"].is_object() && doc["racks"]["volume"] != json!(saved) {
+        return Err(ToolError::new("Could not preserve the volume automation."));
+    }
+    Ok(doc)
+}
+fn export(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
+    let folder = Path::new(args["output_directory"].as_str().unwrap());
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err(ToolError::arg(
+            "output_directory",
+            "Choose an existing absolute folder.",
+        ));
+    }
+    // This existing desktop command only captures a guarded immutable snapshot.
+    let snapshot = drums::call(
+        "master_song_export",
+        &json!({"session":args["session"],"song_id":args["song_id"],"revision":args["revision"]}),
+    )?;
+    let doc = compose(&snapshot, args)?;
+    let name = args["name"].as_str().unwrap();
+    let stem = bounce::file_stem(name);
+    let data = super::song::support_dir()?;
+    let check = || {
+        if ctx.cancel.load(Ordering::Acquire) {
+            Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled."))
+        } else {
+            Ok(())
+        }
+    };
+    let dir = super::mastering::Staged::new(folder)?;
+    let temp = dir.0.join("song.notesong");
+    let about = About {
+        title: name.into(),
+        app_version: format!("note-mcp {}", env!("CARGO_PKG_VERSION")),
+    };
+    let mut file = File::create_new(&temp)?;
+    let packed = pack_song(&doc, &DataDir::new(data), &about, &mut file)
+        .map_err(|e| ToolError::new(e.to_string()))?;
+    file.sync_all()?;
+    drop(file);
+    note_file::inspect(File::open(&temp)?)
+        .and_then(|mut s| s.verify())
+        .map_err(|e| ToolError::new(e.to_string()))?;
+    for version in 1u32.. {
+        let path = folder.join(if version == 1 {
+            format!("{stem}.notesong")
+        } else {
+            format!("{stem} {version}.notesong")
+        });
+        check()?;
+        match bounce::publish_new(&temp, &path, check) {
+            Ok(()) => {
+                return Ok(Output::new(
+                    format!("Created {}. The open song is unchanged.", path.display()),
+                    json!({"path":path,"automation":doc["racks"].get("volume").cloned().unwrap_or_else(||json!({})),"bars":args["bars"],"parts":doc["layers"].as_array().unwrap().len(),"left_out":packed.left_out,"revision":args["revision"],"song_id":args["song_id"]}),
+                ))
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Err(ToolError::new("No available song name."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn new_copy_places_source_and_new_notes_without_modifying_snapshot() {
+        let source = json!({"tempo":106,"song_mix":{},"document":{"version":2,"length":8,
+            "instruments":["glass","glass"],"layers":[{"track":0,"span":[4,8],
+            "notes":[{"id":5,"beat":5,"duration":0.5,"midi":60,"velocity":0.7}]}]}});
+        let mut args = json!({"name":"Example","bars":2,"parts":[
+            {"start_bar":1,"bars":1,"track":1,"source_layer":0},
+            {"start_bar":2,"bars":1,"track":0,"notes":[{"beat":1,"duration":1,"midi":62,"velocity":0.8}]}]});
+        let a = compose(&source, &args).unwrap();
+        assert_eq!(a["layers"][0]["notes"][0]["beat"], 1.);
+        assert_eq!(a["layers"][1]["notes"][0]["beat"], 5.);
+        assert_eq!(source["document"]["layers"][0]["notes"][0]["beat"], 5);
+        args["parts"][0]["source_layer"] = json!(8);
+        assert!(compose(&source, &args).is_err());
+        args["parts"][0]["source_layer"] = json!(0);
+        args["parts"][1]["start_bar"] = json!(3);
+        assert!(compose(&source, &args).is_err());
+    }
+
+    #[test]
+    fn automation_in_a_copy_is_ordered_validated_and_independent() {
+        let source = json!({"tempo":100,"song_mix":{},"document":{"version":2,"length":8,
+            "instruments":["glass","glass"],"layers":[{"track":0,"span":[0,8],
+            "notes":[{"id":1,"beat":0,"duration":1,"midi":60,"velocity":0.7}]}]}});
+        let mut args = json!({"name":"Test","bars":4,"parts":[{"start_bar":1,"bars":2,"track":0,"source_layer":0}],
+            "automation":[
+                {"kind":"fade_in","strip":"master","start":0,"end":4},
+                {"kind":"fade_out","strip":"master","start":12,"end":16},
+                {"kind":"duck","strip":"track0","start":4,"end":8},
+                {"kind":"volume","strip":"drums","points":[[0,0],[4,1]]}
+            ]});
+        let result = compose(&source,&args).unwrap();
+        assert_eq!(result["version"],8);
+        let lanes = &result["racks"]["volume"];
+        assert_eq!(lanes["master"], json!([[0.,0.],[4.,1.],[12.,1.],[16.,0.]]));
+        assert_eq!(lanes["drums"],json!([[0.,0.],[4.,1.]]));
+        assert_eq!(lanes["track0"][1][0],4.5);
+        assert!(source["document"].get("racks").is_none());
+        args["automation"][2]["strip"] = json!("track5");
+        assert!(compose(&source,&args).is_err());
+        args["automation"][2] = json!({"kind":"duck","strip":"track1","start":15,"end":17});
+        assert!(compose(&source,&args).is_err());
+    }
+}

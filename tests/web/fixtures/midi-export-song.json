@@ -1,0 +1,55 @@
+{
+  "about": "The song both MIDI export tests make (rust/native-audio/tests/midi_export.rs natively, tests/web/web-control.mjs in WebAssembly): the document loaded into the web song control, then the messages, then exported as name. midi-export.mid beside it is the desktop's bytes for it (docs/web/WEB-EXPORT.md).",
+  "name": "Night drive",
+  "selection": "note-piano",
+  "document": {
+    "version": 2, "length": 8, "cycle": [2, 6],
+    "instruments": ["note-piano", "note-electric-piano", null, "note-bass"],
+    "layers": [
+      {"track": 0, "span": [0, 8], "notes": [
+        {"id": 1, "beat": 0, "midi": 60, "duration": 1, "velocity": 0.7},
+        {"id": 2, "beat": 1, "midi": 60, "duration": 1, "velocity": 0.5},
+        {"id": 3, "beat": 2, "midi": 60, "duration": 0.5, "velocity": 0.9},
+        {"id": 4, "beat": 2.5, "midi": 60, "duration": 1.5, "velocity": 0.6},
+        {"id": 5, "beat": 0.5, "midi": 64, "duration": 3, "velocity": 0.8},
+        {"id": 6, "beat": 4, "midi": 67, "duration": 2, "velocity": 0.75},
+        {"id": 7, "beat": 5.5, "midi": 72, "duration": 0.25, "velocity": 1},
+        {"id": 8, "beat": 6, "midi": 71, "duration": 2, "velocity": 0.4}]},
+      {"track": 1, "span": [0, 8], "notes": [
+        {"id": 11, "beat": 0, "midi": 48, "duration": 4, "velocity": 0.6},
+        {"id": 12, "beat": 0, "midi": 55, "duration": 4, "velocity": 0.6},
+        {"id": 13, "beat": 1.5, "midi": 63, "duration": 3, "velocity": 0.5},
+        {"id": 14, "beat": 4, "midi": 50, "duration": 4, "velocity": 0.7},
+        {"id": 15, "beat": 4, "midi": 57, "duration": 2.5, "velocity": 0.7}]},
+      {"track": 2, "span": [0, 8], "notes": [
+        {"id": 21, "beat": 2, "midi": 72, "duration": 2, "velocity": 0.8},
+        {"id": 22, "beat": 3, "midi": 72, "duration": 2, "velocity": 0.6},
+        {"id": 23, "beat": 3.5, "midi": 76, "duration": 0.5, "velocity": 0.9},
+        {"id": 24, "beat": 6, "midi": 79, "duration": 1.5, "velocity": 0.7}]},
+      {"track": 3, "span": [0, 8], "notes": [
+        {"id": 31, "beat": 0, "midi": 36, "duration": 1.5, "velocity": 0.9},
+        {"id": 32, "beat": 1, "midi": 43, "duration": 1.5, "velocity": 0.8},
+        {"id": 33, "beat": 2, "midi": 41, "duration": 0.5, "velocity": 0.85},
+        {"id": 34, "beat": 2.5, "midi": 41, "duration": 0.5, "velocity": 0.85},
+        {"id": 35, "beat": 3, "midi": 38, "duration": 2, "velocity": 0.9},
+        {"id": 36, "beat": 5.75, "midi": 40, "duration": 2, "velocity": 0.7}]}]
+  },
+  "messages": [
+    {"type": "drumKits", "ids": ["note-kit-basement", "note-kit-boom", "note-kit-tight", "note-kit-dust"]},
+    {"type": "tempo", "bpm": 92},
+    {"type": "renameTrack", "track": 1, "name": "Keys"},
+    {"type": "loop", "action": "mute", "track": 3, "value": 1, "ticket": 1},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 0, "steps": [0, 6, 8, 11], "on": true, "velocity": 0.95}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 2, "steps": [4, 12], "on": true, "velocity": null}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 4, "steps": [0, 2, 4, 8, 10, 12], "on": true, "velocity": 0.6}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 5, "steps": [6, 14], "on": true, "velocity": 0.7}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 4, "steps": [15], "on": true, "velocity": null}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "setSteps", "pattern": 0, "voice": 4, "steps": [15], "change": {"ratchet": 3}}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "paint", "pattern": 0, "voice": 9, "steps": [0], "on": true, "velocity": 0.8}, "gesture": null},
+    {"type": "drum", "edit": {"kind": "setKit", "kit": "note-kit-tight"}, "gesture": null}
+  ],
+  "instruments": {"note-piano": "Piano", "note-electric-piano": "Electric piano", "note-organ": "Organ", "note-clav": "Clav",
+    "note-bells": "Bells", "note-waves": "Waves", "note-bass": "Bass", "note-synth": "Analog synth", "note-strings": "Strings",
+    "note-phase-77": "Phase 77"},
+  "kits": {"note-kit-basement": "Basement", "note-kit-boom": "Boom", "note-kit-tight": "Tight", "note-kit-dust": "Dust"}
+}

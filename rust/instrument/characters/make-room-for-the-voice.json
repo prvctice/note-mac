@@ -1,0 +1,21 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "make-room-for-the-voice",
+  "name": "Make room for the voice",
+  "description": "For an instrument under a singer on track 1: while the voice is present it gently dips the 1-4 kHz presence band and lightly ducks the whole instrument, then recovers when the voice rests. Pushed makes more room.",
+  "words": ["supportive", "polite", "clear", "ducking", "room for the voice"],
+  "axes": { "x": 0.5, "y": 0.4 },
+  "chain": [
+    { "type": "dynamic_eq", "id": "presence", "key": { "track": 1 },
+      "key_highpass": 150, "key_lowpass": 8000, "knee_db": 8,
+      "bands": [
+        { "shape": "peak", "mode": "compress", "frequency": "lerp(2800, 2000, x)", "q": 0.7,
+          "threshold_db": -44, "ratio": 3, "range_db": "1.5 + 4.5 * y", "attack": 0.02, "release": 0.25 }
+      ] },
+    { "type": "compressor", "id": "duck", "key": { "track": 1 }, "detector": "rms",
+      "key_highpass": 150, "key_lowpass": 8000,
+      "threshold_db": -40, "ratio": "1.5 + 1 * y", "knee_db": 12, "attack": 0.03, "release": 0.35,
+      "range_db": "1 + 2.5 * y" }
+  ]
+}

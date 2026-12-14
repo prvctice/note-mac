@@ -1,0 +1,452 @@
+/* Transport UI (transport-ui.js): the Display's seat in the rail, the Tracks band and the progress bar
+   along the top of the keys. The Display's face is note-display.css; the well's is note-timeline.css.
+   The band is the casing itself, like the rail: solid, flat, no edge of its own. Its controls are flat caps
+   (as the Display's) and small menus. Its height is --tracks-h and its share of the screen --tracks-space
+   (instrument-tokens.css). */
+
+/* ---------- The Display: the left of the rail, from the frame's edge to the transport words ----------
+   #rail-display holds the face, no wider than its natural width (transport-ui.js sets max-width), so it hugs
+   its parts. Its parts are the rail's own buttons (NOTE, the scene, Sound, the tempo, the click (Metronome) and the
+   transport's three caps) laid over its zones by transport-ui.js: transparent, their names kept for assistive tech, the
+   house focus ring drawn around the zone. Nothing else marks them: the Display prints hover, press and
+   open itself. A part the Display cannot hold at this width (sound, the tempo, the click) comes back to the rail
+   (.rail-word) right after the Display, as a dot-icon cap beside the Mixer's (NoteDisplay.icon; instrument-frame.css
+   sets the caps' row); while it is a door its cap is not drawn. The transport's caps always stay. #play-toggle is
+   never shown in the frame: the tempo's cap is Play's door. */
+body.instrument-frame #instrument-rail{left:var(--frame-l)}
+body.instrument-frame #instrument-rail>#rail-display{order:-1;position:relative;flex:1 1 auto;min-width:0;height:var(--display-h);margin:0 14px 0 0}
+body.instrument-frame #instrument-rail>#rail-display .note-display{height:100%}
+body.instrument-frame #instrument-rail>#rail-recall:disabled{opacity:.45}
+html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word){
+ position:absolute;z-index:1;display:block;box-sizing:border-box;width:44px;min-width:0;height:var(--display-h);min-height:0;margin:0;padding:0;border:0;border-radius:2px;
+ background:none;box-shadow:none;color:transparent;text-shadow:none;cursor:pointer;overflow:visible;transition:none;
+}
+html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)>*{visibility:hidden}
+html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word):is(:hover,[aria-expanded=true]){color:transparent;font-weight:inherit}
+html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)::before,html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)::after{content:none}
+html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word):focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:2px;box-shadow:none}
+html body.instrument-frame #instrument-rail :is(#audio-toggle,#hud,#rail-metronome):not(.rail-word) .note-icon{display:none}
+/* … and its name (the cap's visually hidden label) stays its accessible name while it is a door. */
+html body.instrument-frame #instrument-rail :is(#audio-toggle,#hud,#rail-metronome):not(.rail-word)>.note-icon-label{visibility:visible}
+html body.instrument-frame #instrument-rail #play-toggle{display:none}
+/* A returned scene door (never at the widths the Display serves) reads as the corner did. */
+body.instrument-frame #instrument-rail>#scene-browse.rail-word{flex-direction:column;align-items:flex-start;gap:2px;color:var(--note-text)}
+
+/* ---------- The Tracks band: between the rail and the keys, opened by Tracks ----------
+   Closed, it is clipped away from the top down; opening reveals it as the rail rises, both over
+   --note-dur-frame. With the keys hidden it sits on the bottom edge (--key-space is the safe area).
+   Two columns: the track headers, then the lanes to the band's edge. The transport is the Display's caps. */
+body.instrument-frame #tracks-band{
+ /* The header column holds the longest stock instrument's word ("Electric piano") beside Quantize and Options whole. */
+ --tracks-head-w:240px;--cap:#1c1c1b;--cap-h:30px;
+ position:fixed;z-index:29;left:0;right:0;bottom:var(--key-space);height:var(--tracks-band-h);box-sizing:border-box;
+ display:grid;grid-template-columns:var(--tracks-head-w) minmax(0,1fr);column-gap:16px;
+ padding:var(--tracks-pad-t,8px) max(26px,calc(var(--safe-r) + 12px)) var(--tracks-pad-b,14px) max(26px,calc(var(--safe-l) + 12px));
+ background:var(--note-casing);clip-path:inset(100% 0 0 0);visibility:hidden;
+ transition:clip-path var(--note-dur-frame) var(--note-ease),bottom var(--note-dur-frame) var(--note-ease),height var(--note-dur-frame) var(--note-ease),visibility 0s linear var(--note-dur-frame);
+}
+body.instrument-frame.tracks-open #tracks-band{
+ clip-path:inset(0);visibility:visible;
+ transition:clip-path var(--note-dur-frame) var(--note-ease),bottom var(--note-dur-frame) var(--note-ease),height var(--note-dur-frame) var(--note-ease),visibility 0s;
+}
+/* The band's height travels with the frame (the budget, instrument-tokens.css) while its insides hold: transport-ui.ts
+   sets --band-hold (the larger of the two inner heights) as the travel starts and lets go as it ends, so the lanes'
+   canvas and the headers are laid out once at each end, never a frame at a time. The band's clip cuts what overhangs. */
+body.instrument-frame #tracks-band.is-holding{grid-template-rows:var(--band-hold)}
+/* The band's top edge (tracks-height.ts; DIRECTION.md, The band's height): a strip across the air between the rail's
+   Display and the band's ruler (6 under the Display and the band's own air over its ruler: 10 on the desktop), in the
+   rail, so it travels with it and takes no room from the lanes. A short hairline grip at its middle that lights under the
+   pointer, as the side panel's divider (just under the band's top edge, halfway between the Display and the ruler's
+   cycle bar); row-resize along its length. Shown while the band is open; hidden when the window
+   leaves it no range. Dragged, nothing travels: the band, the rail and the opening follow the pointer. */
+body.instrument-frame #tracks-resize{position:absolute;z-index:2;left:0;right:0;bottom:calc(-1 * var(--tracks-pad-t,8px));height:calc(6px + var(--tracks-pad-t,8px));
+ cursor:row-resize;touch-action:none;outline:none}
+body.instrument-frame #tracks-resize[hidden],body.instrument-frame:not(.tracks-open) #tracks-resize{display:none}
+body.instrument-frame #tracks-resize::before{content:'';position:absolute;left:50%;top:calc(100% - var(--tracks-pad-t,8px) + 1px);width:40px;height:2px;margin-left:-20px;border-radius:1px;
+ background:var(--note-track);transition:background var(--note-dur) var(--note-ease),width var(--note-dur) var(--note-ease),margin var(--note-dur) var(--note-ease)}
+body.instrument-frame #tracks-resize:is(:hover,.dragging,:focus-visible)::before{width:72px;margin-left:-36px;background:var(--note-text)}
+body.instrument-frame.tracks-resizing,body.instrument-frame.tracks-resizing *{cursor:row-resize!important;user-select:none}
+body.instrument-frame.tracks-resizing :is(#tracks-band,#instrument-rail){transition:none!important}
+@media(prefers-reduced-motion:reduce){body.instrument-frame #tracks-resize::before{transition:none}}
+body.instrument-frame #tracks-band .tracks-well{position:relative;min-width:0;min-height:0}
+body.instrument-frame .tracks-status{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Track headers, one per lane (the well's ruler, then two equal lanes with --tracks-gap between), each a
+   tile the lane's height, centred on it: the identity on the left (the name over the instrument) and the caps
+   flush right in two rows (M S over Q ⋯), each row lined up with the text beside it. Clicking the header selects
+   the track (the record target): the swatch fills, the name goes to full strength and the tile lifts to the
+   selected lane's shade (white 5% on the casing, radius 10), so header and lane read as one row. Every control
+   is a 44px target; the visible caps are smaller and sit in theirs. */
+body.instrument-frame #tracks-band .tracks-heads{position:relative;display:grid;grid-template-rows:minmax(0,1fr);min-height:0;padding-top:var(--tracks-ruler);padding-bottom:var(--tracks-drums, 0px)}
+/* The headers' own column (one row per lane, transport-ui.ts sets the rows from the lanes' split). While the lanes are
+   taller than the band can show (body .lanes-scroll: more lanes than the budget holds at --lane-min), it is the lanes'
+   window: its rows are the lanes' own heights and it scrolls with them (note-timeline.ts owns the offset). */
+body.instrument-frame #tracks-band .tracks-lanes-heads{display:grid;grid-template-rows:1fr 1fr;row-gap:var(--tracks-gap);min-height:0}
+body.instrument-frame #tracks-band.lanes-scroll .tracks-lanes-heads{overflow:hidden}
+/* The Drums lane's label (drum-lane.ts), at the foot of the headers beside the lane: "Drums" and the kit, in the
+   headers' words (the track's name, the instrument's smaller and muted). It takes no row of the headers' grid. */
+body.instrument-frame #tracks-band .tracks-drums-head{position:absolute;left:0;right:0;bottom:0;height:30px;display:flex;align-items:center;gap:12px;padding-left:16px;
+ font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text);white-space:nowrap;overflow:hidden;pointer-events:none}
+body.instrument-frame #tracks-band .tracks-drums-head[hidden]{display:none}
+body.instrument-frame #tracks-band .tracks-drums-kit{font-size:12px;color:var(--note-text-muted)}
+/* Its Mute and Solo (the owner, 2026-11-14: "the drums need a solo and mute button, the same as the other tracks"): the
+   track headers' caps, in their columns (the header's 8 px right padding, the caps' −3 margin), the compact header's 26 tall
+   faces on the lane's one 30 px row; each target 44 wide and 34 tall, reaching 4 px up into the air over the lane, so the
+   lane never grows. The label is cut before them. */
+body.instrument-frame #tracks-band .tracks-drums-head{padding-right:8px}
+body.instrument-frame #tracks-band .tracks-drums-head>:is(.tracks-drums-name,.tracks-drums-kit){flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis}
+body.instrument-frame #tracks-band .tracks-drums-head>.tracks-drums-kit{flex:0 1 auto}
+body.instrument-frame #tracks-band .tracks-drums-caps{--cap-h:26px;flex:none;align-self:stretch;margin-left:auto;align-items:flex-end}
+body.instrument-frame #tracks-band .tracks-drums-caps .tracks-cap{pointer-events:auto;min-height:34px;height:34px;margin-top:-4px;padding:0 3px 2px;align-items:flex-end}
+body.instrument-frame #tracks-band .tracks-drums-head[data-muted] .tracks-drums-name{color:var(--note-text-muted)}
+body.instrument-frame #tracks-band .tracks-head{
+ --head-bg:var(--note-casing);display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:repeat(2,minmax(0,var(--note-target)));align-content:center;
+ min-height:0;padding:0 8px 0 12px;border-radius:10px;cursor:pointer;transition:background var(--note-dur-fade) var(--note-ease);
+ container:track-head/size; /* its lane's height, whatever its content: the compact header below reads it */
+}
+body.instrument-frame #tracks-band .tracks-head:is([data-state=armed],[data-state=recording]){--head-bg:color-mix(in srgb,#fff 5%,var(--note-casing));background:var(--head-bg)}
+/* Selected (the track is the selection: Delete clears it): the lanes' ring ink round the tile, as round its lane. */
+body.instrument-frame #tracks-band .tracks-head[data-selected]{box-shadow:inset 0 0 0 1.5px var(--ring)}
+body.instrument-frame #tracks-band .tracks-id{grid-row:1/3;grid-column:1;display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+/* The name: 14/500 Helvetica, faint at rest, full when selected; its swatch before it.
+   The instrument or input key under it shares the height and spacing of the Q ⋯ caps. */
+body.instrument-frame #tracks-band .tracks-name{display:inline-flex;align-items:flex-end;gap:8px;min-width:var(--note-target);min-height:var(--note-target);padding:0 0 8px;box-sizing:border-box;color:var(--note-text-faint);font-weight:var(--note-weight-label);line-height:1.2;white-space:nowrap}
+body.instrument-frame #tracks-band .tracks-name:hover,body.instrument-frame #tracks-band .tracks-name[aria-pressed=true]{color:var(--note-text)}
+/* A track's own name (DIRECTION.md, A track's own name): one line, cut with an ellipsis where the header ends, so it never
+   wraps or moves the caps. Double-clicked (or ⋯ → Rename…), the name gives way to a kit field in its place: the same
+   14/500 type on the casing, set where the name's words stand (after the swatch's 18), a 1 px rule under it and the
+   caret in the track's ink; the instrument word stays where it is. */
+body.instrument-frame #tracks-band .tracks-name{max-width:100%}
+body.instrument-frame #tracks-band .tracks-name-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.instrument-frame #tracks-band .tracks-head[data-renaming] .tracks-name{display:none}
+body.instrument-frame #tracks-band .tracks-rename{
+ flex:none;box-sizing:border-box;width:calc(100% - 18px);height:var(--note-target);margin:0 0 0 18px;padding:0 4px 6px 0;border:0;border-bottom:1px solid var(--note-rule);border-radius:0;
+ background:transparent;color:var(--note-text);caret-color:var(--ink);font:inherit;font-weight:var(--note-weight-label);line-height:1.2;outline:none;cursor:text
+}
+body.instrument-frame #tracks-band .tracks-rename::placeholder{color:var(--note-text-faint)}
+body.instrument-frame #tracks-band .tracks-rename::selection{background:var(--ink);color:var(--ink-fg,var(--note-casing))}
+body.instrument-frame #tracks-band .tracks-instrument{
+ display:flex;flex:none;align-items:center;justify-content:space-between;gap:3px;width:calc(100% - 3px);height:var(--cap-h);box-sizing:border-box;
+ margin-top:4px;padding:0 6px;border-radius:6px;background:var(--note-key-hover);box-shadow:inset 0 0 0 1px var(--note-edge);
+ color:var(--note-text);font-size:var(--note-text-xs);line-height:1.25;text-align:left;cursor:pointer;
+}
+body.instrument-frame #tracks-band .tracks-instrument-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.instrument-frame #tracks-band .tracks-instrument::after{content:'';flex:none;width:5px;height:5px;margin-top:-3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.8}
+body.instrument-frame #tracks-band .tracks-instrument:hover{background:var(--note-lamp)}
+body.instrument-frame #tracks-band .tracks-instrument[aria-expanded=true]{background:var(--ink);color:var(--ink-fg,var(--note-casing))}
+body.instrument-frame #tracks-band .tracks-instrument:focus-visible{outline:1px solid var(--note-text);outline-offset:2px}
+/* The swatch: a ring of the ink at rest, solid when selected, and while that track records a vermilion
+   ring stays lit around it. Muted, the ring is dotted, as the muted lane is. Flat: no glow. */
+body.instrument-frame #tracks-band .tracks-name::before{
+ content:'';flex:none;box-sizing:border-box;width:10px;height:10px;margin-bottom:3px;border:1.5px solid var(--ink);border-radius:50%;background:transparent;
+ transition:background var(--note-dur-fade) var(--note-ease);
+}
+body.instrument-frame #tracks-band .tracks-head:is([data-state=armed],[data-state=recording]) .tracks-name::before{background:var(--ink)}
+body.instrument-frame #tracks-band .tracks-head[data-state=recording] .tracks-name::before{box-shadow:0 0 0 2px var(--head-bg),0 0 0 3.5px var(--rec-ink)}
+body.instrument-frame #tracks-band .tracks-head[data-muted] .tracks-name::before{border-style:dotted;border-width:2px;background:transparent}
+
+
+/* Caps: the Display's own (display.icon draws each on its canvas: the flat key, its dot glyph, its hover, its lit
+   face in the deal's on ink), 30px tall, in 44px targets that abut, so the visible caps stand 6px apart, the rows
+   8px apart. Their words are hidden labels; aria-label and title name them. Quantize and the count-in print their
+   value beside the glyph, so their caps are wider. */
+body.instrument-frame #tracks-band .tracks-caps{grid-column:2;display:flex;justify-content:flex-end;margin-right:-3px}
+body.instrument-frame #tracks-band .tracks-caps-top{grid-row:1}
+body.instrument-frame #tracks-band .tracks-caps-bottom{grid-row:2}
+body.instrument-frame #tracks-band .tracks-cap{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:var(--note-target);min-height:var(--note-target);padding:0 3px;box-sizing:border-box}
+body.instrument-frame #tracks-band .tracks-caps-top .tracks-cap{align-items:flex-end;padding-bottom:4px}
+body.instrument-frame #tracks-band .tracks-caps-bottom .tracks-cap{align-items:flex-start;padding-top:4px}
+body.instrument-frame #tracks-band .tracks-cap .note-icon{width:38px;height:var(--cap-h);border-radius:6px}
+body.instrument-frame #tracks-band .tracks-quantize .note-icon{width:74px}
+body.instrument-frame #tracks-band .tracks-cap:focus-visible{outline:0}
+body.instrument-frame #tracks-band .tracks-cap:focus-visible .note-icon{outline:1px solid var(--note-text);outline-offset:2px}
+body.instrument-frame #tracks-band .tracks-cap:disabled .note-icon{opacity:.4}
+
+/* The tools, in the ruler's row (the band's top padding plus the ruler: 44px). Over the headers, zoom: the lens −, a
+   slider, the lens + (the house slider: a 1px track and a 2px thumb). At the lanes' top right, the count-in (a
+   metronome and its bars, lit while on) and Follow (lit while the view follows the playhead). */
+/* The tools come first in the document (Tab follows what is seen, transport-ui.ts) and stand over the lanes. */
+body.instrument-frame #tracks-band :is(.tracks-tools,.tracks-tools-right){z-index:3}
+/* Only the caps take the pointer: the voice beside them (pointer-events none) never blocks the ruler under it. */
+body.instrument-frame #tracks-band .tracks-tools-right{pointer-events:none}
+body.instrument-frame #tracks-band .tracks-tools-right>button{pointer-events:auto}
+body.instrument-frame #tracks-band .tracks-tools{position:absolute;top:calc(var(--tracks-pad-t,8px) - 8px);left:calc(max(26px,calc(var(--safe-l) + 12px)) + 7px);display:flex;align-items:center;width:calc(var(--tracks-head-w) - 7px)}
+body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-out .note-icon,body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-in .note-icon{width:34px}
+body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-out,body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-in{padding:0}
+/* Add track (the desktop: a song chooses its tracks, DIRECTION.md Lanes for one to four tracks): a compact kit key at the
+   head of the headers' column, before zoom. Its slot keeps its width when the key is gone (four tracks), so zoom never
+   moves; the lens caps there stand 36 apart (their faces 34). */
+body.instrument-frame #tracks-band .tracks-add-slot{flex:none;display:flex;align-items:center;width:var(--tracks-add-w,84px);height:var(--note-target);margin-right:4px;background:none}
+/* Flat poster ink: the next track's block, its letter ink (transport-ui.ts showAddKey); a step down in type, a smaller plus. */
+body.instrument-frame #tracks-band .tracks-add-slot .tracks-add{width:100%;padding:0 8px;gap:5px;font-size:var(--note-text-xs);line-height:16px;transition:background 80ms var(--note-ease),translate 80ms var(--note-ease)}
+body.instrument-frame #tracks-band .tracks-tools.with-add :is(.tracks-zoom-out,.tracks-zoom-in){min-width:36px}
+body.instrument-frame #tracks-band .tracks-zoom-slider{
+ flex:1 1 auto;appearance:none;-webkit-appearance:none;min-width:40px;height:var(--note-target);margin:0 2px;padding:0;background:transparent;cursor:ew-resize;
+}
+body.instrument-frame #tracks-band .tracks-zoom-slider::-webkit-slider-runnable-track{height:1px;border:0;background:var(--note-track)}
+body.instrument-frame #tracks-band .tracks-zoom-slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:2px;height:14px;margin-top:-6.5px;border:0;border-radius:0;background:var(--note-text)}
+body.instrument-frame #tracks-band .tracks-zoom-slider::-moz-range-track{height:1px;border:0;background:var(--note-track)}
+body.instrument-frame #tracks-band .tracks-zoom-slider::-moz-range-thumb{width:2px;height:14px;border:0;border-radius:0;background:var(--note-text)}
+body.instrument-frame #tracks-band .tracks-zoom-slider:focus-visible{outline:1px solid var(--note-text);outline-offset:-10px}
+body.instrument-frame #tracks-band .tracks-tools-right{position:absolute;top:calc(var(--tracks-pad-t,8px) - 8px);right:calc(max(26px,calc(var(--safe-r) + 12px)) - 3px);display:flex}
+/* The timeline's own column (DIRECTION.md, The ruler is the timeline's): count-in, snap, follow and the song's ⋯ stand in
+   a column of their own at the band's right, top to bottom from the ruler's row, never over the ruler or the lanes. The
+   timeline (ruler and lanes, one time axis) ends a gap before it, so the cycle bar, its grips, the ticks and the
+   playhead are always drawn where they can be seen and grabbed. Each key a 44 wide target, --tracks-tool-h (40) tall; the
+   band's least (--tracks-least, instrument-tokens.css) is never under the column's height with the band's air, so all
+   four stand whole above the keyboard at every height. */
+@media (min-width:701px),(min-width:640px) and (pointer:fine){
+ body.instrument-frame #tracks-band{--tracks-tools-w:44px;grid-template-columns:var(--tracks-head-w) minmax(0,1fr) var(--tracks-tools-w)}
+ body.instrument-frame #tracks-band .tracks-tools-right{flex-direction:column;align-items:center;width:var(--tracks-tools-w);right:max(26px,calc(var(--safe-r) + 12px))}
+ body.instrument-frame #tracks-band .tracks-tools-right>.tracks-cap{width:var(--tracks-tools-w);min-height:var(--tracks-tool-h,40px);padding:0}
+ body.instrument-frame #tracks-band .tracks-tools-right>.tracks-held{position:absolute;right:calc(100% + 8px);top:0}
+ /* The band's edge (in the rail's air, over the band's top) stops short of the column, so Count-in's whole target is
+    Count-in's: clipped, not shortened, so its grip stays at the page's middle (a clip-path is hit-tested too). */
+ body.instrument-frame #tracks-resize{clip-path:inset(0 calc(var(--tracks-tools-w,44px) + 12px) 0 0)}
+}
+/* One voice (DIRECTION.md, One voice): every message outside a panel, in one component and one look, in one place in the
+   band (here: the head of the right tools, before Count-in) and one on the scene (its top left, scene-shell.ts). A small
+   plate of the casing with a hairline, 12 / 400 in the text ink, one line printed in its longest form that fits (never
+   an ellipsis). A state that lasts holds it; a moment's message passes over it and gives it back. */
+body.instrument-frame .note-voice,body.instrument-frame #scene-readout p.scene-status.note-voice{
+ display:block;box-sizing:border-box;margin:0;padding:4px 10px;border-radius:6px;background:var(--note-casing,#141414);box-shadow:inset 0 0 0 1px var(--note-rule);
+ color:var(--note-text);font-family:var(--note-font);font-size:var(--note-text-xs);font-weight:var(--note-weight-text);line-height:18px;
+ white-space:nowrap;overflow:hidden;text-shadow:none;pointer-events:none;
+}
+body.instrument-frame .note-voice[hidden],body.instrument-frame #scene-readout p.scene-status.note-voice[hidden],body.instrument-frame .note-voice:empty{display:none}
+body.instrument-frame #tracks-band .tracks-held{align-self:center;margin-right:8px;max-width:min(46vw,560px);font-variant-numeric:tabular-nums}
+body.instrument-frame #scene-readout p.scene-status.note-voice{width:max-content;max-width:min(480px,calc(var(--scene-w,100vw) - 48px))}
+
+/* ---------- Audio tracks (the desktop app only: audio-track-ui.js makes these; the website never has them) ----------
+   On the header, Arm and Monitor stand where Quantize does: band caps, as Mute and Solo are (a record dot, a speaker
+   sounding; lit while the input is open for this record target, while the input is heard). The input's name is a key
+   (it opens the input's sheet). Under it, the input's level: a meter in dots 8 px tall, the level lit, the travel every
+   other column, the engine's peak hold a column of the track's ink; at its end the clip lamp, unlit until the input
+   reaches full scale, then record's vermilion until a press on it or the next Arm. The track's input itself is a sheet
+   of kit controls (below). */
+body.instrument-frame #tracks-band .tracks-cap[hidden],body.instrument-frame #tracks-band :is(.tracks-level,.tracks-clip)[hidden]{display:none}
+body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-instrument{height:28px}
+/* The meter spans the header's control row, from the input key's left edge to the ⋯
+   key's right edge (8 from the head's), the clip lamp at its right end; it lies under the second row's keys (the rows
+   are centred on the head: the second ends 44 below the middle). */
+body.instrument-frame #tracks-band .tracks-head[data-kind]{position:relative}
+body.instrument-frame #tracks-band .tracks-level{position:absolute;left:12px;right:20px;top:calc(50% + 34px);height:8px;pointer-events:none}
+body.instrument-frame #tracks-band .tracks-level-dots{display:block}
+body.instrument-frame #tracks-band .tracks-clip{position:absolute;z-index:1;right:4px;top:calc(50% + 31px);width:20px;height:14px;padding:0;border:0;background:none;cursor:pointer}
+body.instrument-frame #tracks-band .tracks-clip::before{content:'';position:absolute;right:4px;top:3px;width:8px;height:8px;border-radius:50%;background:var(--note-text);opacity:.14}
+body.instrument-frame #tracks-band .tracks-clip[data-lit=true]::before{background:var(--rec-ink);opacity:1}
+body.instrument-frame #tracks-band .tracks-clip:focus-visible{outline:1px solid var(--note-text);outline-offset:-4px}
+@media (max-width:639px),(max-width:700px) and (pointer:coarse){
+ body.instrument-frame #tracks-band .tracks-level{left:5px}
+}
+
+/* The compact header: a lane under two 44px rows (the budget gives a lane down to --lane-min, 64): the same controls in
+   two 32px rows, the caps 26 tall (the kit's compact key is 28; these sit 6 apart), every target still 44 × 32. */
+@container track-head (max-height:87.5px){
+ body.instrument-frame #tracks-band .tracks-head :is(.tracks-id,.tracks-caps){--cap-h:26px}
+ body.instrument-frame #tracks-band .tracks-name{min-height:32px;padding-bottom:5px}
+ body.instrument-frame #tracks-band .tracks-rename{height:32px;padding-bottom:4px}
+ body.instrument-frame #tracks-band .tracks-instrument{margin-top:3px}
+ body.instrument-frame #tracks-band .tracks-cap{min-height:32px}
+ body.instrument-frame #tracks-band .tracks-caps-top .tracks-cap{padding-bottom:3px}
+ body.instrument-frame #tracks-band .tracks-caps-bottom .tracks-cap{padding-top:3px}
+ body.instrument-frame #tracks-band .tracks-level{top:calc(50% + 26px)}
+ body.instrument-frame #tracks-band .tracks-clip{top:calc(50% + 23px)}
+ body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-instrument{height:24px;margin-top:0}
+ body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-caps-bottom .tracks-cap{padding-top:0}
+}
+
+/* ---------- The band's sheets (transport-ui.ts openSheet): an audio track's input and, on the website, the keyboard
+   shortcuts. Not Menus: a small faceplate in the top layer, anchored to its key. The casing with a hairline edge (radius
+   10, as a Menu's), a head (its name 14/500, the input's MIDI · Audio selector, close), the input's display (the kit's
+   screen: what the input reads and does; a touched control names itself on it), then the body: kit sections side by
+   side, stacked when narrow. Flat: no shadow, no glow. */
+.kit.tracks-sheet{position:fixed;inset:auto;left:0;top:0;margin:0;padding:0;border:0;background:none;overflow:visible;color:var(--note-text);outline:none}
+.kit.tracks-sheet>.tracks-sheet-box{display:grid;row-gap:16px;width:min(520px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:12px 12px 20px 20px;border-radius:10px;background:var(--note-casing);outline:1px solid var(--note-rule);outline-offset:-1px;scrollbar-width:none}
+.kit.tracks-sheet[data-kind=shortcuts]>.tracks-sheet-box{width:min(640px,calc(100vw - 16px))}
+/* The Menu's Velocity…: a value, not a page: as wide as its head and its window (DIRECTION.md, A note's velocity). */
+.kit.tracks-sheet[data-kind=velocity]>.tracks-sheet-box{width:auto;min-width:224px;row-gap:12px;padding:12px 12px 16px 16px}
+.kit.tracks-sheet .tracks-velocity{display:flex;align-items:center;gap:8px}
+/* ⋯ → Save sound as instrument…: the name in the kit's field, one quiet line, Save (primary) at the foot's right. */
+.kit.tracks-sheet[data-kind=save-sound]>.tracks-sheet-box{width:min(320px,calc(100vw - 16px));row-gap:12px;padding:12px 12px 16px 16px}
+.kit.tracks-sheet .tracks-save-sound{display:grid;row-gap:12px;padding-right:4px}
+.kit.tracks-sheet .tracks-save-note{margin:0;font-size:var(--note-text-sm);line-height:18px;color:var(--note-text-muted)}
+.kit.tracks-sheet .tracks-save-key{justify-self:end}
+/* Recall uses a note roll, not an audio waveform. One division per eighth of the selection. */
+.kit.tracks-sheet[data-kind=recall]>.tracks-sheet-box{width:min(436px,calc(100vw - 16px));row-gap:12px}
+.kit.tracks-sheet .tracks-recall{padding-right:8px;min-width:0;font-size:var(--note-text-sm);line-height:18px}
+.kit.tracks-sheet .recall-controls:not([hidden]){display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.kit.tracks-sheet .recall-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kit.tracks-sheet .recall-row>:first-child{margin-right:auto}
+.kit.tracks-sheet .recall-summary{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kit.tracks-sheet .recall-status{color:var(--note-text-muted);margin:8px 0 0;font-size:var(--note-text-xs)}
+.kit.tracks-sheet .recall-score{position:relative;overflow:hidden;border-radius:6px;background:linear-gradient(to right,var(--note-rule) 1px,transparent 1px) 0 0/12.5% 100%,var(--note-key);box-shadow:inset 0 0 0 1px var(--note-rule)}
+.kit.tracks-sheet .recall-score svg{display:block;width:100%;height:80px;fill:none;stroke:var(--kit-ink);stroke-width:3;stroke-linecap:round}
+.kit.tracks-sheet .recall-cursor{position:absolute;top:0;bottom:0;left:0;width:1px;background:var(--note-text);opacity:0}
+.kit.tracks-sheet .tracks-sheet-head{display:flex;align-items:center;gap:12px;min-height:28px}
+.kit.tracks-sheet .tracks-sheet-title{flex:1 1 auto;font-size:var(--note-text-sm);line-height:18px;font-weight:var(--note-weight-label);color:var(--note-text);white-space:nowrap}
+.kit.tracks-sheet .tracks-sheet-screen{padding-right:8px}
+.kit.tracks-sheet .tracks-input{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);column-gap:24px;row-gap:24px;padding-right:8px}
+.kit.tracks-sheet .tracks-input-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.kit.tracks-sheet .tracks-input .kit-picker{max-width:100%}
+.kit.tracks-sheet .tracks-sheet-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;margin:0;padding-right:8px}
+.kit.tracks-sheet .tracks-sheet-key{display:grid;grid-template-columns:116px minmax(0,1fr);align-items:center;column-gap:12px;min-height:28px}
+.kit.tracks-sheet .tracks-sheet-key>dt{display:flex;gap:2px;justify-content:flex-end}
+.kit.tracks-sheet .tracks-sheet-key>dd{margin:0;font-size:var(--note-text-xs);line-height:16px;color:var(--note-text-muted)}
+@media(max-width:560px){
+ .kit.tracks-sheet .tracks-input,.kit.tracks-sheet .tracks-sheet-keys{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ---------- The progress bar: a flat line of the scene's colour along the top of the keys ---------- */
+body.instrument-frame #console>.keys-progress{position:absolute;z-index:3;top:-1px;left:0;right:0;height:3px;background:var(--scene-accent);transform:scaleX(0);transform-origin:0 50%;pointer-events:none}
+body.instrument-frame #console>.keys-progress[hidden]{display:none}
+/* While a first take records, the bar spans the whole bars recorded so far (--bars, the loop's length if you stop now): a
+   cut of the casing at each bar line, over the line and over the keys ahead of it. Flat, no glow. */
+body.instrument-frame #console>.keys-progress-ticks{position:absolute;z-index:4;top:-1px;left:0;right:0;height:3px;pointer-events:none;
+ background:repeating-linear-gradient(to right,transparent 0 calc(100% / var(--bars,1) - 2px),var(--note-casing) calc(100% / var(--bars,1) - 2px) calc(100% / var(--bars,1)))}
+body.instrument-frame #console>.keys-progress-ticks[hidden]{display:none}
+
+/* ---------- Under 960px (the website's tablets, and the desktop's narrow window down to its 640 minimum: DIRECTION.md, The
+   narrow window): the Display takes its own row, the frame's width, over the words. A mouse keeps these rules down to 640;
+   the phones' below are for a touch screen under 700 (pointer: coarse) and any page under 640 ---------- */
+@media(max-width:959px){
+ body.instrument-frame #instrument-rail{right:var(--frame-r);flex-wrap:wrap}
+ body.instrument-frame #instrument-rail>#rail-display{flex:0 0 100%;margin:0 0 4px}
+}
+/* Under the Display, Sound's cap (the first part to come back) starts the row with its face on the Display's edge. */
+@media (min-width:701px) and (max-width:959px),(min-width:640px) and (max-width:700px) and (pointer:fine){body.instrument-frame #instrument-rail>#corner-bl>#audio-toggle.has-icon.rail-word{margin-left:-4px}}
+@media (max-width:639px),(max-width:700px) and (pointer:coarse){
+ /* Phones: the caps' row runs 5px past the frame each side, so the outer caps' faces line up with the Display's edges
+    and seven 44px targets fit at 320 (instrument-frame.css); the Display keeps the frame's width. */
+ body.instrument-frame #instrument-rail{left:calc(var(--frame-l) - 5px);right:calc(var(--frame-r) - 5px)}
+ body.instrument-frame #instrument-rail>#rail-display{flex-basis:calc(100% - 10px);margin:0 5px 4px}
+ /* Phones: the name over mute · solo · options (the instrument and Quantize's choices join the options menu). */
+ body.instrument-frame #tracks-band{--tracks-head-w:132px;column-gap:4px;padding:0 calc(12px + var(--safe-r)) 10px calc(12px + var(--safe-l))}
+ /* Phones: no tools row (the ruler's row is too short for 44px targets): pinch zooms, the view follows. */
+ body.instrument-frame #tracks-band :is(.tracks-tools,.tracks-tools-right>:not(.tracks-held)){display:none}
+ body.instrument-frame #tracks-band .tracks-tools-right{right:calc(12px + var(--safe-r))}
+ body.instrument-frame #tracks-band .tracks-held{height:var(--tracks-ruler);padding:0}
+ body.instrument-frame #tracks-band .tracks-head{display:flex;flex-wrap:wrap;align-content:center;padding:0 0 0 5px}
+ body.instrument-frame #tracks-band .tracks-id{flex:0 0 100%}
+ body.instrument-frame #tracks-band :is(.tracks-instrument,.tracks-caps .tracks-quantize,.tracks-monitor){display:none} /* they join ⋯ */
+ body.instrument-frame #tracks-band .tracks-caps{margin:0 0 0 -3px}
+ body.instrument-frame #tracks-band .tracks-caps-top .tracks-cap{align-items:flex-start;padding:4px 3px 0}
+}
+@media(prefers-reduced-motion:reduce){
+ body.instrument-frame #tracks-band,body.instrument-frame #tracks-band *{transition:none}
+ body.instrument-frame #tracks-band .tracks-head[data-state=recording] .tracks-name::before{animation:none;box-shadow:0 0 0 2px var(--head-bg),0 0 0 3.5px var(--rec-ink)}
+}
+
+/* The rail's Tracks word (#tracks-toggle, a .session-button): a word, as the rail's words are; its Display cap draws over it. */
+.session-button{font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text-muted);border:0;border-radius:0;background:none;padding:0;cursor:pointer;min-height:var(--note-target)}
+.session-button:hover{color:var(--note-text)}.session-button:disabled{color:var(--note-text-disabled);cursor:default}
+
+/* ---------- Toasts and the website's alert (src/ui/notify.ts; DIRECTION.md, Alerts and toasts). A toast floats in the
+   page's top layer at the top centre of the scene: the casing with a hairline and a shadow (it is over the page, not
+   part of it), 14 / 400 on one line in its longest form that fits, at most two stacked; it fades in and out. The
+   website's alert is a small modal sheet in the same casing. */
+.note-toasts{position:fixed;inset:auto;top:calc(10px + var(--strip-h,0px));left:var(--scene-mid,50vw);transform:translateX(-50%);margin:0;padding:0;border:0;background:none;overflow:visible;
+ display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:max-content;max-width:min(560px,calc(var(--scene-w,100vw) - 32px))}
+.note-toasts .note-toast{box-sizing:border-box;max-width:100%;padding:8px 14px;border-radius:10px;background:var(--note-casing,#0d0d0c);
+ box-shadow:0 0 0 1px var(--note-rule,#f2efe81f),0 8px 28px rgba(0,0,0,.55);color:var(--note-text,#f2efe8);font-family:var(--note-font);
+ font-size:14px;font-weight:400;line-height:20px;white-space:nowrap;overflow:hidden;pointer-events:auto;animation:note-toast-in 180ms ease-out both}
+/* Leaving is its own animation (as a side panel's contents leave, side-panel.css): the entry animation's fill would hold
+   opacity 1 over a plain opacity 0, and no transition would start under it. */
+/* A toast with its one key (an Undo): the words, then the compact kit key at the right, the plate's padding even round it. */
+.note-toasts .note-toast.with-key{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 14px}
+.note-toasts .note-toast .note-toast-text{min-width:0;overflow:hidden;white-space:nowrap}
+.note-toasts .note-toast .note-toast-key{flex:none}
+.note-toasts .note-toast.leaving{pointer-events:none;opacity:0;animation:note-toast-out 200ms ease both}
+@keyframes note-toast-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes note-toast-out{from{opacity:1}to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.note-toasts .note-toast,.note-toasts .note-toast.leaving{animation:none;transition:none}}
+dialog.note-alert{box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:20px;border:0;border-radius:10px;background:var(--note-casing,#0d0d0c);
+ box-shadow:0 0 0 1px var(--note-rule,#f2efe81f),0 12px 40px rgba(0,0,0,.6);color:var(--note-text,#f2efe8);font-family:var(--note-font)}
+dialog.note-alert::backdrop{background:rgba(0,0,0,.35)}
+dialog.note-alert .note-alert-message{margin:0 0 6px;font-size:14px;font-weight:500;line-height:20px}
+dialog.note-alert .note-alert-detail{margin:0 0 16px;font-size:12px;font-weight:400;line-height:18px;color:var(--note-muted,#bdbab3)}
+dialog.note-alert .note-alert-keys{display:flex;justify-content:flex-end}
+/* Words for assistive tech only (the toasts' live region, the scene's status). */
+.note-sr,body.instrument-frame #scene-readout p.scene-status.note-sr{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}
+/* ---------- The first-run guide (src/ui/first-run-guide.ts; DIRECTION.md, The guide; look: docs/ui-pass/first-run-mock-2/).
+   One plate from the kit, floating on the scene's lower edge (12 above the rail; its left is set from the ringed control):
+   a solid flat plate of the deal's plate ink (kit.ts plateInk, put on it by dealKit as --deal-plate; never dark, never
+   gold), what the machine says printed straight on it in the plate's type ink (--deal-plate-pair, 7:1 or more), as an
+   LCD's segments are. No gradient, gloss, glow or shadow; one 1 px casing-dark hairline outside its edge, which only
+   shows where the scene is light. Its keys keep the kit's dark face: close over skip at its top right. It takes no
+   pointer but its keys; the ring (the plate's ink) and the printed letters take none. Nothing is dimmed or covered. */
+.kit.guide-plate{position:fixed;z-index:60;bottom:calc(var(--visual-bottom) + 12px);box-sizing:border-box;display:flex;align-items:stretch;gap:8px;padding:8px;
+ border-radius:10px;background:var(--deal-plate);color:var(--deal-plate-pair);box-shadow:0 0 0 1px var(--note-casing,#0d0d0c);pointer-events:none}
+/* The display: no window of its own on the plate (display({printed}) prints in this colour). */
+.kit.guide-plate .guide-screen{flex:1 1 auto;min-width:0;background:none;border-radius:0;color:var(--deal-plate-pair)}
+.kit.guide-plate .guide-side{flex:none;width:76px;display:flex;flex-direction:column;justify-content:space-between}
+.kit.guide-plate .guide-lamps{display:flex;justify-content:center;align-items:center;gap:8px;height:18px}
+/* The lamps in the plate's type: lit solid, unlit a 1 px ring. */
+.kit.guide-plate .guide-lamps .lamp{box-sizing:border-box;background:none;border:1px solid var(--deal-plate-pair)}
+.kit.guide-plate .guide-lamps .lamp.on{background:var(--deal-plate-pair)}
+/* Printed on the faceplate: Helvetica, 12 / 500, sentence case (a section label's size). */
+.kit.guide-plate .guide-legend{display:flex;align-items:center;justify-content:center;height:28px;font-family:var(--note-font);font-size:var(--note-text-xs);
+ font-weight:var(--note-weight-label);line-height:16px;color:var(--deal-plate-pair);white-space:nowrap}
+/* Done: the kit's compact key, its dark face; primary shown by its legend in the plate's ink. */
+.kit.guide-plate .guide-key{width:100%;padding:0;pointer-events:auto}
+.kit.guide-plate .kit-key.primary{background:var(--note-key);color:var(--deal-plate)}
+.kit.guide-plate .kit-key.primary:hover{background:var(--note-key-hover)}
+.kit.guide-plate .kit-key.primary:active{background:var(--note-key-press)}
+/* Close over skip: a group of the kit's compact icon keys (28 × 28, 2 apart, 2 px inner corners) at the plate's top
+   right; 58 tall in the 68 plate, so the column stands 5 in from the plate's top and foot. */
+.kit.guide-plate .guide-keys{flex:none;display:flex;flex-direction:column;gap:2px;margin:-3px 0}
+.kit.guide-plate .guide-keys>.kit-key{flex:none;pointer-events:auto}
+.kit.guide-plate .guide-keys>.kit-key:has(+ .kit-key:not([hidden])){border-radius:6px 6px 2px 2px}
+.kit.guide-plate .guide-keys>.kit-key:not([hidden])+.kit-key:not([hidden]){border-radius:2px 2px 6px 6px}
+/* A focus ring on the plate: in its type ink (the deal's on ink would vanish on a plate of that ink). */
+.kit.guide-plate .kit-key:focus-visible{outline-color:var(--deal-plate-pair)!important}
+.kit.guide-ring{position:fixed;z-index:59;box-sizing:border-box;border:2px solid var(--deal-plate);border-radius:8px;pointer-events:none}
+.kit.guide-ring.keys{border-radius:6px}
+.kit.guide-caps{position:fixed;inset:0;z-index:58;pointer-events:none}
+.kit.guide-caps .kit-keycap{position:absolute;width:28px;padding:0}
+
+/* Export range before the save sheet. */
+dialog.note-alert.export-range{margin:auto;max-height:calc(100vh - 24px);overflow:auto}
+dialog.export-range .export-presets,dialog.export-range .export-bars,dialog.export-range .note-alert-keys{display:flex;gap:8px;flex-wrap:wrap}
+dialog.export-range .export-presets{margin:14px 0}
+dialog.export-range .export-presets button[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--note-loop,#f5e84b)}
+dialog.export-range .export-bars{margin-bottom:12px}
+dialog.export-range label{flex:1;font-size:12px}
+dialog.export-range input{box-sizing:border-box;display:block;margin-top:6px;width:100%;padding:8px 10px;color:inherit;background:rgba(255,255,255,.08);border:1px solid var(--note-rule,#f2efe81f);border-radius:6px;font:500 16px var(--note-font);font-variant-numeric:tabular-nums}
+dialog.export-range input:focus-visible{outline:2px solid var(--note-loop,#f5e84b)}
+
+/* Song volume automation. The existing ruler, zoom and transport stay live. */
+/* The volume button shares the header with Add and Zoom. Use the full
+   header and half its 16px gutter, preserving 67px of slider travel. */
+body.instrument-frame #tracks-band .tracks-tools.with-add:has(.volume-toggle){
+ --tracks-add-w:80px;left:max(26px,calc(var(--safe-l) + 12px));width:calc(var(--tracks-head-w) + 8px);
+}
+body.instrument-frame #tracks-band .tracks-tools:has(.volume-toggle) .tracks-add{padding-inline:5px}
+body.instrument-frame #tracks-band .tracks-tools:has(.volume-toggle) :is(.tracks-zoom-out,.tracks-zoom-in){min-width:32px}
+body.instrument-frame #tracks-band .tracks-tools:has(.volume-toggle) :is(.tracks-zoom-out,.tracks-zoom-in) .note-icon{width:30px}
+body.instrument-frame #tracks-band .volume-toggle{display:grid;place-items:center;flex:0 0 29px;height:29px;padding:0;border:0;border-radius:6px;color:var(--note-muted,#bcbab5);background:#212120;cursor:pointer}
+body.instrument-frame #tracks-band .volume-toggle:hover{color:#fff}
+body.instrument-frame #tracks-band .volume-toggle[aria-pressed=true]{background:#f9df52;color:#171612}
+body.instrument-frame #tracks-band.has-volume .tracks-heads{grid-area:1/1;visibility:hidden;pointer-events:none}
+body.instrument-frame #tracks-band.has-volume .tracks-well{grid-area:1/2}
+body.instrument-frame #tracks-band.has-volume .tracks-add-slot{display:none}
+body.instrument-frame #tracks-band .volume-done{flex:0 0 var(--tracks-add-w,84px);height:29px;margin-right:4px;padding:0;background:#292927;color:#f9df52;border:0;border-radius:6px;font:600 12px system-ui;cursor:pointer}
+body.instrument-frame #tracks-band .volume-rows{position:relative;grid-area:1/1/2/3;z-index:2;margin-top:var(--tracks-ruler);min-height:0;min-width:0;column-gap:inherit;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;scroll-snap-type:y proximity}
+body.instrument-frame #tracks-band .volume-scroll{position:absolute;grid-area:1/2/2/3;top:var(--tracks-ruler);right:-7px;z-index:2;pointer-events:none;width:3px;background:#ffffff59;border-radius:3px}
+body.instrument-frame #tracks-band .volume-rows::-webkit-scrollbar{display:none}
+body.instrument-frame #tracks-band .volume-row{display:grid;grid-template-columns:var(--tracks-head-w) minmax(0,1fr);column-gap:inherit;height:var(--volume-height);scroll-snap-align:start}
+body.instrument-frame #tracks-band .volume-row+.volume-row{margin-top:8px}
+body.instrument-frame #tracks-band .volume-head{display:flex;align-items:center;gap:7px;box-sizing:border-box;padding:0 7px 0 12px;background:#151514;border-radius:9px;color:#eeede7}
+body.instrument-frame #tracks-band .volume-row.is-active .volume-head{background:color-mix(in srgb,var(--volume-ink) 12%,#141413)}
+body.instrument-frame #tracks-band .volume-head button{display:block;min-width:0;padding:0;border:0;background:none;cursor:pointer;color:inherit;text-align:left;font:500 13px/18px system-ui}
+body.instrument-frame #tracks-band .volume-head .volume-identity{flex:1;height:100%}
+body.instrument-frame #tracks-band .volume-identity :is(strong,span){display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+body.instrument-frame #tracks-band .volume-identity strong{font-weight:600}
+body.instrument-frame #tracks-band .volume-identity strong::before{display:inline-block;content:'';width:9px;height:9px;border-radius:50%;background:var(--volume-ink);margin-right:7px}
+body.instrument-frame #tracks-band .volume-identity span{font-size:12px;color:#bdbbb4}
+body.instrument-frame #tracks-band .volume-head output{font:500 12px system-ui;font-variant-numeric:tabular-nums;color:var(--volume-ink)}
+body.instrument-frame #tracks-band .volume-head .volume-more{flex:0 0 32px;height:29px;border-radius:6px;text-align:center;background:#ffffff0d;color:#c5c4bf;letter-spacing:1px}
+body.instrument-frame #tracks-band :is(.volume-more,.volume-done):hover{background:#393936;color:white}
+body.instrument-frame #tracks-band .volume-curve{display:block;width:100%;height:var(--volume-height);min-width:0;background:rgba(10,10,9,.58);border-radius:8px;outline:none;touch-action:none;cursor:crosshair}
+body.instrument-frame #tracks-band .volume-row.is-active .volume-curve{background:rgba(10,10,9,.46);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--volume-ink) 36%,transparent)}
+body.instrument-frame #tracks-band .volume-row[data-strip=master] .volume-curve{background:#ffffff06}

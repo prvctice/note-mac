@@ -1,0 +1,29 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "modern-pop-vocal",
+  "name": "Modern pop vocal",
+  "description": "A finished pop lead: tight and even, upfront presence, lots of air, a firm de-ess so the air never turns brittle. Worn adds tape-like density; pushed squeezes harder. HPF, fast peak comp into an RMS leveler, presence and 12 kHz air, two-band de-ess, limiter.",
+  "words": ["upfront", "polished", "airy", "tight", "pop"],
+  "axes": { "x": 0.15, "y": 0.5 },
+  "chain": [
+    { "type": "eq", "id": "clean", "bands": [
+      {"shape": "highpass", "slope": 24, "frequency": 100, "q": 0.7},
+      {"shape": "peak", "frequency": 350, "q": 1.1, "gain_db": -2.0}
+    ] },
+    { "type": "compressor", "id": "catch", "detector": "peak", "threshold_db": "-11 - 4.58 * y", "ratio": "4 + 2.08 * y", "knee_db": 6, "attack": 0.0008, "release": 0.06, "makeup_db": "1.5 + 3 * y" },
+    { "type": "compressor", "id": "level", "detector": "rms", "threshold_db": "-22 - 3.33 * y", "ratio": "2 + 0.62 * y", "knee_db": 10, "attack": 0.02, "release": 0.22, "makeup_db": "2 + 3.5 * y" },
+    { "type": "saturation", "id": "density", "curve": "tape", "oversampling": 2, "drive_db": "0.5 + 5.5 * x + 6 * y", "tone": "lerp(20000, 13000, x)" },
+    { "type": "eq", "id": "shine", "bands": [
+      {"shape": "peak", "frequency": 4500, "q": 0.9, "gain_db": 2.0},
+      {"shape": "high_shelf", "frequency": 12000, "q": 0.7, "gain_db": "4.5 - 3 * x"}
+    ] },
+    { "type": "dynamic_eq", "id": "deess", "key_highpass": 4500, "knee_db": 4, "bands": [
+      {"shape": "peak", "mode": "compress", "frequency": 7000, "q": 1.1, "threshold_db": -33, "ratio": "4 + 3 * y", "range_db": "6 + 4 * y", "attack": 0.001, "release": 0.07},
+      {"shape": "high_shelf", "mode": "compress", "frequency": 10000, "q": 0.7, "threshold_db": -40, "ratio": 3, "range_db": "2 + 3 * y", "attack": 0.001, "release": 0.07}
+    ] },
+    { "type": "compressor", "id": "peaks", "detector": "peak", "threshold_db": "-9 - 2.92 * y", "ratio": "4 + 2.5 * y", "knee_db": 4, "attack": 0.0005, "release": 0.04, "makeup_db": "0.5 + 1.5 * y" },
+    { "type": "gain", "id": "loudness", "gain_db": "-0.91 + 0.05 * x - 4.05 * y - 0.41 * x * y - 0.06 * x * x + 1.19 * y * y" },
+    { "type": "limiter", "id": "ceiling", "ceiling_db": -1.2, "release": 0.06 }
+  ]
+}

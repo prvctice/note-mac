@@ -1,0 +1,77 @@
+/* The older layers that stay: the record menu (#record-menu, design-system.ts: Film + sound or Sound only, the website's
+   takes) and About (#about-dialog, a kit sheet), on the casing with a hairline edge; and the shared resets the record menu and the
+   Tracks band (#tracks-band, transport-ui.css) rely on. Everything else is the kit's (kit.css) or a panel's
+   (panels.css). Tokens: instrument-tokens.css. */
+body.instrument-ui{font-family:var(--note-font)}
+/* ================= Material: the casing ================= */
+body.field-ui #instrument-rail #record-menu.field-utility{
+ background:var(--note-casing);-webkit-backdrop-filter:none;backdrop-filter:none;
+ border:1px solid var(--note-edge);border-radius:var(--note-radius-panel);box-shadow:none;
+}
+/* About is a kit sheet (release.css): the sheets' radius and hairline. */
+body.field-ui #about-dialog.about-sheet{background:var(--note-casing);border:0;border-radius:10px;outline:1px solid var(--note-rule);outline-offset:-1px;box-shadow:none}
+/* ================= Shared type and control reset ================= */
+body.field-ui :is(#record-menu,#tracks-band){
+ font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);font-variant-numeric:var(--note-numeric);
+ color:var(--note-text);color-scheme:dark;letter-spacing:0;-webkit-font-smoothing:antialiased;
+}
+/* (Kit controls placed in the band, the sound page's input, keep their own faces.) */
+body.field-ui :is(#record-menu,#tracks-band) :is(button,summary,select,input,a):where(:not(.kit *)){
+ margin:0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:none;text-decoration:none;
+ filter:none;transform:none;-webkit-tap-highlight-color:transparent;
+}
+body.field-ui :is(#record-menu,#tracks-band) :is(button,summary){cursor:pointer;transition:color var(--note-dur) var(--note-ease)}
+body.field-ui :is(#record-menu,#tracks-band) [hidden]{display:none!important}
+body.field-ui :is(#record-menu,#tracks-band,#about-dialog) :focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus)}
+body.field-ui #record-menu :is(p,.session-help,.record-help){
+ margin:0;max-width:52ch;color:var(--note-text-muted);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);letter-spacing:0;
+}
+body.field-ui #record-menu .field-action{
+ position:relative;display:inline-flex;align-items:center;gap:8px;min-height:var(--note-target);padding:0;
+ color:var(--note-text-muted);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);text-align:left;white-space:nowrap;
+}
+body.field-ui #record-menu .field-action:hover:not(:disabled){color:var(--note-text)}
+body.field-ui :is(#record-menu,#tracks-band) :is(button,summary,select,input):disabled:where(:not(.kit *)){color:var(--note-text-disabled);cursor:default}
+body.field-ui #instrument-rail #record-menu #record-close{
+ position:static;inset:auto;display:inline-flex;align-items:center;justify-content:flex-end;flex:none;align-self:center;width:var(--note-target);height:var(--note-target);min-width:var(--note-target);min-height:var(--note-target);
+ margin:0 -12px 0 auto;padding:0 12px 0 0;border:0;border-radius:0;background:none;box-shadow:none;opacity:1;transform:none;
+ color:var(--note-text-muted);font:var(--note-weight-light) var(--note-text-md)/1 var(--note-font);letter-spacing:0;text-transform:none;
+}
+body.field-ui #record-menu #record-close svg{display:none}
+body.field-ui #record-menu #record-close::after{content:'\00d7'}
+body.field-ui #instrument-rail #record-menu #record-close:hover{color:var(--note-text)}
+/* ================= Record ================= */
+body.field-ui #instrument-rail #record-menu.field-utility{width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:16px var(--note-pad) var(--note-pad);gap:0;transition:opacity var(--note-dur) var(--note-ease),translate var(--note-dur) var(--note-ease)}
+body.field-ui #instrument-rail #record-menu.field-utility.open{display:block}
+@starting-style{body.field-ui #instrument-rail #record-menu.field-utility.open{opacity:0;translate:0 var(--note-rise)}}
+body.field-ui #record-menu.field-utility .record-header{display:flex;align-items:center;gap:24px;margin:0 0 8px;padding:0;border:0}
+body.field-ui #record-menu.field-utility .record-header h2{margin:0;color:var(--note-text);font:var(--note-weight-light) var(--note-text-lg)/var(--note-leading-display) var(--note-font);letter-spacing:0}
+body.field-ui #record-menu.field-utility .record-new h3{display:none}
+body.field-ui #record-menu.field-utility .record-actions{display:flex;flex-direction:column;gap:4px}
+/* Each way to record: the record light, a name, a line under it. */
+body.field-ui #instrument-rail #record-menu.field-utility .record-actions button{
+ display:grid;grid-template-columns:var(--note-dot) minmax(0,1fr);align-items:start;column-gap:12px;width:100%;min-height:var(--note-target);
+ margin:0;padding:4px 0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--note-text);text-align:left;white-space:normal;
+}
+body.field-ui #instrument-rail #record-menu.field-utility .record-actions button::before{content:'';width:var(--note-dot);height:var(--note-dot);margin-top:9px;border-radius:50%;background:var(--note-danger);box-shadow:0 0 10px 1px var(--note-danger);opacity:.85}
+body.field-ui #record-menu .capture-copy{text-align:left;white-space:normal}
+body.field-ui #record-menu .capture-copy strong{display:block;color:var(--note-text);font:var(--note-weight-text) var(--note-text-md)/var(--note-leading) var(--note-font)}
+body.field-ui #record-menu .capture-copy small{display:block;margin:0;color:var(--note-text-muted);font:var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font)}
+body.field-ui #instrument-rail #record-menu.field-utility .record-actions button:hover .capture-copy strong{font-weight:var(--note-weight-label)}
+body.field-ui #instrument-rail #record-menu.field-utility .record-actions button:hover::before{opacity:1}
+body.field-ui #record-menu #record-status{max-width:none;margin:8px 0 0;padding:0;color:var(--note-text);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font)}
+body.field-ui #record-menu #record-status:empty{display:none}
+body.field-ui #instrument-rail #record-menu.field-utility>.field-action{
+ display:flex;width:100%;min-height:var(--note-target);margin:12px 0 0;padding:0;border:0;border-top:1px solid var(--note-rule);border-radius:0;background:none;
+ color:var(--note-text-muted);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);letter-spacing:0;text-transform:none;text-align:left;justify-content:flex-start;
+}
+body.field-ui #instrument-rail #record-menu.field-utility>.field-action:hover{color:var(--note-text)}
+
+/* ================= About ================= */
+body.field-ui #about-dialog{transition:opacity var(--note-dur) var(--note-ease),translate var(--note-dur) var(--note-ease)}
+@starting-style{body.field-ui #about-dialog[open]{opacity:0;translate:0 var(--note-rise)}}
+
+@media(max-width:600px){body.field-ui #instrument-rail #record-menu.field-utility{width:auto}}
+@media(prefers-reduced-motion:reduce){
+ body.field-ui :is(#record-menu,#tracks-band) *,body.field-ui :is(#record-menu,#tracks-band,#about-dialog){transition:none}
+}

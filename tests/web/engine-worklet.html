@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>Engine processor test</title>
+<script type="module">
+// The production engine processor (src/web/engine-processor.js) in an OfflineAudioContext: a scripted phrase of
+// messages for a stock instrument; engine-worklet.mjs compares the PCM with Node's render of the same messages through
+// the same session code. Rendered offline: nothing reaches a speaker.
+import {engineScript} from './engine-script.js';
+let module = null, last = null;
+window.engineLoad = async url => { module = await WebAssembly.compile(await fetch(url).then(r => r.arrayBuffer())); return true; };
+window.engineRender = async (index, rate = 48000) => {
+  const script = engineScript(index, rate);
+  const ctx = new OfflineAudioContext(2, script.frames, rate);
+  await ctx.audioWorklet.addModule('/src/web/engine-processor.js');
+  const node = new AudioWorkletNode(ctx, 'note-engine', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+    // Offline renders run as fast as they can: overload relief (a real-time guard) is off, so the bits are the session's.
+    processorOptions: {module, seed: 0x5eed, reportEvery: 1 << 30, relief: false}});
+  const inbox = [];
+  let wake = null;
+  node.port.onmessage = e => { inbox.push(e.data); if (wake) wake(); };
+  const next = async type => { for (;;) { const i = inbox.findIndex(m => m.type === type || m.type === 'error'); if (i >= 0) { const m = inbox.splice(i, 1)[0]; if (m.type === 'error') throw Error(m.error); return m; } await new Promise(r => { wake = r; }); } };
+  node.connect(ctx.destination);
+  const ready = await next('ready');
+  // Every message is in the processor's queue before rendering starts (the report answers after them, in order).
+  for (const m of script.messages) node.port.postMessage(m);
+  node.port.postMessage({type: 'report'});
+  const queued = await next('state');
+  const buffer = await ctx.startRendering();
+  node.port.postMessage({type: 'report'});
+  const after = await next('state');
+  const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
+  last = new Float32Array(script.frames * 2);
+  for (let i = 0; i < script.frames; i++) { last[2 * i] = l[i]; last[2 * i + 1] = r[i]; }
+  return {id: ready.instruments[index].id, frames: script.frames, queued: queued.pending, refused: after.refused, state: after.state.slice(0, 6)};
+};
+window.engineRead = (at, count) => {
+  const bytes = new Uint8Array(last.buffer, at, count);
+  let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(s);
+};
+// What each call costs in this browser's WebAssembly (on the page's thread, the same engine and calls the processor
+// makes): the worst render quantum, and the worst message of each type.
+import {EngineSession} from '/src/web/engine-session.js';
+window.engineCost = async (index, rate = 48000) => {
+  const script = engineScript(index, rate);
+  const s = new EngineSession(await WebAssembly.instantiate(module, {}), rate, 0, 0x5eed);
+  const left = new Float32Array(128), right = new Float32Array(128), worst = {render: 0}, renders = [];
+  let next = 0;
+  for (let frame = 0; frame < script.frames; frame += 128) {
+    while (next < script.messages.length && script.messages[next].at <= frame) {
+      const m = script.messages[next++], t = performance.now();
+      s.apply(m);
+      const ms = performance.now() - t;
+      worst[m.type] = Math.max(worst[m.type] || 0, ms);
+    }
+    const t = performance.now();
+    s.render(left, right, 128);
+    const ms = performance.now() - t;
+    renders.push(ms);
+    if (frame > rate * 0.2) worst.render = Math.max(worst.render, ms);
+  }
+  s.free();
+  renders.sort((a, b) => a - b);
+  return {id: script && index, worst, medianRender: renders[renders.length >> 1], quantumMs: 128 / rate * 1000};
+};
+window.engineReady = true;
+</script>

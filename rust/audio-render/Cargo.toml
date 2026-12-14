@@ -1,0 +1,43 @@
+[package]
+name = "note-audio-render"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "NOTE shared real-time audio clock, queues, graph and resource ownership"
+
+[dependencies]
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+note-instrument = { path = "../instrument" }
+rtrb = "=0.4.1"
+
+[dev-dependencies]
+# The stock Piano's callback test plays the bundled resonator piano.
+note-audio-render = { path = ".", features = ["bundled-piano"] }
+
+[profile.release]
+opt-level = 3
+
+[features]
+probe = []
+native-headroom = []
+# The resonator piano: the bundled tables and a prepared voice pool (about
+# 4 MB). Native hosts only; the browser renderer does not enable it.
+bundled-piano = ["note-instrument/bundled-piano"]
+
+[[example]]
+name = "render-probe"
+required-features = ["probe"]
+
+[[example]]
+name = "resonator_stress"
+required-features = ["bundled-piano", "native-headroom"]
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

@@ -1,0 +1,27 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "lofi-sampler-pump",
+  "name": "Lo-fi sampler pump",
+  "description": "An old sampler's crunch and band-limit with a compressor breathing on every note, the head-nod pump of a beat tape. Worn narrows the band and adds dust; pushed pumps deeper and crunches harder. The pump follows the notes played, so an audio track gets the crunch without the pump.",
+  "words": ["lofi", "pumping", "crunchy", "dusty", "head-nod"],
+  "axes": { "x": 0.5, "y": 0.5 },
+  "chain": [
+    { "type": "eq", "id": "band", "bands": [
+      { "shape": "highpass", "slope": 24, "frequency": 70, "q": 0.7 },
+      { "shape": "lowpass", "slope": 24, "frequency": "lerp(12000, 6000, x)", "q": 0.7 }
+    ] },
+    { "type": "saturation", "id": "crunch", "curve": "tape", "oversampling": 2,
+      "drive_db": "6 + 10 * y", "bias": 0.08, "tone": "lerp(12000, 8000, x)", "output_db": "-1.5 * y" },
+    { "type": "tape", "id": "wobble",
+      "wow": "0.06 + 0.2 * x", "wow_rate": 0.7, "flutter": 0.03, "flutter_rate": 9, "drift": 0.4,
+      "bump_db": 2.5, "bump_hz": 90, "hf_loss": 15000, "hiss_db": -120, "age": "0.3 * x" },
+    { "type": "compressor", "id": "pump", "key": "notes", "detector": "peak",
+      "threshold_db": -30, "ratio": "4 + 3 * y", "knee_db": 6, "attack": 0.002, "release": "0.08 + 0.08 * y",
+      "key_decay": 0.06, "range_db": "4 + 4 * y", "makeup_db": 0 },
+    { "type": "noise_floor", "id": "dust", "hiss_db": "lerp(-78, -66, x)", "hiss_tone": 7000,
+      "crackle": "1 + 5 * x", "crackle_db": -40, "follow": 1 },
+    { "type": "width", "id": "image", "width": 0.9, "bass_mono": 150 },
+    { "type": "gain", "id": "loudness", "gain_db": "0.69 + 0.3 * x + 1.48 * y + 0.05 * x * y - 0.18 * x * x + 0.06 * y * y" }
+  ]
+}

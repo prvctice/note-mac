@@ -1,0 +1,180 @@
+/* The sound page (sound-fields.js; shown only with the hidden pro flag, NOTE_PRO=1): a track's Instrument, Attitude and Environment in the Tracks band, in the lanes'
+   place. The house language and nothing new: the casing itself (no panel, no edge), Helvetica at the house sizes,
+   words as buttons, the scene's one point of light for what is chosen and for the field's position, knobs as the
+   only continuous control. The track's ink marks its knobs' sweep, as the Mixer's strips do; nothing else is coloured.
+   While it is open the band is a little taller (the knobs need three rows), taken from the scene's opening like the
+   band itself, but never below 160px of scene: in a short window it is no taller than the lanes' band. The scene is
+   never covered or squeezed to nothing. */
+body.instrument-frame.sound-open{--tracks-h:clamp(276px,min(var(--page-h) * .45,var(--page-h) - var(--key-space) - var(--rail-h) - 160px),410px)}
+body.instrument-frame #tracks-band.is-sound :is(.tracks-well,.tracks-tools,.tracks-tools-right){visibility:hidden}
+/* The headers: the track the page shows keeps its tile lit, like a selected track; its instrument word is open. */
+body.instrument-frame #tracks-band .tracks-head[data-sound]{--head-bg:color-mix(in srgb,#fff 5%,var(--note-casing));background:var(--head-bg)}
+
+body.instrument-frame #tracks-band .sound-page{
+ grid-column:2;grid-row:1;position:relative;z-index:1;min-width:0;min-height:0;
+ display:grid;grid-template-rows:auto auto auto minmax(0,1fr);row-gap:4px;
+ color:var(--note-text);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);font-variant-numeric:var(--note-numeric)
+}
+body.instrument-frame #tracks-band .sound-page[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-page button{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;cursor:pointer}
+body.instrument-frame #tracks-band .sound-page :focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus)}
+
+/* ---------- The three fields, Song · This track, and × ---------- */
+body.instrument-frame #tracks-band .sound-top{display:flex;align-items:center;gap:40px;min-height:var(--note-target)}
+body.instrument-frame #tracks-band .sound-fields{display:flex;gap:36px;padding-left:18px}
+body.instrument-frame #tracks-band .sound-field-word{min-height:var(--note-target);color:var(--note-text-faint);font-size:var(--note-text-md);font-weight:var(--note-weight-light);letter-spacing:-.01em;white-space:nowrap}
+body.instrument-frame #tracks-band .sound-field-word:hover,body.instrument-frame #tracks-band .sound-field-word[aria-pressed=true]{color:var(--note-text)}
+body.instrument-frame #tracks-band .sound-field-word[aria-pressed=true]{font-weight:var(--note-weight-text)}
+body.instrument-frame #tracks-band .sound-scope{display:flex;gap:28px;padding-left:18px}
+body.instrument-frame #tracks-band .sound-scope[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-scope-word{min-height:var(--note-target);color:var(--note-text-faint);white-space:nowrap}
+body.instrument-frame #tracks-band .sound-scope-word:hover,body.instrument-frame #tracks-band .sound-scope-word[aria-pressed=true]{color:var(--note-text)}
+body.instrument-frame #tracks-band .sound-close{margin-left:auto !important;width:var(--note-target);min-height:var(--note-target);color:var(--note-text-faint);font-size:var(--note-text-md);font-weight:var(--note-weight-light)}
+body.instrument-frame #tracks-band .sound-close:hover{color:var(--note-text)}
+
+/* ---------- The characters (or instruments) as words ---------- */
+/* One line, whole words: a list longer than the line is paged (More › and ‹ Back at its right), never wrapped,
+   clipped or faded. */
+body.instrument-frame #tracks-band .sound-preset-row{display:flex;align-items:center;min-width:0;min-height:32px}
+body.instrument-frame #tracks-band .sound-presets{flex:1 1 auto;display:flex;flex-wrap:nowrap;column-gap:28px;min-width:0;padding-left:18px;min-height:32px;overflow:hidden}
+body.instrument-frame #tracks-band .sound-preset[hidden],body.instrument-frame #tracks-band .sound-preset-row:has(>.sound-presets[hidden]){display:none}
+body.instrument-frame #tracks-band .sound-preset-pager{flex:none;display:flex;gap:28px;margin-left:28px}
+body.instrument-frame #tracks-band .sound-preset-pager[hidden],body.instrument-frame #tracks-band .sound-preset-pager .sound-page-word[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-preset{min-height:32px;color:var(--note-text-faint);white-space:nowrap}
+body.instrument-frame #tracks-band .sound-preset:hover{color:var(--note-text)}
+body.instrument-frame #tracks-band .sound-preset[aria-pressed=true]{color:var(--note-text);font-weight:var(--note-weight-label)}
+body.instrument-frame #tracks-band .sound-preset:disabled{color:var(--note-text-disabled);cursor:default}
+/* Library instruments follow the built-ins after a wider gap (the menu's rule, as space). */
+body.instrument-frame #tracks-band .sound-preset:not(.is-library)+.sound-preset.is-library{margin-left:28px}
+
+/* ---------- Its own voice: the description, then its words on their own quieter line (vocabulary, not buttons) ---------- */
+body.instrument-frame #tracks-band .sound-voice{max-width:880px;margin:2px 0 10px;padding-left:18px}
+body.instrument-frame #tracks-band .sound-description{margin:0;color:var(--note-text-muted);font-weight:var(--note-weight-light);
+ display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+body.instrument-frame #tracks-band .sound-words{margin:3px 0 0;min-height:16px;color:var(--note-text-faint);font-size:var(--note-text-xs);line-height:16px;cursor:default;user-select:none}
+
+/* ---------- The field, then the knobs ---------- */
+body.instrument-frame #tracks-band .sound-body{--plane:132px;position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:28px;min-height:0;padding-left:18px}
+body.instrument-frame #tracks-band .sound-page[data-field=instrument] .sound-body{grid-template-columns:minmax(0,1fr)}
+body.instrument-frame #tracks-band .sound-page[data-field=instrument] :is(.sound-field-col,.sound-rack,.sound-pager){display:none}
+body.instrument-frame #tracks-band .sound-field-col{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-height:0}
+/* The field: open on the casing (the Tracks band's sound page, and the Sound panel's square), marked only at its four corners (quarter arcs, like the frame's), its pole words
+   outside its edges so the point never covers one. The point is the house's selection light, larger: it glides when
+   a reply moves it and follows the pointer while held. */
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-field{display:grid;grid-template-columns:auto var(--plane) auto;grid-template-rows:auto var(--plane) auto;
+ grid-template-areas:'. top .' 'left plane right' '. bottom .';align-items:center;justify-items:center;gap:9px 11px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-plane{grid-area:plane;position:relative;width:var(--plane);height:var(--plane);background:none;touch-action:none;cursor:crosshair;outline-offset:4px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-plane.is-dragging{cursor:none}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-corner{position:absolute;width:12px;height:12px;box-sizing:border-box;border:0 solid var(--note-text-faint);opacity:.6;pointer-events:none}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-corner.is-tl{left:0;top:0;border-width:1px 0 0 1px;border-top-left-radius:10px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-corner.is-tr{right:0;top:0;border-width:1px 1px 0 0;border-top-right-radius:10px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-corner.is-bl{left:0;bottom:0;border-width:0 0 1px 1px;border-bottom-left-radius:10px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-corner.is-br{right:0;bottom:0;border-width:0 1px 1px 0;border-bottom-right-radius:10px}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-pole{color:var(--note-text-faint);font-size:var(--note-text-xs);line-height:14px;pointer-events:none;white-space:nowrap}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-pole.is-top{grid-area:top}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-pole.is-bottom{grid-area:bottom}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-pole.is-left{grid-area:left;justify-self:end}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-pole.is-right{grid-area:right;justify-self:start}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-dot{
+ position:absolute;left:50%;top:50%;width:var(--note-dot);height:var(--note-dot);margin:calc(var(--note-dot) / -2) 0 0 calc(var(--note-dot) / -2);border-radius:50%;
+ background:var(--scene-accent);box-shadow:var(--note-glow);pointer-events:none;
+ transition:left var(--note-dur-glide) var(--note-ease),top var(--note-dur-glide) var(--note-ease)
+}
+body.instrument-frame :is(#tracks-band,#panel-audio) .sound-plane.is-dragging .sound-dot{transition:none}
+/* The character's own position: a hairline ring where its field begins. */
+body.instrument-frame #tracks-band .sound-home{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;box-sizing:border-box;border:1px solid var(--note-text-faint);border-radius:50%;opacity:.55;pointer-events:none}
+body.instrument-frame #tracks-band .sound-page[data-empty=true] .sound-field{opacity:.4}
+body.instrument-frame #tracks-band .sound-page[data-empty=true] .sound-plane{cursor:default}
+body.instrument-frame #tracks-band .sound-page[data-empty=true] :is(.sound-dot,.sound-home){display:none}
+body.instrument-frame #tracks-band .sound-back{align-self:center;min-height:28px;color:var(--note-text);white-space:nowrap}
+body.instrument-frame #tracks-band .sound-back:disabled{color:var(--note-text-disabled);cursor:default}
+
+/* The rack: the chain's blocks left to right in signal order, a page of whole blocks at a time. Each block is its name
+   (full strength, over a hairline that spans the block) and its knobs in three rows.
+   - A knob the field moves carries the scene's light in its sweep: the field's work reads at a glance.
+   - A fixed knob is quieter: a neutral sweep and fainter words. Both are full controls.
+   - A knob turned by hand (it left its field) is white, with a point of light by its label and its field's mark on
+     its ring. */
+body.instrument-frame #tracks-band .sound-rack{display:flex;gap:22px;min-width:0;overflow:hidden;padding-bottom:2px}
+body.instrument-frame #tracks-band .sound-block{flex:none;display:flex;flex-direction:column;gap:6px}
+body.instrument-frame #tracks-band .sound-block[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-block-name{display:flex;align-items:baseline;gap:6px;height:18px;padding-bottom:4px;color:var(--note-text);font-weight:var(--note-weight-label);white-space:nowrap}
+body.instrument-frame #tracks-band .sound-block-type{color:var(--note-text-faint);font-size:var(--note-text-xs);font-weight:var(--note-weight-text)}
+body.instrument-frame #tracks-band .sound-knobs{display:grid;grid-template-rows:repeat(var(--knob-rows,3),auto);grid-auto-flow:column;grid-auto-columns:60px;gap:4px 2px}
+body.instrument-frame #tracks-band .sound-knob{--echo-turn:0deg;--sweep-ink:color-mix(in srgb,var(--note-text-faint) 55%,var(--note-casing));position:relative;display:flex;flex-direction:column;align-items:center;min-width:0}
+body.instrument-frame #tracks-band .sound-knob.is-mapped{--sweep-ink:var(--scene-accent)}
+body.instrument-frame #tracks-band .sound-knob.is-overridden{--sweep-ink:var(--note-text)}
+body.instrument-frame #tracks-band .sound-knob-label{max-width:60px;overflow:hidden;color:var(--note-text-faint);font-size:var(--note-text-xs);line-height:14px;text-overflow:ellipsis;white-space:nowrap}
+body.instrument-frame #tracks-band .sound-knob.is-mapped .sound-knob-label{color:var(--note-text-muted)}
+body.instrument-frame #tracks-band .sound-knob .field-dial{width:30px;height:30px;margin:2px 0 0}
+body.instrument-frame #tracks-band .sound-knob .field-dial::before{background:conic-gradient(from 225deg,var(--sweep-ink) 0deg var(--sweep,0deg),transparent var(--sweep,0deg));filter:none;
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.5px),#000 calc(100% - 2.5px))}
+body.instrument-frame #tracks-band .sound-knob .field-dial-face{border-color:color-mix(in srgb,var(--note-text-faint) 40%,transparent)}
+body.instrument-frame #tracks-band .sound-knob .field-dial-face::after{background:linear-gradient(var(--note-text-muted),var(--note-text-muted)) center 2px/1px 8px no-repeat}
+body.instrument-frame #tracks-band .sound-knob.is-mapped .field-dial-face::after{background:linear-gradient(var(--scene-accent),var(--scene-accent)) center 2px/1.5px 8px no-repeat}
+body.instrument-frame #tracks-band .sound-knob.is-overridden .field-dial-face::after{background:linear-gradient(var(--note-text),var(--note-text)) center 2px/1.5px 8px no-repeat}
+body.instrument-frame #tracks-band .sound-knob .field-value{min-width:56px;min-height:16px;text-align:center}
+body.instrument-frame #tracks-band .sound-knob-value{color:var(--note-text-faint);font-size:var(--note-text-xs);line-height:16px;white-space:nowrap}
+body.instrument-frame #tracks-band .sound-knob.is-mapped .sound-knob-value{color:var(--note-text-muted)}
+/* The field's mark on the ring: shown only on a turned knob, where its field would put it (the double-click's target). */
+body.instrument-frame #tracks-band .sound-echo{position:absolute;inset:-4px;border-radius:50%;pointer-events:none;opacity:0;
+ background:linear-gradient(var(--scene-accent),var(--scene-accent)) center 0/1.5px 5px no-repeat;transform:rotate(var(--echo-turn))}
+body.instrument-frame #tracks-band .sound-knob.is-overridden .sound-echo{opacity:1}
+body.instrument-frame #tracks-band .sound-knob.is-overridden :is(.sound-knob-value,.sound-knob-label){color:var(--note-text)}
+body.instrument-frame #tracks-band .sound-knob.is-overridden::before{content:'';position:absolute;left:-2px;top:4px;width:var(--note-dot);height:var(--note-dot);border-radius:50%;background:var(--scene-accent);box-shadow:var(--note-glow)}
+/* The page words: at the right of the block names' line, naming the other pages' blocks. */
+body.instrument-frame #tracks-band .sound-pager{position:absolute;right:0;top:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+body.instrument-frame #tracks-band .sound-pager[hidden],body.instrument-frame #tracks-band .sound-page-word[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-page-word{min-height:18px;line-height:18px;color:var(--note-text-muted);white-space:nowrap}
+body.instrument-frame #tracks-band .sound-page-word:hover{color:var(--note-text)}
+
+/* ---------- Instrument: the track's sound as one reading, a line per field ---------- */
+body.instrument-frame #tracks-band .sound-summary{display:none}
+body.instrument-frame #tracks-band .sound-page[data-field=instrument] .sound-summary{display:grid;grid-template-columns:max-content;align-content:start;row-gap:2px;margin-top:6px}
+body.instrument-frame #tracks-band .sound-summary-line{display:grid;grid-template-columns:150px auto;align-items:baseline;min-height:var(--note-target);text-align:left}
+body.instrument-frame #tracks-band .sound-summary-field{color:var(--note-text-faint)}
+body.instrument-frame #tracks-band .sound-summary-value{color:var(--note-text);font-size:var(--note-text-lg);font-weight:var(--note-weight-light);letter-spacing:-.015em}
+body.instrument-frame #tracks-band .sound-summary-line:hover .sound-summary-field{color:var(--note-text)}
+/* ---------- An audio track: MIDI · Audio beside the fields, its input in the instruments' place ---------- */
+body.instrument-frame #tracks-band .sound-kind{display:flex;align-items:center;padding-left:30px}
+body.instrument-frame #tracks-band .sound-kind[hidden],body.instrument-frame #tracks-band .sound-presets[hidden]{display:none}
+body.instrument-frame #tracks-band .sound-input{display:none}
+body.instrument-frame #tracks-band .sound-page[data-field=instrument][data-audio=true] .sound-body{grid-template-columns:max-content minmax(0,1fr)}
+body.instrument-frame #tracks-band .sound-page[data-field=instrument][data-audio=true] .sound-input{display:block;min-height:0;overflow:hidden;padding-left:12px}
+/* The input's kit controls (audio-track-ui.ts) on the casing: its two sections side by side. */
+body.instrument-frame #tracks-band .sound-input .tracks-input{display:grid;grid-template-columns:repeat(2,minmax(0,max-content));gap:16px 24px}
+body.instrument-frame #tracks-band .sound-input .tracks-input-line{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+body.instrument-frame #tracks-band .sound-live{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* A short window: the character's voice keeps one line (its words line gives way), so the knobs keep two rows. */
+@media(max-height:760px){
+ body.instrument-frame #tracks-band .sound-description{-webkit-line-clamp:1}
+ body.instrument-frame #tracks-band .sound-words{display:none}
+ body.instrument-frame #tracks-band .sound-voice{margin:0 0 4px}
+ body.instrument-frame #tracks-band .sound-summary-line{min-height:36px}
+}
+/* The shortest window (600px): the top line and the words' line tighten, so blocks still stand in two rows. */
+@media(max-height:660px){
+ body.instrument-frame #tracks-band :is(.sound-top,.sound-field-word,.sound-scope-word,.sound-close){min-height:34px}
+ body.instrument-frame #tracks-band :is(.sound-preset-row,.sound-presets,.sound-preset){min-height:28px}
+ body.instrument-frame #tracks-band .sound-page{row-gap:2px}
+ body.instrument-frame #tracks-band .sound-knobs{row-gap:2px}
+}
+@media(prefers-reduced-motion:reduce){body.instrument-frame #tracks-band .sound-dot{transition:none}}
+
+/* The house knob (note-knob.ts) on the sound page: a flat dial and its value, which takes a typed number. */
+body.field-ui .field-dial{position:relative;flex:none;width:52px;height:52px;border-radius:50%;background:none;isolation:isolate}
+body.field-ui .field-dial::before{content:'';position:absolute;inset:0;border-radius:50%;
+ background:conic-gradient(from 225deg,var(--scene-accent) 0deg var(--sweep,0deg),transparent var(--sweep,0deg));
+ -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 2px));
+ filter:drop-shadow(0 0 4px var(--scene-accent))}
+body.field-ui .field-dial-face{position:absolute;inset:0;border:1px solid var(--note-text-faint);border-radius:50%;background:none;box-shadow:none;pointer-events:none}
+body.field-ui .field-dial-face::after{content:'';position:absolute;inset:3px;border-radius:50%;background:linear-gradient(var(--note-text),var(--note-text)) center 2px/1px 11px no-repeat;transform:rotate(var(--turn,0deg))}
+body.field-ui .field-dial input[type=range]{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;padding:0;min-width:0;writing-mode:horizontal-tb;direction:ltr;touch-action:none;cursor:ns-resize}
+body.field-ui .field-dial:has(input:focus-visible){outline:1px solid var(--note-text);outline-offset:3px}
+body.field-ui .field-dial.is-dragging .field-dial-face{border-color:var(--note-text-muted)}
+/* A value you can click to type. */
+body.field-ui .field-value{position:relative;display:grid;place-items:center;min-width:52px;min-height:var(--note-target);margin:0;cursor:text}
+body.field-ui .field-value input{box-sizing:border-box;position:absolute;inset:8px 0;width:100%;height:auto;padding:0;border:0;border-radius:var(--note-radius-focus);background:var(--note-casing);color:var(--note-text);text-align:center;font:var(--note-weight-text) var(--note-text-sm) var(--note-font);font-variant-numeric:var(--note-numeric);outline:1px solid var(--note-text);outline-offset:0;appearance:textfield;-moz-appearance:textfield}
+body.field-ui .field-value input::-webkit-inner-spin-button{appearance:none}
+@media(max-width:600px){body.field-ui .field-dial{width:48px;height:48px}}

@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>Frozen Organ cabinet comparison</title>
+<script type="module">
+const source=await(await fetch('./reference/audio-suite.mjs')).text();
+const seam='prepare, setRotary, setOrganChorus,';
+if(source.split(seam).length!==2)throw Error('Frozen cabinet exposure seam changed');
+const exposed=source.replace(seam,'cabinetInput: destination => rotary(destination).input, '+seam);
+let moduleBytes='';for(const byte of new TextEncoder().encode(exposed))moduleBytes+=String.fromCharCode(byte);
+const oracle=await import('data:text/javascript;base64,'+btoa(moduleBytes));
+let wasm,pcm;
+window.loadCabinetWasm=async base64=>{const bytes=Uint8Array.from(atob(base64),x=>x.charCodeAt(0));wasm=(await WebAssembly.instantiate(bytes)).instance.exports;return wasm.note_organ_cabinet_version();};
+const speeds=['slow','fast','still'],choruses=['off','warm','wide'];
+window.renderCabinetReference=async config=>{
+ const input=new Float32Array(Uint8Array.from(atob(config.input),x=>x.charCodeAt(0)).buffer);
+ const ctx=new OfflineAudioContext(2,config.created+input.length,config.rate),suite=oracle.create(ctx,ctx.destination);
+ suite.setRotary(speeds[config.speed]);suite.setOrganChorus(choruses[config.chorus]);
+ const buffer=ctx.createBuffer(1,input.length,config.rate);buffer.copyToChannel(input,0);
+ let createdFrame;
+ const build=()=>{createdFrame=Math.round(ctx.currentTime*config.rate);const source=ctx.createBufferSource();source.buffer=buffer;source.connect(suite.cabinetInput(ctx.destination));source.start(ctx.currentTime);};
+ const calls=[],jobs=[];
+ if(config.created)jobs.push(ctx.suspend(config.created/config.rate).then(()=>{build();return ctx.resume();}));else build();
+ const grouped=new Map();for(const e of config.events||[]){const values=grouped.get(e.frame)||[];values.push(e);grouped.set(e.frame,values);}
+ for(const [frame,events]of grouped)jobs.push(ctx.suspend(frame/config.rate).then(()=>{
+   calls.push(Math.round(ctx.currentTime*config.rate));
+   for(const e of events)if(e.kind==='speed')suite.setRotary(speeds[e.value]);else suite.setOrganChorus(choruses[e.value]);
+   return ctx.resume();
+ }));
+ const rendering=ctx.startRendering();await Promise.all(jobs);const result=await rendering;
+ pcm=new Float32Array(input.length*2);const left=result.getChannelData(0),right=result.getChannelData(1);
+ for(let i=0;i<input.length;i++){pcm[i*2]=left[config.created+i];pcm[i*2+1]=right[config.created+i];}
+ return {frames:input.length,createdFrame,calls,userAgent:navigator.userAgent};
+};
+window.renderCabinetRust=config=>{
+ const input=new Float32Array(Uint8Array.from(atob(config.input),x=>x.charCodeAt(0)).buffer);
+ const h=wasm.note_organ_cabinet_new(config.rate,config.created,config.speed,config.chorus);if(!h)throw Error('Rust cabinet construction');
+ const memory=wasm.memory.buffer;pcm=new Float32Array(input.length*2);let at=0;
+ const process=end=>{while(at<end){const n=Math.min(509,end-at),pointer=wasm.note_organ_cabinet_input(h);new Float32Array(wasm.memory.buffer,pointer,n).set(input.subarray(at,at+n));
+   if(wasm.note_organ_cabinet_process(h,n))throw Error('Rust cabinet process');
+   const l=new Float32Array(wasm.memory.buffer,wasm.note_organ_cabinet_output(h,0),n),r=new Float32Array(wasm.memory.buffer,wasm.note_organ_cabinet_output(h,1),n);
+   for(let i=0;i<n;i++){pcm[(at+i)*2]=l[i];pcm[(at+i)*2+1]=r[i];}at+=n;}};
+ try{
+   for(const e of config.events||[]){process(e.frame-config.created);if(wasm[e.kind==='speed'?'note_organ_cabinet_speed':'note_organ_cabinet_chorus'](h,e.value))throw Error('Rust cabinet setting');}
+   process(input.length);return{frames:input.length,memoryStable:memory===wasm.memory.buffer};
+ }finally{wasm.note_organ_cabinet_free(h);}
+};
+window.readCabinetPCM=(offset,length)=>{const bytes=new Uint8Array(pcm.buffer,offset,length);let text='';for(const b of bytes)text+=String.fromCharCode(b);return btoa(text);};
+window.releaseCabinetPCM=()=>{pcm=null;return true;};
+window.cabinetReady=true;
+</script>

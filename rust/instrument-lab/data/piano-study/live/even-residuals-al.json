@@ -1,0 +1,182 @@
+{
+ "about": "pass 11: each fitted key against the even law with its level bias taken out (AL) (level dB re the median key, tilt dB/oct, early/middle/late dB recording minus law: + holds on longer); data, not played",
+ "calibration_median_db": 0.57,
+ "keys": {
+  "A0": {
+   "midi": 21,
+   "level": 1.88,
+   "tilt": 0.65,
+   "early": 0.28,
+   "middle": 0.73,
+   "late": 2.49
+  },
+  "C1": {
+   "midi": 24,
+   "level": 1.87,
+   "tilt": 0.65,
+   "early": -0.78,
+   "middle": -3.17,
+   "late": -3.3
+  },
+  "Gb1": {
+   "midi": 30,
+   "level": 1.08,
+   "tilt": -0.51,
+   "early": 0.26,
+   "middle": 0.47,
+   "late": 0.36
+  },
+  "A1": {
+   "midi": 33,
+   "level": 0.16,
+   "tilt": 1.2,
+   "early": -0.08,
+   "middle": -0.56,
+   "late": -2.98
+  },
+  "C2": {
+   "midi": 36,
+   "level": 1.95,
+   "tilt": 0.71,
+   "early": -3.04,
+   "middle": -11.42,
+   "late": -19.22
+  },
+  "Gb2": {
+   "midi": 42,
+   "level": 1.44,
+   "tilt": -0.48,
+   "early": -0.28,
+   "middle": -1.57,
+   "late": -3.23
+  },
+  "A2": {
+   "midi": 45,
+   "level": -0.25,
+   "tilt": 1.34,
+   "early": -0.19,
+   "middle": 0.16,
+   "late": 3.02
+  },
+  "C3": {
+   "midi": 48,
+   "level": -0.26,
+   "tilt": -1.37,
+   "early": -0.27,
+   "middle": -10.46,
+   "late": -3.91
+  },
+  "Gb3": {
+   "midi": 54,
+   "level": -0.44,
+   "tilt": 2.42,
+   "early": -0.61,
+   "middle": -0.21,
+   "late": 0.22
+  },
+  "A3": {
+   "midi": 57,
+   "level": 4.31,
+   "tilt": 1.55,
+   "early": 0.47,
+   "middle": 2.19,
+   "late": 7.01
+  },
+  "C4": {
+   "midi": 60,
+   "level": 1.91,
+   "tilt": 0.32,
+   "early": 2.3,
+   "middle": 1.09,
+   "late": 6.88
+  },
+  "Gb4": {
+   "midi": 66,
+   "level": -0.53,
+   "tilt": -1.16,
+   "early": 0.76,
+   "middle": 5.04,
+   "late": 5.49
+  },
+  "A4": {
+   "midi": 69,
+   "level": -0.93,
+   "tilt": 1.42,
+   "early": -2.48,
+   "middle": -1.95,
+   "late": 1.07
+  },
+  "C5": {
+   "midi": 72,
+   "level": 0,
+   "tilt": 1.26,
+   "early": -0.66,
+   "middle": -1.29,
+   "late": -2.93
+  },
+  "Gb5": {
+   "midi": 78,
+   "level": 1.2,
+   "tilt": -2.29,
+   "early": -2.21,
+   "middle": -4.25,
+   "late": -3.28
+  },
+  "A5": {
+   "midi": 81,
+   "level": -1.14,
+   "tilt": 2.34,
+   "early": 2.3,
+   "middle": -1.1,
+   "late": 1.74
+  },
+  "C6": {
+   "midi": 84,
+   "level": -3.13,
+   "tilt": 3.34,
+   "early": -1.22,
+   "middle": -3.78,
+   "late": -4.91
+  },
+  "Gb6": {
+   "midi": 90,
+   "level": -2.66,
+   "tilt": 1.27,
+   "early": -4.48,
+   "middle": -2.23,
+   "late": 2.23
+  },
+  "A6": {
+   "midi": 93,
+   "level": 2,
+   "tilt": -1.83,
+   "early": -7.85,
+   "middle": -2.69,
+   "late": -9.92
+  },
+  "C7": {
+   "midi": 96,
+   "level": -0.06,
+   "tilt": 1.52,
+   "early": 1.11,
+   "middle": 0.9,
+   "late": -3.04
+  },
+  "Gb7": {
+   "midi": 102,
+   "level": -0.44,
+   "tilt": 3.28,
+   "early": 2.88,
+   "middle": 7.16,
+   "late": 3.81
+  },
+  "A7": {
+   "midi": 105,
+   "level": -2.33,
+   "tilt": -0.78,
+   "early": -1.82,
+   "middle": -8.95,
+   "late": null
+  }
+ }
+}

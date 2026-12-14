@@ -1,0 +1,33 @@
+[package]
+name = "note-file"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "NOTE's file format: one store-only ZIP container for songs (later instruments and kits), packing a song with everything it uses and importing it without overwriting anything"
+
+[dependencies]
+note-core = { path = ".." }
+note-instrument = { path = "../instrument" }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.dev.package.note-dsp]
+opt-level = 2
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2
+
+
+# The file codec is loaded by a worker on demand in the browser.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

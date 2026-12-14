@@ -1,0 +1,432 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-electric-piano",
+  "version": 1,
+  "name": "Electric piano",
+  "author": "NOTE",
+  "gm_program": 4,
+  "tags": [
+    "electric piano",
+    "tine",
+    "reed",
+    "suitcase"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "A suitcase electric piano as a 1977 session had it: its stereo tremolo gently on, the tines a little worn and uneven from key to key, round until you dig in and then barking, the speakers miked in a small wooden room and printed to 2-inch tape at 15 ips.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Mellow to bite",
+      "poles": [
+        "mellow",
+        "bite"
+      ],
+      "default": 0.3
+    },
+    {
+      "name": "pad_y",
+      "label": "Dry to tremolo",
+      "poles": [
+        "dry",
+        "tremolo"
+      ],
+      "default": 0.35
+    },
+    {
+      "name": "k1",
+      "label": "Tone",
+      "default": 0.55,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Pedal",
+      "default": 0.3,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Amp",
+      "default": 0.35,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "instrument": {
+    "modulators": [
+      {
+        "name": "chorus_motion",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 0.38,
+            "depth": 0.0016
+          }
+        ]
+      }
+    ]
+  },
+  "voice": {
+    "velocity": {
+      "min": 0,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "fm",
+        "ratio": "20.25",
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "max(0.00015 * exp(2.8 * (v - 0.66)) * lerp(0.6, 1.6, v) * clamp((15000 - 20.25 * hz) / 3000, 0, 1), 0.000002)",
+              "end": 0.0001
+            },
+            {
+              "to": 1e-06,
+              "end": 0.3001
+            }
+          ]
+        },
+        "modulator": {
+          "ratio": 1,
+          "index": {
+            "from": 0.001,
+            "to": 0.001,
+            "end": [
+              0.01,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 1,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "exp(2.8 * (v - 0.66)) * lerp(0.97, 1.03, rand3)",
+              "end": 0.0001
+            },
+            {
+              "to": "exp(2.8 * (v - 0.66)) * 0.0001",
+              "end": "0.0001 + 80 / ((2.24 + 3.56 * clamp((key - 39) / 12, 0, 1) + 0.4 * clamp((key - 51) / 10, 0, 1) + 1.6 * clamp((key - 61) / 14, 0, 1) + 11.5 * clamp((key - 75) / 12, 0, 1) + 11.5 * clamp((key - 87) / 12, 0, 1.75)) * lerp(0.84, 1.16, key_hash))"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": 7.11,
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.0026 * exp(2.8 * (v - 0.66)) * lerp(0.35, 1.65, v) * lerp(0.8, 1.2, rand2)",
+              "end": 0.0001
+            },
+            {
+              "to": 2e-06,
+              "end": "0.0001 + 60 / (100 * exp(0.1 * max(key - 80, 0)))"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": "lerp(2.55, 2.3, pitch_t)",
+        "level": {
+          "from": 0.0001,
+          "stages": [
+            {
+              "to": "0.003 * exp(2.8 * (v - 0.66))",
+              "end": 0.0001
+            },
+            {
+              "to": 3e-06,
+              "end": 1.5001
+            }
+          ]
+        }
+      },
+      {
+        "type": "noise",
+        "burst": {
+          "seconds": 0.06,
+          "fade": {
+            "power": 1.6
+          },
+          "random": "host"
+        },
+        "filter": {
+          "type": "bandpass",
+          "frequency": "(1500 + v * 1800) * lerp(0.8, 2.4, pitch_t)",
+          "q": 1
+        },
+        "level": "min((0.045 + v * v * 0.40) * 0.012 * exp(2.8 * (v - 0.66)) * pow(0.5 / exp(0.021 * max(45 - clamp(key, 21, 108), 0) - 0.04 * max(key - 45, 0) - 0.08 * max(key - 76, 0)), 2) * lerp(0.75, 1.25, rand3), 4)"
+      },
+      {
+        "type": "noise",
+        "start": "release",
+        "burst": {
+          "seconds": 0.06,
+          "fade": {
+            "power": 1.6
+          },
+          "random": "host"
+        },
+        "filter": {
+          "type": "bandpass",
+          "frequency": "lerp(220, 420, pitch_t) * lerp(0.88, 1.12, rand)",
+          "q": 0.9
+        },
+        "level": "(0.024 + 0.078 * v) * lerp(1.3, 0.35, pitch_t) * lerp(0.7, 1.3, rand2)"
+      }
+    ],
+    "chain": [
+      {
+        "type": "shaper",
+        "curve": "pickup",
+        "oversample": 2,
+        "drive": "0.6 * exp(0.021 * max(45 - clamp(key, 21, 108), 0) - 0.04 * max(key - 45, 0) - 0.08 * max(key - 76, 0)) * pow(3, pad_x - 0.3) * lerp(0.94, 1.06, rand2) * lerp(0.88, 1.12, 1 - 2 * max(key_hash - 0.5, 0.5 - key_hash))",
+        "offset": 0.5,
+        "reed": "pow(max(0, pad_x - 0.45) / 0.55, 1.3)",
+        "output": "emf"
+      },
+      {
+        "type": "highpass",
+        "cutoff": 20,
+        "q": 0.7071067811865476
+      },
+      {
+        "type": "gain",
+        "value": "min(4, 0.93 * pow(10, (0.24 * max(62 - clamp(key, 21, 100), 0) - 0.1 * max(clamp(key, 21, 100) - 62, 0) + 0.75 * max(clamp(key, 21, 100) - 78, 0)) / 20))"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": 180,
+        "q": 1,
+        "gain_db": 1
+      },
+      {
+        "type": "high_shelf",
+        "frequency": 4600,
+        "q": 1,
+        "gain_db": "lerp(-5, -2, pad_x) - 2.5 * (1 - v)"
+      },
+      {
+        "type": "lowpass",
+        "cutoff": "clamp((2900 + 3800 * v * v) * lerp(0.85, 1.4, pad_x) * b, 400, 12000)",
+        "q": 0.7
+      },
+      {
+        "type": "delay",
+        "time": {
+          "base": 0.011,
+          "mod": "chorus_motion"
+        },
+        "mix": 0.0
+      },
+      {
+        "type": "pan",
+        "position": "clamp((key - 64) / 160, -0.15, 0.15)"
+      }
+    ],
+    "envelope": {
+      "curve": "exponential",
+      "level": 1,
+      "release_scale": "lerp(1.5, 0.75, pitch_t)",
+      "lift": "clamp(2.2943 * clamp(k2, 0, 0.1) + 0.1261 * clamp(k2 - 0.1, 0, 0.1) + 0.1253 * clamp(k2 - 0.2, 0, 0.1) + 0.1197 * clamp(k2 - 0.3, 0, 0.1) + 0.1465 * clamp(k2 - 0.4, 0, 0.1) + 0.2085 * clamp(k2 - 0.5, 0, 0.1) + 0.3236 * clamp(k2 - 0.6, 0, 0.1) + 0.5328 * clamp(k2 - 0.7, 0, 0.1) + 1.5388 * clamp(k2 - 0.8, 0, 0.1) + 4.5854 * clamp(k2 - 0.9, 0, 0.1), 0, 1)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "min(release, 1.2) * 0.55 + 0.06",
+      "inverse": "(min(heard, 0.72) - 0.06) / 0.55"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 400,
+      "brightness": 6200,
+      "reverb": 0.1
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.6
+    },
+    {
+      "type": "lowpass",
+      "cutoff": 8500
+    },
+    {
+      "type": "compressor",
+      "preset": "rhodes"
+    },
+    {
+      "type": "trim",
+      "balance_db": 2.6,
+      "gain": 0.6
+    }
+  ],
+  "attitude": {
+    "name": "Suitcase amp on two-inch tape",
+    "description": "The suitcase's own tone controls, tube amp and two speakers swinging the tremolo between them, miked; a 1977 desk's transformers and levelling amp; a 2-inch machine at 15 ips. No cassette wobble.",
+    "words": [
+      "warm",
+      "suitcase",
+      "tremolo",
+      "tube",
+      "tape"
+    ],
+    "chain": [
+      {
+        "type": "eq",
+        "id": "tone",
+        "bands": [
+          {
+            "shape": "low_shelf",
+            "frequency": 200,
+            "gain_db": "lerp(3, -2, k1)"
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 2500,
+            "gain_db": "lerp(-6, 5, k1)"
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "amp",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(2, 28, k3) + 4 * pad_x",
+        "bias": 0.12,
+        "tone": "lerp(15000, 9000, k3)"
+      },
+      {
+        "type": "tremolo",
+        "id": "tremolo",
+        "rate": "lerp(3.05, 3.8, pad_y)",
+        "depth": "pad_y * (0.55 + 0.45 * pad_y)",
+        "spread": 1,
+        "shape": 0.25
+      },
+      {
+        "type": "eq",
+        "id": "speakers",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 50
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 140,
+            "gain_db": 1
+          },
+          {
+            "shape": "peak",
+            "frequency": 2800,
+            "q": 1,
+            "gain_db": -1.5
+          },
+          {
+            "shape": "lowpass",
+            "frequency": 12000
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "leveller",
+        "detector": "rms",
+        "threshold_db": -24,
+        "ratio": 2,
+        "attack": 0.02,
+        "release": 0.3,
+        "knee_db": 8
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": -6.0
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "Small wooden room",
+    "description": "A small wooden live room around the suitcase: close early reflections off the walls and a short, warm tail.",
+    "words": [
+      "wooden",
+      "room",
+      "close",
+      "warm"
+    ],
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.2,
+        "decay": 0.45,
+        "predelay": 0.006,
+        "early": 0.55,
+        "diffusion": 0.75,
+        "damping": 0.55,
+        "damping_hz": 4500,
+        "modulation": 0.2,
+        "low_cut": 20,
+        "mono_below": 140,
+        "bass_ratio": 1.1,
+        "high_cut": 9000,
+        "mix": 0.17
+      }
+    ]
+  }
+}

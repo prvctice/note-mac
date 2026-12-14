@@ -1,0 +1,78 @@
+# Test the Mac and web sources on Apple silicon. The distribution package also supports Intel.
+# Versions follow scripts/setup.sh: Node 22, Rust 1.95 (rust/native-window's rust-version) with the wasm32 target.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../note-target
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.95'
+          targets: wasm32-unknown-unknown, x86_64-apple-darwin
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ github.workspace }}/../note-target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-1.95-
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Type-check the interface
+        run: npm run check
+
+      - name: Desktop protocol matches Rust
+        run: npm run check:protocol
+
+      # The quick check: interface logic (Node), every shipped sound against tests/fixtures/render-hashes.txt, and the
+      # engine's tests (goldens, no allocation on the audio thread, record/overdub/bounce/export, songs saved and
+      # reopened). No browser, no window, no sound.
+      - name: Universal packaging checks
+        run: node tests/universal-mac.mjs
+
+      - name: Local preview server
+        run: node tests/preview-server.mjs
+
+      - name: Quick check
+        run: npm run test:quick
+
+      # The quick check already ran rust/ (the core) and rust/note-file.
+      - name: Rust tests (protocol, MCP server, desktop app)
+        run: |
+          cargo test --locked --manifest-path rust/dsp/Cargo.toml --lib
+          cargo test --locked --manifest-path rust/instrument/Cargo.toml --test stock_piano
+          cargo test --locked --manifest-path rust/desktop-protocol/Cargo.toml
+          cargo test --locked --manifest-path rust/note-mcp/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import * as T from './vendor/three.module.js';
+import {createPoolBeams} from './beams.js';
+const scene=new T.Scene();let strikes=0;
+const beams=createPoolBeams(scene,{sample:()=>0,impulse:()=>strikes++});
+const notes=new Map([[48,{x:0,z:0,vel:.8}],[60,{x:1,z:0,vel:.6}]]);
+const project=n=>({x:n.x,z:n.z});
+for(let i=0;i<600;i++)beams.update(1/60,notes,true,project);
+const group=scene.children.find(o=>o.isGroup);
+assert.equal(group.children.filter(o=>o.visible).length,2,'Held notes keep both columns alive');
+assert(strikes>40,'Held impacts continue disturbing water');
+notes.delete(48);for(let i=0;i<90;i++)beams.update(1/60,notes,true,project);
+assert.equal(group.children.filter(o=>o.visible).length,1,'Only released beam fades');
+beams.beforePass('refraction');assert.equal(group.visible,false);
+beams.beforePass('reflection');assert.equal(group.visible,true);
+beams.update(1/60,notes,false,project);assert.equal(group.visible,false);
+assert(scene.children.filter(o=>o.isPointLight).every(l=>l.intensity===0));
+console.log('Beam hold, independent release, water interaction and mode cleanup passed.');

@@ -1,0 +1,59 @@
+[package]
+name = "note-desktop"
+# NOTE's version: the one source of truth. Tauri reads it (tauri.conf.json has no version), and
+# scripts/package-desktop.mjs writes it into Info.plist and the release's version.json.
+version = "0.9.19"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+semver = "1"
+sha2 = "0.10"
+libc = "0.2"
+note-desktop-protocol = { path = "../rust/desktop-protocol" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "=2.8.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Preserve Codex user settings and comments when connecting the local MCP server.
+toml_edit = "0.25"
+note-native-window = { path = "../rust/native-window", default-features = false }
+note-native-audio = { path = "../rust/native-audio" }
+note-core = { path = "../rust" }
+# Song files (.notesong): pack and import (src/song_file/).
+note-file = { path = "../rust/note-file" }
+# Recordings dropped on the window are captured in-process (src/make.rs):
+# the lab adds no dependency the app does not already have.
+note-instrument = { path = "../rust/instrument" }
+note-instrument-lab = { path = "../rust/instrument-lab" }
+
+# QA launches stay behind the owner's windows (src/background.rs): two AppKit
+# and WebKit messages tauri does not expose. Already in the tree through tao.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
+[dev-dependencies]
+# The menu's accelerators parse as tauri parses them (menu.rs tests); already
+# in the tree through tauri.
+muda = { version = "0.20", default-features = false }
+
+[profile.release]
+opt-level = 3
+debug = 0
+incremental = false
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

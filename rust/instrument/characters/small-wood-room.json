@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "small-wood-room",
+  "name": "Small wood room",
+  "description": "A small wooden live room: close early reflections, a short warm tail with the highs absorbed. Far steps back from the source (more room, sooner after the sound); vast lets the room ring a little longer.",
+  "words": ["intimate", "woody", "warm", "close", "room"],
+  "axes": { "x": 0.4, "y": 0.4 },
+  "chain": [
+    { "type": "reverb", "id": "room", "algorithm": "fdn",
+      "size": 0.18, "decay": "lerp(0.35, 0.75, y)", "predelay": "lerp(0.012, 0.002, x)",
+      "damping": 0.55, "damping_hz": 3500, "diffusion": 0.65, "modulation": 0.1,
+      "width": 0.85, "early": "0.55 + 0.25 * x - 0.15 * y", "low_cut": 100, "high_cut": 11000,
+      "mix": "lerp(0.14, 0.38, x)" }
+  ]
+}

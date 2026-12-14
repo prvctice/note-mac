@@ -1,0 +1,17 @@
+<!doctype html><html><head><style>html,body{margin:0;background:transparent}</style></head><body>
+<svg id="s" width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<defs><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.35"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="#0e0e0e" filter="url(#sh)"/>
+<rect x="100.75" y="100.75" width="822.5" height="822.5" rx="184.5" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="1.5"/>
+<g id="m"><g id="inner">
+<rect x="10.9117" y="38.7259" width="43.6752" height="24.894" transform="rotate(-30 10.9117 38.7259)" stroke="white" stroke-width="4" fill="none"/>
+<path d="M21.7637 13.5823C29.5332 9.09663 39.3665 11.6847 43.7505 19.2778C48.1344 26.871 45.459 36.6809 37.6895 41.1666C29.92 45.6522 20.0867 43.0643 15.7028 35.4711C11.319 27.878 13.9944 18.0681 21.7637 13.5823Z" stroke="white" stroke-width="4" fill="none"/>
+</g></g></svg>
+<script>
+const S=+(new URLSearchParams(location.search).get('k')||0.64);
+const b=document.getElementById('inner').getBBox();const pad=2;
+const w=b.width+pad*2,h=b.height+pad*2,cx=b.x+b.width/2,cy=b.y+b.height/2;
+const k=824*S/Math.max(w,h);
+document.getElementById('m').setAttribute('transform',`translate(512 512) scale(${k}) translate(${-cx} ${-cy})`);
+</script></body></html>
+<!-- Remake NOTE.icns: render this page at 1024x1024 with a transparent background (headless Chrome --screenshot), save as macos-1024.png, make an iconset with sips (16-512 @1x/@2x) and run iconutil -c icns. -->

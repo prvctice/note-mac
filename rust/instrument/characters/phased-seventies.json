@@ -1,0 +1,24 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "phased-seventies",
+  "name": "Phased seventies",
+  "description": "A four-stage phaser turning slowly through a tube preamp, the swirl on a 1977 electric piano: two soft notches drifting up and down, no metallic comb. Worn darkens it and slows the sweep; pushed sweeps deeper and leans on the preamp.",
+  "words": ["phased", "swirling", "warm", "seventies", "slow", "vintage"],
+  "axes": { "x": 0.3, "y": 0.35 },
+  "chain": [
+    { "type": "eq", "id": "input", "bands": [
+      { "shape": "highpass", "frequency": 28, "q": 0.7 }
+    ] },
+    { "type": "saturation", "id": "preamp", "curve": "tube", "oversampling": 2,
+      "drive_db": "2 + 2 * x + 10 * y", "bias": 0.05, "tone": 18000 },
+    { "type": "phaser", "id": "phaser", "stages": 4,
+      "rate": "lerp(0.5, 0.26, x)", "depth": "2.4 + 1.6 * y", "centre": "lerp(680, 520, x)",
+      "feedback": "0.12 + 0.2 * y", "spread": 0.25, "mix": 0.85 },
+    { "type": "eq", "id": "tone", "bands": [
+      { "shape": "low_shelf", "frequency": 140, "q": 0.7, "gain_db": 1.0 },
+      { "shape": "high_shelf", "frequency": 7000, "q": 0.7, "gain_db": "-0.5 - 4.5 * x" }
+    ] },
+    { "type": "gain", "id": "loudness", "gain_db": "3.6 + 0.6 * y" }
+  ]
+}

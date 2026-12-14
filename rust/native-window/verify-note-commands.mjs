@@ -1,0 +1,23 @@
+// Independent reconciliation of real egui commands, canonical notes and device cleanup.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+await import('./verify.mjs');
+const r=JSON.parse(readFileSync(process.argv[2],'utf8'));
+assert.equal(r.qa.mode,'Commands');assert(r.device.hardMuted&&!r.device.monitorEnabled);
+assert(r.persistence.enabled&&r.persistence.savedLatest&&r.persistence.threadJoined);
+assert.equal(r.persistence.failures,0);assert.equal(r.completion.reason,'window-close');
+const actions=r.window.ui.injectedInput,find=name=>{const a=actions.find(a=>a.action===name);assert(a,name);return a;};
+const initial=find('command-select-all').notes,copy=find('command-copy'),deleted=find('command-delete'),paste=find('command-paste'),duplicate=find('command-duplicate'),nudge=find('command-nudge'),finish=find('command-finish');
+assert.equal(initial.length,2);assert.deepEqual(initial.map(n=>n.track),[0,1]);
+assert.equal(copy.selected.length,2);assert.equal(deleted.clipboard,2);assert.equal(paste.notes.length,0);assert.equal(paste.clipboard,2);
+const musical=notes=>notes.map(({beat,midi,duration,velocity,track})=>({beat,midi,duration,velocity,track}));
+assert.deepEqual(musical(duplicate.notes),musical(initial));assert.equal(duplicate.selected.length,1);
+assert.deepEqual(musical(nudge.notes),musical(initial));assert.equal(nudge.selected.length,1);
+assert.deepEqual(musical(finish.notes),musical(initial));assert.deepEqual(musical(r.looper.notes),musical(initial));
+const commands=r.events.filter(e=>e.kind==='loop-note-command');assert.equal(commands.length,4);assert(commands.every(e=>e.accepted&&e.revision===e.currentRevision));
+assert.deepEqual(commands.map(e=>e.notes),[2,2,1,1]);
+const paused=r.window.ui.loopStates.filter(s=>s.mode==='paused');
+assert(paused.some(s=>s.notes===3),'Duplicate is visible before undo.');
+assert.equal(r.window.ui.tracksLayout.commandPending,false);
+assert.equal(r.window.ui.noteOns,2);assert.equal(r.window.ui.noteOffs,2);
+console.log('PASS native commands: copy/delete/paste, duplicate, octave nudge, grouped history, saved document and silent device cleanup.');

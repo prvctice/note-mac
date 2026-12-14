@@ -1,0 +1,35 @@
+[package]
+name = "note-audio-assets"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Shared off-callback audio asset preparation for NOTE's native and web hosts"
+
+[lib]
+# A normal, hashed Rust library, like the other crates: dependents now build
+# it against note-dsp with and without the `reference` feature in one target
+# directory, and an unhashed rlib (which a cdylib crate type produces) would
+# be overwritten between them. The wasm build requests cdylib explicitly.
+crate-type = ["rlib"]
+
+[dependencies]
+claxon = "=0.4.3"
+note-dsp = { path = "../dsp" }
+
+[dev-dependencies]
+# Pending-load tests plan their keys with the hand-written Grand piano.
+note-dsp = { path = "../dsp", features = ["reference"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

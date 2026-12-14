@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>Isolated shared render host comparison</title>
+<script>
+let e;
+const sha=async b=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',b))].map(x=>x.toString(16).padStart(2,'0')).join('');
+window.prepareRenderHost=async url=>{const b=await fetch(url,{cache:'no-store'}).then(r=>r.arrayBuffer()),m=await WebAssembly.compile(b);if(WebAssembly.Module.imports(m).length)throw Error('Render host imports platform services');e=(await WebAssembly.instantiate(m)).exports;if(e.note_render_probe_version()!==3)throw Error('Probe ABI mismatch');return {sha256:await sha(b),imports:[]};};
+window.compareRenderHost=async(base,rate,channels,mask=511)=>{
+ const [monitor,capture,state]=await Promise.all(['monitor.f32','capture.f32','state.f64'].map(s=>fetch(base+'-'+s,{cache:'no-store'}).then(r=>r.arrayBuffer())));
+ const actualMonitor=new Uint8Array(monitor.byteLength),actualCapture=new Uint8Array(capture.byteLength),actualState=new Uint8Array(state.byteLength);
+ const totalFrames=monitor.byteLength/(channels*4);if(!Number.isInteger(totalFrames)||totalFrames>rate*6.5)throw Error("Invalid drain duration");
+ const N=e.note_render_probe_state_len(),h=e.note_render_probe_new_mask(rate,channels,mask);if(!h)throw Error('Render host construction failed');let frame=0,step=0,offset=0,peak=0;
+ try{
+  const op=e.note_render_probe_output(h),cp=e.note_render_probe_capture(h),sp=e.note_render_probe_state(h),size=e.memory.buffer.byteLength;
+  while(frame<totalFrames){
+   const n=Math.min([1,127,128,256,31,97][step%6],totalFrames-frame),status=e.note_render_probe_pull(h,n);if(status!==0)throw Error('Shared pull failed: '+status);
+   actualMonitor.set(new Uint8Array(e.memory.buffer,op,n*channels*4),frame*channels*4);actualCapture.set(new Uint8Array(e.memory.buffer,cp,n*2*4),frame*2*4);actualState.set(new Uint8Array(e.memory.buffer,sp,N*8),offset);
+   for(const x of new Float32Array(e.memory.buffer,cp,n*2))peak=Math.max(peak,Math.abs(x));
+   if(e.memory.buffer.byteLength!==size||e.note_render_probe_output(h)!==op||e.note_render_probe_capture(h)!==cp||e.note_render_probe_state(h)!==sp)throw Error('Prepared render host storage moved');
+   frame+=n;step++;offset+=N*8;
+  }
+  const s=[...new Float64Array(e.memory.buffer,sp,N)];
+  if(s[0]!==totalFrames||s[2]!==0||s[3]!==0||s[5]!==0||s[6]!==0||s[7]!==0||s[9]!==2||s[22]!==mask.toString(2).replaceAll('0','').length||peak<=0)throw Error('Incomplete audio/ownership drain: '+JSON.stringify({rate,channels,mask,totalFrames,state:s,peak}));
+  window.renderHostLast=[actualMonitor,actualCapture,actualState];
+  const expected=[monitor,capture,state],actual=window.renderHostLast,hashes={},differences=[];
+  for(let i=0;i<3;i++){
+   const name=['monitor','capture','state'][i],a=actual[i],b=new Uint8Array(expected[i]);let different=0,first=-1;
+   for(let j=0;j<a.length;j++)if(a[j]!==b[j]){different++;if(first<0)first=j;}
+   hashes[name]={native:await sha(expected[i]),wasm:await sha(a.buffer)};
+   const av=i===2?new Float64Array(a.buffer):new Float32Array(a.buffer),bv=i===2?new Float64Array(expected[i]):new Float32Array(expected[i]);
+   let maxAbsoluteError=0,signal=0,error=0;const fields=new Set();
+   for(let j=0;j<av.length;j++)if(av[j]!==bv[j]){if(i===2)fields.add(j%N);const d=Math.abs(av[j]-bv[j]);if(!Number.isFinite(d))throw Error('Nonfinite comparison mismatch');maxAbsoluteError=Math.max(maxAbsoluteError,d);}
+   if(i<2)for(let j=0;j<av.length;j++){const d=av[j]-bv[j];signal+=bv[j]*bv[j];error+=d*d;}
+   differences.push({name,bytes:different,first,maxAbsoluteError,snrDb:i<2&&error?10*Math.log10(signal/error):null,fields:[...fields].sort((a,b)=>a-b)});
+  }
+  const exact=differences.every(x=>x.bytes===0);
+  return {pass:exact,differences,frames:frame,callbacks:step,peak,nativeWasmByteIdentical:exact,memoryStable:true,memoryBytes:size,finalState:s.map(x=>Number.isFinite(x)?x:null),hashes};
+ }finally{e.note_render_probe_free(h);if(e.note_render_probe_live()!==0)throw Error('Shared render host leaked');}
+};
+window.readRenderHost=(which,offset,count)=>{const b=window.renderHostLast[which].subarray(offset,offset+count);let s="";for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
+window.renderHostReady=true;
+</script>

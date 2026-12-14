@@ -1,0 +1,10 @@
+# Keep disposable local test builds small while the Rust port is in progress.
+# Debug assertions remain enabled. Use CARGO_PROFILE_DEV_DEBUG=2 or
+# CARGO_PROFILE_TEST_DEBUG=2 when full debugger symbols are needed.
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.test]
+debug = 0
+incremental = false

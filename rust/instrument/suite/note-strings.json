@@ -1,0 +1,242 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-strings",
+  "version": 1,
+  "name": "Strings",
+  "author": "NOTE",
+  "gm_program": 48,
+  "tags": [
+    "strings",
+    "string section",
+    "bowed",
+    "orchestral"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "A small string section as a 1977 session had it: a few players a part in the studio's live room, bowing over the fingerboard with a moderate vibrato and an unhurried attack, every string driven by a real bow's stick and slip, onto 2-inch tape at 15 ips.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Fingerboard to bridge",
+      "poles": [
+        "over the fingerboard",
+        "near the bridge"
+      ],
+      "default": 0.3
+    },
+    {
+      "name": "pad_y",
+      "label": "Light to heavy bow",
+      "poles": [
+        "light",
+        "heavy"
+      ],
+      "default": 0.45
+    },
+    {
+      "name": "k1",
+      "label": "Vibrato",
+      "default": 0.5,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Section",
+      "default": 0.67,
+      "readout": {
+        "from": 1,
+        "to": 4,
+        "unit": " players"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Attack",
+      "default": 0.3,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "bowed",
+        "players": "1 + 3 * k2",
+        "position": "clamp(lerp(0.15, 0.055, pad_x) + 0.15 * (0.6 - v), 0.055, 0.17)",
+        "pressure": "clamp(lerp(0.1, 0.8, pad_y) + 0.8 * (v - 0.6) + 0.24 * max(0.6 - v, 0), 0, 1)",
+        "speed": "(0.06 + 0.3 * v + 0.14 * max(0.6 - v, 0)) * lerp(0.45, 1.6, pad_y)",
+        "attack": "lerp(0.5, 0.05, k3) * (lerp(3.2, 0.35, v) - 2.32 * max(0.6 - v, 0)) * lerp(1.3, 1, pitch_t)",
+        "bite": "lerp(1, 1.4, k3 * v)",
+        "settle": "lerp(2, 0, v)",
+        "release": "max(0.05, release)",
+        "vibrato": {
+          "rate": 5.5,
+          "depth": "23 * k1 * lerp(0.55, 1.1, v)",
+          "delay": "lerp(0.44, 0.21, v)"
+        },
+        "detune": "8 * k2",
+        "stagger": "0.05 * k2",
+        "noise": 0.1,
+        "brightness": 16,
+        "loss": 0.02,
+        "body": "clamp(0.3 * pow(hz / 55, 0.5), 0.3, 1.0)",
+        "bow_change": 3.0,
+        "level": "lerp(2.0, 0.6, pitch_t)",
+        "live": [
+          "speed",
+          "pressure",
+          "position"
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp((6000 + 10000 * v) * b, 400, 0.45 * sr)"
+      },
+      {
+        "type": "pan",
+        "position": "lerp(0.35, -0.35, pitch_t)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": 0.22
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "max(0.1, release) + 0.6",
+      "inverse": "heard - 0.6"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 250,
+      "brightness": 16000,
+      "reverb": 0.2
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": -1.7
+    }
+  ],
+  "attitude": {
+    "name": "Room mics and two-inch tape",
+    "description": "A pair of microphones over the section in a 1977 room, the desk's transformers and levelling amp, and a 2-inch machine at 15 ips: warm, never glossy, no cassette wobble.",
+    "words": [
+      "warm",
+      "room",
+      "tape",
+      "1977"
+    ],
+    "chain": [
+      {
+        "type": "eq",
+        "id": "desk",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 30
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 8000,
+            "gain_db": -2.0
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": -24,
+        "ratio": 1.8,
+        "attack": 0.02,
+        "release": 0.25,
+        "knee_db": 6
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": -3.0
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0.5
+      }
+    ]
+  },
+  "environment": {
+    "name": "Live room",
+    "description": "The studio's medium live room, wood on the walls: the section's width, early reflections close around it and a warm tail about a second long; the lows kept and centred.",
+    "words": [
+      "live",
+      "wooden",
+      "room",
+      "warm"
+    ],
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.6,
+        "decay": 1.1,
+        "predelay": 0.015,
+        "early": 0.55,
+        "diffusion": 0.85,
+        "damping": 0.55,
+        "damping_hz": 5000,
+        "low_cut": 20,
+        "mono_below": 120,
+        "bass_ratio": 1.1,
+        "high_cut": 10000,
+        "mix": 0.2
+      }
+    ]
+  }
+}

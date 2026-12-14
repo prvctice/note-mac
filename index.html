@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NOTE</title>
+<meta name="description" content="Play a browser instrument of sound, light, water, and living lines. Use your keyboard, touch, MIDI, or your own audio, and record a take.">
+<meta property="og:title" content="NOTE">
+<meta property="og:description" content="An instrument for playing with sound and moving images.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0d0d0c">
+<link rel="icon" href="assets/note-favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NOTE">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- Every stylesheet, in cascade order. -->
+<link rel="stylesheet" href="styles/release.css?v=light-3">
+<link rel="stylesheet" href="styles/instrument-tokens.css?v=light-3">
+<link rel="stylesheet" href="styles/base.css?v=light-3">
+<link rel="stylesheet" href="styles/keyboard.css?v=light-3">
+<link rel="stylesheet" href="styles/instrument-console.css?v=light-3">
+<link rel="stylesheet" href="styles/instrument-frame.css?v=light-3">
+<link rel="stylesheet" href="styles/instrument-menus.css?v=light-3">
+<link rel="stylesheet" href="styles/note-ui.css?v=light-3">
+<link rel="stylesheet" href="styles/design-system.css?v=light-4">
+<link rel="stylesheet" href="styles/note-display.css?v=light-3">
+<link rel="stylesheet" href="styles/note-timeline.css?v=light-3">
+<link rel="stylesheet" href="styles/transport-ui.css?v=light-3">
+<link rel="stylesheet" href="styles/side-panel.css?v=light-3">
+<link rel="stylesheet" href="styles/drum-machine.css?v=light-3">
+<link rel="stylesheet" href="styles/kit.css?v=light-3">
+<link rel="stylesheet" href="styles/panels.css?v=light-5">
+<link rel="stylesheet" href="styles/chords.css?v=light-2">
+<link rel="stylesheet" href="styles/sound-fields.css?v=light-3">
+<link rel="stylesheet" href="styles/scene-shell.css?v=light-3">
+<link rel="stylesheet" href="styles/home.css?v=light-3">
+<script data-note-script src="src/core/startup.js?v=1"></script>
+<script data-note-script src="src/core/scene-catalog.js?v=light-3"></script>
+<!-- The web host (docs/web/WEB-HOST.md): only on a page opened with ?engine=web outside the app; otherwise it does nothing. -->
+<script data-note-script src="src/web/host-hook.js?v=1"></script>
+<script data-note-script>
+  window.noteIntroStarted = performance.now();
+  document.documentElement.classList.add('note-loading');
+  // Keep renderer readiness separate from the visual reveal.
+  const poolStartup = new URLSearchParams(location.search);
+  if (poolStartup.get('sharedPool') !== '0' && !poolStartup.has('audioOnly')) document.documentElement.classList.add('pool-loading');
+</script>
+</head>
+<body class="instrument-ui instrument-frame field-ui">
+<div id="pool-loader" role="status" aria-label="Loading NOTE">
+  <img class="loading-mark" src="assets/note-logo.svg" alt="" width="64" height="64" fetchpriority="high">
+  <p id="loading-scene" class="loading-scene" aria-hidden="true"></p>
+</div>
+<script data-note-script src="src/core/loading-scene.js?v=1"></script>
+<canvas id="light-canvas" aria-label="Playable scene. Use the onscreen keys or computer keys A through K to play notes."></canvas>
+
+<div id="stats"></div>
+<div id="audio-status" role="status" aria-live="polite"></div>
+
+<div id="pitch-guide"><div id="guide-lines"></div><div id="note-tag"></div></div>
+
+<div id="player-overlay" role="region" aria-label="Take playback" inert>
+  <div id="player-box">
+    <video id="player-video" controls playsinline></video>
+    <button id="player-close" aria-controls="player-overlay">Close</button>
+  </div>
+</div>
+
+<div id="fatal-overlay" role="alert"></div>
+
+<dialog id="about-dialog" class="kit about-sheet" aria-labelledby="about-title">
+  <div class="about-head">
+    <h2 id="about-title">NOTE</h2>
+    <button id="about-close" class="kit-key icon compact" type="button" aria-label="Close About" title="Close" autofocus></button>
+  </div>
+  <p>NOTE is an instrument with many different scenes to play and experiment with. Play with your keyboard, touch, MIDI, or your own audio, and record a take when you like what you hear.</p>
+  <p>NOTE was built by Tim Moore.<br>If you made something with it, found a bug, or want to work together, I'd love to hear from you.</p>
+  <nav class="about-links" aria-label="Get in touch with Tim">
+    <a class="kit-key compact" href="help.html" target="_blank" rel="noopener" id="about-help">How to play, and privacy</a>
+    <a class="kit-key compact" href="https://timmoore.xyz" target="_blank" rel="noopener">timmoore.xyz</a>
+    <a class="kit-key compact" href="https://linkedin.com/in/lettertojane" target="_blank" rel="noopener">LinkedIn</a>
+    <a class="kit-key compact" href="https://github.com/prvctice" target="_blank" rel="noopener">GitHub</a>
+  </nav>
+</dialog>
+
+<!-- The rail, above the keys: the Display (#rail-display, drawn by transport-ui.js) with the doors laid over its parts
+     (About, the scene door scene-shell.js adds, Sound, Play behind the tempo, the click, the record / play / loop caps
+     transport-ui.js adds, and the sound key, #sound-toggle, whether the engine makes sound at all), then the Mixer, Tracks (transport-ui.js), the record menu, Library and the keys. Reading and
+     tab order follow the picture. -->
+<div id="instrument-rim" aria-hidden="true"></div>
+<nav id="instrument-rail" aria-label="Instrument controls">
+  <button type="button" id="about-toggle" class="rail-brand" aria-label="About NOTE" aria-haspopup="dialog" aria-controls="about-dialog" title="About NOTE"><img src="assets/note-logo.svg" alt="" width="26" height="26"><span>NOTE</span></button>
+  <div id="corner-bl"><button class="corner-btn" id="audio-toggle" aria-label="Sound" title="Sound" aria-controls="side-panel" aria-expanded="false">Sound</button></div>
+  <button class="field-action" type="button" id="play-toggle" aria-controls="side-panel" aria-expanded="false">Play</button>
+  <button id="hud" type="button" title="Key and tempo" aria-label="Key and tempo" aria-controls="side-panel" aria-expanded="false"></button>
+  <button id="rail-metronome" type="button" aria-pressed="false">Metronome</button>
+  <div id="rail-display" class="rail-display" aria-hidden="true"></div>
+  <button id="sound-toggle" type="button" aria-label="Sound" title="Enable sound" aria-pressed="false">Sound</button>
+  <button class="field-action" type="button" id="mixer-toggle" title="Mixer" aria-controls="side-panel" aria-expanded="false">Mixer</button>
+  <div id="corner-tr">
+    <div id="record-menu" class="field-utility" role="region" aria-label="Recording and takes" inert>
+      <div class="record-header">
+        <h2>Record</h2>
+        <button type="button" id="record-close" class="note-dismiss" aria-label="Close record menu" title="Back to playing"><svg class="note-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg></button>
+      </div>
+      <div class="record-new">
+        <h3>New recording</h3>
+        <div class="record-actions">
+          <button id="rec-video" aria-label="Film + sound"><span class="capture-copy"><strong>Film + sound</strong><small>Scene and stereo audio</small></span></button>
+          <button id="rec-audio" aria-label="Sound only"><span class="capture-copy"><strong>Sound only</strong><small>Stereo audio</small></span></button>
+        </div>
+      </div>
+      <p id="record-status" role="status" aria-live="polite"></p>
+      <button class="field-action" type="button">View recordings</button>
+    </div>
+  </div>
+  <button class="field-action" type="button" id="library-toggle" aria-controls="side-panel" aria-expanded="false">Library</button>
+  <div id="corner-br">
+    <button class="corner-btn" id="kb-collapse" aria-label="Hide keys" title="Hide keys">Hide keys</button>
+    <button class="corner-btn" id="kb-restore" aria-label="Show keys" title="Show keys">Show keys</button>
+  </div>
+</nav>
+
+<div id="console">
+<div id="keyboard">
+  <button class="octave-btn" id="oct-down" aria-label="Octave down" title="Octave down (Z)">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="7.5,2 3.5,6 7.5,10"/></svg>
+  </button>
+  <div id="keys"></div>
+  <button class="octave-btn" id="oct-up" aria-label="Octave up" title="Octave up (X)">
+    <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="4.5,2 8.5,6 4.5,10"/></svg>
+  </button>
+</div>
+</div>
+
+<!-- The page's one module entry: Rust initializes before src/app.js imports the page's modules in their order (they run once the page is
+     parsed, before DOMContentLoaded). startup.js and scene-catalog.js stay classic scripts in <head>: recovery is armed
+     and the loading line names the scene before the first paint, as before. -->
+<script type="module" data-note-script src="src/rust-app.js"></script>
+</body>
+</html>

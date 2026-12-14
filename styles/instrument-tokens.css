@@ -1,0 +1,247 @@
+/* NOTE tokens — "Light, not chrome" (art direction v2).
+   The product is light moving through water and glass, so the interface is made
+   of that light: one point of the scene's colour marks what is chosen, on a solid
+   dark casing. One typeface, five sizes, three weights, no tracked caps.
+   The single source of truth: colour, type, space, motion and layout. Linked in <head>
+   right after release.css; nothing else defines a token. */
+:root {
+  /* Colour: ink, paper, one light */
+  --note-casing: #0d0d0c;          /* the instrument body */
+  --note-text: #f2efe8;            /* 100% */
+  --note-text-muted: #bdbab3;      /* labels and secondary text */
+  --note-text-faint: #a19e98;      /* unselected options; >= 4.5:1 on the glass over a light scene */
+  --note-text-disabled: #5e5c58;   /* disabled only */
+  --note-rule: #f2efe81f;          /* hairline between sections */
+  --note-track: #f2efe840;         /* slider track */
+  --note-danger: #ff6b5e;
+  --scene-accent: #7fd3c4;         /* set per scene at runtime; a point of light only */
+  --scene-accent-ink: #0d0d0c;
+  --note-glow: 0 0 10px 1px var(--scene-accent); /* the selection light */
+  --note-legibility: 0 0 12px #0008; /* type set straight on the scene */
+
+  /* The faceplate's materials (docs/ui-pass/DIRECTION.md, Materials; styles/kit.css). No ink lives here: a kit root's
+     inks are its page's deal, set at run time by kit.ts dealKit() as --deal-<role> and --deal-<role>-pair (and a
+     part's own as --kit-ink and --kit-ink-pair). */
+  --note-key: #1c1c1b;             /* every key face: the rail caps' face */
+  --note-key-hover: #262624;
+  --note-key-press: #161615;       /* plus a 1px drop */
+  --note-key-off: #141413;         /* a disabled key sinks toward the casing */
+  --note-window: #141414;          /* anything that shows a value: the Display's screen */
+  --note-lamp: #3b3a37;            /* a lamp unlit; every track (a knob's ring, a fader's slot) */
+
+  /* Material: panels and popovers are the instrument casing itself — solid, the frame's
+     colour (owner, 2026-09-27: no translucency, no blur, no shadow). Their only edge is this hairline. */
+  --note-edge: rgb(255 255 255 / .08);
+  --note-radius-panel: var(--note-radius-frame); /* panels share the frame's corner */
+  --note-radius-poster: 6px;
+  --note-radius-focus: 2px;
+  --note-radius-frame: 28px;       /* the display glass */
+
+  /* Type: one family, three weights, five sizes, sentence case */
+  --note-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --note-numeric: tabular-nums lining-nums;
+  --note-weight-light: 300;
+  --note-weight-text: 400;
+  --note-weight-label: 500;        /* the selected word */
+  --note-text-xs: 12px;  /* labels: sentence case, muted */
+  --note-text-sm: 14px;  /* controls and text in panels */
+  --note-text-md: 18px;  /* item titles */
+  --note-text-lg: 28px;  /* panel titles, 300 */
+  --note-text-xl: 44px;  /* display numerals, 300 */
+  --note-leading: 1.35;
+  --note-leading-display: 1.05;
+
+  /* Grid: 8px base, tight rows */
+  --note-pad: 24px;                /* panel padding; 20px on phones */
+  --note-label-gap: 4px;           /* a label sits this close to what it labels */
+  --note-row-gap: 12px;
+  --note-dot: 6px;
+  --note-target: 44px;
+
+  /* Motion */
+  --note-ease: cubic-bezier(.22, .75, .22, 1);
+  --note-dur: 240ms;               /* panels fade and rise */
+  --note-dur-fade: 200ms;          /* a selection dot fades in */
+  --note-dur-glide: 280ms;         /* a selection dot glides */
+  --note-dur-frame: 400ms;
+  --note-rise: 8px;
+}
+
+@media (max-width: 600px) {
+  :root { --note-pad: 20px; }
+}
+
+/* Layout: the keyboard band, the frame's opening, the rail, the Tracks band and the side panel. The frame
+   values exist only in the instrument interface (body.instrument-frame); safe areas are 0 on desktop.
+   Bottom to top: the keys (--key-space), the Tracks band while open (--tracks-space), the rail
+   (--rail-h); the scene's opening ends at --visual-bottom, the sum. Hide keys and Tracks
+   each change one term, so everything bound to them moves together over --note-dur-frame. */
+:root {
+  /* The page's own title strip (src/ui/home/title-strip.ts, html.title-strip): the page then covers the whole window and
+     draws the strip in its top 32 px, and everything below lays out in the rest, --page-h, exactly as it does in the
+     page under the native title bar. Shares of the height are of --page-h, never of the viewport. */
+  --strip-h: 0px;
+  --page-h: calc(100vh - var(--strip-h));
+  --kb-natural: clamp(96px, calc(var(--page-h) * .14), 140px);
+  /* The Tracks band: a ruler and two piano-roll lanes tall enough to letter their notes. One track takes the same band
+     (one large lane). Each track past two grows it by --lane-more on a tall page (none under about 760 high, 23 at the
+     1440 x 900 window's page, 64 at 1728 x 1117's, 72 at most), so three and four lanes stay comfortable where there is
+     room; elsewhere the budget below holds and the lanes scroll whole (DIRECTION.md, Lanes for one to four tracks).
+     --tracks-n is the song's count (transport-ui.ts sets it on the desktop; the website keeps two). */
+  --tracks-n: 2;
+  --lane-more: clamp(0px, var(--page-h) * .19 - 142px, 72px);
+  --tracks-natural: calc(clamp(276px, var(--page-h) * .36, 340px) + max(0, var(--tracks-n) - 2) * var(--lane-more));
+  --kb-h: var(--kb-natural);
+  --tracks-h: var(--tracks-natural);
+  --display-h: 52px;                     /* the Display in the rail; its height sets the dot pitch */
+}
+:root.title-strip { --strip-h: 32px; }
+/* Registered, so they compute to px (side-panel.ts and transport-ui.ts read them) and the keys and the band can travel
+   between two budgets (below) as one piece with the rest of the frame. */
+@property --kb-h { syntax: '<length>'; inherits: true; initial-value: 96px; }
+@property --tracks-h { syntax: '<length>'; inherits: true; initial-value: 276px; }
+body.instrument-frame {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --frame-edge: 14px;
+  --frame-t: calc(var(--frame-edge) + var(--safe-t) + var(--strip-h));
+  --frame-r: max(var(--frame-edge), var(--safe-r));
+  --frame-l: max(var(--frame-edge), var(--safe-l));
+  --rail-h: 64px;                                         /* one line of words around the Display */
+  --key-space: calc(var(--kb-h) + var(--safe-b));        /* the keyboard band */
+  --tracks-space: 0px;                                    /* the Tracks band's share: --tracks-h (and its Drums lane) while open */
+  --tracks-drums: 0px;                                    /* the Drums lane under the tracks and the air above it, while the song has drums */
+  --tracks-drums-grow: var(--tracks-drums);               /* how much of it the band grows by (none while it holds two lanes' height: below) */
+  --tracks-pad-t: 8px;                                    /* the band's padding: the air between the rail and the ruler, and above the keys */
+  --tracks-pad-b: 14px;
+  --tracks-tool-h: 40px;                                  /* a key of the band's right column (count-in, snap, follow, ⋯): 44 wide, this tall */
+  --tracks-tools-n: 4;                                    /* how many stand in it, top to bottom from the ruler's row */
+  --visual-bottom: calc(var(--key-space) + var(--tracks-space) + var(--rail-h)); /* where the scene's opening ends */
+  --side-space: 0px;                                      /* the side panel's share and its gutter: open, --side-w + --frame-edge */
+  --scene-l: calc(var(--frame-l) + var(--side-space));    /* where the scene's opening starts */
+  --scene-w: calc(100vw - var(--scene-l-now) - var(--frame-r)); /* the opening's width, and its middle (type centred on the scene), as it travels */
+  --scene-mid: calc(var(--scene-l-now) + var(--scene-w) / 2);
+  /* The opening in motion (src/ui/frame-motion.ts): the terms above change at once; these two follow them over
+     --note-dur-frame, and the rim, the side panel's casing and the scene's type are drawn from them, so the opening
+     travels as one. -to is the destination in px (for frame-motion.ts to read). The scene canvases take --canvas-l and
+     --canvas-b, the destination at rest and the larger opening while it travels (instrument-frame.css). */
+  --scene-l-now: var(--scene-l);
+  --scene-l-to: var(--scene-l);
+  --visual-bottom-now: var(--visual-bottom);
+  --visual-bottom-to: var(--visual-bottom);
+  --canvas-l: var(--scene-l);
+  --canvas-b: var(--visual-bottom);
+  transition: --scene-l-now var(--note-dur-frame) var(--note-ease), --visual-bottom-now var(--note-dur-frame) var(--note-ease);
+}
+/* Registered, so they transition and read back in px. */
+@property --scene-l-now { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --scene-l-to { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --visual-bottom-now { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --visual-bottom-to { syntax: '<length>'; inherits: true; initial-value: 0px; }
+/* The divider dragged: the opening follows the pointer, no travel. */
+body.instrument-frame.side-resizing { transition: none; }
+body.instrument-frame.kb-min { --key-space: var(--safe-b); }
+body.instrument-frame.tracks-open { --tracks-space: var(--tracks-band-h); }
+/* The Drums lane (drum-lane.ts): 30px (the approved mock's) and the lanes' 8px gap; the band grows by it, the tracks keep theirs. */
+body.instrument-frame.tracks-drums { --tracks-drums: 38px; }
+/* The frame's budget (docs/ui-pass/DIRECTION.md, The frame's budget). The window's height is the frame's top edge, the
+   rail, the keys, the Tracks band, and the panel and scene's row. The keys keep their natural height with Tracks closed.
+   With no panel docked the band keeps its natural height. With a panel docked AND the band open, the panel's row claims
+   --panel-claim of the window first, and the rest gives way in order: the keys down to --kb-compact (never hidden), then
+   the lanes down to --lane-min each (their headers go compact, transport-ui.css). Past that the band holds at
+   --tracks-min (two lanes at their least, whatever the song's count) and its lanes scroll inside it a whole lane at a
+   time, the ruler pinned (note-timeline.ts). The Drums lane is the band's own and
+   comes out of the claim's leftover first. --budget is what the keys and the band may share. The same holds where the
+   docked panel takes the scene's place (side-cover: the narrow window, DIRECTION.md The narrow window): its row claims
+   the same share, so it is never squeezed to a strip over the band. */
+body.instrument-frame {
+  --kb-compact: 64px;
+  --lane-min: 64px;
+  --tracks-chrome: calc(var(--tracks-pad-t) + var(--tracks-pad-b) + 44px); /* the band's padding, the ruler (36), the air between two lanes (8) */
+  --tracks-min: calc(var(--tracks-chrome) + 2 * var(--lane-min));
+  --panel-claim: calc(var(--page-h) * .6);
+}
+/* The desktop app's page (under its title strip, which already parts the page from the screen's edge): the frame's top
+   edge and the band's air come in to 6, 4 and 6 (the website keeps 14, 8 and 14). The instrument has the window less the
+   32 px strip: a 1440 x 900 window leaves 1440 x 868 (docs/ui-pass/DIRECTION.md, The real page). */
+body.instrument-frame.note-desktop { --frame-t: calc(6px + var(--safe-t) + var(--strip-h)); --tracks-pad-t: 4px; --tracks-pad-b: 6px; }
+/* A page under 900 high with a panel docked and the band open: the keys' compact form is 48 (their C labels stay), and
+   the band holds at most two lanes' height: the Drums lane does not grow it but stands at the lanes' foot, and the lanes
+   scroll inside it, the armed lane kept in view (note-timeline.ts). */
+@media (max-height: 899px) {
+  body.instrument-frame.side-open.tracks-open { --kb-compact: 48px; --tracks-drums-grow: 0px; }
+}
+/* The same, by the page's height under the page's own title strip. */
+@media (max-height: 931px) {
+  :root.title-strip body.instrument-frame.side-open.tracks-open { --kb-compact: 48px; --tracks-drums-grow: 0px; }
+}
+body.instrument-frame.side-open.tracks-open {
+  --budget: calc(100vh - var(--frame-t) - var(--rail-h) - var(--panel-claim) - var(--tracks-drums-grow) - var(--safe-b));
+  --kb-h: clamp(var(--kb-compact), var(--budget) - var(--tracks-natural), var(--kb-natural));
+  --tracks-h: clamp(var(--tracks-min), var(--budget) - var(--key-space) + var(--safe-b), var(--tracks-natural));
+}
+/* Tracks always uses the compact keyboard and chord plate together, even with the plate folded.
+   The plate follows the keyboard's height in chords.ts. Hosts without Chords keep the budget above. */
+body.instrument-frame.tracks-open:has(#chord-plate) { --kb-h: var(--kb-compact); }
+/* The band's height, set by the player (DIRECTION.md, The band's height; src/ui/tracks-height.ts). Until the band's top
+   edge is dragged the band is the budget's (above): --tracks-auto-h, the tracks and the Drums lane that grows it. Dragged,
+   body.tracks-sized holds the player's height (--tracks-user, px) to what the window allows now, live as it is resized:
+   at least the ruler, one lane at --lane-min and the Drums lane, and never less than the right column of keys needs
+   (--tracks-tools-least: the one lane takes the extra) (--tracks-least); at most what leaves the row above the
+   rail its least (--tracks-most): the scene 160 tall, or, with a panel docked, 280 (the panel's head 56, a body of 150:
+   a row of its keys and the next, with the More cue, and its short display row 74), never less than the automatic height. The keys keep their height; the lanes share what
+   the band gives them and scroll whole when they would fall under --lane-min (note-timeline.ts layLanes). From 960 wide
+   (the desktop window and the website's wide pages); the pro sound page keeps its own height. Registered, so they read
+   back in px. */
+@property --tracks-auto-h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --tracks-band-h { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --tracks-least { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --tracks-most { syntax: '<length>'; inherits: true; initial-value: 0px; }
+body.instrument-frame {
+  --tracks-auto-h: calc(var(--tracks-h) + var(--tracks-drums-grow));
+  --tracks-band-h: var(--tracks-auto-h);
+  --row-least: 160px;
+  /* The right column's keys whole: it starts 8 above the band's top padding (the ruler's row) and the band's foot air
+     stays under it (transport-ui.css, The timeline's own column). */
+  --tracks-tools-least: calc(var(--tracks-pad-t) - 8px + var(--tracks-tools-n) * var(--tracks-tool-h) + var(--tracks-pad-b));
+  --tracks-least: max(var(--tracks-pad-t) + var(--tracks-pad-b) + 36px + var(--lane-min) + var(--tracks-drums), var(--tracks-tools-least));
+  --tracks-most: max(var(--tracks-auto-h), 100vh - var(--frame-t) - var(--rail-h) - var(--key-space) - var(--row-least));
+}
+body.instrument-frame.side-open:not(.side-cover) { --row-least: 280px; }
+@media (min-width: 960px) {
+  body.instrument-frame.tracks-sized:not(.sound-open) { --tracks-band-h: clamp(var(--tracks-least), var(--tracks-user, 0px), var(--tracks-most)); }
+}
+/* The edge dragged: the band, the rail and the opening follow the pointer, no travel (as the side panel's divider). */
+body.instrument-frame.tracks-resizing { transition: none; }
+/* The split view (side-panel.ts): the panel on the left, from the top of the frame to the rail; the scene keeps the rest.
+   --side-w (px) is the host's, set on body while a panel is open. */
+body.instrument-frame.side-open { --side-space: calc(var(--side-w, 0px) + var(--frame-edge)); }
+/* Where the room cannot hold 480 + 360 a docked panel covers the frame (side-panel.ts, side-panel.css): the scene's opening stays whole under it. */
+body.instrument-frame.side-open.side-cover { --side-space: 0px; }
+/* Under 960 (the website's tablets, and the desktop window down to its 640 × 680 minimum, src-tauri/tauri.conf.json) the
+   Display takes its own row. From 960 up the rail is one row. A mouse keeps the tablet rules down to 640; the phones'
+   rules are for touch screens under 700 and pages under 640 (DIRECTION.md, The narrow window). */
+@media (min-width:701px) and (max-width:959px),(min-width:640px) and (max-width:700px) and (pointer:fine){
+  /* The Display takes its own row over the line of words. */
+  :root { --tracks-natural: 312px; }
+  body.instrument-frame { --rail-h: 112px; }
+}
+@media (max-width:639px),(max-width:700px) and (pointer:coarse){
+  /* The Display takes its own row over one row of caps (body.rail-wrapped, set by transport-ui.js, is the fallback
+     should they ever take two). */
+  :root { --tracks-natural: 284px; --display-h: 44px; }
+  body.instrument-frame { --frame-edge: 8px; --rail-h: 100px; }
+  body.instrument-frame.rail-wrapped { --rail-h: 148px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --note-dur: 0ms;
+    --note-dur-fade: 0ms;
+    --note-dur-glide: 0ms;
+    --note-dur-frame: 0ms;
+    --note-rise: 0px;
+  }
+}

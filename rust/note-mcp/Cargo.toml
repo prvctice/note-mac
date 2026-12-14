@@ -1,0 +1,46 @@
+[package]
+name = "note-mcp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Local MCP server for editing NOTE songs and working with instruments and reference audio"
+
+[[bin]]
+name = "note-mcp"
+path = "src/main.rs"
+
+[dependencies]
+note-file = { path = "../note-file" }
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+note-instrument-lab = { path = "../instrument-lab" }
+# The live track's strips (render_phrase {track}): the app's own strip and
+# mixer bands.
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+# Full-song mastering uses the same offline bounce as the desktop Export window.
+note-native-audio = { path = "../native-audio" }
+serde_json = { version = "=1.0.154", features = ["float_roundtrip", "preserve_order"] }
+
+# Read only the requested excerpt, including MP3, with macOS's own decoder.
+# These are the same Core Audio bindings used by the desktop audio engine.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "ExtendedAudioFile", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFURL"] }
+
+# Renders and fits run seconds of audio; keep debug builds and tests usable.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

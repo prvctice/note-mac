@@ -1,0 +1,152 @@
+bundled glass                                    090a2866cc587edd 74400
+bundled waves                                    4482a1919340d385 74400
+bundled wurlitzer                                ff5d6761c12de8b2 74400
+bundled vibraphone                               0ebbecd58236f6da 74400
+bundled piano                                    42f3bc16846c68ad 74400
+bundled lofi                                     8f059397bcc34aa7 74400
+bundled organ                                    3e6ef78e19c2c484 74400
+bundled rhodes                                   515e733d51ce2333 74400
+bundled ice                                      5b368e8f7e6c6f0c 74400
+signature funk-clav                              536ca56cc0a8141c 74400
+signature soul-suitcase                          39aa87101653cfbf 74400
+signature bedroom-felt                           cf242c4b3234194c 74400
+signature dream-glass                            a80a6ec6cb6ed463 74400
+suite note-piano                                 a94afe23a19380c2 74400
+suite note-phase-77                              1778781a5f9c532f 74400
+suite note-electric-piano                        6903d6edf78c073c 74400
+suite note-organ                                 17b1b1f10bbaf0c9 74400
+suite note-clav                                  cf8bd2188378fabe 74400
+suite note-bells                                 53c2d3c5234c5fa6 74400
+suite note-waves                                 5811fa51994897a1 74400
+suite note-bass                                  00e3ae71a3a97cd5 74400
+suite note-synth                                 28f1458667eb06f1 74400
+suite note-strings                               14043396dd70abea 74400
+kit note-kit-basement                            9e1f92b3b05f1d8d 74400
+kit note-kit-boom                                42bdf95e50a66c94 74400
+kit note-kit-tight                               30109ee99342fcbb 74400
+kit note-kit-dust                                e1cd0335fb2bf425 74400
+character worn-cassette -1 -1                    3aebf2bf55779c07 74400
+character worn-cassette 0 0                      a4b6c7e357464632 74400
+character worn-cassette 1 0                      70b5c7fa0531d7a3 74400
+character worn-cassette 0 1                      4e1b77d97ed6647b 74400
+character worn-cassette 1 1                      0dca3b21733d3cc3 74400
+character dusty-vinyl -1 -1                      7bb5a2073b2bdf0f 74400
+character dusty-vinyl 0 0                        414cdc8b9bca6dc1 74400
+character dusty-vinyl 1 0                        ceca09d6afeac663 74400
+character dusty-vinyl 0 1                        7e803e7078ac3e73 74400
+character dusty-vinyl 1 1                        b08168e48819abec 74400
+character warm-tube-studio -1 -1                 890d878afa38f3bd 74400
+character warm-tube-studio 0 0                   b6c2944f5a3e2454 74400
+character warm-tube-studio 1 0                   875d8a922b87b645 74400
+character warm-tube-studio 0 1                   4094089b9b596e55 74400
+character warm-tube-studio 1 1                   ddcd7af695e358e3 74400
+character lofi-sampler-pump -1 -1                9438a77315263594 74400
+character lofi-sampler-pump 0 0                  cfbfe1d49cd0cdfa 74400
+character lofi-sampler-pump 1 0                  d0a91e31f36c4a00 74400
+character lofi-sampler-pump 0 1                  1d2547c5f9e6a1c2 74400
+character lofi-sampler-pump 1 1                  5d5de5f2420bd652 74400
+character clean-studio -1 -1                     078913f3228f92e4 74400
+character clean-studio 0 0                       c6b2f49a17b29034 74400
+character clean-studio 1 0                       2a8d700d70c90f0c 74400
+character clean-studio 0 1                       b399f5288dd8a7fe 74400
+character clean-studio 1 1                       5d17101ddec953bb 74400
+character make-room-for-the-voice -1 -1          515e733d51ce2333 74400
+character make-room-for-the-voice 0 0            515e733d51ce2333 74400
+character make-room-for-the-voice 1 0            515e733d51ce2333 74400
+character make-room-for-the-voice 0 1            515e733d51ce2333 74400
+character make-room-for-the-voice 1 1            515e733d51ce2333 74400
+character seventies-plate -1 -1                  74886b54ae48f7aa 74400
+character seventies-plate 0 0                    142992102b424dc8 74400
+character seventies-plate 1 0                    38a3c5763d179c30 74400
+character seventies-plate 0 1                    584ac0b91d36c2d3 74400
+character seventies-plate 1 1                    eb76c1e87a273787 74400
+character small-wood-room -1 -1                  6874c8671e09bcd7 74400
+character small-wood-room 0 0                    99bb7c15db7e00c9 74400
+character small-wood-room 1 0                    bcc5c36cb05f08da 74400
+character small-wood-room 0 1                    fac2167f2ac500ae 74400
+character small-wood-room 1 1                    80471d9e36dd4a55 74400
+character big-hall -1 -1                         79858e44361fbbf5 74400
+character big-hall 0 0                           2c4f116634bf28a3 74400
+character big-hall 1 0                           128a0e83aebf8f57 74400
+character big-hall 0 1                           bab305353ddf2c04 74400
+character big-hall 1 1                           64d65431371f8cbf 74400
+character close-and-dry -1 -1                    8a7c735b2fa4e1ce 74400
+character close-and-dry 0 0                      294bd2b1920d54d8 74400
+character close-and-dry 1 0                      7118738cd0540013 74400
+character close-and-dry 0 1                      5e32807e5199c073 74400
+character close-and-dry 1 1                      e26ce1493eaeed52 74400
+character cathedral -1 -1                        409f1c9cca6e8b29 74400
+character cathedral 0 0                          1f1d639a69180e16 74400
+character cathedral 1 0                          a0516f6646edcb73 74400
+character cathedral 0 1                          ccd572e84a4a72f7 74400
+character cathedral 1 1                          3a3afe693fd798e0 74400
+character intimate-vocal -1 -1                   0f04de80d0634ee8 74400
+character intimate-vocal 0 0                     7078a343aaa026d0 74400
+character intimate-vocal 1 0                     d627328c9ee18cb5 74400
+character intimate-vocal 0 1                     2c951648b43936b4 74400
+character intimate-vocal 1 1                     2b7796faa567fe6a 74400
+character soul-vocal-70s -1 -1                   eb18604951011923 74400
+character soul-vocal-70s 0 0                     3a7a4d679118afc8 74400
+character soul-vocal-70s 1 0                     762f1e924c73f79a 74400
+character soul-vocal-70s 0 1                     5044cfe18018f8b8 74400
+character soul-vocal-70s 1 1                     c56abfa240134679 74400
+character modern-pop-vocal -1 -1                 a610bb87eb45a560 74400
+character modern-pop-vocal 0 0                   3e18587dc8fa845d 74400
+character modern-pop-vocal 1 0                   faa20d5557dcfd0b 74400
+character modern-pop-vocal 0 1                   51dcb513f05c7bc1 74400
+character modern-pop-vocal 1 1                   beabc5c80b5bd0f2 74400
+character lofi-vocal -1 -1                       350933e3cc14a05d 74400
+character lofi-vocal 0 0                         721a16c7811a52bb 74400
+character lofi-vocal 1 0                         1ae0ea97b01c78d9 74400
+character lofi-vocal 0 1                         7513da4b4daf0caa 74400
+character lofi-vocal 1 1                         4c1724db34baaa81 74400
+character radio-vocal -1 -1                      776ff456b10126d2 74400
+character radio-vocal 0 0                        3bf9eff66e79fe2d 74400
+character radio-vocal 1 0                        7dbc9f5d97a67094 74400
+character radio-vocal 0 1                        94c99dce4172528c 74400
+character radio-vocal 1 1                        ba65747a5ecb310f 74400
+character vocal-plate -1 -1                      727a7aa109e81922 74400
+character vocal-plate 0 0                        7f86ff63d3ee9946 74400
+character vocal-plate 1 0                        f07ac7d5cc18553d 74400
+character vocal-plate 0 1                        71d803fdec0de468 74400
+character vocal-plate 1 1                        60a145a7245a6230 74400
+character slap-room -1 -1                        96c078b541d5bd22 74400
+character slap-room 0 0                          cbbccc06a749b33b 74400
+character slap-room 1 0                          fccdea59f82f098e 74400
+character slap-room 0 1                          8748767a21bc25b0 74400
+character slap-room 1 1                          90ea224abb07eb14 74400
+character basement-tape-4track -1 -1             b5c9e6e3bd2773da 74400
+character basement-tape-4track 0 0               acda9e16e291ea73 74400
+character basement-tape-4track 1 0               5caad9155af48eb1 74400
+character basement-tape-4track 0 1               aad019dd6c08376b 74400
+character basement-tape-4track 1 1               b2f618ab773586a7 74400
+character sunday-morning-soul -1 -1              9d33daf684ad2014 74400
+character sunday-morning-soul 0 0                2d1b40534b15d485 74400
+character sunday-morning-soul 1 0                5d0dba3740ff1890 74400
+character sunday-morning-soul 0 1                50aec4767f8d6083 74400
+character sunday-morning-soul 1 1                cc13b4a23b10b069 74400
+character dusty-boom-bap -1 -1                   a75e8abf86b68032 74400
+character dusty-boom-bap 0 0                     16a9f3dcbd38ec49 74400
+character dusty-boom-bap 1 0                     e5d4f9c6a4133e92 74400
+character dusty-boom-bap 0 1                     c079ba27cbf07861 74400
+character dusty-boom-bap 1 1                     6652b095c1928fd1 74400
+character night-drive-chorus -1 -1               2bf2e3e07e656294 74400
+character night-drive-chorus 0 0                 7438a479d3bf95f8 74400
+character night-drive-chorus 1 0                 31a218191e5317ef 74400
+character night-drive-chorus 0 1                 745f999f99e2d78d 74400
+character night-drive-chorus 1 1                 0263b6055f747d41 74400
+character church-hall-gospel -1 -1               b77b43a562d9f79c 74400
+character church-hall-gospel 0 0                 04afa3e06e9149e6 74400
+character church-hall-gospel 1 0                 b6409cf9b46ec0db 74400
+character church-hall-gospel 0 1                 e3363caa9500ced5 74400
+character church-hall-gospel 1 1                 3e6c8876bd7f7b7b 74400
+character phased-seventies -1 -1                 b1e8ee88aa8c0af6 74400
+character phased-seventies 0 0                   cff13b4a193f57d4 74400
+character phased-seventies 1 0                   a69ec2f691255a13 74400
+character phased-seventies 0 1                   59998e759fe6cd89 74400
+character phased-seventies 1 1                   1ff72a7704770a0f 74400
+character spring-tank -1 -1                      269e410cc6da4ffb 74400
+character spring-tank 0 0                        caf7c86075bcf150 74400
+character spring-tank 1 0                        d12b01090aff6c59 74400
+character spring-tank 0 1                        95276f6281c6f2be 74400
+character spring-tank 1 1                        b2b83d245427b9cc 74400

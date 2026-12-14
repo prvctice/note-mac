@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><title>Suite engine AudioWorklet test</title>
+<script type="module">
+// The desktop engine's WebAssembly in a real AudioWorklet: an OfflineAudioContext
+// renders a stock instrument's script through suite-engine-processor.js; the test
+// (browser-render-worklet.mjs --suite=) compares the PCM with Node's render of
+// the same build. Rendered offline: nothing reaches a speaker.
+import {SuiteEngine, phraseScript} from './suite-engine.js';
+let module = null, last = null;
+window.suiteEngineLoad = async url => {
+  const bytes = await fetch(url).then(r => r.arrayBuffer());
+  let t = performance.now();
+  module = await WebAssembly.compile(bytes);
+  const compileMs = performance.now() - t;
+  t = performance.now();
+  const instance = await WebAssembly.instantiate(module, {});
+  const instantiateMs = performance.now() - t;
+  // Start-up on the page's thread (the processor does the same in its constructor).
+  t = performance.now();
+  const engine = new SuiteEngine(instance, 48000, 0x5eed);
+  const newMs = performance.now() - t;
+  t = performance.now();
+  engine.install();
+  const installMs = performance.now() - t;
+  t = performance.now();
+  engine.bind(0);
+  const bindMs = performance.now() - t;
+  engine.free();
+  t = performance.now();
+  const again = new SuiteEngine(instance, 48000, 0x5eed);
+  again.install();
+  const laterInstallMs = performance.now() - t;
+  again.free();
+  return {bytes: bytes.byteLength, compileMs, instantiateMs, newMs, installMs, bindMs, laterInstallMs};
+};
+window.suiteEngineRender = async (instrument, rate = 48000) => {
+  const script = phraseScript(rate);
+  const ctx = new OfflineAudioContext(2, script.frames, rate);
+  await ctx.audioWorklet.addModule(new URL('./suite-engine-processor.js', import.meta.url));
+  const node = new AudioWorkletNode(ctx, 'note-suite-engine-test', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+    processorOptions: {module, instrument, events: script.events, frames: script.frames, seed: 0x5eed}});
+  const messages = [];
+  const ready = new Promise((resolve, reject) => { node.port.onmessage = e => { messages.push(e.data); if (e.data.error) reject(Error(e.data.error)); else resolve(e.data); }; });
+  node.connect(ctx.destination);
+  const rendering = ctx.startRendering();
+  const info = await ready;
+  const buffer = await rendering;
+  const errors = messages.filter(m => m.error);
+  if (errors.length) throw Error(errors[0].error);
+  const l = buffer.getChannelData(0), r = buffer.getChannelData(1);
+  last = new Float32Array(script.frames * 2);
+  for (let i = 0; i < script.frames; i++) { last[2 * i] = l[i]; last[2 * i + 1] = r[i]; }
+  return {id: info.id, frames: script.frames};
+};
+// The last render's interleaved PCM, base64, `count` bytes from byte `at`.
+window.suiteEngineRead = (at, count) => {
+  const bytes = new Uint8Array(last.buffer, at, count);
+  let s = ''; for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(s);
+};
+window.suiteEngineReady = true;
+</script>

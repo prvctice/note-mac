@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8"><title>Isolated original analyser / Rust meter comparison</title>
+<script type="module">
+import {originalMeter} from '../reference/analyser-meter.mjs';
+let e;
+const hash=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
+window.prepareMeter=async url=>{
+ const bytes=await fetch(url,{cache:'no-store'}).then(r=>r.arrayBuffer()),module=await WebAssembly.compile(bytes);
+ if(WebAssembly.Module.imports(module).length)throw Error('Meter WASM must have no imports');
+ e=(await WebAssembly.instantiate(module)).exports;if(e.note_meter_version()!==1)throw Error('Meter ABI mismatch');return {sha256:await hash(bytes),imports:[]};
+};
+window.compareMeter=async(configUrl,inputUrl,nativeUrl)=>{
+ const [c,input,native]=await Promise.all([fetch(configUrl,{cache:'no-store'}).then(r=>r.json()),fetch(inputUrl,{cache:'no-store'}).then(r=>r.arrayBuffer()).then(b=>new Float32Array(b)),fetch(nativeUrl,{cache:'no-store'}).then(r=>r.json())]);
+ const frames=input.length/2,ctx=new OfflineAudioContext(2,frames,c.rate),buffer=ctx.createBuffer(2,frames,c.rate);
+ for(let ch=0;ch<2;ch++){const data=buffer.getChannelData(ch);for(let i=0;i<frames;i++)data[i]=input[i*2+ch];}
+ const source=ctx.createBufferSource();source.buffer=buffer;const level=ctx.createGain();source.connect(level);level.connect(ctx.destination);source.start(0);
+ const strip=c.channel==='master'?{level,meter:null}:{instances:new Map([['original',{level}]]),meter:null};
+ const graph={nodes:{strips:{[c.channel]:strip}}},meter=originalMeter(ctx,graph,[c.channel]);
+ const pauses=c.snapshots.map(frame=>({frame,wait:ctx.suspend((frame+.01)/c.rate)})),rendering=ctx.startRendering(),reference=[];
+ for(const pause of pauses){
+  await pause.wait;if(Math.round(ctx.currentTime*c.rate)!==pause.frame)throw Error('Analyser clock mismatch');
+  const reading=meter(c.channel),samples=strip.meter.samples;
+  for(let i=0;i<2048;i++){
+   const at=pause.frame-2048+i,expected=at<c.enable?0:Math.fround(Math.fround(input[at*2]+input[at*2+1])*.5);
+   if(samples[i]!==expected)throw Error(`Analyser window mismatch at ${pause.frame}, index ${i}: ${samples[i]} versus ${expected}`);
+  }
+  reference.push({frame:pause.frame,...reading,windowSha256:await hash(samples.buffer)});await ctx.resume();
+ }
+ await rendering;
+ const h=e.note_meter_new();if(!h)throw Error('Rust meter allocation failed');const wasm=[];let memoryBytes,outputPointer;
+ try {
+  const ip=e.note_meter_input(h);memoryBytes=e.memory.buffer.byteLength;let frame=0,iteration=0;
+  for(const target of c.snapshots){
+   for(;frame<target;){
+    if(frame===c.enable)e.note_meter_enable(h);
+    const next=frame<c.enable?c.enable:Infinity,count=Math.min([1,127,2048,31,128,511,37][iteration++%7],target-frame,next-frame);
+    new Float32Array(e.memory.buffer,ip,count*2).set(input.subarray(frame*2,(frame+count)*2));
+    if(e.note_meter_process(h,count)!==0)throw Error('Rust meter process failed');frame+=count;
+   }
+   if(frame===c.enable)e.note_meter_enable(h);
+   const op=e.note_meter_read(h),r=new Float64Array(e.memory.buffer,op,2);if(Number.isNaN(r[0])||Number.isNaN(r[1]))throw Error("Rust meter returned NaN");
+   if(outputPointer!==undefined&&outputPointer!==op)throw Error("Meter output moved");outputPointer=op;
+   const bits=[...new BigUint64Array(e.memory.buffer,op,2)].map(x=>x.toString(16).padStart(16,"0"));wasm.push({frame,peak:r[0],rms:r[1],bits});
+   if(e.memory.buffer.byteLength!==memoryBytes||e.note_meter_input(h)!==ip)throw Error('Prepared meter storage moved');
+  }
+ }finally{e.note_meter_free(h);if(e.note_meter_live_handles()!==0)throw Error('Rust meter leaked');}
+ const finite=v=>Number.isFinite(v)?v:null,normalized=rows=>rows.map(r=>({frame:r.frame,peak:finite(r.peak),rms:finite(r.rms)}));
+ const actual=normalized(wasm),expected=normalized(reference);let maxError=0;
+ for(let i=0;i<actual.length;i++)for(const key of ['peak','rms']){
+  if(actual[i][key]===null||expected[i][key]===null){if(actual[i][key]!==expected[i][key])throw Error('Silence classification changed');}
+  else maxError=Math.max(maxError,Math.abs(actual[i][key]-expected[i][key]));
+  if(actual[i][key]!==native[i][key])throw Error('Native and WASM meters differ');
+  if(wasm[i].bits.join()!==native[i].bits.join())throw Error("Native/WASM bits differ");
+ }
+ return {pass:maxError<=1e-10,maxError,nativeWasmExact:true,memoryStable:true,memoryBytes,reference:reference.map(r=>({...r,peak:finite(r.peak),rms:finite(r.rms)})),native,wasm:actual};
+};
+window.meterReady=true;
+</script>

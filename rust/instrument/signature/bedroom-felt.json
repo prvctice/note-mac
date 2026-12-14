@@ -1,0 +1,205 @@
+{
+  "format": "note.instrument/1",
+  "id": "bedroom-felt",
+  "version": 1,
+  "name": "Bedroom Felt",
+  "author": "NOTE",
+  "gm_program": 0,
+  "tags": [
+    "piano",
+    "felt",
+    "lofi",
+    "intimate"
+  ],
+  "license": "Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0",
+  "description": "An upright with the felt strip down, played late at night: soft, close hammers, a worn cassette's gentle wobble and warmth, and a small wooden room around it.",
+  "voice": {
+    "velocity": {
+      "min": 0.01,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "samples",
+        "set": "salamander-grand",
+        "roots": {
+          "lowest": 21,
+          "highest": 108,
+          "step": 3
+        },
+        "layers": {
+          "velocities": [
+            3,
+            7,
+            11,
+            15
+          ],
+          "out_of": 16,
+          "crossfade": "neighbors"
+        },
+        "offset": 0.004
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.6,
+        "cutoff": "clamp((620 + v * v * 2100 + 1.2 * hz) * b, 0, 0.45 * sr)"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": "min(240, 0.45 * sr)",
+        "q": 0.707,
+        "gain_db": 2.5
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "0.95 * (0.45 + 0.55 * v) * lerp(0.7, 1.6, pitch_t)"
+    },
+    "ends": "samples"
+  },
+  "controls": {
+    "shown": [
+      "release",
+      "brightness"
+    ],
+    "attack": {
+      "seconds": 0.009
+    },
+    "release": {
+      "seconds": "0.28 + release * 0.25",
+      "inverse": "(heard - 0.28) / 0.25"
+    },
+    "defaults": {
+      "attack_ms": 9,
+      "release_ms": 800,
+      "brightness": 6200,
+      "reverb": 0.3
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 3
+    }
+  ],
+  "attitude": {
+    "name": "Late-night cassette",
+    "description": "A good cassette deck that has seen some use: warm tape saturation, a slow gentle wobble, a soft top and a breath of hiss under the quiet notes.",
+    "words": [
+      "intimate",
+      "warm",
+      "hazy",
+      "cassette",
+      "soft"
+    ],
+    "axes": {
+      "x": 0.45,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "felt",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 40
+          },
+          {
+            "shape": "peak",
+            "frequency": 320,
+            "q": 0.8,
+            "gain_db": 1.5
+          },
+          {
+            "shape": "peak",
+            "frequency": 2800,
+            "q": 1.1,
+            "gain_db": -2.5
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "record",
+        "curve": "tape",
+        "oversampling": 2,
+        "drive_db": "lerp(3, 9, x)",
+        "tone": "lerp(14000, 9000, x)"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "lerp(0.05, 0.16, x)",
+        "wow_rate": 0.45,
+        "flutter": "lerp(0.015, 0.04, x)",
+        "drift": 0.5,
+        "bump_db": 1.5,
+        "bump_hz": 90,
+        "hf_loss": "lerp(13000, 8000, x)",
+        "hiss_db": "lerp(-84, -74, x)",
+        "age": "lerp(0.05, 0.35, x)"
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": "lerp(-26, -34, y)",
+        "ratio": "lerp(1.8, 3, y)",
+        "attack": 0.02,
+        "release": 0.3
+      },
+      {
+        "type": "width",
+        "id": "narrow",
+        "width": 0.62,
+        "bass_mono": 180
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "Small wooden room",
+    "description": "A bedroom with a wooden floor: close, warm early reflections and a short tail, the piano right beside you.",
+    "words": [
+      "close",
+      "woody",
+      "small",
+      "warm"
+    ],
+    "axes": {
+      "x": 0.35,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.28,
+        "decay": "lerp(0.45, 1.0, y)",
+        "predelay": "lerp(0.008, 0.002, x)",
+        "early": 0.6,
+        "diffusion": 0.7,
+        "damping": 0.6,
+        "damping_hz": 4500,
+        "low_cut": 120,
+        "high_cut": 9000,
+        "mix": "lerp(0.14, 0.32, x)"
+      }
+    ]
+  }
+}

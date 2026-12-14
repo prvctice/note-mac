@@ -1,0 +1,16 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "close-and-dry",
+  "name": "Close and dry",
+  "description": "Right in front of you: almost dry, just a whisper of a small treated room so it is not dead. Far adds a little more room, sooner after the sound; vast lengthens it slightly.",
+  "words": ["dry", "close", "direct", "present", "intimate"],
+  "axes": { "x": 0.3, "y": 0.3 },
+  "chain": [
+    { "type": "reverb", "id": "booth", "algorithm": "fdn",
+      "size": 0.07, "decay": "lerp(0.15, 0.4, y)", "predelay": "lerp(0.006, 0.001, x)",
+      "damping": 0.6, "damping_hz": 4000, "diffusion": 0.5, "modulation": 0.05,
+      "width": 0.8, "early": 0.6, "low_cut": 150, "high_cut": 12000,
+      "mix": "lerp(0.04, 0.16, x)" }
+  ]
+}

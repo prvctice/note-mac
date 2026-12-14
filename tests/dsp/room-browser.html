@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>NOTE room/convolution engineering comparison</title>
+<p>Muted automated room-response and streaming convolution comparison.</p>
+<script type="module">
+import {createImpulseResponse} from '../reference/room-impulse.mjs';
+const base64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+let e=null,source=null,custom=null,result=null,impulse=null;
+window.prepareRoom=async text=>{
+ const module=await WebAssembly.compile(Uint8Array.from(atob(text),c=>c.charCodeAt(0)));
+ if(WebAssembly.Module.imports(module).length)throw Error('DSP imports host services');e=(await WebAssembly.instantiate(module,{})).exports;
+ if(e.note_convolver_version()!==1)throw Error('Convolver ABI mismatch');return {userAgent:navigator.userAgent,imports:WebAssembly.Module.imports(module)};
+};
+window.beginRoomInput=(frames,irFrames)=>{source=new Uint8Array(frames*8);custom=new Uint8Array(irFrames*8);};
+window.putRoomInput=(kind,offset,text)=>(kind==='source'?source:custom).set(Uint8Array.from(atob(text),c=>c.charCodeAt(0)),offset);
+const interleave=(buffer)=>{const out=new Float32Array(buffer.length*2);for(let ch=0;ch<2;ch++){const channel=buffer.getChannelData(Math.min(ch,buffer.numberOfChannels-1));for(let i=0;i<buffer.length;i++)out[i*2+ch]=channel[i];}return new Uint8Array(out.buffer);};
+window.renderRoomReference=async config=>{
+ const data=new Float32Array(source.buffer),ctx=new OfflineAudioContext(2,data.length/2,config.rate);
+ let ir;if(config.mode==='room')ir=createImpulseResponse(ctx);else{
+  const raw=new Float32Array(custom.buffer);ir=ctx.createBuffer(config.irChannels,raw.length/2,config.rate);
+  for(let ch=0;ch<config.irChannels;ch++){const channel=ir.getChannelData(ch);for(let i=0;i<ir.length;i++)channel[i]=raw[i*2+ch];}
+ }
+ impulse=interleave(ir);
+ const buffer=ctx.createBuffer(config.mono?1:2,config.activeFrames,config.rate);
+ for(let ch=0;ch<buffer.numberOfChannels;ch++){const channel=buffer.getChannelData(ch);for(let i=0;i<channel.length;i++)channel[i]=data[(i+config.startFrame)*2+ch];}
+ const node=ctx.createConvolver(),input=ctx.createBufferSource();node.normalize=config.normalize;node.buffer=ir;input.buffer=buffer;
+ input.connect(node);node.connect(ctx.destination);input.start(config.startFrame/config.rate);
+ const rendered=await ctx.startRendering();result=interleave(rendered);return {frames:rendered.length,impulseFrames:ir.length,channels:2};
+};
+window.renderRoomRust=config=>{
+ let h;if(config.mode==='room')h=e.note_room_new(config.rate,Number(config.normalize));else{
+  h=e.note_convolver_new(config.rate,Number(config.normalize),config.irChannels,custom.length/8);if(!h)throw Error('Convolver preparation handle failed');
+  new Uint8Array(e.memory.buffer,e.note_convolver_raw_input(h),custom.length).set(custom);
+  const status=e.note_convolver_build(h);if(status){e.note_convolver_free(h);throw Error('Convolver build status '+status);}
+ }
+ if(!h)throw Error('Room preparation failed');
+ const frames=source.length/8,data=new Float32Array(source.buffer),out=new Float32Array(frames*2);
+ const ip=e.note_convolver_input(h),op=e.note_convolver_output(h),ir=e.note_convolver_impulse(h),irFrames=e.note_convolver_impulse_frames(h),memory=e.memory.buffer.byteLength;
+ const original=new Uint8Array(e.memory.buffer,ir,irFrames*8).slice();let iteration=0;const chunks=[1,17,2048,31,73,128,511];
+ const start=performance.now();
+ try{
+  for(let frame=0;frame<frames;){const count=Math.min(chunks[iteration++%chunks.length],frames-frame);
+   new Float32Array(e.memory.buffer,ip,count*2).set(data.subarray(frame*2,(frame+count)*2));const status=e.note_convolver_process(h,count);if(status)throw Error('Convolver process '+status);
+   out.set(new Float32Array(e.memory.buffer,op,count*2),frame*2);frame+=count;
+  }
+  const milliseconds=performance.now()-start;
+  if(e.memory.buffer.byteLength!==memory||e.note_convolver_input(h)!==ip||e.note_convolver_output(h)!==op||e.note_convolver_impulse(h)!==ir)throw Error('Convolver storage changed during render');
+  if(e.note_convolver_frame(h)!==frames)throw Error('Convolver clock skipped samples');
+  const retained=new Uint8Array(e.memory.buffer,ir,irFrames*8);if(!original.every((byte,i)=>byte===retained[i]))throw Error('Prepared impulse mutated');
+  impulse=original;result=new Uint8Array(out.buffer);
+  return {frames,channels:2,impulseFrames:irFrames,scale:e.note_convolver_scale(h),tailFrames:e.note_convolver_tail(h),memoryBytes:memory,memoryStable:true,impulseUnchanged:true,diagnosticRenderMillisecondsIncludingCopies:milliseconds};
+ }finally{e.note_convolver_free(h);if(e.note_convolver_live_handles()!==0)throw Error('Convolver handle leaked');}
+};
+window.readRoomPCM=(kind,offset,length)=>base64((kind==='impulse'?impulse:result).subarray(offset,offset+length));
+window.releaseRoomPCM=()=>{result=null;impulse=null;};
+window.roomReady=true;
+</script>

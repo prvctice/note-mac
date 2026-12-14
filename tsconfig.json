@@ -1,0 +1,24 @@
+{
+  // TypeScript is transpiled file for file: each src/**/*.ts and scenes/**/*.ts becomes the .js beside it (no bundling,
+  // no outDir), so every relative URL, the page's script tags and the release builder keep working on the output.
+  // Plain .js files are not compiled or checked (checkJs false) until they are converted.
+  // A .ts with no import or export is a classic script (startup, scene-catalog, and the page scripts node
+  // tests require()): it compiles to a classic script, and alwaysStrict is off so its output is exactly its source
+  // without the types, with no "use strict" prologue added (ES modules are strict whatever this says).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "strict": true,
+    "alwaysStrict": false,
+    "allowJs": true,
+    "checkJs": false,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "newLine": "lf",
+    "removeComments": false
+  },
+  "include": ["src/**/*.ts", "scenes/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,28 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "sunday-morning-soul",
+  "name": "Sunday morning soul",
+  "description": "A warm tube console on a slow morning: round lows, a soft, sweet top, gentle glue and a short wooden reflection around the sound. Its home environment is small-wood-room. Worn darkens and thickens the console; pushed glues it harder.",
+  "words": ["warm", "mellow", "round", "sweet", "soul"],
+  "axes": { "x": 0.4, "y": 0.35 },
+  "chain": [
+    { "type": "eq", "id": "input", "bands": [
+      { "shape": "highpass", "frequency": 30, "q": 0.7 }
+    ] },
+    { "type": "saturation", "id": "preamp", "curve": "tube", "oversampling": 2,
+      "drive_db": "3 + 3.5 * x + 5.5 * y", "bias": "0.06 + 0.06 * x", "tone": 17000, "output_db": "-0.5 - 0.5 * y" },
+    { "type": "compressor", "id": "glue", "detector": "rms",
+      "threshold_db": "-19 - 4 * y", "ratio": "2 + 0.75 * y", "knee_db": 12, "attack": 0.03, "release": 0.4, "makeup_db": "0.8 + 2 * y" },
+    { "type": "saturation", "id": "console", "curve": "transformer", "oversampling": 2,
+      "drive_db": "1.5 + 5 * x", "tone": "lerp(17000, 11500, x)" },
+    { "type": "eq", "id": "tone", "bands": [
+      { "shape": "low_shelf", "frequency": 150, "q": 0.7, "gain_db": 2.5 },
+      { "shape": "peak", "frequency": 3500, "q": 0.8, "gain_db": -1.2 },
+      { "shape": "high_shelf", "frequency": 9000, "q": 0.7, "gain_db": "-0.5 - 3 * x" }
+    ] },
+    { "type": "delay", "id": "reflection", "time": 0.021, "feedback": 0.12, "tone": 3000, "low_cut": 220,
+      "wobble": 0.05, "spread": 0.6, "drive": 0.1, "mix": 0.12 },
+    { "type": "gain", "id": "loudness", "gain_db": "0.61 - 0.51 * y - 0.09 * x * y + 0.48 * y * y" }
+  ]
+}

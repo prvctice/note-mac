@@ -1,0 +1,86 @@
+<!doctype html><meta charset="utf-8"><title>Shared Rust voice control and renderer integration</title>
+<script type="module">
+import {RustVoiceControl} from '../../src/audio/rust-voice-control.js';
+import {createRustRenderNode,RUST_RENDER_WIRE as W} from '../../src/audio/rust-render-node.js';
+const assert=(v,message)=>{if(!v)throw Error(message);};
+const row=(op,fields={})=>{const p=Array(32).fill(0);p[0]=op;for(const [k,v]of Object.entries(fields))p[k]=v;return p;};
+const timed=p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Voice-control boundary timeout')),10000);Promise.resolve(p).then(v=>{clearTimeout(timer);resolve(v);},e=>{clearTimeout(timer);reject(e);});});
+window.runVoiceControlBrowser=async(controlURL,audioURL,rate,offset,mask=511)=>{
+ const [controlModule,audioModule]=await Promise.all([controlURL,audioURL].map(async url=>WebAssembly.compile(await fetch(url).then(r=>r.arrayBuffer()))));
+ assert(WebAssembly.Module.imports(controlModule).length===0,'Main controller has platform imports');
+ const instance=await WebAssembly.instantiate(controlModule,{}),e=instance.exports;
+ const ctx=new OfflineAudioContext(4,Math.ceil(rate*(offset?6:5.5)),rate),faults=[],controls=[],gainReads=[],timers=new Map(),groups=[];
+ const program={rate,constructions:[],sampleAdoptions:[7,8],calls:[]};let rendering,host,nextTimer=0;
+ try{
+  if(offset){const pause=ctx.suspend(.5);rendering=ctx.startRendering();await timed(pause);}
+  host=await createRustRenderNode(ctx,audioModule,{entropy:new Float64Array(Math.floor(rate*.06)).fill(.5),onFault:error=>faults.push(error.message)});
+  const mon=ctx.createChannelSplitter(2),rec=ctx.createChannelSplitter(2),merge=ctx.createChannelMerger(4);
+  host.node.connect(mon,0);host.node.connect(rec,1);
+  for(let c=0;c<2;c++){mon.connect(merge,c,c);rec.connect(merge,c,c+2);}merge.connect(ctx.destination);
+  const origin=ctx.currentTime,pauses=[.1,.2,.35,.45,4.9].map(t=>ctx.suspend(origin+t));
+  if(!offset){const first=ctx.suspend(128/rate);rendering=ctx.startRendering();await timed(first);}
+  const ready=await timed(host.ready),begin=Math.round(ctx.currentTime*rate),sampleFrames=rate*2,samples=[];
+  for(const layer of[7,11]){
+   const planes=[Float32Array.from({length:sampleFrames},(_,i)=>((i*17%193)-96)/512),Float32Array.from({length:sampleFrames},(_,i)=>((i*11%137)-68)/512)];
+   const published=await timed(host.publishSample({root:60,layer},rate,planes,true));samples.push(published.record.slice(1,3));
+  }
+  let group={frame:begin,commands:[row(15,{3:1}),row(16,{3:1})]};groups.push(group);
+  for(let kind=0;kind<9;kind++){
+   const p=row(0,{1:kind+1,2:1,3:kind,4:[0,1,W.backing][kind%3],5:60,6:.6,7:ctx.currentTime+.012,8:.8,9:1,10:.5,11:.016,12:2,13:1,14:ctx.currentTime});
+   const voice=new RustVoiceControl(instance,p,rate);controls.push(voice);program.constructions.push(p);if(mask&(1<<kind))group.commands.push(voice.read(0));
+   if(kind>=7&&(mask&(1<<kind)))group.commands.push(row(9,{1:kind+1,2:1,3:samples[0][0],4:samples[0][1],5:samples[1][0],6:samples[1][1]}));
+  }
+  await timed(host.submit(group.commands));controls[7].samplesReady();controls[8].samplesReady();
+  async function apply(index,kind,value=0,hasAt=false){
+   const voice=controls[index],operation=voice.begin(kind,value,hasAt),call={voice:index,command:[kind,value,Number(hasAt)],replies:[],steps:[]};program.calls.push(call);
+   let reply=0,argument=0;
+   try{
+    for(let count=0;count<256;count++){
+     call.replies.push([reply,argument]);const step=voice.advance(operation,reply,argument);call.steps.push(step);
+     if(step.status===2){call.state=voice.read(3);return;}
+     assert(step.status===1,'Controller failed: '+JSON.stringify(step));reply=0;argument=0;
+     const effect=step.effect;
+     if(effect[0]===2){reply=1;argument=ctx.currentTime;}
+     else if(effect[0]===3){
+      const gain=await timed(host.rhodesGain(effect[1],effect[2]));gainReads.push(gain.record);
+      assert(gain.record[0]===10&&gain.record[1]===effect[1]&&gain.record[2]===effect[2],'Wrong gain generation');
+      assert(gain.record[5]===Math.round(ctx.currentTime*rate),'Gain query advanced or used a different audio frame');
+      reply=gain.record[3]?3:4;argument=gain.record[4];
+     }else if(effect[0]===4){if(mask&(1<<index)){await timed(host.submit([step.command]));group.commands.push(step.command);}}
+     else if(effect[0]===5)timers.delete(effect[1]);
+     else if(effect[0]===6){argument=++nextTimer;reply=2;timers.set(argument,{voice:index,effect});}
+     // Cache/Organ effects are recorded; this prepared fixture has no pending
+     // loader jobs and only one Organ voice. Native host tests cover services.
+    }
+    throw Error('Controller did not settle');
+   }finally{voice.freeOperation(operation);}
+  }
+  for(let i=0;i<9;i++)await apply(i,0);
+  await host.resume();await timed(pauses[0]);group={frame:Math.round(ctx.currentTime*rate),commands:[]};groups.push(group);
+  for(let i=0;i<9;i++){await apply(i,4,.37);await apply(i,3,1.5);}
+  await host.resume();await timed(pauses[1]);group={frame:Math.round(ctx.currentTime*rate),commands:[]};groups.push(group);
+  for(let i=0;i<9;i++){await apply(i,1);await apply(i,3,-1);await apply(i,4,.22);}
+  await host.resume();await timed(pauses[2]);group={frame:Math.round(ctx.currentTime*rate),commands:[]};groups.push(group);
+  for(let i=0;i<9;i++){await apply(i,2);await apply(i,2);}
+  await host.resume();await timed(pauses[3]);group={frame:Math.round(ctx.currentTime*rate),commands:[]};groups.push(group);
+  for(let i=0;i<9;i++){await apply(i,5);assert(controls[i].read(3)[0]===1,'Logical voice not ended');}
+  const retire=samples.map(([slot,generation])=>row(18,{1:slot,2:generation}));await timed(host.submit(retire));group.commands.push(...retire);
+  controls.forEach(v=>v.dispose());timers.clear();for(let kind=0;kind<3;kind++)assert(e.note_audio_control_live(kind)===0,'Control handle retained');
+  await host.resume();await timed(pauses[4]);const final=await timed(host.poll());
+  assert(faults.length===0&&final.state.slice(2,7).every(v=>v===0),'Renderer ownership, tail or fault: '+JSON.stringify(final.state));
+  const voiceCount=Array.from({length:9},(_,i)=>Number(!!(mask&(1<<i)))).reduce((a,b)=>a+b,0);
+  assert(final.returned.length===2&&final.events.filter(event=>event[0]===2).length===voiceCount,'Missing actual source/sample retirement');
+  assert(final.events.filter(event=>[1,4,5,6].includes(event[0])).every(event=>event[4]===0),'Rejected render command');
+  const disposed=await timed(host.dispose());assert(disposed.live===0,'Renderer owner retained');await ctx.resume();const audio=await timed(rendering);
+  const pcm=new Float32Array(audio.length*4);let peak=0;
+  for(let c=0;c<4;c++){const data=audio.getChannelData(c);for(let f=0;f<audio.length;f++){assert(Number.isFinite(data[f]),'Nonfinite audio');pcm[f*4+c]=data[f];peak=Math.max(peak,Math.abs(data[f]));}}
+  assert(peak>0&&(!(mask&32)||gainReads.some(r=>r[3]===1)),'Missing audio or actual Rhodes gain');window.voiceControlBrowserPCM=new Uint8Array(pcm.buffer);
+  return {rate,offset,mask,ready,peak,final,disposed,gainReads,program,replay:{rate,origin:ready.frame,begin,end:final.state[0],frames:audio.length,sampleFrames,groups},scope:'Prepared offline contexts with frozen clocks during each control operation; timer effects recorded, no platform timer or first-gesture acceptance'};
+ }finally{
+  controls.forEach(v=>v.dispose());if(host)try{await timed(host.dispose());}catch{}
+  if(ctx.state==='suspended')await ctx.resume();
+ }
+};
+window.readVoiceControlPCM=(offset,count)=>{const b=window.voiceControlBrowserPCM.subarray(offset,offset+count);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
+window.voiceControlBrowserReady=true;
+</script>

@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>NOTE audio preparation comparison</title>
+<p id="status">Audio preparation harness ready.</p>
+<script>
+let backend=null,retained=null;
+function base64(bytes){let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);}
+window.prepareAssets=async encoded=>{
+ const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),module=await WebAssembly.compile(bytes);
+ if(WebAssembly.Module.imports(module).length)throw Error('Preparation must not import browser decoding');
+ backend=(await WebAssembly.instantiate(module)).exports;
+ if(backend.note_asset_abi_version()!==1||backend.note_asset_live()!==0)throw Error('Bad preparation ABI');
+ return {version:1,userAgent:navigator.userAgent,exports:WebAssembly.Module.exports(module).map(e=>e.name)};
+};
+window.releaseAssetPCM=()=>{
+ if(retained?.host)backend.note_asset_free(retained.host);
+ retained=null;
+ if(backend&&backend.note_asset_live()!==0)throw Error('Preparation handle leaked');
+};
+window.renderAssetReference=async(url,rate)=>{
+ window.releaseAssetPCM();
+ const response=await fetch(url);if(!response.ok)throw Error('Missing original asset');
+ const context=new OfflineAudioContext(2,128,rate),buffer=await context.decodeAudioData(await response.arrayBuffer());
+ const channels=buffer.numberOfChannels,frames=buffer.length,interleaved=new Float32Array(frames*channels);
+ for(let c=0;c<channels;c++){const data=buffer.getChannelData(c);for(let i=0;i<frames;i++)interleaved[i*channels+c]=data[i];}
+ retained={bytes:new Uint8Array(interleaved.buffer)};
+ return {rate:buffer.sampleRate,frames,channels};
+};
+window.renderAssetRust=async(url,rate)=>{
+ window.releaseAssetPCM();
+ const response=await fetch(url);if(!response.ok)throw Error('Missing Rust asset input');
+ const input=new Uint8Array(await response.arrayBuffer()),e=backend,host=e.note_asset_new(input.length);
+ if(!host)throw Error('Asset input exceeds bounds');
+ try{
+  if(e.note_asset_decode(host,rate)===0)throw Error('Unwritten input accepted');
+  const pointer=e.note_asset_input(host);new Uint8Array(e.memory.buffer,pointer,input.length).set(input);
+  const result=e.note_asset_decode(host,rate);if(result!==0)throw Error('Rust decode returned '+result);
+  if(e.note_asset_decode(host,rate)!==8)throw Error('Prepared handle was replaced');
+  new Uint8Array(e.memory.buffer,pointer,input.length).fill(253);
+  retained={host,frames:e.note_asset_frames(host),channels:e.note_asset_channels(host)};
+  return {rate,frames:retained.frames,channels:retained.channels,memoryPages:e.memory.buffer.byteLength/65536};
+ }catch(error){e.note_asset_free(host);throw error;}
+};
+window.readAssetPCM=(offset,count)=>{
+ if(!retained||offset%4||count%4||count>131072)throw Error('Invalid bounded read');
+ if(retained.bytes)return base64(retained.bytes.subarray(offset,offset+count));
+ const e=backend,{frames,channels,host}=retained,result=new Float32Array(count/4);
+ const views=Array.from({length:channels},(_,c)=>new Float32Array(e.memory.buffer,e.note_asset_channel(host,c),frames));
+ for(let n=0;n<result.length;n++){const sample=offset/4+n;result[n]=views[sample%channels][Math.floor(sample/channels)];}
+ return base64(new Uint8Array(result.buffer));
+};
+window.assetReady=true;
+</script>

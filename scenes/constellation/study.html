@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Constellation study</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+ html,body{margin:0;padding:0;background:#000;width:100%;height:100%;overflow:hidden;}
+ canvas{display:block;width:100vw;height:100vh;}
+ #panel{position:fixed;top:10px;right:10px;background:rgba(10,10,16,.82);color:#dfe0ea;
+  font:12px/1.4 -apple-system,system-ui,sans-serif;padding:12px 14px;border-radius:8px;width:230px;
+  display:none;z-index:10;}
+ #panel.open{display:block;}
+ #panel label{display:block;margin-top:8px;}
+ #panel input[type=range]{width:100%;}
+ #panel select{width:100%;}
+ #hint{position:fixed;left:10px;bottom:10px;color:#8c8da0;font:11px/1.4 -apple-system,system-ui,sans-serif;
+  z-index:10;}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="panel">
+ <div><b>Constellation</b> (H to hide)</div>
+ <label>Stock
+  <select id="p-stock">
+   <option value="1972">1972</option>
+  </select>
+ </label>
+ <label>Pattern
+  <select id="p-pattern">
+   <option value="auto">Auto</option>
+   <option value="meridians">Meridians</option>
+   <option value="latitude">Latitude rings</option>
+   <option value="loxodrome">Loxodrome</option>
+   <option value="wavy">Wavy meridians</option>
+   <option value="shells">Nested shells</option>
+   <option value="harmonic">Harmonic</option>
+  </select>
+ </label>
+ <label>Glow <input type="range" id="p-glow" min="0" max="1" step="0.01"></label>
+ <label>Exposures <input type="range" id="p-exposures" min="0" max="1" step="0.01"></label>
+ <label>Rotation <input type="range" id="p-rotation" min="0" max="1" step="0.01"></label>
+ <label>Density <input type="range" id="p-density" min="0.05" max="1" step="0.01"></label>
+ <label>Film <input type="range" id="p-film" min="0" max="1" step="0.01"></label>
+ <label>Sound <input type="checkbox" id="p-sound"></label>
+</div>
+<div id="hint">keyboard = notes · click/drag = note + steer · H = panel · S = sound (off by default) · ?demo=1 · ?stock= (…|drift) · ?driftseed= · ?drifthold= · ?pattern= · ?seed= · ?t= · ?freeze=1 · ?clean=1 · ?sound=1</div>
+<script type="module">
+import {create} from './app-scene.js';
+import {STOCK_OPTIONS} from './themes.js';
+import {createRustConstellationVoicesBackend,installRustConstellationVoices} from './rust-voices.js';
+import {createRustOrbLightBackend} from './rust-orb-light.js';
+import {installRustOrbLight} from './orb-light.js';
+import {createRustWaterBackend} from '../systems/rust-water.js';
+import {installRustWater} from '../systems/water.js';
+
+// The standalone study does not execute the website's Rust bootstrap.
+const coreResponse=await fetch(new URL('../../assets/wasm/note_core.wasm',import.meta.url));
+if(!coreResponse.ok)throw new Error('Rust Constellation core could not load (HTTP '+coreResponse.status+').');
+const {instance:coreInstance}=await WebAssembly.instantiate(await coreResponse.arrayBuffer());
+installRustConstellationVoices(createRustConstellationVoicesBackend(coreInstance.exports));
+installRustOrbLight(createRustOrbLightBackend(coreInstance.exports));
+installRustWater(createRustWaterBackend(coreInstance.exports));
+
+const qs=new URLSearchParams(location.search);
+const num=(key,def)=>qs.has(key)?parseFloat(qs.get(key)):def;
+const settings={
+ constellationStock: qs.get('stock')||'1972',
+ constellationPattern: qs.get('pattern')||'auto',
+ constellationGlow:num('glow',.75), constellationExposures:num('exposures',.6),
+ constellationRotation:num('rotation',.5), constellationDensity:num('density',1.0),
+ constellationFilm:num('film',.5),
+ constellationFreeze: qs.get('freeze')==='1',
+ constellationClean: qs.get('clean')==='1',
+ constellationCenter: qs.get('center')||'tim', // 'tim' | 'logo' | 'none'
+ // test-only: deterministic Drift order / short holds for capture strips
+ constellationDriftSeed: qs.has('driftseed')?num('driftseed',1):undefined,
+ constellationDriftHold: qs.has('drifthold')?num('drifthold',60):undefined,
+};
+{const sel=document.getElementById('p-stock');sel.innerHTML='';for(const o of STOCK_OPTIONS)sel.add(new Option(o.label,o.value));}
+if(settings.constellationClean)document.getElementById('hint').style.display='none';
+function getSettings(){return settings;}
+
+const canvas=document.getElementById('scene');
+const scene=create(canvas,getSettings);
+
+// ---- settings panel ----
+const panel=document.getElementById('panel');
+const fields=[
+ ['p-stock','constellationStock',v=>v],
+ ['p-pattern','constellationPattern',v=>v],
+ ['p-glow','constellationGlow',parseFloat],
+ ['p-exposures','constellationExposures',parseFloat],
+ ['p-rotation','constellationRotation',parseFloat],
+ ['p-density','constellationDensity',parseFloat],
+ ['p-film','constellationFilm',parseFloat],
+];
+fields.forEach(([id,key,cast])=>{
+ const el=document.getElementById(id);
+ el.value=settings[key];
+ el.addEventListener('input',()=>{settings[key]=cast(el.value);});
+});
+window.addEventListener('keydown',(e)=>{
+ if(e.key==='h'||e.key==='H'){panel.classList.toggle('open');}
+});
+
+// ---- optional sound: OFF by default, only ever enabled by an explicit user
+// action (S key or ?sound=1 typed by a person) -- never by automated
+// captures, which never pass that flag. ----
+let soundOn=qs.get('sound')==='1';
+let audioCtx=null;
+const soundCheckbox=document.getElementById('p-sound');
+soundCheckbox.checked=soundOn;
+function ensureAudio(){
+ if(audioCtx)return audioCtx;
+ audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+ return audioCtx;
+}
+function setSound(on){
+ soundOn=on;soundCheckbox.checked=on;
+ if(on)ensureAudio();
+}
+soundCheckbox.addEventListener('change',()=>setSound(soundCheckbox.checked));
+const voiceNodes=new Map();
+function midiToFreq(m){return 440*Math.pow(2,(m-69)/12);}
+function soundNoteOn(midi,vel){
+ if(!soundOn)return;
+ const ctx=ensureAudio();
+ const t=ctx.currentTime;
+ const osc=ctx.createOscillator();osc.type='sine';osc.frequency.setValueAtTime(midiToFreq(midi),t);
+ const fm=ctx.createOscillator();fm.type='sine';fm.frequency.setValueAtTime(midiToFreq(midi)*2.01,t);
+ const fmGain=ctx.createGain();fmGain.gain.setValueAtTime(midiToFreq(midi)*0.6*vel,t);
+ fm.connect(fmGain);fmGain.connect(osc.frequency);
+ const amp=ctx.createGain();amp.gain.setValueAtTime(0,t);
+ amp.gain.linearRampToValueAtTime(0.18*vel,t+0.015);
+ amp.gain.exponentialRampToValueAtTime(0.03*vel+0.0001,t+0.5);
+ osc.connect(amp);amp.connect(ctx.destination);
+ osc.start(t);fm.start(t);
+ voiceNodes.set(midi,{osc,fm,amp});
+}
+function soundNoteOff(midi){
+ if(!soundOn)return;
+ const v=voiceNodes.get(midi);if(!v)return;
+ const ctx=ensureAudio();const t=ctx.currentTime;
+ v.amp.gain.cancelScheduledValues(t);
+ v.amp.gain.setValueAtTime(v.amp.gain.value,t);
+ v.amp.gain.exponentialRampToValueAtTime(0.0001,t+0.25);
+ v.osc.stop(t+0.3);v.fm.stop(t+0.3);
+ voiceNodes.delete(midi);
+}
+window.addEventListener('keydown',(e)=>{
+ if(e.key==='s'||e.key==='S'){setSound(!soundOn);}
+});
+
+// ---- computer-keyboard notes: a chromatic row ----
+const ROW1='zsxdcvgbhnjm'; // low chromatic run
+const ROW2='q2w3er5t6y7u'; // high chromatic run
+const KEY_TO_MIDI={};
+[...ROW1].forEach((ch,i)=>{KEY_TO_MIDI[ch]=48+i;});
+[...ROW2].forEach((ch,i)=>{KEY_TO_MIDI[ch]=60+i;});
+const activeKeys=new Map();
+function pitchX(midi){return (midi-30)/72;}
+// Every note trigger goes through these two so the (silent-by-default)
+// sound engine always stays in lockstep with the visuals without the
+// scene module itself knowing sound exists.
+function triggerOn(midi,vel,x,y,positioned){
+ scene.noteOn(midi,vel,x,y,positioned);
+ soundNoteOn(midi,vel);
+}
+function triggerOff(midi){
+ scene.noteOff(midi);
+ soundNoteOff(midi);
+}
+window.addEventListener('keydown',(e)=>{
+ if(e.repeat)return;
+ const key=e.key.toLowerCase();
+ if(key in KEY_TO_MIDI){
+  const midi=KEY_TO_MIDI[key];
+  const vel=0.55+Math.random()*0.35;
+  activeKeys.set(key,midi);
+  triggerOn(midi,vel,pitchX(midi),0.5,true);
+ }
+});
+window.addEventListener('keyup',(e)=>{
+ const key=e.key.toLowerCase();
+ if(activeKeys.has(key)){triggerOff(activeKeys.get(key));activeKeys.delete(key);}
+});
+
+// ---- mouse press/drag = note + move ----
+let mouseMidi=null;
+function midiFromClientY(y){
+ const t=1-Math.min(1,Math.max(0,y/window.innerHeight));
+ return Math.round(36+t*54);
+}
+canvas.addEventListener('pointerdown',(e)=>{
+ const x=e.clientX/window.innerWidth,y=e.clientY/window.innerHeight;
+ mouseMidi=midiFromClientY(e.clientY);
+ triggerOn(mouseMidi,0.75,x,y,true);
+});
+canvas.addEventListener('pointermove',(e)=>{
+ if(mouseMidi==null)return;
+ const x=e.clientX/window.innerWidth,y=e.clientY/window.innerHeight;
+ scene.move(mouseMidi,x,y);
+});
+window.addEventListener('pointerup',()=>{
+ if(mouseMidi!=null){triggerOff(mouseMidi);mouseMidi=null;}
+});
+
+// ---- deterministic demo autoplay (?demo=1) ----
+function startDemo(){
+ const seq=[
+  {t:0.0,on:[60]},{t:0.6,off:[60]},
+  {t:1.0,on:[64]},{t:1.6,off:[64]},
+  {t:2.0,on:[67]},{t:2.6,off:[67]},
+  {t:3.0,on:[48,55,60,64]},{t:5.5,off:[48,55,60,64]},
+  {t:6.2,on:[40]},{t:6.9,off:[40]},
+  {t:7.2,on:[45]},{t:7.9,off:[45]},
+  {t:8.4,on:[72,76,79]},{t:10.2,off:[72,76,79]},
+  {t:10.8,on:[33]},{t:12.5,off:[33]},
+  {t:13.0,on:[52,59,64,67,71]},{t:16.0,off:[52,59,64,67,71]},
+  {t:16.6,on:[84]},{t:17.1,off:[84]},
+  {t:17.4,on:[81]},{t:17.9,off:[81]},
+  {t:18.2,on:[78]},{t:18.8,off:[78]},
+ ];
+ const LOOP=20;
+ let started=performance.now();
+ let firedIdx=0;
+ const vel=(m)=>0.5+((m*37)%100)/100*0.4;
+ function tick(){
+  const elapsed=((performance.now()-started)/1000)%LOOP;
+  if(elapsed<0.05&&firedIdx>0)firedIdx=0; // loop wrap
+  while(firedIdx<seq.length&&seq[firedIdx].t<=elapsed){
+   const ev=seq[firedIdx];
+   if(ev.on)ev.on.forEach(m=>triggerOn(m,vel(m),pitchX(m),0.5,true));
+   if(ev.off)ev.off.forEach(m=>triggerOff(m));
+   firedIdx++;
+  }
+  if(firedIdx>=seq.length && elapsed<LOOP-0.5){/* wait for loop wrap */}
+  requestAnimationFrame(tick);
+ }
+ requestAnimationFrame(tick);
+}
+if(qs.get('demo')==='1')startDemo();
+
+// ---- reproducible time jump for screenshots ----
+const fixedStep = qs.has('t') ? null : null;
+let clockOverride=null;
+if(qs.has('seed')){
+ // deterministic pseudo-random seed just nudges initial phase via a fake warm-up
+ const seed=parseFloat(qs.get('seed'))||0;
+ clockOverride={warm:seed};
+}
+const jumpT = qs.has('t') ? parseFloat(qs.get('t')) : null;
+
+// ---- deterministic note-scripting for precise-timing captures ----
+// ?noteon=64:0.9:0.5,67:0.7  (midi:vel:x, x optional) fired together at
+// ?noteonat=<seconds> during the fixed-step warm-up, so a screenshot at
+// ?t=<noteonat + offset> captures an exact, reproducible moment after the
+// trigger (used for the note-strip / low-vs-high / chord / stress captures).
+const scriptNotes=qs.has('noteon')?qs.get('noteon').split(',').map(s=>{
+ const [m,v,x]=s.split(':');return{midi:parseFloat(m),vel:v!=null?parseFloat(v):0.7,x:x!=null?parseFloat(x):0.5};
+}):[];
+const noteOnAt=qs.has('noteonat')?parseFloat(qs.get('noteonat')):null;
+// ?noteoffat=<seconds> releases the same scriptNotes (all of them) at a
+// second point during warm-up, for reproducible release-decay captures.
+const noteOffAt=qs.has('noteoffat')?parseFloat(qs.get('noteoffat')):null;
+
+// ---- render loop with fixed-step catch-up so ?t= is reproducible ----
+let last=performance.now();
+let warmedUp=false;
+function raf(now){
+ let dtms=now-last;last=now;
+ if(!warmedUp){
+  warmedUp=true;
+  // warm up to seed / jump time using fixed steps for determinism
+  let warm=0;
+  if(clockOverride)warm=Math.max(warm,clockOverride.warm);
+  if(jumpT!=null)warm=Math.max(warm,jumpT);
+  const STEP=1/60;
+  let fired=false,released=false;
+  for(let t=0;t<warm;t+=STEP){
+   if(!fired&&noteOnAt!=null&&t>=noteOnAt){
+    fired=true;
+    scriptNotes.forEach(n=>scene.noteOn(n.midi,n.vel,n.x,0.5,true));
+   }
+   if(fired&&!released&&noteOffAt!=null&&t>=noteOffAt){
+    released=true;
+    scriptNotes.forEach(n=>scene.noteOff(n.midi));
+   }
+   // ?pattern2=NAME&switchat=S: switch the fixed pattern mid-warm-up
+   // (reproducible morph captures, e.g. out of 'shells').
+   if(qs.has('pattern2')&&t>=num('switchat',1e9))settings.constellationPattern=qs.get('pattern2');
+   scene.frame(STEP);
+  }
+  // Fire/release (and render one settling frame) even if `t` reached the
+  // trigger only on the boundary -- so ?t=<...at> reliably captures the
+  // FIRST rendered frame after the trigger, never the pre-trigger state.
+  if(noteOnAt!=null&&!fired){
+   scriptNotes.forEach(n=>scene.noteOn(n.midi,n.vel,n.x,0.5,true));
+   scene.frame(STEP);
+   fired=true;
+  }
+  if(fired&&noteOffAt!=null&&!released){
+   scriptNotes.forEach(n=>scene.noteOff(n.midi));
+   scene.frame(STEP);
+  }
+  // ?hold=1: stop the clock right after the warm-up, so a real-time
+  // screenshot shows exactly ?t= (not ?t= plus page-settle time).
+  if(qs.get('hold')==='1')settings.constellationFreeze=true;
+  requestAnimationFrame(raf);
+  return;
+ }
+ scene.frame(Math.min(0.05,dtms/1000));
+ requestAnimationFrame(raf);
+}
+scene.ready.then(()=>{
+ scene.setActive(true);
+ requestAnimationFrame(raf);
+});
+
+window.__constellation={
+ scene,
+ noteOn:(m,v,x,y)=>triggerOn(m,v??0.7,x??pitchX(m),y??0.5,true),
+ noteOff:(m)=>triggerOff(m),
+};
+
+window.addEventListener('resize',()=>{ if(scene.resize)scene.resize(); });
+</script>
+</body>
+</html>

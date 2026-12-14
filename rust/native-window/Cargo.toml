@@ -1,0 +1,50 @@
+[package]
+name = "note-native-window"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+default-run = "note-native-window"
+rust-version = "1.95"
+description = "Isolated native NOTE window sharing the application and device systems"
+
+[features]
+default = ["ui"]
+ui = ["dep:eframe", "dep:objc2-app-kit", "dep:objc2", "dep:objc2-foundation"]
+
+[[bin]]
+name = "note-native-window"
+path = "src/main.rs"
+required-features = ["ui"]
+
+[dependencies]
+note-core = { path = ".." }
+note-native-audio = { path = "../native-audio" }
+midir = { version = "=0.11.1", default-features = false }
+eframe = { version = "=0.37.0", optional = true, default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+
+[dev-dependencies]
+# A song saved as a song file and opened in another data folder keeps its
+# mix (songs/tests.rs); already in the tree through note-native-audio.
+note-file = { path = "../note-file" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rusty_link = "=0.4.9"
+objc2-app-kit = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSWorkspace", "NSAccessibility", "NSSavePanel", "NSPanel", "NSResponder", "NSWindow", "NSApplication"] }
+objc2 = { version = "=0.6.5", optional = true }
+objc2-foundation = { version = "=0.3.2", optional = true, default-features = false, features = ["std", "NSString", "NSURL", "NSArray"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "=0.37.0", optional = true, default-features = false, features = ["wayland", "x11"] }
+
+[profile.release]
+opt-level = 3
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

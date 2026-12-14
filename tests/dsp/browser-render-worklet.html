@@ -1,0 +1,148 @@
+<!doctype html><meta charset="utf-8"><title>Shared renderer AudioWorklet integration</title>
+<script type="module">
+import {createRustRenderNode,RUST_RENDER_WIRE as W,rustMeter} from '../../src/audio/rust-render-node.js';
+// Tracks 0 and 1, then the backing bus (destination TRACKS, into the master).
+const destination=kind=>[0,1,W.backing][kind%3];
+const assert=(v,message)=>{if(!v)throw Error(message);};
+const packet=(op,fields={})=>{const a=Array(32).fill(0);a[0]=op;for(const [k,v]of Object.entries(fields))a[k]=v;return a;};
+const timed=p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('AudioWorklet control timeout')),10000);Promise.resolve(p).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});});
+window.runBrowserRenderWorklet=async(wasmURL,rate=8000,offset=false)=>{
+ const bytes=await fetch(wasmURL).then(r=>r.arrayBuffer()),module=await WebAssembly.compile(bytes);
+ assert(WebAssembly.Module.imports(module).length===0,'Platform imports in browser renderer');
+ const ctx=new OfflineAudioContext(4,rate*(offset?5.5:5),rate),faults=[],messages=[];
+ let rendering;
+ if(offset){const pause=ctx.suspend(.5);rendering=ctx.startRendering();await timed(pause);}
+ const host=await createRustRenderNode(ctx,module,{entropy:new Float64Array(Math.floor(rate*.06)).fill(.5),onFault:e=>faults.push(e.message)});
+ const mon=ctx.createChannelSplitter(2),rec=ctx.createChannelSplitter(2),merge=ctx.createChannelMerger(4);
+ host.node.connect(mon,0);host.node.connect(rec,1);
+ for(let channel=0;channel<2;channel++){mon.connect(merge,channel,channel);rec.connect(merge,channel,channel+2);}
+ merge.connect(ctx.destination);
+ const origin=ctx.currentTime;
+ const firstPause=offset?Promise.resolve():ctx.suspend(128/rate),stopPause=ctx.suspend(origin+.25),finalPause=ctx.suspend(origin+4.9);
+ if(!offset)rendering=ctx.startRendering();
+ try{
+  await timed(firstPause);const ready=await timed(host.ready);messages.push({ready,clock:ctx.currentTime});
+  if(offset)assert(ready.frame===Math.round(origin*rate),'Late constructor clock mismatch');
+  const samples=[];
+  for(const layer of[7,11]){
+   const left=Float32Array.from({length:4096},(_,i)=>((i*17%193)-96)/512),right=Float32Array.from({length:4096},(_,i)=>((i*11%137)-68)/512);
+   const result=await timed(host.publishSample({root:60,layer},rate,[left,right],true));samples.push(result.record.slice(1,3));
+   assert(left.byteLength===0&&right.byteLength===0,'PCM ownership not transferred');
+  }
+  const now=ctx.currentTime,rows=[packet(15,{3:1}),packet(16,{3:1})];
+  for(let kind=0;kind<9;kind++){
+   rows.push(packet(0,{1:kind+1,2:1,3:kind,4:destination(kind),5:60,6:.6,7:now+.012,8:.8,9:1,10:.5,11:.016,12:0,13:1,14:now}));
+   if(kind>=7)rows.push(packet(9,{1:kind+1,2:1,3:samples[0][0],4:samples[0][1],5:samples[1][0],6:samples[1][1]}));
+  }
+  const accepted=await timed(host.submit(rows));assert(accepted.accepted===rows.length,'Partial initial acceptance');
+  messages.push(await timed(host.poll()));await host.resume();
+  await timed(stopPause);
+  const stopFrame=Math.round(ctx.currentTime*rate);
+  const stops=Array.from({length:9},(_,i)=>packet(8,{1:i+1,2:1}));
+  for(const [slot,generation]of samples)stops.push(packet(18,{1:slot,2:generation}));
+  await timed(host.submit(stops));await host.resume();await timed(finalPause);
+  const state=await timed(host.poll());messages.push(state);
+  assert(faults.length===0,'Render faults: '+faults.join(';'));
+  assert(state.state[2]===0&&state.state[3]===0&&state.state[4]===0&&state.state[5]===0&&state.state[6]===0,'Incomplete ownership/tail drain: '+JSON.stringify(state));
+  assert(state.returned.length===2,'Samples not actually returned');
+  assert(state.events.filter(e=>e[0]===2).length===9,'Voices not retired');
+  assert(state.events.filter(e=>[1,4,5,6].includes(e[0])).every(e=>e[4]===0),'Rejected applied command');
+  const disposed=await timed(host.dispose());assert(disposed.live===0,'WASM owner retained');
+  await ctx.resume();const audio=await timed(rendering),peaks=[];
+  for(let channel=0;channel<4;channel++){let peak=0;for(const x of audio.getChannelData(channel)){assert(Number.isFinite(x),'Nonfinite output');peak=Math.max(peak,Math.abs(x));}peaks.push(peak);}
+  assert(peaks.every(p=>p>0),'Missing monitor or recording audio');
+  const pcm=new Float32Array(audio.length*4);for(let channel=0;channel<4;channel++){const data=audio.getChannelData(channel);for(let frame=0;frame<audio.length;frame++)pcm[frame*4+channel]=data[frame];}
+  window.browserRenderWorkletPCM=new Uint8Array(pcm.buffer);
+  const replay={rate,origin:ready.frame,begin:Math.round(now*rate),stop:stopFrame,end:state.state[0],frames:audio.length,initial:rows,stops};
+  return {rate,offset,origin,frames:audio.length,ready,messages,peaks,disposed,faults,replay};
+ }finally{
+  if(ctx.state==='suspended')await ctx.resume();
+ }
+};
+window.runBrowserRenderBuses=async(wasmURL,rate,monitoring)=>{
+ const module=await WebAssembly.compile(await fetch(wasmURL).then(r=>r.arrayBuffer()));
+ const ctx=new OfflineAudioContext(4,rate,rate),faults=[];
+ const host=await createRustRenderNode(ctx,module,{onFault:e=>faults.push(e.message)});
+ const mon=ctx.createChannelSplitter(2),rec=ctx.createChannelSplitter(2),merge=ctx.createChannelMerger(4);
+ host.node.connect(mon,0);host.node.connect(rec,1);
+ for(let channel=0;channel<2;channel++){mon.connect(merge,channel,channel);rec.connect(merge,channel,channel+2);}
+ merge.connect(ctx.destination);
+ const buffer=ctx.createBuffer(2,Math.ceil(rate*.15),rate);
+ buffer.getChannelData(0).fill(monitoring?1.5:.3);buffer.getChannelData(1).fill(monitoring?-1.25:-.2);
+ const source=ctx.createBufferSource();source.buffer=buffer;source.connect(host.node,0,monitoring?1:0);source.start(.03);
+ const first=ctx.suspend(128/rate),mid=ctx.suspend(.1),last=ctx.suspend(.8),rendering=ctx.startRendering();
+ try{
+  await timed(first);await timed(host.ready);
+  await timed(host.submit([packet(10,{3:1,4:1}),packet(15,{3:monitoring?1:0}),packet(16,{3:1})]));await host.resume();
+  await timed(mid);const active=await timed(host.poll());
+  assert(Array.from({length:W.tracks},(_,t)=>rustMeter(active.state,t).peak).every(p=>p===-Infinity),'External audio entered track meters');
+  const master=rustMeter(active.state,W.master).peak;assert(monitoring?master===-Infinity:Number.isFinite(master),'Wrong master meter route');
+  await host.resume();await timed(last);const final=await timed(host.poll());
+  assert(final.state[3]===0&&final.state[4]===0,'Unexpected tail or fault');
+  const disposed=await timed(host.dispose());assert(disposed.live===0,'Bus owner retained');await ctx.resume();
+  const audio=await timed(rendering),peaks=Array.from({length:4},(_,c)=>audio.getChannelData(c).reduce((p,x)=>Math.max(p,Math.abs(x)),0));
+  assert(faults.length===0,'Bus render fault');
+  if(monitoring){assert(peaks[0]>1.4&&peaks[1]>1.2,'Float monitoring was clipped');assert(peaks[2]===0&&peaks[3]===0,'Input monitoring entered music capture');}
+  else{assert(peaks[0]===0&&peaks[1]===0,'Muted music reached monitor');assert(peaks[2]>.05&&peaks[3]>.05,'Muted external music failed to record');}
+  source.disconnect();return {rate,monitoring,peaks,active,final,disposed,faults};
+ }finally{if(ctx.state==='suspended')await ctx.resume();}
+};
+window.runBrowserRenderLive=async wasmURL=>{
+ const module=await WebAssembly.compile(await fetch(wasmURL).then(r=>r.arrayBuffer())),ctx=new AudioContext({sampleRate:48000}),faults=[];
+ const sink=ctx.createMediaStreamDestination();let host;
+ const trace=window.browserRenderLiveDiagnostic={faults};
+ try{
+  await timed(ctx.resume());await new Promise(r=>setTimeout(r,60));await ctx.suspend();
+  host=await createRustRenderNode(ctx,module,{onFault:e=>faults.push(e.message)});host.node.connect(sink,0);
+  const ready=await timed(host.ready),now=ctx.currentTime;trace.ready=ready;trace.clock=now;trace.baseLatency=ctx.baseLatency;
+  const samples=[];
+  for(const layer of[7,11]){
+   const planes=[Float32Array.from({length:48000},(_,i)=>((i*17%193)-96)/512),Float32Array.from({length:48000},(_,i)=>((i*11%137)-68)/512)];
+   const result=await timed(host.publishSample({root:60,layer},48000,planes,true));samples.push(result.record.slice(1,3));
+  }
+  const rows=[packet(15,{3:1})];
+  for(let kind=0;kind<9;kind++){
+   rows.push(packet(0,{1:kind+1,2:1,3:kind,4:destination(kind),5:60,6:.6,7:now+.012,8:.8,9:1,10:.5,11:.016,13:1,14:now}));
+   if(kind>=7)rows.push(packet(9,{1:kind+1,2:1,3:samples[0][0],4:samples[0][1],5:samples[1][0],6:samples[1][1]}));
+  }
+  rows.push(packet(19,{1:1,2:1,3:1,4:Math.round(now*48000),5:1,6:now+.012,7:1}));
+  await timed(host.submit(rows));
+  await host.resume();await new Promise(r=>setTimeout(r,120));await ctx.suspend();trace.firstSuspendedClock=ctx.currentTime;const before=await timed(host.poll());trace.before=before;
+  await host.resume();await new Promise(r=>setTimeout(r,120));await ctx.suspend();trace.secondSuspendedClock=ctx.currentTime;const after=await timed(host.poll());trace.after=after;
+  assert(faults.length===0&&after.state[4]===0&&after.state[5]===0,'Live context clock fault');
+  assert(after.state[0]>before.state[0]&&after.state[W.state.deviceNonzero]>0,'Live renderer did not advance or sound');
+  assert(before.state[2]===9&&after.state[2]===9,'Held instruments were lost across pause');
+  const disposed=await timed(host.dispose());assert(disposed.live===0,'Live owner retained');
+  const suspendedFrames=[Math.round(trace.firstSuspendedClock*ctx.sampleRate),Math.round(trace.secondSuspendedClock*ctx.sampleRate)];
+  const observedGap=suspendedFrames[0]-before.state[0];
+  if(observedGap>0)assert(after.events.some(e=>e[0]===7&&e[5]===4&&e[3]===suspendedFrames[0]&&e[7]===before.state[0]),'Observed gap lacks a matching resume report');
+  return {rate:ctx.sampleRate,ready,baseLatency:ctx.baseLatency,suspendedFrames,observedGap,before,after,disposed,faults};
+ }finally{
+  if(host)try{await timed(host.dispose());}catch{}
+  sink.stream.getTracks().forEach(t=>t.stop());await ctx.close();
+ }
+};
+window.runBrowserRenderRefusals=async wasmURL=>{
+ const module=await WebAssembly.compile(await fetch(wasmURL).then(r=>r.arrayBuffer())),ctx=new OfflineAudioContext(2,48000,48000);
+ const host=await createRustRenderNode(ctx,module);host.node.connect(ctx.destination,0);
+ const first=ctx.suspend(128/48000),last=ctx.suspend(.5),rendering=ctx.startRendering();
+ try{
+  await timed(first);await timed(host.ready);
+  let accepted=-1;
+  try{await timed(host.submit([packet(13,{3:0}),packet(99)]));throw Error('Invalid packet accepted');}
+  catch(error){assert(error.accepted===1,'Partial command admission was not reported');accepted=error.accepted;}
+  const plane=new Float32Array(128).fill(.25);plane[42]=NaN;
+  let returned;
+  try{await timed(host.publishSample({root:60,layer:7},48000,[plane],true));throw Error('Invalid PCM accepted');}
+  catch(error){assert(plane.byteLength===0,'Incoming PCM ownership not transferred');returned=error.planes;assert(returned?.length===1&&returned[0].length===128&&Number.isNaN(returned[0][42])&&returned[0][41]===.25,'Refused PCM ownership not returned');}
+  returned[0][42]=.25;
+  const published=await timed(host.publishSample({root:60,layer:7},48000,returned,true));
+  await timed(host.submit([packet(18,{1:published.record[1],2:published.record[2]})]));await host.resume();await timed(last);
+  const state=await timed(host.poll());assert(state.state[4]===0&&state.state[6]===0&&state.returned.length===1,'Refusal poisoned the renderer or leaked sample ownership');
+  const disposed=await timed(host.dispose());assert(disposed.live===0,'Refusal owner retained');await ctx.resume();await timed(rendering);
+  return {accepted,state,disposed};
+ }finally{if(ctx.state==='suspended')await ctx.resume();}
+};
+window.browserRenderWorkletReady=true;
+window.readBrowserRenderPCM=(offset,count)=>{const b=window.browserRenderWorkletPCM.subarray(offset,offset+count);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);};
+</script>

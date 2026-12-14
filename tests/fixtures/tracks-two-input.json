@@ -1,0 +1,22 @@
+{
+ "loops": [
+  {"version":2,"length":8,"layers":[{"track":0,"notes":[{"beat":0,"duration":1,"midi":60,"velocity":0.5},{"beat":2.1,"duration":0.5,"midi":64,"velocity":0.9,"raw":2.13}]},{"track":1,"group":3,"take":1,"active":true,"notes":[{"beat":1,"duration":2,"midi":48,"velocity":1.4}]},{"track":1,"group":3,"take":2,"notes":[{"beat":4,"duration":1,"midi":50,"velocity":0.4}]}],"muted":[true,false],"soloed":[false,true],"quantize":[0.25,0.5],"instruments":["organ",null],"cycle":[0,4]},
+  {"version":1,"length":4,"layers":[[{"beat":0,"duration":1,"midi":62,"velocity":0.6}]]},
+  {"version":2,"length":4,"layers":[{"track":2,"notes":[{"beat":0,"duration":1,"midi":62,"velocity":0.6}]}]},
+  {"version":2,"length":4,"layers":[{"track":1,"notes":[{"beat":0,"duration":1,"midi":62,"velocity":0.6}]}],"muted":[false,true,true],"soloed":[true],"quantize":[0,0.25,0.5],"instruments":["a","b","c"]}
+ ],
+ "take": {
+  "frames": 9600, "offset": 480,
+  "take": {"bpm":120,"id":"t","createdAt":1761300000000,"mode":"audio","midiEvents":[
+   {"src":"player","f":0,"on":true,"midi":60,"vel":90},{"src":"player","f":4800,"on":false,"midi":60},
+   {"src":"loop","track":0,"f":1000,"on":true,"midi":62,"vel":70,"inst":"piano"},{"src":"loop","track":0,"f":3000,"on":false,"midi":62},
+   {"src":"loop","track":1,"f":1200,"on":true,"midi":62,"vel":80,"inst":"organ"},{"src":"loop","track":1,"f":5000,"on":false,"midi":62},
+   {"src":"loop","track":1,"f":6000,"on":true,"midi":64,"vel":80,"inst":"rhodes"},{"src":"loop","track":1,"f":7000,"on":false,"midi":64},
+   {"src":"loop","track":2,"f":2000,"on":true,"midi":65,"vel":60,"inst":"glass"},{"src":"loop","track":2,"f":2500,"on":false,"midi":65},
+   {"src":"loop","f":2000,"on":true,"midi":67,"vel":60},{"src":"loop","f":2600,"on":false,"midi":67},
+   {"src":"demo","f":100,"on":true,"midi":40,"vel":50},{"src":"demo","f":900,"on":false,"midi":40}]},
+  "session": {"meter":4,"voice":{"id":"piano","name":"Piano","program":0},"bpm":120}
+ },
+ "mixer": {"track1":{"level":3,"pan":2},"master":{"high":20},"track2":{"level":1}},
+ "owners": ["player","demo","loop:0","loop:1","loop:2","loop",null]
+}

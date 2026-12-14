@@ -1,0 +1,33 @@
+{
+  "adaptations": "Removed original test modules. Replaced only platform entropy fill with the deterministic test service; renderer/DSP/queues unchanged.",
+  "files": [
+    {
+      "sourceCommit": "14722ab1e244588b1f4ca45bef0541caca08dde7",
+      "path": "rust/native-audio/src/render.rs",
+      "sourceSha256": "723a95912ebc887dd4c73891852f994f06377ff4a1ed3f22f3031cc7351d0303",
+      "reference": "mod.rs",
+      "adaptedSha256": "6e4db0f35a590aa93af7ae479375d8188803bfaa5d1b9806ef9b4d1cd9a69c41"
+    },
+    {
+      "sourceCommit": "14722ab1e244588b1f4ca45bef0541caca08dde7",
+      "path": "rust/native-audio/src/render/click.rs",
+      "sourceSha256": "fcc1522d89fe246d2915ea9e86f9476936ab1a0316ad6d2b3f5faed2476b5838",
+      "reference": "click.rs",
+      "adaptedSha256": "1d472336edad359437c7fc6d13addd7fed559c79c7db8ab3ee95bb7100ff0a38"
+    },
+    {
+      "sourceCommit": "14722ab1e244588b1f4ca45bef0541caca08dde7",
+      "path": "rust/native-audio/src/render/mixer.rs",
+      "sourceSha256": "bc7212418a04634fad392bc1eaac7650687b8dfcb23832807fdcef89aa0a6603",
+      "reference": "mixer.rs",
+      "adaptedSha256": "bc7212418a04634fad392bc1eaac7650687b8dfcb23832807fdcef89aa0a6603"
+    },
+    {
+      "sourceCommit": "14722ab1e244588b1f4ca45bef0541caca08dde7",
+      "path": "rust/native-audio/src/render/sample_resources.rs",
+      "sourceSha256": "c3db4bd836d7c7ca47266fe58f052435ab873b3885b221c8d53314a4e1896f3f",
+      "reference": "sample_resources.rs",
+      "adaptedSha256": "c3db4bd836d7c7ca47266fe58f052435ab873b3885b221c8d53314a4e1896f3f"
+    }
+  ]
+}

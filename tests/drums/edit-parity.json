@@ -1,0 +1,3385 @@
+{
+  "about": "Edits applied in order from a default drum machine, each with the machine it must leave (null: refused or no change). rust/src/drum_machine/tests.rs and tests/drums-model.mjs both run this list, so DrumMachine::apply and drum-model.ts applyEdit stay the same.",
+  "cases": [
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "length": 12,
+        "rate": 1.5,
+        "swing": 60,
+        "steps": [
+          {
+            "at": 8,
+            "velocity": 3,
+            "probability": 50,
+            "nudge": -12,
+            "condition": {
+              "kind": "ratio",
+              "a": 1,
+              "b": 2
+            },
+            "locks": {
+              "tune": 3,
+              "pan": 9
+            }
+          },
+          {
+            "at": 0,
+            "velocity": 1
+          },
+          {
+            "at": 4,
+            "velocity": 0.5,
+            "ratchet": 2,
+            "flam": true
+          },
+          {
+            "at": 4,
+            "velocity": 0.1
+          },
+          {
+            "at": 70
+          },
+          {
+            "velocity": 0.5
+          }
+        ]
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "length": 12,
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 1.0
+                  },
+                  {
+                    "at": 4,
+                    "velocity": 0.5,
+                    "ratchet": 2,
+                    "flam": true
+                  },
+                  {
+                    "at": 8,
+                    "velocity": 0.8,
+                    "probability": 50,
+                    "nudge": -12,
+                    "condition": {
+                      "kind": "ratio",
+                      "a": 1,
+                      "b": 2
+                    },
+                    "locks": {
+                      "tune": 3.0
+                    }
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "length": 0,
+        "steps": [
+          {
+            "at": 1,
+            "velocity": 0.5
+          }
+        ]
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "rate": 3,
+        "steps": []
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "length": 65,
+        "steps": []
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 12,
+        "steps": []
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "steps": [
+          {
+            "at": 1,
+            "velocity": 0.5
+          }
+        ]
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 3,
+        "steps": [
+          {
+            "at": 0,
+            "velocity": 0.7,
+            "condition": {
+              "kind": "fill"
+            }
+          },
+          {
+            "at": 2,
+            "velocity": 0.7,
+            "probability": 101,
+            "ratchet": 9
+          }
+        ]
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 2,
+        "name": "  Fill\u0007  in\n\tthe   gap and more words here "
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 2,
+        "name": "Fill in the gap and more"
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 5,
+        "name": "Intro"
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 5,
+            "name": "Intro",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 5
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 7,
+        "name": " \t "
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 128,
+        "name": "Nope"
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "duplicate",
+        "from": 2,
+        "to": 9
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "paste",
+        "to": 10,
+        "pattern": {
+          "slot": 0,
+          "name": "\u0000Verse\u001f 2",
+          "length": 8,
+          "swing": 50,
+          "lanes": []
+        }
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 0,
+        "rate": 1,
+        "swing": 0,
+        "steps": []
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setLaneSteps",
+        "pattern": 2,
+        "voice": 3,
+        "steps": []
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 2,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setName",
+        "pattern": 2,
+        "name": ""
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "edit": {
+        "kind": "setStrip",
+        "change": {
+          "level": -6,
+          "pan": -0.25
+        }
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ],
+        "strip": {
+          "level": -6.0,
+          "pan": -0.25,
+          "mute": false,
+          "solo": false
+        }
+      }
+    },
+    {
+      "edit": {
+        "kind": "setStrip",
+        "change": {
+          "level": 12,
+          "pan": 3,
+          "mute": true
+        }
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ],
+        "strip": {
+          "level": 6.0,
+          "pan": 1.0,
+          "mute": true,
+          "solo": false
+        }
+      }
+    },
+    {
+      "edit": {
+        "kind": "setStrip",
+        "change": {
+          "level": 6
+        }
+      },
+      "expect": null
+    },
+    {
+      "edit": {
+        "kind": "setStrip",
+        "change": {
+          "solo": true,
+          "mute": false
+        }
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ],
+        "strip": {
+          "level": 6.0,
+          "pan": 1.0,
+          "mute": false,
+          "solo": true
+        }
+      }
+    },
+    {
+      "edit": {
+        "kind": "setStrip",
+        "change": {
+          "level": 0,
+          "pan": 0,
+          "solo": false
+        }
+      },
+      "expect": {
+        "kit": "note-kit-basement",
+        "mode": "pattern",
+        "selected": 0,
+        "seed": 24301,
+        "accent": 0.25,
+        "voices": [
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 1
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          },
+          {
+            "level": 0.8,
+            "pan": 0.0,
+            "tune": 0.0,
+            "decay": 0.5,
+            "tone": 0.5,
+            "drive": 0.0,
+            "mute": false,
+            "solo": false,
+            "choke": 0
+          }
+        ],
+        "patterns": [
+          {
+            "slot": 9,
+            "name": "Fill in the gap and more",
+            "length": 16,
+            "swing": 50.0,
+            "lanes": [
+              {
+                "rate": 1.5,
+                "swing": 60.0,
+                "steps": [
+                  {
+                    "at": 1,
+                    "velocity": 0.5
+                  }
+                ]
+              },
+              {},
+              {},
+              {
+                "steps": [
+                  {
+                    "at": 0,
+                    "velocity": 0.7,
+                    "condition": {
+                      "kind": "fill"
+                    }
+                  },
+                  {
+                    "at": 2,
+                    "velocity": 0.7
+                  }
+                ]
+              },
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          },
+          {
+            "slot": 10,
+            "name": "Verse 2",
+            "length": 8,
+            "swing": 50.0,
+            "lanes": [
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {},
+              {}
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

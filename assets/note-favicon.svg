@@ -1,0 +1,5 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<rect width="64" height="64" rx="12" fill="black"/>
+<rect x="10.9117" y="38.7259" width="43.6752" height="24.894" transform="rotate(-30 10.9117 38.7259)" stroke="white" stroke-width="4"/>
+<path d="M21.7637 13.5823C29.5332 9.09663 39.3665 11.6847 43.7505 19.2778C48.1344 26.871 45.459 36.6809 37.6895 41.1666C29.92 45.6522 20.0867 43.0643 15.7028 35.4711C11.319 27.878 13.9944 18.0681 21.7637 13.5823Z" stroke="white" stroke-width="4"/>
+</svg>

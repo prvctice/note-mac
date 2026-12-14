@@ -1,0 +1,3164 @@
+{
+  "tools": [
+    {
+      "name": "list_skills",
+      "title": "List skills",
+      "description": "Every skill: a short recipe for one kind of job in NOTE (building a drum groove, making an instrument, mastering ...), NOTE's own first, then the person's own. Each has its name (the id get_skill takes), title, summary, description (what it does and when to use it), the phrase the person says to ask for it, its icon and whether it is built in. Call it before a job; if one fits, read it with get_skill and follow it.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "title": "List skills",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_skill",
+      "title": "Read a skill",
+      "description": "One skill's whole recipe (its SKILL.md: the heading, an intro, the numbered steps the person reads and the notes for you with the tools to use), plus its parsed fields and its parts (intro, steps, notes). Follow it for the job. Reading it records the skill's run, which NOTE shows the person.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The skill's name, from list_skills."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "annotations": {
+        "title": "Read a skill",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "save_skill",
+      "title": "Save a skill",
+      "description": "Save a recipe as one of the person's own skills (an Agent Skills SKILL.md in NOTE's Skills folder, where Settings → Skills lists it under Yours). Use it when the person asks to keep what you just did as a skill. Write the body as an intro sentence, numbered steps in short plain sentences a musician understands (no tool names), then notes for an assistant with the tools and limits. A name NOTE's own skills use, or one of the person's (unless replace), gets -2, -3 ...; NOTE's own are never touched. Returns the skill as saved and where it is.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "description": "The skill's id; made from the title when omitted."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "What the person sees, in plain words (\"Lo-fi tape version\")."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "What it does and when to use it, for an assistant (\"... Use when the person asks for ...\")."
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "One plain line of what it gives (the list's second line); the description's first sentence when omitted."
+          },
+          "say": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The phrase the person says to an assistant to use it (\"Give this song the lo-fi tape treatment\")."
+          },
+          "icon": {
+            "enum": [
+              "drums",
+              "keys",
+              "record",
+              "master",
+              "arrange",
+              "tape",
+              "mic",
+              "spark"
+            ],
+            "description": "Its pictogram (spark when omitted)."
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "The recipe in Markdown, after the heading: intro, numbered steps, notes."
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "Overwrite the person's own skill of this name (default false: a new name)."
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "body"
+        ]
+      },
+      "annotations": {
+        "title": "Save a skill",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_blocks",
+      "title": "List blocks",
+      "description": "The building blocks of an instrument and its chains. Gives the voice families (each one's allowed sources, source-slot limit, chain blocks and their required order, read from the engine itself, and every source type's fields, partials and bowed included; for the resonator family, the piano, what it is for, how to start one from note-piano and every parameter a definition may shape with its range and default), the chain block catalog (every attitude and environment block with its options and each parameter's unit, range, default and glide), the three fields and their axes, the voice and bus budgets, the shipped characters and the built-in instruments. With include_schemas, also the full JSON Schemas of note.instrument/1 (voice sources, processors, envelopes, modulators, controls) and note.character/1. Read this before writing a definition or a chain.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "include_schemas": {
+            "type": "boolean",
+            "description": "Include the full instrument and character JSON Schemas (large; default false)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "title": "List blocks",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_instruments",
+      "title": "List instruments",
+      "description": "Every instrument, each with app: the exact name the desktop app's Sound panel shows it under and whether it shows it at all (and for an older built-in, the stock instrument it opens as). The stock instruments the Sound panel lists under System (note-piano 'Piano', note-electric-piano ...: read-only; render, compare and copy them by id), the nine older read-only built-ins and the library's instruments (the folder the desktop app watches), each with its name, family, description, words and the three fields (what it is; its attitude and environment with their words, description and axes), macros, variations and cost. Library folders that do not load are listed with the problem and its JSON path.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "title": "List instruments",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_instrument",
+      "title": "Get an instrument",
+      "description": "One instrument's definition (note.instrument/1 JSON). For a library instrument also the effective definition the app plays (definition.json with the folder's attitude.json / environment.json applied), the folder characters, its files and the capture fit report when it was captured. Built-ins are read-only examples: copy one, change it and put it under a new id.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A built-in or library instrument id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Get an instrument",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "put_instrument",
+      "title": "Put an instrument",
+      "description": "Write an instrument into the library as instruments/<id>/definition.json, where the running app picks it up and swaps it in live. The definition is validated first (errors name the JSON path), then written atomically: sample WAVs first, each through a temporary file and a rename, then definition.json last, so the app never sees a half-written file. Samples are WAVs the definition names (file zones, impulse paths), copied from a local path or given as base64. Built-in ids are reserved. A folder's attitude.json / environment.json replace those fields when the app loads it; drop_folder_characters removes them so the definition's own fields play.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Optional; must equal the definition's id."
+          },
+          "samples": {
+            "type": "array",
+            "maxItems": 256,
+            "description": "Recordings the definition names, written into its folder before the definition.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "file"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "The relative name the definition uses (samples/c4.wav)."
+                },
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096,
+                  "description": "A local WAV file to copy."
+                },
+                "wav_base64": {
+                  "type": "string",
+                  "description": "The WAV's bytes in base64 (small files)."
+                }
+              }
+            }
+          },
+          "drop_folder_characters": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "enum": [
+                "attitude",
+                "environment"
+              ]
+            },
+            "description": "Remove the folder's attitude.json / environment.json so this definition's own fields play."
+          },
+          "prune_samples": {
+            "type": "boolean",
+            "description": "Remove files under samples/ the definition no longer names (default false)."
+          }
+        },
+        "required": [
+          "definition"
+        ]
+      },
+      "annotations": {
+        "title": "Put an instrument",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "validate_instrument",
+      "title": "Validate an instrument",
+      "description": "Check a definition exactly as put_instrument does (the format, the id, the app's own library check against the folder it would go in) and write nothing. Errors name the JSON path, as put_instrument's do. Use it while iterating instead of writing files on disk.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Optional; must equal the definition's id."
+          }
+        },
+        "required": [
+          "definition"
+        ]
+      },
+      "annotations": {
+        "title": "Validate an instrument",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "patch_instrument",
+      "title": "Patch an instrument",
+      "description": "Change a library instrument without resending it: a JSON Patch (RFC 6902, an array of {op, path, value}: add, remove, replace, move, copy, test; paths like /attitude/chain/1/hiss_db) or a merge patch (RFC 7396, an object merged into the definition; null removes a key). The result is checked as put_instrument checks it and only then written, atomically, so the running app never sees a broken definition; a refused patch changes nothing and names the JSON path. validate_only checks without writing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A library instrument id."
+          },
+          "patch": {
+            "type": [
+              "array",
+              "object"
+            ],
+            "description": "A JSON Patch (array of operations) or a merge patch (object)."
+          },
+          "validate_only": {
+            "type": "boolean",
+            "description": "Check the patched definition and return it; write nothing (default false)."
+          }
+        },
+        "required": [
+          "id",
+          "patch"
+        ]
+      },
+      "annotations": {
+        "title": "Patch an instrument",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "remove_instrument",
+      "title": "Remove an instrument",
+      "description": "Remove a library instrument: its folder moves, in one rename, into the library's hidden trash (instruments/.note-mcp-trash, the newest 20 kept), so the app drops it at once and it can still be recovered by hand. Built-ins cannot be removed.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A library instrument id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Remove an instrument",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "describe_parameters",
+      "title": "Describe parameters",
+      "description": "Every addressable chain parameter of an instrument (ChainControls::describe): stable id (field.block.name), block, unit, range, default (the mapping at the default axes), the value at the given axes, macros and overrides, whether the axes or macros map it, and whether it is overridden; plus the fields' words, descriptions and axes, the macros and the variations. Use the ids in controls.parameters to set a knob directly.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A built-in or library instrument id (list_instruments). Give this or definition."
+          },
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "files_from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "With an inline definition: the library instrument whose folder its sample and impulse files resolve in."
+          },
+          "characters": {
+            "type": "array",
+            "maxItems": 4,
+            "description": "Characters to try on for this call only, applied in order (nothing is written).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "character"
+              ],
+              "properties": {
+                "character": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "A character: the id of a shipped or library character (list_characters), or a note.character/1 document inline."
+                },
+                "mode": {
+                  "enum": [
+                    "replace",
+                    "append"
+                  ],
+                  "description": "replace (default) makes the character the field; append adds its blocks after the field's own."
+                }
+              }
+            }
+          },
+          "controls": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The sound's controls. They override the phrase's own controls.",
+            "properties": {
+              "attitude": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The attitude's 2D control: x clean (0) to worn (1), y gentle (0) to pushed (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The environment's 2D control: x close (0) to far (1), y small (0) to vast (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "macros": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Macro values by name (describe_parameters lists them)."
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Chain parameters set directly by id (attitude.deck.wow ...); each overrides its axis mapping."
+              },
+              "variation": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "A named variation of the definition."
+              },
+              "attack": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "release": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30
+              },
+              "brightness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "reverb": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The song room's send (0 by default); instruments with their own environment skip the song room."
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "title": "Describe parameters",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_characters",
+      "title": "List characters",
+      "description": "Every character: the shipped presets (attitudes worn-cassette, dusty-vinyl, warm-tube-studio, lofi-sampler-pump, clean-studio, make-room-for-the-voice; environments seventies-plate, small-wood-room, big-hall, close-and-dry, cathedral) and the library's own, each with its field, name, description, words, default axes and bus cost.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "attitude",
+              "environment"
+            ],
+            "description": "Only this field."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "title": "List characters",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_character",
+      "title": "Get a character",
+      "description": "One character document (note.character/1): its field, words, description, axes and full chain, with every block parameter as written (numbers or expressions over x, y and sr).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A shipped or library character id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Get a character",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "put_character",
+      "title": "Put a character",
+      "description": "Validate a note.character/1 document and write it atomically to the library as characters/<id>.json. The app offers characters only on a track's sound page, which only the desktop app launched with the hidden pro flag shows; for something the person can pick in the Sound panel, apply it to an instrument with save_as instead. A character needs a field (attitude or environment), a name, a short description, a few words and a chain whose expressions read only x, y and sr. Shipped ids are reserved. A standalone character cannot name impulse files (it has no folder to read them from): give the response inline, or apply it to an instrument whose folder holds the file.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "character": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The note.character/1 document (object or JSON text)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace a library character with the same id (default true)."
+          }
+        },
+        "required": [
+          "character"
+        ]
+      },
+      "annotations": {
+        "title": "Put a character",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "apply_character",
+      "title": "Apply a character",
+      "description": "Put a character into one field of an instrument (its attitude or its environment; the other field and the instrument itself stay exactly as they were). mode replace (default) makes the character the field; append adds its blocks after the field's own. A library instrument is rewritten in place (definition.json, atomically; a folder character file for that field is removed, since the definition now carries the field). A built-in is read-only: give save_as to make a new library instrument from it. write false returns the result without writing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The built-in or library instrument."
+          },
+          "character": {
+            "type": [
+              "string",
+              "object"
+            ],
+            "description": "A character: the id of a shipped or library character (list_characters), or a note.character/1 document inline."
+          },
+          "mode": {
+            "enum": [
+              "replace",
+              "append"
+            ]
+          },
+          "save_as": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Write the result as a new library instrument with this id (required for a built-in). A library instrument's files are copied."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "With save_as: the new instrument's name (default: the original's)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "With save_as: replace an existing library instrument (default false)."
+          },
+          "write": {
+            "type": "boolean",
+            "description": "Write the result (default true); false previews it."
+          }
+        },
+        "required": [
+          "instrument",
+          "character"
+        ]
+      },
+      "annotations": {
+        "title": "Apply a character",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "render_phrase",
+      "title": "Render a phrase",
+      "description": "Render notes through an instrument, offline and silently, through the app's own engine path (built-in voices on their buses, custom definitions as live plans, the attitude and environment chains, the song room when the instrument has no environment). Set the axes, macros and parameters in controls; try characters on without writing them. With track, it renders what that track of the open song plays: the Sound panel's fields and pad, the room, the track's effects rack and strip and (by default) the master strip, master rack, make-up and limiter. Every result lists in not_included what the live path adds that this render left out. Writes a 32-bit float WAV to the scratch folder and returns its path and a measurement summary: integrated loudness, true peak, the fields, and per note the fundamental, onset, decay (T60) and strongest partials. detail minimal returns only the WAV path, loudness and true peak (use it when compare_tone measures; compare_tone can also render for you). save_phrase keeps the phrase under a name so later calls pass phrase: \"<name>\". This is how to check a sound without hearing it. The same call writes the same file.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A built-in or library instrument id (list_instruments). Give this or definition."
+          },
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "files_from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "With an inline definition: the library instrument whose folder its sample and impulse files resolve in."
+          },
+          "characters": {
+            "type": "array",
+            "maxItems": 4,
+            "description": "Characters to try on for this call only, applied in order (nothing is written).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "character"
+              ],
+              "properties": {
+                "character": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "A character: the id of a shipped or library character (list_characters), or a note.character/1 document inline."
+                },
+                "mode": {
+                  "enum": [
+                    "replace",
+                    "append"
+                  ],
+                  "description": "replace (default) makes the character the field; append adds its blocks after the field's own."
+                }
+              }
+            }
+          },
+          "phrase": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The test phrase: the name of one saved with save_phrase, or inline, the lab's phrase: {notes: [{key, velocity 0-1, start s, duration s}] (1-512), pedal?: [{down, up}], controls?: {...}, beat?: {bpm, start}, automation?: [{at, macros?, attitude?, environment?, parameters?}], rate? (48000), tail? (3 s after the last release)}."
+          },
+          "save_phrase": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Save the phrase this call plays (phrase or notes, before the call's controls, rate and tail) under this name in the library's phrases/ folder, so later calls pass phrase: \"<name>\" instead of the notes. Replaces a phrase of that name."
+          },
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "description": "Shorthand for phrase.notes: velocity defaults to 0.8, start to 0 and duration to 1 s (one C4 when neither notes nor phrase is given).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key"
+              ],
+              "properties": {
+                "key": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                "velocity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "controls": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The sound's controls. They override the phrase's own controls.",
+            "properties": {
+              "attitude": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The attitude's 2D control: x clean (0) to worn (1), y gentle (0) to pushed (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The environment's 2D control: x close (0) to far (1), y small (0) to vast (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "macros": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Macro values by name (describe_parameters lists them)."
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Chain parameters set directly by id (attitude.deck.wow ...); each overrides its axis mapping."
+              },
+              "variation": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "A named variation of the definition."
+              },
+              "attack": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "release": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30
+              },
+              "brightness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "reverb": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The song room's send (0 by default); instruments with their own environment skip the song room."
+              }
+            }
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 8000,
+            "maximum": 192000
+          },
+          "tail": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "Seconds rendered after the last release (default 3)."
+          },
+          "detail": {
+            "enum": [
+              "minimal",
+              "summary",
+              "full"
+            ],
+            "description": "minimal: only the WAV path, loudness and true peak (a few hundred characters; use it when compare_tone does the measuring); summary (default): loudness, the fields and, for the first 12 notes, each note's pitch, onset, decay and strongest partials; full: the lab's whole report (every note, RMS and centroid every 50 ms, eight partials per note, every chain parameter's value)."
+          },
+          "return_audio": {
+            "type": "boolean",
+            "description": "Also return the render as MCP audio content when it is small (2 MiB of WAV at most). The WAV's path is always returned."
+          },
+          "track": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6,
+            "description": "Render what this track of the person's open song plays (get_song_sound): its instrument (or the instrument/definition you give, played as the track would play it), its attitude and environment from the Sound panel at their axes and knobs, its pad and knobs, the song's room or environment, its Tone, its effects rack and its mixer strip; with master (default true) also the master strip, the master rack, the output make-up and the true-peak limiter. Read from the app's files, never written. The call's own controls still win."
+          },
+          "track_state": {
+            "type": "object",
+            "description": "With track: change the track's state for this render only, in get_song_sound's form (instrument, attitude, environment, controls, strip; null removes a field, and rack: null renders without the track's rack). Try 'what if the track had no Worn cassette' without touching the song."
+          },
+          "master": {
+            "type": "boolean",
+            "description": "With track: include the master strip, the master rack, the output make-up (+1 dB) and the true-peak limiter (default true)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "title": "Render a phrase",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "compare_to_reference",
+      "title": "Compare to a reference",
+      "description": "Render an instrument playing a phrase at the reference recording's rate and measure both the same way. The phrase must play what the recording plays, at its times (for a finished record with no transcription use compare_tone). Returns the differences (render minus reference), bounded: loudness, the tone in ten octave bands (dB, level taken out), centroid, movement and the handful of worst notes (pitch, onset, decay, partials). detail full gives every note and the centroid every 50 ms.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A built-in or library instrument id (list_instruments). Give this or definition."
+          },
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "files_from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "With an inline definition: the library instrument whose folder its sample and impulse files resolve in."
+          },
+          "characters": {
+            "type": "array",
+            "maxItems": 4,
+            "description": "Characters to try on for this call only, applied in order (nothing is written).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "character"
+              ],
+              "properties": {
+                "character": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "A character: the id of a shipped or library character (list_characters), or a note.character/1 document inline."
+                },
+                "mode": {
+                  "enum": [
+                    "replace",
+                    "append"
+                  ],
+                  "description": "replace (default) makes the character the field; append adds its blocks after the field's own."
+                }
+              }
+            }
+          },
+          "phrase": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The test phrase: the name of one saved with save_phrase, or inline, the lab's phrase: {notes: [{key, velocity 0-1, start s, duration s}] (1-512), pedal?: [{down, up}], controls?: {...}, beat?: {bpm, start}, automation?: [{at, macros?, attitude?, environment?, parameters?}], rate? (48000), tail? (3 s after the last release)}."
+          },
+          "save_phrase": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Save the phrase this call plays (phrase or notes, before the call's controls, rate and tail) under this name in the library's phrases/ folder, so later calls pass phrase: \"<name>\" instead of the notes. Replaces a phrase of that name."
+          },
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "description": "Shorthand for phrase.notes: velocity defaults to 0.8, start to 0 and duration to 1 s (one C4 when neither notes nor phrase is given).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key"
+              ],
+              "properties": {
+                "key": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                "velocity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "controls": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The sound's controls. They override the phrase's own controls.",
+            "properties": {
+              "attitude": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The attitude's 2D control: x clean (0) to worn (1), y gentle (0) to pushed (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The environment's 2D control: x close (0) to far (1), y small (0) to vast (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "macros": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Macro values by name (describe_parameters lists them)."
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Chain parameters set directly by id (attitude.deck.wow ...); each overrides its axis mapping."
+              },
+              "variation": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "A named variation of the definition."
+              },
+              "attack": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "release": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30
+              },
+              "brightness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "reverb": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The song room's send (0 by default); instruments with their own environment skip the song room."
+              }
+            }
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 8000,
+            "maximum": 192000
+          },
+          "tail": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "Seconds rendered after the last release (default 3)."
+          },
+          "detail": {
+            "enum": [
+              "summary",
+              "full"
+            ],
+            "description": "summary (default, a few thousand characters): loudness, the tone in ten octave bands, the centroid, movement and the handful of worst notes; full: every note's pitch, onset, decay and partials, the centroid every 50 ms and both whole reports (large)."
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The recording to compare with (WAV, AIFF, FLAC; other formats through ffmpeg when installed). The phrase should play what it plays, at its times. For a finished record, compare_tone needs no notes."
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      },
+      "annotations": {
+        "title": "Compare to a reference",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "compare_tone",
+      "title": "Compare tone",
+      "description": "Compare the tone of a finished record with a render (or any two recordings), no notes or transcription needed. Give render (a WAV), or an instrument or inline definition plus a phrase (a saved phrase name, inline, or notes) and it renders that first, the same as render_phrase (with track, as that track plays it), so one call is one tuning round. Measures both the same way over their sounding parts and returns render minus reference: the long-term spectrum in ten octave bands (dB, each against its own whole, so level is separate), the centroid, brightness right after the attacks against the sustain, how fast held notes fall (dB/s), slow movement of the level (tremolo-like) and of the tone (phaser- or filter-like), stereo width and correlation, the noise floor (only where a real silence was found), and the feel in the person's words: distorted (stray partials on held notes and chords, the intermodulation of drive), bell-like (upper partials against the fundamental), plucked or soft (attack time, the first 200 ms), how much the level beats and how held in it is; plus the few biggest differences in plain words. Bounded (a few thousand characters). Use reference_range to pick a stretch of a long record.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "instrument": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A built-in or library instrument id (list_instruments). Give this or definition."
+          },
+          "definition": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "A note.instrument/1 definition, as a JSON object or JSON text (see list_blocks for the schema and the built-ins for worked examples)."
+          },
+          "files_from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "With an inline definition: the library instrument whose folder its sample and impulse files resolve in."
+          },
+          "characters": {
+            "type": "array",
+            "maxItems": 4,
+            "description": "Characters to try on for this call only, applied in order (nothing is written).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "character"
+              ],
+              "properties": {
+                "character": {
+                  "type": [
+                    "string",
+                    "object"
+                  ],
+                  "description": "A character: the id of a shipped or library character (list_characters), or a note.character/1 document inline."
+                },
+                "mode": {
+                  "enum": [
+                    "replace",
+                    "append"
+                  ],
+                  "description": "replace (default) makes the character the field; append adds its blocks after the field's own."
+                }
+              }
+            }
+          },
+          "phrase": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The test phrase: the name of one saved with save_phrase, or inline, the lab's phrase: {notes: [{key, velocity 0-1, start s, duration s}] (1-512), pedal?: [{down, up}], controls?: {...}, beat?: {bpm, start}, automation?: [{at, macros?, attitude?, environment?, parameters?}], rate? (48000), tail? (3 s after the last release)}."
+          },
+          "save_phrase": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Save the phrase this call plays (phrase or notes, before the call's controls, rate and tail) under this name in the library's phrases/ folder, so later calls pass phrase: \"<name>\" instead of the notes. Replaces a phrase of that name."
+          },
+          "notes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "description": "Shorthand for phrase.notes: velocity defaults to 0.8, start to 0 and duration to 1 s (one C4 when neither notes nor phrase is given).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "key"
+              ],
+              "properties": {
+                "key": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                "velocity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "start": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "duration": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "controls": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "The sound's controls. They override the phrase's own controls.",
+            "properties": {
+              "attitude": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The attitude's 2D control: x clean (0) to worn (1), y gentle (0) to pushed (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "environment": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The environment's 2D control: x close (0) to far (1), y small (0) to vast (1).",
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "macros": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Macro values by name (describe_parameters lists them)."
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "description": "Chain parameters set directly by id (attitude.deck.wow ...); each overrides its axis mapping."
+              },
+              "variation": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "A named variation of the definition."
+              },
+              "attack": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "release": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 30
+              },
+              "brightness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "reverb": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The song room's send (0 by default); instruments with their own environment skip the song room."
+              }
+            }
+          },
+          "rate": {
+            "type": "integer",
+            "minimum": 8000,
+            "maximum": 192000
+          },
+          "tail": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "Seconds rendered after the last release (default 3)."
+          },
+          "track_state": {
+            "type": "object",
+            "description": "With track: change the track's state for this render only, in get_song_sound's form (instrument, attitude, environment, controls, strip; null removes a field, and rack: null renders without the track's rack). Try 'what if the track had no Worn cassette' without touching the song."
+          },
+          "master": {
+            "type": "boolean",
+            "description": "With track: include the master strip, the master rack, the output make-up (+1 dB) and the true-peak limiter (default true)."
+          },
+          "track": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6,
+            "description": "Render what this track of the person's open song plays (get_song_sound): its instrument (or the instrument/definition you give, played as the track would play it), its attitude and environment from the Sound panel at their axes and knobs, its pad and knobs, the song's room or environment, its Tone, its effects rack and its mixer strip; with master (default true) also the master strip, the master rack, the output make-up and the true-peak limiter. Read from the app's files, never written. The call's own controls still win."
+          },
+          "reference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The record (WAV, AIFF, FLAC; m4a, mp3 and others through ffmpeg when installed)."
+          },
+          "render": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The render to hold against it (render_phrase's WAV), or another recording. Leave it out to render instrument or definition on the phrase here."
+          },
+          "reference_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Only this stretch of the reference (seconds).",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "render_range": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Only this stretch of the render (seconds).",
+            "properties": {
+              "from": {
+                "type": "number",
+                "minimum": 0
+              },
+              "to": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      },
+      "annotations": {
+        "title": "Compare tone",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "analyze_audio",
+      "title": "Analyze a recording",
+      "description": "The capture analysis of a recording (WAV, AIFF, FLAC; m4a, mp3 and others through ffmpeg when installed). Its tone words come with a yardstick: the built-ins rendered on the same notes, the nearest one, the record's level against it at 250 Hz-4 kHz and both tilts, and whether a dark tilt is the instrument's nature (do not low-pass to match it) or a treatment. The analysis is in the three fields: instrument (what it is: kind, notes with pitch, velocity, timbre, clean samples), attitude (how it is treated: words, clean-worn and gentle-pushed axes, tone and tilt, dynamics and compression, saturation, wow and flutter, noise floor with hiss, hum and crackle, stereo) and environment (where it lives: words, close-far and small-vast axes, distance, RT60 per octave band, predelay, direct-to-reverb ratio). Every reading has a confidence and a could_not_measure list; guidance says how to record better. Nothing is written.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The recording."
+          },
+          "detail": {
+            "enum": [
+              "summary",
+              "full"
+            ],
+            "description": "full (default): the whole report; summary: the words, descriptions, axes, kinds and guidance."
+          },
+          "min_hz": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 2000,
+            "description": "Lowest fundamental searched (default 40)."
+          },
+          "max_hz": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 8000,
+            "description": "Highest fundamental searched (default 2000)."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "annotations": {
+        "title": "Analyze a recording",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_song_sound",
+      "title": "Get the song's sound",
+      "description": "Read-only: what each track of the person's open song plays now, from the app's own files (current-loop.json and settings.json in its support folder; nothing is written). Per track: the instrument, mute and solo, its attitude and environment as the Sound panel left them (a shipped or library character, or the instrument's own field, with the axes and any knobs set directly), the pad and knobs, the mixer strip (level, pan, low, mid, high) and its effects rack (the saved chain it came from, each unit's type, on or off, and the values changed from the unit as the Add menu adds it); and the master strip, the master and drums racks, the room's send and the song's shared environment. Says in plain words where a track does not play its instrument as made (for example Worn cassette in place of the instrument's own attitude). Pass a track number to render_phrase to render exactly that track's sound.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "title": "Get the song's sound",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "capture_instrument",
+      "title": "Capture an instrument",
+      "description": "Fit a recording into a playable library instrument, in closed loops through render_phrase and the capture analysis (10-25 s; progress is reported). Clean single notes become a sampled definition with file zones (root, tuning, key and velocity ranges, levels, release); the recording's treatment becomes the attitude (tone edges, compression, saturation, tape wow and flutter; its hiss, hum and crackle only with include_noise) and its room the environment. room: auto (default) bakes a reverberant or unmeasured room into the samples and plays a dry take into the song's room; baked keeps the room in the samples; dry suppresses the late reverb and lets the fitted environment carry it. Writes instruments/<id>/ (definition.json last; samples, attitude.json, environment.json, capture.json, summary.txt). Returns the fit report: per quantity the target, fitted value, re-measured value, error and status, plus could_not (what it could not reproduce, and why). A strum, chords or a mix give no clean notes: use capture_character.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The new library instrument's id."
+          },
+          "room": {
+            "enum": [
+              "auto",
+              "baked",
+              "dry"
+            ]
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace a library instrument with this id (default false)."
+          },
+          "recording": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The recording (WAV, AIFF, FLAC; m4a, mp3 and others through ffmpeg when installed)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "A display name (default: from the id)."
+          },
+          "reverb": {
+            "enum": [
+              "fdn",
+              "impulse"
+            ],
+            "description": "The environment's reverb: fdn (default; an algorithmic room with mapped axes, cheaper) or impulse (convolution with the analysis's estimated impulse response, room-ir.wav)."
+          },
+          "include_noise": {
+            "type": "boolean",
+            "description": "Fit the recording's hiss, hum and crackle too (default false: no noise is ever added unless the person asks for it; the result says what was left out)."
+          },
+          "rounds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "Closed-loop correction rounds per stage (default 3)."
+          },
+          "min_hz": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 2000
+          },
+          "max_hz": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 8000
+          }
+        },
+        "required": [
+          "recording",
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Capture an instrument",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "capture_character",
+      "title": "Capture a character",
+      "description": "Fit only the attitude (how it is treated) and the environment (where it lives) of any recording, a strum or a whole mix included; no clean notes needed (10-25 s; progress is reported). On a finished record the attitude also gets the record's treatment: the record is held against an instrument on the same notes (apply_to's, else the nearest built-in) with the fitted character on, measured as compare_tone measures, and an EQ (attitude.match), a slow compressor (attitude.hold, when the record's level is more held in) and a width block (attitude.image) close the difference, in two rounds; it never cuts the top to match a darker record. No hiss, hum or crackle is added unless include_noise is true. Saves them as library characters <id>-attitude and <id>-environment, and with apply_to puts them into that instrument's fields (a built-in needs save_as). Returns both documents, treatment (what was fitted, before and after by band, and what was deliberately left out), left_out (the noise not added) and the fit report with could_not. An impulse environment names room-ir.wav, so it needs apply_to (the file goes into that instrument's folder).",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The base id: the characters become <id>-attitude and <id>-environment."
+          },
+          "save": {
+            "type": "boolean",
+            "description": "Save the characters in the library (default true)."
+          },
+          "apply_to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Apply them to this built-in or library instrument."
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "items": {
+              "enum": [
+                "attitude",
+                "environment"
+              ]
+            },
+            "description": "Which fields to apply (default both)."
+          },
+          "save_as": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "With apply_to: write the result as this new library instrument (required for a built-in)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace existing library characters, or the save_as instrument (default false)."
+          },
+          "recording": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "The recording (WAV, AIFF, FLAC; m4a, mp3 and others through ffmpeg when installed)."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "A display name (default: from the id)."
+          },
+          "reverb": {
+            "enum": [
+              "fdn",
+              "impulse"
+            ],
+            "description": "The environment's reverb: fdn (default; an algorithmic room with mapped axes, cheaper) or impulse (convolution with the analysis's estimated impulse response, room-ir.wav)."
+          },
+          "include_noise": {
+            "type": "boolean",
+            "description": "Fit the recording's hiss, hum and crackle too (default false: no noise is ever added unless the person asks for it; the result says what was left out)."
+          },
+          "rounds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "Closed-loop correction rounds per stage (default 3)."
+          },
+          "min_hz": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 2000
+          },
+          "max_hz": {
+            "type": "number",
+            "minimum": 100,
+            "maximum": 8000
+          }
+        },
+        "required": [
+          "recording",
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Capture a character",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_chains",
+      "title": "List rack chains",
+      "description": "Every saved effects chain a Mixer strip can load by name: the shipped ones (Phased seventies, Worn cassette, Warm tube studio, Seventies plate, Spring tank, Small wood room, Master: tape glue, Master: clean and loud) and the library's chains/<id>.json, each with its units and cost; and the rack catalog: the Add menu's groups, each block type's front controls and display, the strip and session budgets.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "annotations": {
+        "title": "List rack chains",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_chain",
+      "title": "Get a rack chain",
+      "description": "One saved chain (note.chain/1): its name, description and every unit with all its parameter values.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "A shipped or library chain id."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "annotations": {
+        "title": "Get a rack chain",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "put_chain",
+      "title": "Put a rack chain",
+      "description": "Validate a note.chain/1 document ({format, id, name, description?, units: [block with plain numbers, \"on\"?]}) and write it atomically to the library as chains/<id>.json, where the Mixer lists it. At most 8 units within one strip's budget; a unit's values are numbers (no expressions), compressors listen to their own input, reverbs are algorithmic. Shipped ids are reserved.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "chain": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The note.chain/1 document (object or JSON text)."
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace a library chain with the same id (default true)."
+          }
+        },
+        "required": [
+          "chain"
+        ]
+      },
+      "annotations": {
+        "title": "Put a rack chain",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_song_drums",
+      "title": "Read the open song’s drums",
+      "description": "Read the live song id and revision, tempo, kit, voice order, active pattern, drum arrangement and the full editable lanes of the selected or requested slot. Use the returned session, song_id and revision for a guarded put_song_drums.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127,
+            "description": "Optional zero-based pattern slot, A1=0."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "title": "Read the open song’s drums",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "put_song_drums",
+      "title": "Place an editable drum pattern in the open song",
+      "description": "Place the given hits in a fresh editable drum pattern and save the open song. Pattern mode selects it; Song mode appends it to the chain. Optional start_bar places it across the specified bars and switches to Song mode. Prior patterns remain available, song tempo and kit stay as set, and one Undo reverses the placement. Read the song again after a stale revision or an uncertain receipt.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Running NOTE session from the last live song read."
+          },
+          "song_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The open song id returned by that read."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact song revision returned by that read."
+          },
+          "pattern": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "length": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 24
+              },
+              "hits": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 768,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "voice": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 11,
+                      "description": "Index in get_song_drums voices: kick 0, snare 2, closed hat 4."
+                    },
+                    "step": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 63,
+                      "description": "Zero-based sixteenth in the pattern."
+                    },
+                    "velocity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "nudge": {
+                      "type": "integer",
+                      "minimum": -230,
+                      "maximum": 230,
+                      "description": "Timing offset in 1/240 of a sixteenth."
+                    }
+                  },
+                  "required": [
+                    "voice",
+                    "step"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "length",
+              "hits"
+            ]
+          },
+          "start_bar": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "description": "One-based first bar. Existing assignments in the placed range are replaced."
+          }
+        },
+        "required": [
+          "session",
+          "song_id",
+          "revision",
+          "pattern"
+        ]
+      },
+      "annotations": {
+        "title": "Place an editable drum pattern in the open song",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "edit_song_drum_steps",
+      "title": "Edit hits in an existing drum pattern",
+      "description": "Move, remove, insert or change hits in an existing pattern of the live song. Get its hits with get_song_drums first. A move retains every untouched property of the hit and requires an empty destination. Changes are applied in order, committed together and saved as one undo step. Slot is zero-based and defaults to the selected pattern; each change names zero-based voice and step. Editing a pattern updates every bar that uses it.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Running NOTE session from the last live song read."
+          },
+          "song_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The open song id returned by that read."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact song revision returned by that read."
+          },
+          "slot": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 127
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 768,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "voice": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 11
+                },
+                "step": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "move_to": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "velocity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "nudge": {
+                  "type": "integer",
+                  "minimum": -230,
+                  "maximum": 230
+                },
+                "probability": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "ratchet": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8
+                },
+                "remove": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "voice",
+                "step"
+              ]
+            }
+          }
+        },
+        "required": [
+          "session",
+          "song_id",
+          "revision",
+          "changes"
+        ]
+      },
+      "annotations": {
+        "title": "Edit hits in an existing drum pattern",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "analyze_drum_reference",
+      "title": "Transcribe drums from a reference",
+      "description": "Estimate editable kick, snare and hi-hat hits from a local recording, including MP3 on macOS. Omit the start to find a rhythmic passage near the beginning, or specify a downbeat. Provide the reference tempo if known. Returns an approximate one- to four-bar pattern for put_song_drums, without importing audio or editing the song.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Local path to the reference audio on the computer running NOTE MCP."
+          },
+          "start_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Downbeat of the desired passage in seconds. Omit to search for a rhythmic passage in the first minute, subject to the configured analysis limit."
+          },
+          "bars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4,
+            "description": "Number of 4/4 bars to transcribe on the sixteenth-note grid (default 1)."
+          },
+          "bpm": {
+            "type": "number",
+            "minimum": 40,
+            "maximum": 240,
+            "description": "Reference tempo; omit to estimate it from the recording. Applying a pattern plays it at the song tempo."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      },
+      "annotations": {
+        "title": "Transcribe drums from a reference",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_song_arrangement",
+      "title": "Read the open song's arrangement",
+      "description": "Read the running song's tempo, tracks, regions, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and regions are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "track": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "description": "Zero-based track index from get_song_arrangement."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Skip this many notes and regions after filtering (default 0)."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 512,
+            "description": "Maximum of each to return (default 128)."
+          }
+        },
+        "required": []
+      },
+      "annotations": {
+        "title": "Read the open song's arrangement",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "edit_song_arrangement",
+      "title": "Edit the open song's arrangement",
+      "description": "Apply one native timeline edit to the song and revision you inspected. Place or edit MIDI notes, choose a take, or move, duplicate, split, loop or trim a region. Automate a track, drums or master with volume keyframes, fade_in, fade_out, duck or clear_volume. The saved edit appears in Tracks and uses ordinary Undo. Read back after editing.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Running NOTE session from the last live song read."
+          },
+          "song_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The open song id returned by that read."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact song revision returned by that read."
+          },
+          "action": {
+            "type": "object",
+            "description": "Beats count from zero. For place, note beats are relative to at. For edit, return the note id and fields to change. Region layer and take ids come from the current arrangement.",
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "track": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "Zero-based track index from get_song_arrangement."
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "notes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 65536,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "beat": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 4096.0
+                        },
+                        "duration": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 4096.0
+                        },
+                        "midi": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "velocity": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        }
+                      },
+                      "required": [
+                        "beat",
+                        "duration",
+                        "midi",
+                        "velocity"
+                      ]
+                    }
+                  },
+                  "initializeLength": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "place"
+                    ]
+                  }
+                },
+                "required": [
+                  "track",
+                  "at",
+                  "notes",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "edits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 65536,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "beat": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 4096.0
+                        },
+                        "duration": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 4096.0
+                        },
+                        "midi": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 127
+                        },
+                        "velocity": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "id": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "kind": {
+                    "enum": [
+                      "edit"
+                    ]
+                  }
+                },
+                "required": [
+                  "edits",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 65536,
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "kind": {
+                    "enum": [
+                      "delete"
+                    ]
+                  }
+                },
+                "required": [
+                  "ids",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "length": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "length"
+                    ]
+                  }
+                },
+                "required": [
+                  "length",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "cycle"
+                    ]
+                  }
+                },
+                "required": [
+                  "start",
+                  "end",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "group": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "take": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "kind": {
+                    "enum": [
+                      "chooseTake"
+                    ]
+                  }
+                },
+                "required": [
+                  "group",
+                  "take",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "delta": {
+                    "type": "number"
+                  },
+                  "track": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "Zero-based track index from get_song_arrangement."
+                  },
+                  "kind": {
+                    "enum": [
+                      "regionMove"
+                    ]
+                  }
+                },
+                "required": [
+                  "layer",
+                  "delta",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "kind": {
+                    "enum": [
+                      "regionDuplicate"
+                    ]
+                  }
+                },
+                "required": [
+                  "layer",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "at": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "regionSplit"
+                    ]
+                  }
+                },
+                "required": [
+                  "layer",
+                  "at",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "times": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 256
+                  },
+                  "kind": {
+                    "enum": [
+                      "regionLoop"
+                    ]
+                  }
+                },
+                "required": [
+                  "layer",
+                  "times",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "layer": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "start": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "regionTrim"
+                    ]
+                  }
+                },
+                "required": [
+                  "layer",
+                  "start",
+                  "end",
+                  "kind"
+                ]
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "points": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 512,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 4096.0
+                      }
+                    }
+                  },
+                  "kind": {
+                    "enum": [
+                      "volume"
+                    ]
+                  },
+                  "strip": {
+                    "type": "string",
+                    "enum": [
+                      "track0",
+                      "track1",
+                      "track2",
+                      "track3",
+                      "track4",
+                      "track5",
+                      "drums",
+                      "master"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "strip",
+                  "points"
+                ],
+                "description": "Replace one whole lane with strictly increasing [absolute beat, gain] pairs. Gain is linear from 0 (silence) to 1 (mixer level)."
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "fade_in"
+                    ]
+                  },
+                  "strip": {
+                    "type": "string",
+                    "enum": [
+                      "track0",
+                      "track1",
+                      "track2",
+                      "track3",
+                      "track4",
+                      "track5",
+                      "drums",
+                      "master"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "strip",
+                  "start",
+                  "end"
+                ],
+                "description": "Replace this span with a ramp from silence to the existing level at end."
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "kind": {
+                    "enum": [
+                      "fade_out"
+                    ]
+                  },
+                  "strip": {
+                    "type": "string",
+                    "enum": [
+                      "track0",
+                      "track1",
+                      "track2",
+                      "track3",
+                      "track4",
+                      "track5",
+                      "drums",
+                      "master"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "strip",
+                  "start",
+                  "end"
+                ],
+                "description": "Replace this span with a ramp from the existing level at start to silence."
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "start": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "end": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 4096.0
+                  },
+                  "depth_db": {
+                    "type": "number",
+                    "minimum": -96,
+                    "exclusiveMaximum": 0,
+                    "description": "Negative dB relative to the existing curve, default -12."
+                  },
+                  "ramp_beats": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Each edge in beats, default one eighth of the interval, at most half."
+                  },
+                  "kind": {
+                    "enum": [
+                      "duck"
+                    ]
+                  },
+                  "strip": {
+                    "type": "string",
+                    "enum": [
+                      "track0",
+                      "track1",
+                      "track2",
+                      "track3",
+                      "track4",
+                      "track5",
+                      "drums",
+                      "master"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "strip",
+                  "start",
+                  "end"
+                ],
+                "description": "Lower the existing curve and return to it during this span."
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "clear_volume"
+                    ]
+                  },
+                  "strip": {
+                    "type": "string",
+                    "enum": [
+                      "track0",
+                      "track1",
+                      "track2",
+                      "track3",
+                      "track4",
+                      "track5",
+                      "drums",
+                      "master"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "strip"
+                ],
+                "description": "Remove the entire volume curve on this strip."
+              }
+            ]
+          }
+        },
+        "required": [
+          "session",
+          "song_id",
+          "revision",
+          "action"
+        ]
+      },
+      "annotations": {
+        "title": "Edit the open song's arrangement",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "sequence_song_copy",
+      "title": "Arrange a new editable song copy",
+      "description": "Build a complete MIDI arrangement from source layers and new phrases. Read get_song_arrangement first. Place parts at one-based bars, assign a drum pattern per bar, and write a new .notesong without changing the session. Only listed MIDI parts are included. Optional automation applies editable volume keyframes, fades and ducking in order on the new timeline. Unmentioned curves are inherited at their original beats.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Running NOTE session from the last live song read."
+          },
+          "song_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The open song id returned by that read."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact song revision returned by that read."
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "track": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "start_bar": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024
+                },
+                "bars": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1024
+                },
+                "source_layer": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535,
+                  "description": "Copy the stored MIDI notes of this zero-based layer, or supply notes instead."
+                },
+                "source_beat": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 4096,
+                  "description": "Absolute first beat to copy. Defaults to the source span start."
+                },
+                "velocity_scale": {
+                  "type": "number",
+                  "minimum": 0.01,
+                  "maximum": 2
+                },
+                "notes": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 65536,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "beat": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 4096
+                      },
+                      "midi": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 127
+                      },
+                      "duration": {
+                        "type": "number",
+                        "minimum": 0.02,
+                        "maximum": 4096
+                      },
+                      "velocity": {
+                        "type": "number",
+                        "minimum": 0.001,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "beat",
+                      "midi",
+                      "duration",
+                      "velocity"
+                    ]
+                  },
+                  "description": "Notes relative to this part, in beats."
+                }
+              },
+              "required": [
+                "track",
+                "start_bar",
+                "bars"
+              ]
+            }
+          },
+          "bars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024
+          },
+          "automation": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 512,
+            "description": "Ordered volume edits on the copy. Use absolute beats from zero, four per bar. A lane holds up to 512 points. Use clear_volume first to discard a source curve.",
+            "items": {
+              "type": "object",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "points": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 512,
+                      "items": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 4096.0
+                        }
+                      }
+                    },
+                    "kind": {
+                      "enum": [
+                        "volume"
+                      ]
+                    },
+                    "strip": {
+                      "type": "string",
+                      "enum": [
+                        "track0",
+                        "track1",
+                        "track2",
+                        "track3",
+                        "track4",
+                        "track5",
+                        "drums",
+                        "master"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "strip",
+                    "points"
+                  ],
+                  "description": "Replace one whole lane with strictly increasing [absolute beat, gain] pairs. Gain is linear from 0 (silence) to 1 (mixer level)."
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "start": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "kind": {
+                      "enum": [
+                        "fade_in"
+                      ]
+                    },
+                    "strip": {
+                      "type": "string",
+                      "enum": [
+                        "track0",
+                        "track1",
+                        "track2",
+                        "track3",
+                        "track4",
+                        "track5",
+                        "drums",
+                        "master"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "strip",
+                    "start",
+                    "end"
+                  ],
+                  "description": "Replace this span with a ramp from silence to the existing level at end."
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "start": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "kind": {
+                      "enum": [
+                        "fade_out"
+                      ]
+                    },
+                    "strip": {
+                      "type": "string",
+                      "enum": [
+                        "track0",
+                        "track1",
+                        "track2",
+                        "track3",
+                        "track4",
+                        "track5",
+                        "drums",
+                        "master"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "strip",
+                    "start",
+                    "end"
+                  ],
+                  "description": "Replace this span with a ramp from the existing level at start to silence."
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "start": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "end": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 4096.0
+                    },
+                    "depth_db": {
+                      "type": "number",
+                      "minimum": -96,
+                      "exclusiveMaximum": 0,
+                      "description": "Negative dB relative to the existing curve, default -12."
+                    },
+                    "ramp_beats": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "description": "Each edge in beats, default one eighth of the interval, at most half."
+                    },
+                    "kind": {
+                      "enum": [
+                        "duck"
+                      ]
+                    },
+                    "strip": {
+                      "type": "string",
+                      "enum": [
+                        "track0",
+                        "track1",
+                        "track2",
+                        "track3",
+                        "track4",
+                        "track5",
+                        "drums",
+                        "master"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "strip",
+                    "start",
+                    "end"
+                  ],
+                  "description": "Lower the existing curve and return to it during this span."
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "clear_volume"
+                      ]
+                    },
+                    "strip": {
+                      "type": "string",
+                      "enum": [
+                        "track0",
+                        "track1",
+                        "track2",
+                        "track3",
+                        "track4",
+                        "track5",
+                        "drums",
+                        "master"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "strip"
+                  ],
+                  "description": "Remove the entire volume curve on this strip."
+                }
+              ]
+            }
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 96
+          },
+          "output_directory": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Existing absolute folder for the new .notesong."
+          },
+          "patterns": {
+            "type": "array",
+            "maxItems": 128,
+            "description": "New, unused slots only. Use the get_song_drums pattern format with 12 lanes and steps sorted by at. Supports swing, nudge, ratchet, flam and parameter locks.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "slot": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 127
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 24
+                },
+                "length": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 64
+                },
+                "swing": {
+                  "type": "number",
+                  "minimum": 50,
+                  "maximum": 75
+                },
+                "lanes": {
+                  "type": "array",
+                  "minItems": 12,
+                  "maxItems": 12,
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "slot",
+                "length",
+                "swing",
+                "lanes"
+              ]
+            }
+          },
+          "chain": {
+            "type": "array",
+            "maxItems": 1024,
+            "description": "One zero-based slot per bar. Use null for silence. Consecutive identical slots continue a multi-bar pattern.",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 127
+            }
+          },
+          "levels_db": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Optional absolute levels in track order.",
+            "items": {
+              "type": "number",
+              "minimum": -60,
+              "maximum": 6
+            }
+          },
+          "drums_db": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 6
+          },
+          "clear_solos": {
+            "type": "boolean"
+          },
+          "track_names": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 24
+            }
+          }
+        },
+        "required": [
+          "session",
+          "song_id",
+          "revision",
+          "parts",
+          "bars",
+          "name",
+          "output_directory"
+        ]
+      },
+      "annotations": {
+        "title": "Arrange a new editable song copy",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "master_song_export",
+      "title": "Engineer and export a song master",
+      "description": "Bounce the inspected open song through NOTE's mixer, optionally fade the stereo mix and rebalance tracks and drums on the export, then master to the requested integrated LUFS and true-peak ceiling. Writes a new, verified 24-bit stereo WAV at 48 kHz and returns its path and measured levels. The session stays as played. Start with get_song_arrangement.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 48,
+            "description": "Running NOTE session from the last live song read."
+          },
+          "song_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The open song id returned by that read."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The exact song revision returned by that read."
+          },
+          "fade_in_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "Fade in the stereo mix for this many seconds before loudness matching. A fade-out ends at the musical end and omits the trailing effects tail. Default 0. Fades cannot overlap."
+          },
+          "fade_out_seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600,
+            "description": "Fade out the stereo mix for this many seconds before loudness matching. A fade-out ends at the musical end and omits the trailing effects tail. Default 0. Fades cannot overlap."
+          },
+          "target_lufs": {
+            "type": "number",
+            "minimum": -30,
+            "maximum": -8,
+            "description": "Integrated loudness in LUFS. Default -14."
+          },
+          "ceiling_dbtp": {
+            "type": "number",
+            "minimum": -12,
+            "maximum": -0.1,
+            "description": "Maximum true peak in dBTP. Default -1. Peak protection takes priority."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Master file name, without the WAV extension. Default Song master."
+          },
+          "output_directory": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "An existing absolute folder. Defaults to the NOTE data folder's Exports directory. Existing files are preserved."
+          },
+          "mix": {
+            "type": "array",
+            "maxItems": 7,
+            "description": "Optional export-only mixer settings. Absolute channel level in dB and pan from -1 left to +1 right. Name each strip once.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "strip": {
+                  "enum": [
+                    "track0",
+                    "track1",
+                    "track2",
+                    "track3",
+                    "track4",
+                    "track5",
+                    "drums"
+                  ]
+                },
+                "level_db": {
+                  "type": "number",
+                  "minimum": -60.0,
+                  "maximum": 6.0
+                },
+                "pan": {
+                  "type": "number",
+                  "minimum": -1.0,
+                  "maximum": 1.0
+                }
+              },
+              "required": [
+                "strip"
+              ]
+            }
+          }
+        },
+        "required": [
+          "session",
+          "song_id",
+          "revision"
+        ]
+      },
+      "annotations": {
+        "title": "Engineer and export a song master",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

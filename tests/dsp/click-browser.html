@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf-8"><title>Isolated NOTE click PCM comparison</title>
+<pre id="status">Offline only; no speaker device is opened.</pre>
+<script type="module">
+import {click} from '../reference/metronome-click.mjs';
+const b64 = bytes => {let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s);};
+const pcm = buffer => {const out=new Float32Array(buffer.length*2),l=buffer.getChannelData(0),r=buffer.getChannelData(1);
+  for(let i=0;i<buffer.length;i++){out[2*i]=l[i];out[2*i+1]=r[i];}return b64(new Uint8Array(out.buffer));};
+window.renderClickReference = async function(config) {
+  const {rate,frames}=config,ctx=new OfflineAudioContext(2,frames,rate),resources=new Map(),events=[];
+  let ended=0;
+  const apply = event => {
+    const frame=Math.round(ctx.currentTime*rate);events.push({...event,frame});
+    if(event.kind==='start') {
+      const resource=click(ctx,ctx.destination,event.at,event.accent);resources.set(event.id,resource);
+      resource.oscillator.onended=()=>{resource.oscillator.disconnect();resource.gain.disconnect();resource.ended=true;ended++;};
+    } else {
+      const selected=event.kind==='cancel-all'?[...resources.values()]:[resources.get(event.id)];
+      for(const resource of selected){if(!resource)throw Error('unknown click');resource.gain.disconnect();try{resource.oscillator.stop();}catch{}}
+    }
+  };
+  const groups=new Map();
+  for(const event of config.events){if(event.frame===0)apply(event);else{const list=groups.get(event.frame)||[];list.push(event);groups.set(event.frame,list);}}
+  const waits=[...groups].sort(([a],[b])=>a-b).map(([frame,events])=>({events,promise:ctx.suspend((frame+.01)/rate)}));
+  const rendering=ctx.startRendering();
+  for(const wait of waits){await wait.promise;for(const event of wait.events)apply(event);await ctx.resume();}
+  const buffer=await rendering;
+  // ended is a control-thread event; let its queued delivery finish after render.
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const result={rate,frames,events,pcm:pcm(buffer),ended,retained:[...resources.values()].filter(r=>!r.ended).length,userAgent:navigator.userAgent};
+  for(const resource of resources.values()){resource.gain.disconnect();resource.oscillator.disconnect();}
+  return result;
+};
+
+let routingGraph;
+window.prepareClickRouting = async function(encoded) {
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),{instance}=await WebAssembly.instantiate(bytes);
+  const [{createRustMixerBackend},{installRustMixerShape}]=await Promise.all([
+    import('../../src/audio/rust-mixer.js'),import('../../src/audio/mixer-shape.js')]);
+  installRustMixerShape(createRustMixerBackend(instance.exports).shape);
+  routingGraph=(await import('../../src/audio/audio-engine.js')).buildGraph;
+};
+window.checkClickRouting = async function({rate,frames,encoded}) {
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),samples=new Float32Array(bytes.buffer),checks=[];
+  for(const spec of [{name:'monitor'},{name:'muted',muted:true},{name:'hard-silence',silent:true},{name:'master-strip-bypass',master:-60}]) {
+    const ctx=new OfflineAudioContext(4,frames,rate);
+    const settings={reverb:.35,volume:.8,accompanimentVolume:1.5,attackMs:16,releaseMs:700,brightness:8500,rotary:'slow',organRegistration:'original',organChorus:'off',instrument:'rhodes',mixer:{master:{level:spec.master||0}}};
+    const graph=routingGraph(ctx,settings,{muted:!!spec.muted,silent:!!spec.silent}),taps=ctx.createChannelMerger(4);
+    graph.nodes.preMaster.connect(taps,0,2);graph.nodes.recordingInput.connect(taps,0,3);taps.connect(ctx.destination);
+    const buffer=ctx.createBuffer(2,frames,rate);
+    for(let i=0;i<frames;i++){buffer.getChannelData(0)[i]=samples[2*i];buffer.getChannelData(1)[i]=samples[2*i+1];}
+    const source=ctx.createBufferSource();source.buffer=buffer;source.connect(graph.nodes.metroGain);source.start();
+    const rendered=await ctx.startRendering();
+    const peak=channel=>rendered.getChannelData(channel).reduce((n,v)=>Math.max(n,Math.abs(v)),0);
+    const monitor=peak(0),recording=peak(2),input=peak(3);
+    if(recording!==0||input!==0)throw Error(spec.name+': click leaked into a take tap');
+    if((spec.muted||spec.silent)?monitor!==0:monitor===0)throw Error(spec.name+': wrong monitor mute behavior');
+    let maxError=0;
+    if(!spec.muted&&!spec.silent)for(let i=0;i<frames;i++){
+      const expected=Math.fround(Math.fround(samples[2*i]*.5)*Math.fround(.8));
+      maxError=Math.max(maxError,Math.abs(rendered.getChannelData(0)[i]-expected));
+    }
+    if(maxError>1e-7)throw Error(spec.name+': click monitor gain/bypass changed '+maxError);
+    checks.push({name:spec.name,monitorPeak:monitor,recordingPeak:recording,inputPeak:input,maxError});
+    source.disconnect();taps.disconnect();
+  }
+  return checks;
+};
+</script>

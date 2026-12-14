@@ -1,0 +1,53 @@
+/* Scene shell: the scene's readout (its status line, for assistive tech), the Display's visual door's own words where the
+   Display cannot hold the part (.rail-word), and a scene's notice. The scenes and their looks are chosen in the Visual
+   panel (src/ui/panels/visual-panel.ts, styles/panels.css). Linked last in index.html. */
+
+#scene-readout{
+  font-family:var(--note-font);font-variant-numeric:var(--note-numeric);
+  letter-spacing:0;text-transform:none;-webkit-font-smoothing:antialiased}
+/* Resets stay below component specificity: (1,0,1). */
+#scene-readout button{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;
+  font:inherit;letter-spacing:inherit;text-transform:none;text-shadow:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#scene-readout :focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus);box-shadow:none}
+
+/* ---------- Readout: scene name over its look, set on the scene ---------- */
+body.field-ui #scene-readout{position:fixed;z-index:24;top:calc(var(--frame-t) + 10px);left:calc(var(--scene-l,var(--frame-l,14px)) + 16px);
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:calc(100vw - 2 * var(--frame-edge) - 160px);
+  color:var(--note-text);text-shadow:0 0 12px #0009;pointer-events:none}
+body.field-ui #scene-readout>*{pointer-events:auto}
+.scene-browse-name{font-size:var(--note-text-sm);font-weight:var(--note-weight-label);line-height:1.2;color:var(--note-text)}
+.scene-browse-look{font-size:var(--note-text-xs);font-weight:var(--note-weight-text);line-height:var(--note-leading);color:var(--note-text-muted);
+  transition:color var(--note-dur) var(--note-ease)}
+.scene-browse-look:empty{display:none}
+#scene-browse:hover .scene-browse-look{color:var(--note-text)}
+.scene-status{margin:0;max-width:320px;font-size:var(--note-text-xs);line-height:var(--note-leading);color:var(--note-text);pointer-events:none}
+body.field-ui.pale-scene #scene-readout{text-shadow:0 0 12px #000b,0 0 2px #0009}
+/* The status line ("Recording Track 1 · bar 1"): 14/400, sentence case, flat on the picture (no halo, no panel), in a
+   colour of the scene's own that reads on it at 4.5:1 or more: its accent on a dark scene, the accent's poster pair ink
+   (--scene-pair, scene-shell.ts) on a pale one. */
+body.field-ui #scene-readout .scene-status{font-size:var(--note-text-sm);font-weight:var(--note-weight-text);color:var(--scene-accent,var(--note-text));text-shadow:none}
+body.field-ui.pale-scene #scene-readout .scene-status{color:var(--scene-pair,#141414)}
+
+/* ---------- A scene's notice: it could not load (and, in a stale tab, Reload) ---------- */
+body.field-ui .scene-howto{position:fixed;z-index:22;left:var(--scene-mid,50%);bottom:calc(var(--visual-bottom) + 24px);translate:-50% 0;width:max-content;
+  max-width:calc(var(--scene-w,100vw) - 48px);margin:0;font:var(--note-weight-text) var(--note-text-md)/var(--note-leading) var(--note-font);letter-spacing:0;
+  text-align:center;text-wrap:balance;color:var(--note-text);text-shadow:0 0 12px #0009;pointer-events:none;
+  opacity:0;visibility:hidden;transition:opacity 600ms var(--note-ease),visibility 0s linear 600ms}
+body.field-ui .scene-howto.is-showing{opacity:1;visibility:visible;transition:none}
+/* A stale tab's notice: "Reload" is a word in the line, at the chosen weight. */
+body.field-ui .scene-howto .scene-howto-reload{margin:0;padding:12px 0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;
+  font-weight:var(--note-weight-label);letter-spacing:inherit;text-shadow:inherit;cursor:pointer;pointer-events:auto}
+body.field-ui .scene-howto:not(.is-showing) .scene-howto-reload{pointer-events:none}
+body.field-ui .scene-howto .scene-howto-reload:focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus)}
+/* Pale scenes (Pool, Ink, Aquarium Day): a denser shadow keeps light type readable. */
+body.field-ui.pale-scene .scene-howto{text-shadow:0 0 12px #000b,0 0 2px #0009}
+@media (max-width:600px){body.field-ui .scene-howto{bottom:calc(var(--visual-bottom) + 56px);font-size:var(--note-text-sm)}}
+
+/* While a popover is open (Record, About) the notice steps aside: opacity only, so nothing reflows. */
+body.instrument-ui.field-ui:has(#record-menu.open,#about-dialog[open]) .scene-howto{
+  opacity:0;transition:opacity var(--note-dur) var(--note-ease)}
+
+@media (prefers-reduced-motion:reduce){
+  .scene-browse-look,body.field-ui .scene-howto{transition:none}
+  body.instrument-ui.field-ui:has(#record-menu.open,#about-dialog[open]) .scene-howto{transition:none}
+}

@@ -1,0 +1,20 @@
+{
+  "name": "NOTE",
+  "short_name": "NOTE",
+  "description": "An instrument for playing with sound and moving images.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0d0d0c",
+  "theme_color": "#0d0d0c",
+  "categories": ["music", "entertainment"],
+  "icons": [
+    {"src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+    {"src": "assets/note-logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "monochrome"}
+  ]
+}

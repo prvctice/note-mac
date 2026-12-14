@@ -1,0 +1,238 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-piano",
+  "version": 9,
+  "name": "Piano",
+  "author": "NOTE",
+  "gm_program": 0,
+  "tags": [
+    "piano",
+    "felt",
+    "grand",
+    "suite"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "One grand piano, synthesized: from a felt piano, its hammer softened by a strip of felt and its notes let go gently in a deep room, to the open grand, brighter and nearer; with its hammer and dampers, a pedal that lifts them, a cassette deck to turn up, and a room from small to a big hall.",
+  "voice": {
+    "velocity": {
+      "min": 0.01,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "resonator_piano",
+        "tables": "note-grand",
+        "hardness": "clamp(-2 * clamp((0.45 - k1) / 0.45, 0, 1) + 2 * clamp((k1 - 0.45) / 0.55, 0, 1) + 0.5 * clamp(4 * pad_x - 3, 0, 1) - (lerp(0.51, 0.91, clamp((key - 32) / 22, 0, 1)) - 0.63 * clamp((key - 68) / 22, 0, 1)) * (1.14 - 0.32 * v * v + 0.055 * (rand - 0.5)) * clamp((pad_x - 0.15) / 0.35, 0, 1) * clamp(3 - 4 * pad_x, 0, 1) * min(k1 / 0.45, (1 - k1) / 0.55), -2, 2)",
+        "damper": "lerp(0.15, 0.03, pitch_t) * clamp(release / 1.4, 0.25, 4) + 40 * clamp(key - 89, 0, 1)",
+        "lift": "clamp((0.02 + 0.020 * (1 - pitch_t)) * clamp(k2 / 0.4, 0, 1) + 0.5 * clamp(k2, 0, 0.1) + 0.25 * clamp(k2 - 0.1, 0, 0.1) + 0.12 * clamp(k2 - 0.2, 0, 0.1) + 0.124 * clamp(k2 - 0.3, 0, 0.1) + 0.128 * clamp(k2 - 0.4, 0, 0.1) + 0.127 * clamp(k2 - 0.5, 0, 0.1) + 0.155 * clamp(k2 - 0.6, 0, 0.1) + 0.17 * clamp(k2 - 0.7, 0, 0.1) + 0.42 * clamp(k2 - 0.8, 0, 0.1) + 4 * clamp(k2 - 0.9, 0, 0.05) + 12.012 * clamp(k2 - 0.95, 0, 0.05), 0, 1)",
+        "gain": "1 - 0.08 * clamp((50 - key) / 20, 0, 1)",
+        "felt": "lerp(0.23 * (1 + 1.1 * clamp((0.45 - k1) / 0.45, 0, 1) - 0.65 * clamp((k1 - 0.45) / 0.55, 0, 1)) * (1 - 0.61 * v * v) * clamp(3 - 4 * pad_x, 0, 1) * lerp(1.52, 0.68, clamp((key - 40) / 38, 0, 1)), 1, pow(clamp((0.5 - pad_x) / 0.5, 0, 1), 1.5))",
+        "centre": 150,
+        "sympathy": 0.46
+      }
+    ],
+    "chain": [],
+    "envelope": {
+      "curve": "linear",
+      "level": "pow(10, (-4.4 * pow(clamp((0.5 - pad_x) / 0.5, 0, 1), 1.25) + 0.3 * clamp((pad_x - 0.5) / 0.5, 0, 1)) / 20)"
+    },
+    "ends": "resonator"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": "0.0005"
+    },
+    "release": {
+      "seconds": "1.2 + release * 0.4",
+      "inverse": "(heard - 1.2) / 0.4"
+    },
+    "defaults": {
+      "attack_ms": 5,
+      "release_ms": 1400,
+      "brightness": 6200,
+      "reverb": 0.08
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 0.52
+    }
+  ],
+  "attitude": {
+    "name": "Felt, an open lid and a cassette",
+    "description": "A lightly felted grand. Soft strokes bring out the wood and firmer strokes bring out the strings. Move toward Muffled for thicker felt or Open for a brighter hammer. The Tape knob turns up a cassette deck that has seen some use.",
+    "words": [
+      "warm",
+      "felt",
+      "cassette",
+      "worn"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "warmth",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 30
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 3500,
+            "q": 0.707,
+            "gain_db": "2.0 * pow(clamp((pad_x - 0.5) / 0.5, 0, 1), 2) * (3 - 2 * clamp((pad_x - 0.5) / 0.5, 0, 1))"
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 110,
+            "q": 0.707,
+            "gain_db": "clamp(1.36 + 4.22 * pad_y - 7.4 * pad_y * pad_y, 0, 3)"
+          }
+        ]
+      },
+      {
+        "type": "width",
+        "id": "image",
+        "width": 1,
+        "bass_mono": 140
+      },
+      {
+        "type": "saturation",
+        "id": "record",
+        "curve": "tape",
+        "oversampling": 2,
+        "drive_db": "14 * pow(k3, 3)",
+        "bias": "0.4 * pow(k3, 3)",
+        "tone": "lerp(20000, 6500, k3 * k3)"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "0.35 * pow(k3, 3)",
+        "wow_rate": 0.45,
+        "flutter": "0.07 * pow(k3, 3)",
+        "drift": "0.5 * k3 * k3",
+        "bump_db": "3 * k3 * k3",
+        "bump_hz": 90,
+        "hf_loss": "lerp(22000, 5500, k3 * k3)",
+        "hiss_db": "lerp(-110, -64, k3 * k3)",
+        "age": "min(0.7 * pow(k3, 3), 0.13)"
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": "lerp(-16, -30, k3) + 16 * clamp((k3 - 0.4) / 0.6, 0, 1)",
+        "ratio": "1 + 2 * pow(k3, 4)",
+        "attack": 0.015,
+        "release": "lerp(0.25, 0.095, clamp((k3 - 0.4) / 0.6, 0, 1))",
+        "makeup_db": "6 * pow(min(k3, 0.4), 4) + 0.5 * pow(clamp((k3 - 0.4) / 0.6, 0, 1), 2)"
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": "-1.0 * pad_y * pad_y"
+      }
+    ]
+  },
+  "environment": {
+    "name": "From a small room to a hall",
+    "description": "A room around the piano: small and tight at the bottom, a live room at rest, a big room with a long tail at the top; the felt does not change it. The deepest notes stay out of it, so a pedalled song does not boom, and its lows ring in the middle.",
+    "words": [
+      "room",
+      "hall",
+      "airy",
+      "deep"
+    ],
+    "axes": {
+      "x": 0.35,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.5,
+        "decay": "0.5 * pow(6, pad_y)",
+        "predelay": 0.012,
+        "early": 0.6,
+        "diffusion": 0.8,
+        "damping": 0.55,
+        "damping_hz": 4000,
+        "modulation": 0.3,
+        "low_cut": 110,
+        "mono_below": 250,
+        "bass_ratio": "clamp(1.7 - 3.5 * (pad_y - 0.6), 0.8, 1.7)",
+        "high_cut": 8750,
+        "mix": "0.3 + 0.32 * pad_y * pad_y",
+        "width": 0.85
+      }
+    ]
+  },
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Muffled to open",
+      "poles": [
+        "Muffled",
+        "Open"
+      ],
+      "default": 0.5
+    },
+    {
+      "name": "pad_y",
+      "label": "Small room to big room",
+      "poles": [
+        "Small room",
+        "Big room"
+      ],
+      "default": 0.5
+    },
+    {
+      "name": "k1",
+      "label": "Hammer",
+      "default": 0.45,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Pedal",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Tape",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ]
+}

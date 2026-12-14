@@ -1,0 +1,27 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "soul-vocal-70s",
+  "name": "Seventies soul vocal",
+  "description": "A soul singer through a tube preamp and a slow opto leveler: thick and warm, a forward 3 kHz presence that sits on a plate, a soft top, the S's tamed. Worn adds tube grit and darkens; pushed leans on the leveler. Tube 2x, slow RMS comp, dynamic de-ess.",
+  "words": ["warm", "soulful", "present", "smooth", "vintage"],
+  "axes": { "x": 0.4, "y": 0.4 },
+  "chain": [
+    { "type": "eq", "id": "input", "bands": [
+      {"shape": "highpass", "slope": 24, "frequency": 80, "q": 0.7}
+    ] },
+    { "type": "saturation", "id": "preamp", "curve": "tube", "oversampling": 2, "drive_db": "2 + 6 * x + 8 * y", "bias": "0.05 + 0.08 * x", "tone": "lerp(18000, 12000, x)", "output_db": "-0.5 * y" },
+    { "type": "compressor", "id": "opto", "detector": "rms", "threshold_db": "-20 - 7 * y", "ratio": "2.2 + 1.61 * y", "knee_db": 12, "attack": 0.012, "release": 0.45, "makeup_db": "2 + 4 * y" },
+    { "type": "eq", "id": "tone", "bands": [
+      {"shape": "peak", "frequency": 220, "q": 0.8, "gain_db": 1.0},
+      {"shape": "peak", "frequency": 2900, "q": 0.9, "gain_db": 2.5},
+      {"shape": "high_shelf", "frequency": 12000, "q": 0.7, "gain_db": "-0.5 - 2.5 * x"}
+    ] },
+    { "type": "dynamic_eq", "id": "deess", "key_highpass": 4500, "knee_db": 6, "bands": [
+      {"shape": "peak", "mode": "compress", "frequency": 6500, "q": 1.2, "threshold_db": -36, "ratio": "2.5 + 2.5 * y", "range_db": "4 + 5 * y", "attack": 0.0015, "release": 0.09}
+    ] },
+    { "type": "compressor", "id": "catch", "detector": "peak", "threshold_db": "-11 - 4.2 * y", "ratio": "3 + 2.1 * y", "knee_db": 6, "attack": 0.001, "release": 0.08, "makeup_db": "0.5 + 2 * y" },
+    { "type": "gain", "id": "loudness", "gain_db": "-1.06 - 0.58 * y - 0.4 * x * y - 0.1 * x * x + 0.63 * y * y" },
+    { "type": "limiter", "id": "ceiling", "ceiling_db": -1.5, "release": 0.12 }
+  ]
+}

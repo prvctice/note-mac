@@ -1,0 +1,89 @@
+<!doctype html><meta charset="utf-8"><title>Engine stress</title>
+<script type="module">
+// The production engine processor (src/web/engine-processor.js) in a real-time AudioContext under heavy playing, its
+// render time measured per quantum inside the processor (engine-stress.mjs runs it; docs/web/WEB-HOST.md, Performance).
+// The page is cross-origin isolated (the runner's server sends COOP and COEP) so a worker can keep a shared clock the
+// worklet reads. Nothing reaches a speaker: the engine plays into a gain of 0, and Chrome runs with --mute-audio.
+const query = new URLSearchParams(location.search);
+let module = null;
+window.stressLoad = async url => { module = await WebAssembly.compile(await fetch(url).then(r => r.arrayBuffer())); return true; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// A worker keeps performance.now() (this page's time origin) in the first float64 of a shared buffer.
+const clockSource = `onmessage = e => { const a = new Float64Array(e.data.sab), d = e.data.origin - performance.timeOrigin; for (;;) a[0] = performance.now() - d; };`;
+// square: light playing instead (a 3-note chord every second), the Sound square's first move at 3 s, a move at 4 s, its
+// reset at 5 s and a first move again at 7 s; each one's moment is reported (the worst quantum in the 30 ms after it).
+window.stressRun = async ({index, hint = 'interactive', seconds = 20, chordEvery = 0.4, keys = 10, warm = 2, sustain = true, relief = true, square = false}) => {
+  if (square) { chordEvery = 1; keys = 3; sustain = false; }
+  const sab = new SharedArrayBuffer(8), clock = new Float64Array(sab);
+  const worker = new Worker(URL.createObjectURL(new Blob([clockSource], {type: 'text/javascript'})));
+  worker.postMessage({sab, origin: performance.timeOrigin});
+  while (!clock[0]) await sleep(5);
+  const ctx = new AudioContext({latencyHint: hint});
+  await ctx.audioWorklet.addModule('/src/web/engine-processor.js');
+  const node = new AudioWorkletNode(ctx, 'note-engine', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+    processorOptions: {module, seed: 0x5eed, clock: sab, relief}});
+  const silent = ctx.createGain(); silent.gain.value = 0;
+  node.connect(silent); silent.connect(ctx.destination);
+  const inbox = [];
+  let state = null, reliefState = null, reliefFirst = null;
+  node.port.onmessage = e => { if (e.data.type === 'state') { state = e.data.state; reliefState = e.data.relief; if (reliefState?.engaged && reliefFirst == null) reliefFirst = (performance.now() - t0) / 1000; } else inbox.push(e.data); };
+  let t0 = performance.now();
+  await ctx.resume();
+  while (!(state && state[5] === 10)) await sleep(20);
+  const send = m => node.port.postMessage(m);
+  send({type: 'select', index});
+  await sleep(300);
+  send({type: 'times'}); // start clean
+  const times = [];
+  const take = async () => { send({type: 'times'}); for (let i = 0; i < 100; i++) { const k = inbox.findIndex(m => m.type === 'times'); if (k >= 0) { times.push(inbox.splice(k, 1)[0].times); return; } await sleep(5); } };
+  // Heavy playing: a chord of `keys` keys every `chordEvery` s (keys from C2 to C7, up again 0.3 s later), the pedal down
+  // (so the keys up stay held; past 32 held keys the oldest is let go into its release, and past 32 release tails the
+  // oldest stops: both caps reached), lifted for 0.1 s every 5 s (every held key into its release at once).
+  if (sustain) send({type: 'pedal', down: true});
+  let held = [], maxVoices = 0, chords = 0, rng = 12345;
+  const rand = () => (rng = (rng * 1103515245 + 12345) % 2147483648) / 2147483648;
+  t0 = performance.now(); reliefFirst = null;
+  const end = t0 + seconds * 1000, frame0 = ctx.currentTime;
+  let nextChord = t0, nextLift = t0 + 5000, nextTake = t0 + 1000;
+  const moves = square ? [[3, {type: 'square', x: .8, y: .7}], [4, {type: 'square', x: .3, y: .9}], [5, {type: 'squareReset'}], [7, {type: 'square', x: .6, y: .4}]] : [];
+  const sentAt = [];
+  while (performance.now() < end) {
+    const now = performance.now();
+    if (now >= nextChord) {
+      nextChord += chordEvery * 1000; chords++;
+      const chord = [];
+      while (chord.length < keys) { const k = 36 + Math.floor(rand() * 61); if (!chord.includes(k)) chord.push(k); }
+      for (const k of chord) send({type: 'on', key: k, velocity: 0.5 + rand() * 0.4});
+      held.push({at: now + 300, chord});
+    }
+    for (const h of held.filter(h => h.at <= now)) for (const k of h.chord) send({type: 'off', key: k});
+    held = held.filter(h => h.at > now);
+    if (sustain && now >= nextLift) { nextLift += 5000; send({type: 'pedal', down: false}); setTimeout(() => send({type: 'pedal', down: true}), 100); }
+    while (moves.length && now - t0 >= moves[0][0] * 1000) { const [, m] = moves.shift(); send(m); sentAt.push([m.type, performance.now()]); }
+    if (now >= nextTake) { nextTake += 1000; await take(); if (state) maxVoices = Math.max(maxVoices, state[1]); }
+    await sleep(10);
+  }
+  const wall = (performance.now() - t0) / 1000, rendered = ctx.currentTime - frame0;
+  await take();
+  send({type: 'releaseAll'}); send({type: 'pedal', down: false});
+  node.disconnect(); await ctx.close(); worker.terminate();
+  // Every quantum's start and cost, after the warm-up.
+  const all = [];
+  for (const t of times) for (let i = 0; i < t.length; i += 2) all.push([t[i], t[i + 1]]);
+  const from = t0 + warm * 1000, kept = all.filter(([s]) => s >= from);
+  const costs = kept.map(([, c]) => c).sort((a, b) => a - b), q = p => costs[Math.min(costs.length - 1, Math.floor(p * costs.length))];
+  const budget = 128 / ctx.sampleRate * 1000;
+  // Device callbacks: quanta run back to back (the next starts within 0.2 ms of the last one's end) are one callback.
+  const callbacks = [];
+  for (const [s, c] of kept) { const last = callbacks[callbacks.length - 1]; if (last && s - last.end < 0.2) { last.n++; last.cost += c; last.end = s + c; } else callbacks.push({start: s, end: s + c, n: 1, cost: c}); }
+  const over = f => costs.filter(c => c * f > budget).length;
+  const sizes = {}; for (const cb of callbacks) sizes[cb.n] = (sizes[cb.n] || 0) + 1;
+  const cbOver = f => callbacks.filter(cb => cb.cost * f > cb.n * budget).length;
+  const at = sentAt.map(([type, s]) => ({type, worstMs: Math.max(0, ...all.filter(([q]) => q >= s && q < s + 30).map(([, c]) => c))}));
+  return {index, hint, square: square ? at : undefined, relief: reliefState && {engaged: reliefState.engaged, shed: reliefState.shed, firstAfterSeconds: reliefFirst}, sampleRate: ctx.sampleRate, baseLatency: ctx.baseLatency, outputLatency: ctx.outputLatency, realTime: rendered / wall, chords, maxVoices,
+    quanta: costs.length, budgetMs: budget, medianMs: q(0.5), p99Ms: q(0.99), p999Ms: q(0.999), worstMs: costs[costs.length - 1], overruns: over(1),
+    callbacks: callbacks.length, callbackQuanta: sizes, callbacksOver: cbOver(1),
+    halfSpeed: {medianMs: 2 * q(0.5), p99Ms: 2 * q(0.99), overruns: over(2), callbacksOver: cbOver(2)}};
+};
+window.stressReady = true;
+</script>

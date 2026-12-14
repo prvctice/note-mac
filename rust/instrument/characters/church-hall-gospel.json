@@ -1,0 +1,21 @@
+{
+  "format": "note.character/1",
+  "field": "environment",
+  "id": "church-hall-gospel",
+  "name": "Church hall gospel",
+  "description": "A big wooden church hall on a Sunday: the first reflections bloom off the walls almost at once, then a warm, generous tail carries the choir. Far moves you back toward the door (more hall, sooner after the sound); vast raises the roof.",
+  "words": ["warm", "big", "uplifting", "church", "blooming"],
+  "axes": { "x": 0.45, "y": 0.5 },
+  "chain": [
+    { "type": "reverb", "id": "walls", "algorithm": "fdn",
+      "size": 0.3, "decay": "lerp(0.7, 1.0, y)", "predelay": "lerp(0.02, 0.006, x)",
+      "damping": 0.5, "damping_hz": 4500, "diffusion": 0.75, "modulation": 0.15,
+      "width": 0.9, "early": 0.95, "low_cut": 120, "high_cut": 9000,
+      "mix": "lerp(0.18, 0.32, x)" },
+    { "type": "reverb", "id": "hall", "algorithm": "fdn",
+      "size": 0.85, "decay": "lerp(2.4, 4.2, y)", "predelay": "lerp(0.045, 0.02, x)",
+      "damping": 0.55, "damping_hz": 2800, "diffusion": 0.85, "modulation": 0.35,
+      "width": 1.0, "early": 0.4, "low_cut": 70, "high_cut": 7500,
+      "mix": "lerp(0.18, 0.34, x)" }
+  ]
+}

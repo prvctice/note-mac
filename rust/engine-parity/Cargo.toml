@@ -1,0 +1,49 @@
+[package]
+name = "note-engine-parity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Measurement only: renders render_hashes' phrases natively and in WebAssembly to measure how closely the browser build of NOTE's engine matches the desktop's. Not part of any product build."
+
+[lib]
+# Native: an ordinary library for the `parity-native` binary. The WebAssembly
+# probe is built with `cargo rustc --lib --crate-type cdylib --target
+# wasm32-unknown-unknown`, as the other browser crates are.
+crate-type = ["rlib"]
+
+[[bin]]
+name = "parity-native"
+path = "src/bin/parity-native.rs"
+
+[dependencies]
+# The lab's features (bundled piano tables, desktop voice headroom) are the
+# configuration render_hashes measures.
+note-instrument-lab = { path = "../instrument-lab" }
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+note-audio-render = { path = "../audio-render", features = ["native-headroom", "bundled-piano"] }
+note-audio-control = { path = "../audio-control" }
+note-audio-assets = { path = "../audio-assets" }
+note-dsp = { path = "../dsp" }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+# The `interpose` feature's portable math (the version note-dsp pins).
+libm = { version = "=0.2.16", default-features = false }
+
+[features]
+# Native macOS only, measurement only: the probe binary defines the C math
+# functions Rust's std calls (`sin`, `pow`, `tanhf`, ...), so its own calls
+# bind to these and not to Apple's libm. NOTE_PARITY_LIBM=<names|all> picks
+# which ones run Rust's `libm` (WebAssembly's implementation); the rest call
+# through to Apple's. It changes nothing in any product build.
+interpose = []
+
+[profile.release]
+opt-level = 3
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

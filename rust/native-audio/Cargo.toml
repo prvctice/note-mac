@@ -1,0 +1,56 @@
+[package]
+name = "note-native-audio"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Isolated NOTE native device audition and silent capture proof"
+
+[dependencies]
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+note-audio-assets = { path = "../audio-assets" }
+cpal = "=0.18.2"
+note-audio-render = { path = "../audio-render", features = ["native-headroom", "bundled-piano"] }
+note-audio-control = { path = "../audio-control" }
+# What a played note sounds like (pad, knobs, Sound square, plan chains,
+# mono voices), shared with the web session.
+note-sound-core = { path = "../sound-core" }
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+note-file = { path = "../note-file" }
+getrandom = "=0.3.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
+rtrb = "=0.4.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# M4A (AAC) export through macOS's own encoder (ExtAudioFile): the same
+# crates cpal already links, with the file and converter APIs enabled.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "AudioConverter", "AudioFile", "ExtendedAudioFile", "objc2-core-audio-types", "objc2-core-foundation"] }
+objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFURL"] }
+
+[dev-dependencies]
+# The frozen original renderer (tests/reference/native-render-original) plays
+# the hand-written instruments; the extraction test compares the live
+# renderer, on compiled definitions, against it.
+note-dsp = { path = "../dsp", features = ["reference"] }
+# The sound bridge example speaks the desktop wire (src-tauri/src/sound.rs).
+note-desktop-protocol = { path = "../desktop-protocol" }
+# The web session (the browser build's engine), played against this host
+# (tests/web_session_parity.rs).
+note-web-session = { path = "../web-session" }
+
+[profile.release]
+opt-level = 3
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

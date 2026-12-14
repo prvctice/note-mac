@@ -1,0 +1,33 @@
+[package]
+name = "note-audio-control"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "Shared ordinary-thread voice lifecycle and renderer effects for NOTE"
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+note-audio-render = { path = "../audio-render" }
+note-instrument = { path = "../instrument" }
+note-audio-assets = { path = "../audio-assets" }
+
+[dev-dependencies]
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# The stock Piano's controller test compiles the bundled resonator piano.
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+
+[profile.release]
+opt-level = 3
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

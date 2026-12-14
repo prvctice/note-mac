@@ -1,0 +1,130 @@
+/* Chords (src/ui/chords.ts; the approved mock: docs/chords/mock on chords/mock): the chord plate at the keyboard's left
+   end (always beside the keys, one unit with them), the chord names on the keys in Chords mode, and the Chords panel. The
+   plate is the rail's language (its caps' face, a lit key its ink at 20 % over the face with the legend in the ink, a
+   6 px lamp); the page is the kit's. Inks come from the deal by role (chords.ts sets them). */
+
+/* ---- the plate ---- */
+#chord-plate {
+  flex: none; display: flex; gap: 8px; margin: 0 12px 0 14px; padding: 0 0 6px; box-sizing: border-box; height: 100%;
+  font-family: var(--note-font); -webkit-font-smoothing: antialiased;
+}
+#chord-plate .cp-grid { display: grid; grid-template-columns: repeat(4, 56px); grid-template-rows: 1fr 1fr; gap: 4px; }
+#chord-plate .cp-key {
+  position: relative; border: 0; border-radius: 6px; background: var(--note-key); color: var(--note-text); cursor: pointer;
+  font: 500 14px/16px var(--note-font); padding: 0; display: flex; align-items: center; justify-content: center;
+  transition: background 80ms var(--note-ease), translate 80ms var(--note-ease);
+}
+#chord-plate .cp-key:hover { background: var(--note-key-hover); }
+#chord-plate .cp-key .lamp { position: absolute; left: 8px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--note-lamp); }
+#chord-plate .cp-key .legend { position: absolute; right: 7px; bottom: 5px; font: 400 12px/14px var(--note-font); color: var(--note-text-faint); font-variant-numeric: tabular-nums; }
+#chord-plate .cp-key .word { translate: 0 1px; }
+/* Held or latched: the ink at 20 % over the face, the word and the lamp in the ink (the rail's lit caps). */
+#chord-plate .cp-key.lit { background: var(--cp-face); color: var(--cp-ink); translate: 0 1px; }
+#chord-plate .cp-key.lit .lamp { background: var(--cp-ink); }
+#chord-plate .cp-key.lit .legend { color: var(--cp-ink); opacity: .7; }
+#chord-plate .cp-key.type { --cp-ink: var(--cp-type); --cp-face: var(--cp-type-face); }
+#chord-plate .cp-key.ext { --cp-ink: var(--cp-ext); --cp-face: var(--cp-ext-face); }
+#chord-plate .cp-key.ext .word { font-variant-numeric: tabular-nums; }
+/* Voicing: its window over − and +. */
+#chord-plate .cp-voicing { display: grid; grid-template-columns: 36px 36px; grid-template-rows: 1fr 1fr; gap: 4px; }
+#chord-plate .cp-win { grid-column: 1 / 3; background: var(--note-window); border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+#chord-plate .cp-step .kit-mx { display: block; }
+#chord-plate .cp-step .legend { right: 5px; bottom: 3px; }
+/* Short (the keys at 96 to 110, a small page): the word rides higher, clear of the legend under it. */
+#chord-plate[data-fit=short] .cp-key .word { translate: 0 -4px; }
+#chord-plate[data-fit=short] .cp-key .lamp { left: 7px; top: 7px; }
+#chord-plate[data-fit=short] .cp-key .legend { bottom: 3px; }
+/* Compact (the keys' compact form, 48 or 64 tall): each key one line, its lamp then its word (the number row's legends
+   go: the taller forms print them); Voicing is its step between − and +, as one row. */
+#chord-plate[data-fit=compact] .cp-key .legend { display: none; }
+#chord-plate[data-fit=compact] .cp-key .lamp { left: 8px; top: calc(50% - 3px); }
+#chord-plate[data-fit=compact] .cp-key .word { translate: 4px 0; }
+#chord-plate[data-fit=compact] .cp-voicing { grid-template-columns: 30px 36px 30px; grid-template-rows: 1fr; }
+#chord-plate[data-fit=compact] .cp-win { grid-column: 2; grid-row: 1; }
+#chord-plate[data-fit=compact] .cp-step[data-k=down] { grid-column: 1; grid-row: 1; }
+#chord-plate[data-fit=compact] .cp-step[data-k=up] { grid-column: 3; grid-row: 1; }
+/* How a chord plays: the style window (a click steps it, a hold or a right-click lists them) over Latch and Edit, the
+   voicing column's build. Latch's lamp lights in the on ink while it latches (Hold: unlit); Edit is the Chords panel's
+   door and lights as the rail's doors do while its panel shows. */
+#chord-plate .cp-play { display: grid; grid-template-columns: 56px 40px; grid-template-rows: 1fr 1fr; gap: 4px; }
+#chord-plate .cp-style { grid-column: 1 / 3; border: 0; padding: 0; margin: 0; cursor: pointer; color: inherit; font: inherit; }
+#chord-plate .cp-style .kit-mx { display: block; }
+#chord-plate .cp-style:hover, #chord-plate .cp-style.lit { outline: 1px solid var(--note-rule); outline-offset: -1px; }
+#chord-plate .cp-latch.on .lamp { background: var(--cp-type); }
+/* Latch and Edit have no legend: their words sit a little low, Latch's clear of its lamp (short too, where the chord keys
+   lift theirs). */
+#chord-plate .cp-play .cp-key .word, #chord-plate[data-fit=short] .cp-play .cp-key .word { translate: 0 3px; }
+#chord-plate .cp-edit[aria-expanded=true] { background: var(--cp-type-face); color: var(--cp-type); }
+#chord-plate .cp-style:focus-visible, #chord-plate .cp-latch:focus-visible, #chord-plate .cp-edit:focus-visible { outline: 2px solid var(--cp-type); outline-offset: 2px; }
+/* Compact: the style alone over Latch, one line (its lamp beside its word); Edit has no room (the style Menu's Edit chords). */
+#chord-plate[data-fit=compact] .cp-play { grid-template-columns: 100px; }
+#chord-plate[data-fit=compact] .cp-style { grid-column: 1; }
+#chord-plate[data-fit=compact] .cp-edit { display: none; }
+#chord-plate[data-fit=compact] .cp-latch .lamp { position: static; margin-right: 7px; }
+#chord-plate[data-fit=compact] .cp-latch .word { translate: 0 0; }
+/* The Chords key (2026-12-10): the plate's far left key, "Chords" level on its face in the key font and a lamp lit in the
+   on ink while the plate is open (a rail key's open panel). A click folds the plate to it, the same key with its lamp
+   dark, and back. Its width is a width, not a flex basis: the plate is sized from its keys' widths, and WebKit (the app)
+   leaves a basis out of that, so a basis alone let the key run under the keys' ‹ (2026-12-10). Compact: one line, the
+   lamp beside the word. */
+#chord-plate .cp-chords { flex: none; width: 64px; box-sizing: border-box; }
+#chord-plate .cp-chords .word, #chord-plate[data-fit=short] .cp-chords .word { translate: 0 3px; }
+#chord-plate .cp-chords.on .lamp { background: var(--cp-type); }
+#chord-plate[data-folded] > :not(.cp-chords) { display: none; }
+#chord-plate[data-fit=compact] .cp-chords { width: 84px; }
+#chord-plate[data-fit=compact] .cp-chords .lamp { position: static; margin-right: 7px; }
+#chord-plate[data-fit=compact] .cp-chords .word { translate: 0 0; }
+#chord-plate .cp-chords:focus-visible { outline: 2px solid var(--cp-type); outline-offset: 2px; }
+/* Variant B (FOLD_KEY_VARIANT, chords.ts): no Edit key, so the style window narrows to its longest word over Latch. */
+#chord-plate[data-variant=B] .cp-play { grid-template-columns: 84px; }
+#chord-plate[data-variant=B] .cp-style { grid-column: 1; }
+/* Slim (a window under 960: chords.ts sets data-room; DIRECTION.md, The narrow window): the same plate laid out again for
+   the narrow window, not shrunk. Every key keeps its place, its face and its type; the columns narrow (Chords 52, the
+   chord keys 40, voicing 2 × 30) and the play column is the style window over Latch alone (Edit has no room: the style
+   window's Menu carries Edit chords, as compact's does). 386 wide where the whole plate is 500, so the keys keep an
+   octave of keys at least 23 wide beside it down to the 640 window. Widths, not flex bases (WebKit). */
+#chord-plate[data-room=slim] { gap: 6px; margin-right: 8px; }
+#chord-plate[data-room=slim] .cp-chords { width: 52px; }
+#chord-plate[data-room=slim] .cp-grid { grid-template-columns: repeat(4, 40px); }
+#chord-plate[data-room=slim] .cp-voicing { grid-template-columns: 30px 30px; }
+#chord-plate[data-room=slim] .cp-play { grid-template-columns: 80px; }
+#chord-plate[data-room=slim] .cp-style { grid-column: 1; }
+#chord-plate[data-room=slim] .cp-edit { display: none; }
+#chord-plate[data-room=slim] .cp-key .legend { right: 5px; }
+/* Slim and compact (the keys at 48 or 64 under a narrow window): the Chords key keeps its tall face (lamp at its corner,
+   the word level) at 52; the chord keys print their word alone (a held or latched key's face takes the ink, so its lamp
+   says nothing more: compact has no legends either); voicing's step sits between a closer − and +. */
+#chord-plate[data-room=slim][data-fit=compact] .cp-chords { width: 52px; }
+#chord-plate[data-room=slim][data-fit=compact] .cp-chords .lamp { position: absolute; margin: 0; left: 7px; top: 7px; }
+#chord-plate[data-room=slim][data-fit=compact] .cp-chords .word { translate: 0 3px; }
+#chord-plate[data-room=slim][data-fit=compact] .cp-grid .lamp { display: none; }
+#chord-plate[data-room=slim][data-fit=compact] .cp-grid .word { translate: 0 0; }
+#chord-plate[data-room=slim][data-fit=compact] .cp-voicing { grid-template-columns: 20px 32px 20px; }
+/* The arrow keys ‹ › stay at the keys' edges, past a hairline from the plate. */
+#keyboard > #chord-plate + #oct-down { border-left: 1px solid var(--note-rule); }
+
+/* ---- Chords mode: each key in the key carries its chord; the rest are quiet (In key's own .out) ---- */
+#keyboard .key-label.chord-name { font-weight: 500; letter-spacing: 0; }
+#keyboard .white-key .key-label.chord-name { color: var(--cp-key-ink, #f2efe8); }
+#keyboard .black-key .key-label.chord-name { bottom: 7px; font-size: 12px; color: var(--cp-key-ink, #f2efe8); }
+#keyboard .key.pressed .key-label.chord-name { color: #24324a; }
+#keyboard .key-label .oct { color: var(--note-text-faint); font-weight: 400; margin-left: 1px; }
+
+/* ---- the Chords panel: Performance leads (the larger zone, its screen the page's one strong object), then Play style and
+   the MIDI keyboard's low octave past the hairline ---- */
+.kit .chords-page .play-zones { grid-template-columns: minmax(0, 7fr) 1px minmax(196px, 5fr); max-height: none; }
+.kit .chords-page .perf-zone { align-content: start; }
+.kit .chords-page .perf-sel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; width: 100%; }
+.kit .chords-page .perf-sel > .kit-key { height: 68px; flex-direction: column; justify-content: center; gap: 8px; border-radius: 2px; padding: 0; color: var(--note-text-muted); }
+.kit .chords-page .perf-sel > .kit-key:nth-child(1) { border-radius: 6px 2px 2px 2px; }
+.kit .chords-page .perf-sel > .kit-key:nth-child(3) { border-radius: 2px 6px 2px 2px; }
+.kit .chords-page .perf-sel > .kit-key:nth-child(4) { border-radius: 2px 2px 2px 6px; }
+.kit .chords-page .perf-sel > .kit-key:nth-child(6) { border-radius: 2px 2px 6px 2px; }
+.kit .chords-page .perf-sel > .kit-key.lit { color: var(--kit-ink-pair); }
+.kit .chords-page .fall { background: var(--note-window); border-radius: 6px; padding: 14px 12px; display: flex; }
+.kit .chords-page .fall .kit-mx { display: block; }
+.kit .chords-page .pair-line { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
+.kit .chords-page .pair-line .kit-ctl { min-width: 0; }
+.kit .chords-page .right-zone { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.kit .chords-page .right-zone > .kit-section { display: grid; row-gap: 12px; }
+.kit .chords-page .latch-line .kit-key { justify-content: flex-start; }

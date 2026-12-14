@@ -1,0 +1,290 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-synth",
+  "version": 1,
+  "name": "Analog synth",
+  "author": "NOTE",
+  "gm_program": 81,
+  "tags": [
+    "synth",
+    "analog",
+    "lead",
+    "bass",
+    "pluck",
+    "brass"
+  ],
+  "license": "NOTE stock instrument",
+  "description": "An analog synth voice as a 1977 session had it: a saw, a pulse and a sub through a resonant transistor ladder with its own envelope, at rest dark with some resonance and a warm tube drive, oscillators that never quite sit still, onto 2-inch tape. Turning Glide up makes it a one-note-at-a-time instrument (the mono lead and bass voice of that decade): a note played while another is held slides to it; at zero it plays chords.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Dark to bright",
+      "poles": [
+        "dark",
+        "bright"
+      ],
+      "default": 0.35
+    },
+    {
+      "name": "pad_y",
+      "label": "Pluck to brass",
+      "poles": [
+        "pluck",
+        "brass"
+      ],
+      "default": 0.35
+    },
+    {
+      "name": "k1",
+      "label": "Resonance",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Glide (one note at a time)",
+      "default": 0.0,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Drive",
+      "default": 0.25,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "modal",
+        "drift": {
+          "cents": 1.5,
+          "rate": 0.4
+        },
+        "modes": [
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": 0.5,
+            "detune": -3
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": 0.35,
+            "detune": 3
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": -0.35,
+            "detune": 3,
+            "phase": 0.3
+          },
+          {
+            "waveform": "sine_table",
+            "ratio": 0.5,
+            "level": "lerp(0.18, 0.10, v)"
+          }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "ladder",
+        "cutoff": "clamp(1.5 * hz + 100 * pow(110, pad_x) * pow(hz / 261.63, 0.5), 20, 20000)",
+        "env_octaves": "lerp(3.5, 2.5, pad_y) * (0.15 + 1.05 * pow(v, 1.45))",
+        "resonance": "4.2 * k1",
+        "drive": "0.7 * pow(8, k3)",
+        "output": "2.1 * pow(8, 0.25 * k3) * pow(10, 0.35 * k1 * (2 - k1))",
+        "filter_env": {
+          "attack": "lerp(0.001, 0.15, pad_y * pad_y) + 0.002 + 0.058 * (1 - v) * (1 - v)",
+          "decay": "lerp(0.16, 0.8, pad_y)",
+          "sustain": "lerp(0, 0.45, pad_y)",
+          "release": "max(0.05, release)"
+        },
+        "amp_env": {
+          "attack": "lerp(0.001, 0.035, pad_y * pad_y) + 0.0015 + 0.02 * (1 - v) * (1 - v)",
+          "decay": "lerp(0.5, 0.4, pad_y)",
+          "sustain": "lerp(0, 0.9, pow(pad_y, 0.5 - 0.18 * (1 - v) * (1 - v)))",
+          "release": "max(0.03, release)"
+        },
+        "glide": "0.4 * k2 * k2",
+        "mono": "clamp(k2 * 1000, 0, 1)",
+        "live": [
+          "cutoff",
+          "env_octaves",
+          "resonance",
+          "drive",
+          "output"
+        ]
+      },
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp(16000 * b, 400, 0.45 * sr)"
+      },
+      {
+        "type": "pan",
+        "position": 0
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "0.5 * (0.21 + 0.87 * v)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.001
+    },
+    "release": {
+      "seconds": "max(0.03, release) * 1.6 + 0.02",
+      "inverse": "(heard - 0.02) / 1.6"
+    },
+    "defaults": {
+      "attack_ms": 1,
+      "release_ms": 200,
+      "brightness": 16000,
+      "reverb": 0.12
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 0
+    }
+  ],
+  "attitude": {
+    "name": "Desk and two-inch tape",
+    "description": "A 1977 desk channel: a touch of tube on the way, the console's transformers and levelling amp, and a 2-inch machine at 15 ips. Warm, never glossy, no cassette wobble.",
+    "words": [
+      "warm",
+      "tube",
+      "tape",
+      "1977"
+    ],
+    "chain": [
+      {
+        "type": "eq",
+        "id": "desk",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 30
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 120,
+            "gain_db": 1.0
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 8000,
+            "gain_db": -2.0
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "tube",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(16, 34, k3)",
+        "bias": 0.08,
+        "tone": 12000
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": 4
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": -22,
+        "ratio": 2,
+        "attack": 0.01,
+        "release": 0.2,
+        "knee_db": 6
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": 0.03,
+        "wow_rate": 0.5,
+        "flutter": 0.02,
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 55,
+        "hf_loss": 18000,
+        "hiss_db": -86,
+        "age": 0.1,
+        "saturation_db": -5.0
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "Small wooden room",
+    "description": "A small wooden room around the amp: close early reflections, a short tail, the lows kept and centred.",
+    "words": [
+      "wooden",
+      "room",
+      "close"
+    ],
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": 0.25,
+        "decay": 0.5,
+        "predelay": 0.006,
+        "early": 0.5,
+        "diffusion": 0.75,
+        "damping": 0.55,
+        "damping_hz": 5000,
+        "low_cut": 20,
+        "mono_below": 140,
+        "bass_ratio": 1.0,
+        "high_cut": 9000,
+        "mix": 0.1
+      }
+    ]
+  }
+}

@@ -1,0 +1,330 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-piano",
+  "version": 2,
+  "name": "Piano",
+  "author": "NOTE",
+  "gm_program": 0,
+  "tags": [
+    "piano",
+    "felt",
+    "grand",
+    "suite"
+  ],
+  "license": "Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0",
+  "description": "One piano from a deep-muted felt upright to a big, open, ringing grand: real recordings with their body, open strings and dampers, a little tape, from a small boxy room to a big hall.",
+  "voice": {
+    "velocity": {
+      "min": 0.01,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "samples",
+        "set": "salamander-grand",
+        "roots": {
+          "lowest": 21,
+          "highest": 108,
+          "step": 3
+        },
+        "layers": {
+          "velocities": [
+            3,
+            7,
+            11,
+            15
+          ],
+          "out_of": 16,
+          "crossfade": "equal_power"
+        },
+        "offset": 0,
+        "variation": {
+          "cents": 1.6,
+          "gain_db": 0.8,
+          "offset": 0.0015,
+          "tone": 0.1,
+          "alternate": 2
+        },
+        "mechanics": {
+          "align": 0.0015,
+          "hammer": {
+            "level": "lerp(1.0, 0.45, pad_x) * lerp(0.3, 2.2, k1) * lerp(0.25 + 0.75 * v, v * v, pad_x) * (0.8 + 0.4 * rand)",
+            "hz": "lerp(260, 1800, pad_x) * lerp(0.7, 1.5, k1) * (0.85 + 0.5 * pitch_t) * (0.9 + 0.2 * rand2)",
+            "q": "lerp(0.8, 1.3, pad_x)",
+            "decay": "lerp(0.024, 0.007, pad_x) * lerp(1.3, 0.75, k1)"
+          },
+          "damper": "lerp(0.15, 0.03, pitch_t) * (1 + 6 * k2 * k2) + 40 * clamp(key - 89, 0, 1)",
+          "damper_noise": {
+            "level": "0.022 * lerp(1.5, 0.5, pitch_t) * lerp(1.5, 0.7, pad_x) * (1 - clamp(key - 89, 0, 1)) * (1 - 0.6 * k2) * (0.75 + 0.5 * rand3)",
+            "hz": "lerp(200, 520, pitch_t)",
+            "q": 0.9,
+            "decay": 0.03
+          },
+          "width": "lerp(0.22, 0.4, pad_x)",
+          "pan": "clamp((key - 64) / 44, -1, 1) * lerp(0.35, 0.6, pad_x)"
+        }
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": "lerp(0.9, 0.707, pad_x)",
+        "cutoff": "clamp((300 + 1500 * v * v + 0.6 * hz) * pow((500 + 20000 * v * v + 0.5 * hz) / (300 + 1500 * v * v + 0.6 * hz), pad_x) * pow(2, 2.2 * (k1 - 0.5)) * b * (1 + (0.3 + 4 * v * v) * lerp(1, 0.5, pad_y) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))), 0, 0.45 * sr)"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": "min(200, 0.45 * sr)",
+        "q": 0.707,
+        "gain_db": "lerp(4, 0.5, pad_x)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "lerp(0.95, 0.9, pad_x) * (lerp(0.42, 0.12, pad_x) + lerp(0.58, 0.88, pad_x) * pow(v, lerp(1, 1.25, pad_x)))"
+    },
+    "ends": "samples"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": "lerp(0.012, 0.001, pad_x) + 0.005 * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))"
+    },
+    "release": {
+      "seconds": "1.2 + release * 0.4",
+      "inverse": "(heard - 1.2) / 0.4"
+    },
+    "defaults": {
+      "attack_ms": 5,
+      "release_ms": 1400,
+      "brightness": 6200,
+      "reverb": 0.08
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 3.4
+    }
+  ],
+  "attitude": {
+    "name": "Body, strings and a cassette",
+    "description": "The piano's own soundboard, case and open strings ringing with every note, the lid and floor answering close by, then a cassette deck that has seen some use.",
+    "words": [
+      "warm",
+      "worn",
+      "resonant",
+      "cassette",
+      "woody"
+    ],
+    "axes": {
+      "x": 0.4,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "string_resonance",
+        "id": "strings",
+        "lowest": 28,
+        "highest": 75,
+        "step": 1,
+        "amount": "lerp(-10, -3, k2)",
+        "decay": "lerp(3, 12, k2) * lerp(0.7, 1.3, pad_x)",
+        "damping": "lerp(1800, 7000, pad_x)",
+        "spread": 0.7,
+        "mix": "lerp(0.35, 0.62, k2)"
+      },
+      {
+        "type": "soundboard",
+        "id": "body",
+        "body": "lerp(-2, -5, pad_x)",
+        "size": "pad_x",
+        "decay": "lerp(0.05, 0.12, pad_x)",
+        "tone": "lerp(-0.7, 0.4, pad_x)",
+        "early": "lerp(-6, -16, pad_y)",
+        "room": "pad_y",
+        "width": 0.8,
+        "mix": 1
+      },
+      {
+        "type": "eq",
+        "id": "warmth",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 30
+          },
+          {
+            "shape": "peak",
+            "frequency": 180,
+            "q": 0.8,
+            "gain_db": "lerp(2.5, 1, pad_x)"
+          },
+          {
+            "shape": "peak",
+            "frequency": 450,
+            "q": 1.2,
+            "gain_db": "lerp(2.5, 0, pad_y)"
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 7000,
+            "gain_db": "lerp(-4, 0.5, pad_x)"
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 2500,
+            "q": 0.707,
+            "gain_db": "8 * lerp(1, 0.5, pad_y) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))"
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 1000,
+            "q": 0.707,
+            "gain_db": "-10 * (1 - k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))"
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 1000,
+            "q": 0.707,
+            "gain_db": "-10 * (1 - k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))"
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "record",
+        "curve": "tape",
+        "oversampling": 2,
+        "drive_db": "lerp(2, 14, k3)",
+        "bias": "lerp(0.3, 0.4, k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))",
+        "tone": "lerp(14000, 6500, k3)"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "lerp(0.03, 0.35, k3) + 0.06 * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))",
+        "wow_rate": 0.45,
+        "flutter": "lerp(0.01, 0.07, k3)",
+        "drift": 0.5,
+        "bump_db": "lerp(1, 3, k3)",
+        "bump_hz": 90,
+        "hf_loss": "lerp(15000, 5500, k3)",
+        "hiss_db": "lerp(-88, -64, k3) - 10 * (1 - k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))",
+        "age": "lerp(0.08, 0.7, k3)"
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": "lerp(lerp(-22, -16, pad_x), -30, k3) - 10 * (1 - k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))",
+        "ratio": "lerp(lerp(2, 1.3, pad_x), 3, k3)",
+        "makeup_db": "10 * (1 - k3) * pow(clamp((0.4 - pad_x) / 0.3, 0, 1), 2) * (3 - 2 * clamp((0.4 - pad_x) / 0.3, 0, 1))",
+        "attack": 0.015,
+        "release": 0.25
+      },
+      {
+        "type": "width",
+        "id": "image",
+        "width": "lerp(1.0, 1.25, pad_x)",
+        "bass_mono": 120
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ]
+  },
+  "environment": {
+    "name": "From a small room to a hall",
+    "description": "From a small, boxy room with the piano right beside you to a big hall with a long, deep tail.",
+    "words": [
+      "room",
+      "hall",
+      "woody",
+      "deep"
+    ],
+    "axes": {
+      "x": 0.35,
+      "y": 0.35
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": "lerp(0.12, 0.92, pad_y)",
+        "decay": "lerp(0.55, 4.2, pad_y) * lerp(0.9, 1.15, pad_x)",
+        "predelay": "lerp(0.002, 0.035, pad_y)",
+        "early": "lerp(0.8, 0.25, pad_y)",
+        "diffusion": "lerp(0.6, 0.85, pad_y)",
+        "damping": 0.55,
+        "damping_hz": "lerp(3500, 6500, pad_x)",
+        "modulation": 0.3,
+        "low_cut": "lerp(160, 90, pad_y)",
+        "high_cut": "lerp(8000, 12000, pad_x)",
+        "mix": "lerp(0.26, 0.5, pad_y)",
+        "width": 0.85
+      }
+    ]
+  },
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Muffled to open",
+      "poles": [
+        "Muffled",
+        "Open"
+      ],
+      "default": 0.5
+    },
+    {
+      "name": "pad_y",
+      "label": "Small room to big room",
+      "poles": [
+        "Small room",
+        "Big room"
+      ],
+      "default": 0.5
+    },
+    {
+      "name": "k1",
+      "label": "Hammer",
+      "default": 0.45,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Pedal",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Tape",
+      "default": 0.4,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ]
+}

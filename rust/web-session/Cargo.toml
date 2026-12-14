@@ -1,0 +1,32 @@
+[package]
+name = "note-web-session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+description = "One playing session of the desktop engine without the desktop: the stock instruments on the desktop renderer, their pad, knobs and Sound square through the shared sound core. Platform-free; the browser build drives it."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+note-core = { path = ".." }
+note-dsp = { path = "../dsp" }
+note-audio-render = { path = "../audio-render", features = ["native-headroom", "bundled-piano"] }
+note-audio-control = { path = "../audio-control" }
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+note-sound-core = { path = "../sound-core" }
+
+[profile.release]
+opt-level = 3
+
+[dev-dependencies]
+serde_json = "1.0"
+
+# Tests render seconds of audio and hold real-time bounds: build them optimised, the crate and its dependencies,
+# with debug assertions and overflow checks still on (the test profile inherits them from dev). Never shipped.
+[profile.test]
+opt-level = 2
+
+[profile.test.package."*"]
+opt-level = 2

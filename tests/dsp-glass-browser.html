@@ -1,0 +1,51 @@
+<!doctype html><meta charset="utf-8"><title>NOTE Glass DSP reference renderer</title>
+<pre id="status">Loading frozen browser voice…</pre>
+<script type="module">
+import {NoteAudioSuite} from './reference/audio-suite.mjs';
+const base64 = bytes => {
+  let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);
+};
+window.renderGlassReference=async function(config) {
+  const rate=config.rate,frames=Math.ceil(config.seconds*rate),ctx=new OfflineAudioContext(2,frames,rate);
+  const suite=NoteAudioSuite.create(ctx,ctx.destination),voices=new Map(),events=[];
+  // The production host's cleanup timeout is wall-clock based. Offline rendering
+  // can suspend or run slower/faster than real time, so defer physical teardown;
+  // the original AudioParam automation and scheduled source stops still run.
+  const nativeSetTimeout=window.setTimeout,nativeClearTimeout=window.clearTimeout,deferred=new Set();let timerId=0;
+  window.setTimeout=()=>{const id=--timerId;deferred.add(id);return id;};
+  window.clearTimeout=id=>{if(!deferred.delete(id))nativeClearTimeout.call(window,id);};
+  try {
+  for(const spec of config.voices) {
+    const p={release:.7,brightness:1,volume:1,...spec};
+    voices.set(p.id,suite.voice('glass',p.midi,p.velocity,p.start,{attack:.016,release:p.release,brightness:p.brightness,volume:p.volume}));
+    events.push({frame:0,kind:'on',...p});
+  }
+  const apply=action=>{
+    const frame=Math.round(ctx.currentTime*rate),voice=voices.get(action.id);
+    if(!voice)throw Error('missing voice '+action.id);
+    if(action.kind==='release')voice.release(action.at);
+    else if(action.kind==='stop')voice.stop();
+    else if(action.kind==='bend')voice.setPitchBend(action.value);
+    else if(action.kind==='volume')voice.setVolume(action.value);
+    else if(action.kind==='clean')voice.clean();
+    else throw Error('unknown action '+action.kind);
+    events.push({...action,frame});
+  };
+  const groups=new Map();
+  for(const action of config.actions||[]) {
+    if(action.frame===0){apply(action);continue;}
+    const group=groups.get(action.frame)||[];group.push(action);groups.set(action.frame,group);
+  }
+  const pending=[...groups].sort((a,b)=>a[0]-b[0]).map(([frame,actions])=>({actions,promise:ctx.suspend((frame+.01)/rate)}));
+    const rendering=ctx.startRendering();
+    for(const group of pending) {await group.promise;for(const action of group.actions)apply(action);await ctx.resume();}
+    const buffer=await rendering,interleaved=new Float32Array(frames*2),left=buffer.getChannelData(0),right=buffer.getChannelData(1);
+    for(let i=0;i<frames;i++){interleaved[2*i]=left[i];interleaved[2*i+1]=right[i];}
+    return {rate,frames,events,pcm:base64(new Uint8Array(interleaved.buffer)),states:[...voices].map(([id,voice])=>({id,released:voice.released,ended:voice.ended,pitchBend:voice.pitchBend})),userAgent:navigator.userAgent,cleanupTimersDeferred:true};
+  } finally {
+    try {for(const voice of voices.values())voice.clean();}
+    finally {window.setTimeout=nativeSetTimeout;window.clearTimeout=nativeClearTimeout;}
+  }
+};
+document.getElementById('status').textContent='Ready; all renders are offline and never connect to speakers.';
+</script>

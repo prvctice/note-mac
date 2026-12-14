@@ -1,0 +1,26 @@
+[package]
+name = "note-mp3"
+version = "0.1.0"
+edition = "2021"
+publish = false
+# The add-on statically holds LAME (LGPL-2.0-or-later) and its Rust bindings
+# (mp3lame-sys, LGPL-3.0): the library as a whole is distributed under the
+# LGPL, separate from NOTE, and replaceable (NOTICES.txt, which packaging
+# turns into the app's Resources/Open-source notices.txt).
+license = "LGPL-3.0"
+description = "NOTE's MP3 add-on: LAME behind a small C ABI, shipped as a separate, replaceable libnote_mp3.dylib"
+
+[lib]
+name = "note_mp3"
+# Only a dynamic library: NOTE loads it at run time and never links it.
+crate-type = ["cdylib"]
+
+[dependencies]
+# Vetted 2026-11-09 (sources read; LAME 4.0 byte-identical to the official
+# lame-4.0.tar.gz, sha256 3df5124d…216eb). Builds LAME with `cc` only.
+mp3lame-sys = { version = "=0.2.0", default-features = false }
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = "debuginfo"

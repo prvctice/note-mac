@@ -1,0 +1,26 @@
+{
+  "format": "note.character/1",
+  "field": "attitude",
+  "id": "dusty-vinyl",
+  "name": "Dusty vinyl",
+  "description": "An old record on a warm system: rounded lows, a softened top, surface hiss, crackle and rumble between the notes. Worn adds dust and wear; pushed leans on the tube stage.",
+  "words": ["dusty", "warm", "vinyl", "soft", "crackly"],
+  "axes": { "x": 0.5, "y": 0.3 },
+  "chain": [
+    { "type": "eq", "id": "cutting", "bands": [
+      { "shape": "highpass", "slope": 24, "frequency": 32, "q": 0.7 },
+      { "shape": "peak", "frequency": 230, "q": 0.8, "gain_db": 1.5 },
+      { "shape": "high_shelf", "frequency": 7000, "q": 0.7, "gain_db": "-2 - 4 * x" }
+    ] },
+    { "type": "saturation", "id": "stage", "curve": "tube", "oversampling": 2,
+      "drive_db": "2 + 6 * y", "bias": 0.05, "tone": "lerp(16000, 10000, x)", "output_db": "-0.5 * y" },
+    { "type": "compressor", "id": "master", "detector": "rms",
+      "threshold_db": "-16 - 5.6 * y", "ratio": "1.6 + 0.84 * y", "knee_db": 10, "attack": 0.02, "release": 0.3, "makeup_db": "1 * y" },
+    { "type": "noise_floor", "id": "surface",
+      "hiss_db": "lerp(-84, -66, x)", "hiss_tone": 6500,
+      "crackle": "2 + 14 * x", "crackle_db": "lerp(-40, -28, x)",
+      "rumble_db": "lerp(-84, -64, x)", "follow": 1 },
+    { "type": "width", "id": "image", "width": "1 - 0.25 * x", "bass_mono": 220 },
+    { "type": "gain", "id": "loudness", "gain_db": "-0.37 + 0.49 * x + 0.25 * y - 0.18 * x * y + 0.86 * y * y" }
+  ]
+}
