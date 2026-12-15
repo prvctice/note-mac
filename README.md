@@ -23,7 +23,7 @@ Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience wit
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.21 adds [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.22 adds a [volume control for the metronome and count-in](#make-a-first-recording). Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
 
 ## Install the plug-in
 
@@ -37,7 +37,7 @@ See the [plug-in guide](plugins/instrument/README.md) for installation, controls
 2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
 3. Export WAV, MP3, MIDI or a [universal folder](#move-a-song-to-ableton-live-logic-pro-or-reason), or [play into a DAW](#connect-to-a-daw-on-a-mac).
 
-**In the source preview** — Click the tempo display to open **Key & tempo**. Set **Click volume** before turning on **Click**. It controls the metronome and count-in together. The default is 25% of the level in 0.9.21. Set it to 0% for a silent count-in with the beat lights still visible. NOTE remembers the level across songs and restarts.
+Click the tempo display to open **Play**. Set **Click volume** before turning on **Click**. It controls the metronome and count-in together. The default is 25% of the level in 0.9.21. Set it to 0% for a silent count-in with the beat lights still visible. NOTE remembers the level across songs and restarts.
 
 ## Privacy and connections
 
