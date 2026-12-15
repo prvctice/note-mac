@@ -1,0 +1,50 @@
+name: NOTE Instruments on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-instruments.yml'
+      - 'plugins/instrument/**'
+      - 'rust/**'
+      - 'scripts/build-instruments-windows.ps1'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+  pull_request:
+    paths:
+      - '.github/workflows/windows-instruments.yml'
+      - 'plugins/instrument/**'
+      - 'rust/**'
+      - 'scripts/build-instruments-windows.ps1'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES.md'
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      NOTE_INSTRUMENT_BUILD: D:\note-build
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build, test and package the VST3
+        env:
+          NOTE_RUNNER_TYPE: ${{ runner.environment }}
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/build-instruments-windows.ps1 -TestInstall
+      - name: Collect verified installer and offline test results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NOTE-Instruments-Windows-x64
+          path: D:/note-build/verified/
+          if-no-files-found: error
+          retention-days: 7

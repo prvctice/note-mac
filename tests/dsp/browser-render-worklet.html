@@ -4,7 +4,7 @@ import {createRustRenderNode,RUST_RENDER_WIRE as W,rustMeter} from '../../src/au
 // Tracks 0 and 1, then the backing bus (destination TRACKS, into the master).
 const destination=kind=>[0,1,W.backing][kind%3];
 const assert=(v,message)=>{if(!v)throw Error(message);};
-const packet=(op,fields={})=>{const a=Array(32).fill(0);a[0]=op;for(const [k,v]of Object.entries(fields))a[k]=v;return a;};
+const packet=(op,fields={})=>{const a=Array(W.commandFields).fill(0);a[0]=op;for(const [k,v]of Object.entries(fields))a[k]=v;return a;};
 const timed=p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('AudioWorklet control timeout')),10000);Promise.resolve(p).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});});
 window.runBrowserRenderWorklet=async(wasmURL,rate=8000,offset=false)=>{
  const bytes=await fetch(wasmURL).then(r=>r.arrayBuffer()),module=await WebAssembly.compile(bytes);

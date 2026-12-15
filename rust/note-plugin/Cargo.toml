@@ -1,0 +1,17 @@
+[package]
+name = "note-plugin"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Headless NOTE instrument and stereo bus for DAW plug-ins"
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+note-dsp = { path = "../dsp" }
+note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+
+[profile.test]
+opt-level = 2

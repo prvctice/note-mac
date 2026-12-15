@@ -11,7 +11,14 @@ pub mod suite;
 mod suite_boundary;
 pub mod wire;
 
-pub use note_audio_render::voice_wire::COMMAND_FIELDS;
+// Keep the controller's compact voice format. A full mixer update must also
+// fit all channel strips, the master and the trailing initialization flag.
+const VOICE_FIELDS: usize = note_audio_render::voice_wire::COMMAND_FIELDS;
+pub const COMMAND_FIELDS: usize = if wire::STRIPS_INITIAL < VOICE_FIELDS {
+    VOICE_FIELDS
+} else {
+    wire::STRIPS_INITIAL + 1
+};
 
 /// The website records no audio tracks; their input buses stay empty.
 const NO_TRACKS: [&[[f32; 2]]; note_audio_render::TRACKS as usize] =

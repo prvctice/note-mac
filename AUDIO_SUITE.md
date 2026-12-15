@@ -1,4 +1,34 @@
-# Audio suite
+# NOTE audio
+
+The [stock suite](rust/instrument/suite/) contains ten instruments. The Mac app, web player, [NOTE Instruments](plugins/instrument/README.md) and [NOTE Audio](packages/audio/README.md) draw on the same instrument definitions.
+
+| Family | Instruments |
+| --- | --- |
+| Keys | Piano, Phase 77, Electric piano, Organ, Clav |
+| Melodic and sustained voices | Bells, Waves, Bass, Analog synth, Strings |
+
+## Rendering
+
+The [instrument crate](rust/instrument/README.md) prepares voices. [DSP](rust/dsp/README.md) implements synthesis and processing. The [renderer](rust/audio-render/README.md) combines the app's tracks, drum part and master output. The six track strips are followed by the master. The drum meter is reported separately.
+
+The Mac app uses native device I/O. The browser runs [a WebAssembly session](rust/web-session/) in an AudioWorklet. A DAW plug-in receives MIDI and returns stereo audio to its host. The standalone JavaScript module can also render a phrase offline.
+
+The Mac listening level changes what you hear without changing the exported mix. The metronome is for monitoring. See [gain staging](docs/gain-staging.md) for output levels.
+
+## Piano synthesis
+
+The stock piano uses a [resonator model](docs/rust/STOCK-PIANO.md) fitted to measurements of the [Salamander reference recordings](docs/piano/reference-bank/README.md). The recordings are not bundled.
+
+## Verification
+
+`npm run test:quick` compares renders against [the reference hashes](tests/fixtures/render-hashes.txt) and checks recording, playback, export and file recovery. The [toolkit tests](packages/README.md) cover audio at 44.1 and 48 kHz. Test real devices and host applications separately.
+
+## Earlier audio implementation
+
+<details>
+<summary>Historical voices, routing, comparisons and listening notes</summary>
+
+These notes describe earlier instruments and the original two-track mixer. Use the links above for current signal paths.
 
 - **Grand piano:** NOTE's fitted resonator piano synthesizes the strings, body and hammer strike.
 - **Felt:** the softer voicing of the same synthesized grand.
@@ -158,3 +188,6 @@ sample/song/mixed PCM recordings, all three scenes, synthetic microphone capture
 permission cancellation/denial, a 390px layout, and film capture/playback. The
 combined mix peaked below 0.89 with no held or releasing notes after stopping.
 Physical microphone quality and Safari/iPhone hardware remain unverified.
+
+
+</details>

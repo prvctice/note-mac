@@ -9,7 +9,7 @@ const installed = new WeakMap();
 // whose layout differs.
 const STRIPS = ENGINE_TRACK_COUNT + 1, STRIP_FIELDS = 5, STRIPS_FIRST = 3, STATE_METERS = 14;
 export const RUST_RENDER_WIRE = Object.freeze({
-  commandFields: 32,
+  commandFields: Math.max(32, STRIPS_FIRST + STRIP_FIELDS * STRIPS + 1),
   tracks: ENGINE_TRACK_COUNT,
   strips: STRIPS,
   master: ENGINE_TRACK_COUNT,

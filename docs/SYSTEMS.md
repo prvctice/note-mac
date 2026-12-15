@@ -1,21 +1,8 @@
-# Shared Rust engine with the original interface and visuals
+# System boundaries
 
-See [ARCHITECTURE-MAP.md](ARCHITECTURE-MAP.md) for diagrams of the running app, note/audio paths and target architecture.
+The Mac app and the web player use the same musical rules. The plug-in has a narrower job. It processes the host's notes and audio buffers and keeps its own patch state. The toolkit exposes individual modules for other projects.
 
-NOTE's target is a professional, portable Rust application with a first-class website and a native desktop host.
-These are two hosts for shared systems, not two copies of the musical application. The current instrument is the
-behavioral reference. A future listening-oriented experience should be a different composition of these systems,
-not a fork of the engine. That listening experience is a design constraint, not a feature in this migration.
-
-The confirmed implementation keeps the original HTML/CSS/TypeScript interface
-and Three.js/Canvas scenes. Rust owns the musical engine and shared domain models;
-the retained frontend presents state and sends intent. Existing accepted Rust/WASM
-presentation helpers remain. Rewriting the interface or scene renderers in Rust
-is not required. The current phases supersede the older
-all-Rust UI/graphics plan.
-
-Rust by itself is not the architecture. Ownership, clocks, data contracts, lifecycle and dependency direction must
-be explicit. Preserve the current website while replacing one tested system at a time.
+[Follow a note](architecture.md) · [Desktop diagram](ARCHITECTURE-MAP.md) · [Standalone packages](../packages/README.md)
 
 ## Systems and ownership
 
@@ -36,13 +23,24 @@ a separate input with energy/time information; it does not invent pitched notes.
 path already demonstrates this distinction. UI controls address capabilities and commands rather than reaching into
 a particular scene's or instrument's internals.
 
-## Current desktop checkpoint
+## Host contracts
 
-Phase 1 is accepted. Phase 2 now has native
-two-track recording/save/reopen, original timeline editing/history, all-nine
-instrument/control checks, native tempo gestures and extended overflow recovery.
-The current app uses the original frontend inside Tauri. Physical devices,
-full musical sessions, backing and the later media/website phases remain work.
+- **Capacity.** The engine supports six tracks plus a separate drum part. Generate interface constants from Rust. The mixer sends one strip per engine track followed by the master.
+- **Audio.** Prepare instruments, files and buffers outside the callback. Keep file access, graphics and UI work off the render path. See the [renderer](../rust/audio-render/README.md) and [audio control](../rust/audio-control/README.md) guides.
+- **Browser.** The main thread sends commands and receives state. The [processor](../src/web/engine-processor.js) applies them through [EngineSession](../src/web/engine-session.js). The [browser bridge](../rust/browser-audio/) exposes the Rust session to WebAssembly.
+- **Storage.** A Mac library is persistent. Web file sessions support explicit open and save. The [plug-in](../plugins/instrument/README.md) delegates project recall to the DAW.
+- **UI.** The [kit](../src/ui/kit.ts) consumes a resolved palette. The app adapter owns page preferences. A [standalone consumer](../packages/ui/README.md) can supply a palette without opening a song.
+
+## Verification
+
+Run the [build checks](release/BUILD.md), then test the affected host. The [browser wire test](../tests/dsp/browser-audio-wire.mjs) compares the JavaScript layout with the compiled engine. [Web control](../tests/web/web-control.mjs) checks the mixer, recording, editing and file round trips. The [plug-in probe](../plugins/instrument/tests/HostProbe.cpp) checks host integration without a playback device.
+
+## Migration history
+
+<details>
+<summary>Earlier ownership decisions and checkpoint notes</summary>
+
+These records predate the current host contracts. References to unfinished work and the track counts used in these experiments are historical.
 
 ## Historical engine-foundation checkpoints
 
@@ -262,3 +260,6 @@ still need implementation choices, prototypes and acceptance criteria. The nativ
 and bounded egui/wgpu audition window exist. A complete desktop interface, scenes, persistent editing and audible
 acceptance remain future work. The shared core should make those choices replaceable without forcing the website
 onto a desktop-only design.
+
+
+</details>

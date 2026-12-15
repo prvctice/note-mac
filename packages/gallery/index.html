@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOTE / Parts</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>NOTE <span>/</span> Parts</h1>
+    <nav aria-label="Library">
+      <a href="#ui">UI kit</a><a href="#color">Color</a><a href="#audio" hidden>Audio</a>
+    </nav>
+    <button id="setup">Get started</button>
+  </header>
+  <div class="title">
+    <h2 id="title">Controls</h2>
+    <div class="theme">
+      <span id="preview" aria-hidden="true"></span>
+      <select id="theme" aria-label="Palette for all examples"></select>
+    </div>
+  </div>
+  <section id="ui" aria-label="UI components"></section>
+  <section id="color" hidden aria-label="Palette explorer">
+    <div id="swatches"></div>
+    <div class="tools">
+      <button id="generate" class="primary">Generate palette</button>
+      <button id="copy">Copy CSS</button>
+      <button data-demo="color">View code</button>
+    </div>
+    <h3>Palettes</h3>
+    <div id="presets"></div>
+    <h3>Contrast</h3>
+    <div id="contrast">
+      <div id="sample">Aa</div>
+      <label>Background <select id="bg"></select></label>
+      <label>Text <select id="fg"></select></label>
+      <output id="ratio"></output>
+      <button id="suggest">Pick readable text</button>
+    </div>
+  </section>
+  <section id="audio" hidden aria-label="Instrument player"></section>
+  <dialog aria-labelledby="caption">
+    <div class="bar"><h3 id="caption"></h3><button id="close">Close</button></div>
+    <p id="help"></p>
+    <pre tabindex="0"><code></code></pre>
+    <button class="primary" id="copyCode">Copy code</button>
+    <span id="message" role="status"></span>
+  </dialog>
+  <footer>NOTE Parts <span>GPL-3.0-or-later</span></footer>
+</main>
+<script>/*GALLERY*/</script>
+</body>
+</html>

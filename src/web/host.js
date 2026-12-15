@@ -21,6 +21,7 @@
 // browser interrupted it: audioUnlockStep), and the instruments bind in its first quanta (notes sent before then wait
 // in the processor). Health publishes the phase (`audioUnlock`). MIDI: Web MIDI where the browser has it, opened on the
 // first gesture.
+import {ENGINE_TRACK_COUNT as TRACKS} from '../platform/protocol.generated.js';
 import {playbackContext, performanceMonitor} from './performance.js';
 import {CONTROL_NAMES} from './engine-session.js';
 import {createSongControl} from './control.js';
@@ -32,7 +33,7 @@ import {compileWasm} from '../core/wasm-module.js';
 
 const VERSION = 47; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
 // The engine's state poll (rust/web-session STATE_*): the strips' meters, the drums' strip's, the display's spectrum.
-const TRACKS = 4, STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
+const STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
 /** 1 while the song's drum kit could not install (rust/web-session STATE_DRUM_KIT_FAILED, B8). */
 const STATE_DRUM_KIT_FAILED = STATE_SPECTRUM + 1 + SPECTRUM_BANDS;
 /** The song control is pumped when its next timer is due (every answer says when: `next`), not on a fixed beat: the

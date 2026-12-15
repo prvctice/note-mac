@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1020" viewBox="0 0 1400 1020" role="img" aria-labelledby="title desc">
-<title id="title">Inside NOTE: Phase 2 desktop checkpoint</title>
-<desc id="desc">The original UI sends intents through desktop adapters and the Tauri bridge to one native Rust music owner. Rust instruments and DSP run in the audio callback and send audio to CPAL. Ordered events return to the original Three.js and Canvas visuals. Separate event, revision delta and meter lanes return data. Native atomic loop and preference files preserve two-track recordings. The shared sequencer runs Backing playback. Native MIDI enters the Rust worker independently of the WebView. Physical devices, full editing acceptance, media and website Rust audio adoption remain future work.</desc>
+<title id="title">Inside NOTE: desktop audio and controls</title>
+<desc id="desc">Commands cross the Tauri bridge from the WebView to Rust. The audio engine renders six song tracks plus drums. Events and meters return to the interface.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,Arial,sans-serif;fill:#142c34}.title{font-size:38px;font-weight:700}.subtitle{font-size:20px;fill:#425b63}.lane{font-size:20px;font-weight:700}.name{font-size:23px;font-weight:650}.body{font-size:18px}.label{font-size:17px;fill:#35545d}.small{font-size:17px;fill:#425b63}.node{fill:#fff;stroke:#7b969e;stroke-width:1.5}.arrow{fill:none;stroke:#355f6b;stroke-width:2.3}</style>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#355f6b"/></marker><marker id="arrowStart" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10Z" fill="#355f6b"/></marker></defs>
 <rect width="1400" height="1020" fill="#f7f9f9"/>
-<text x="48" y="65" class="title">Inside NOTE</text><text x="48" y="103" class="subtitle">Current desktop checkpoint · Original interface and visuals · Native Rust audio</text>
-<text x="48" y="144" class="small">Solid arrows = implemented data flow. The pending work is listed separately below.</text>
+<text x="48" y="65" class="title">Inside NOTE</text><text x="48" y="103" class="subtitle">Mac app · Interface, devices and Rust audio</text>
+<text x="48" y="144" class="small">Arrows show the direction of commands, audio and state changes.</text>
 <rect x="40" y="178" width="1320" height="202" rx="12" fill="#e7eff7" stroke="#92a8bd"/>
 <text x="66" y="212" class="lane">PRESENTATION · original frontend in a desktop WebView</text>
 <rect x="40" y="465" width="1320" height="355" rx="12" fill="#e6f0eb" stroke="#8ba99a"/>
@@ -23,27 +23,27 @@
 <text x="925" y="300" class="body">Three.js + Canvas · including Ink</text>
 <text x="925" y="325" class="body">Draw from ordered native events</text>
 <rect x="68" y="525" width="240" height="125" rx="8" class="node"/>
-<text x="88" y="558" class="name">Tauri bridge v12</text>
+<text x="88" y="558" class="name">Tauri bridge</text>
 <text x="88" y="590" class="body">Validates commands</text>
 <text x="88" y="615" class="body">Lifecycle + recovery</text>
 <rect x="400" y="525" width="350" height="125" rx="8" class="node"/>
 <text x="420" y="558" class="name">One music owner</text>
 <text x="420" y="590" class="body">Notes, voice lifetimes, selection</text>
-<text x="420" y="615" class="body">Tempo, Backing, Tracks, mixer</text>
+<text x="420" y="615" class="body">Tempo, tracks, drums, mixer</text>
 <rect x="885" y="525" width="212" height="125" rx="8" class="node"/>
 <text x="905" y="558" class="name">Native MIDI</text>
 <text x="905" y="590" class="body">CoreMIDI / OS ports</text>
 <text x="905" y="615" class="body">Bounded input queue</text>
 <rect x="1112" y="525" width="218" height="125" rx="8" class="node"/>
 <text x="1132" y="558" class="name">Sample workers</text>
-<text x="1132" y="590" class="body">Piano / Felt assets</text>
-<text x="1132" y="615" class="body">Prepare and retire</text>
+<text x="1132" y="590" class="body">Prepare audio assets</text>
+<text x="1132" y="615" class="body">Load and retire buffers</text>
 <rect x="400" y="690" width="350" height="100" rx="8" class="node"/>
 <text x="420" y="723" class="name">Instruments + DSP</text>
 <text x="420" y="755" class="body">Audio callback · no JS / JSON</text>
 <rect x="885" y="690" width="445" height="100" rx="8" class="node"/>
 <text x="905" y="723" class="name">CPAL → system audio</text>
-<text x="905" y="755" class="body">Native device output · Sound starts off</text>
+<text x="905" y="755" class="body">Native device output</text>
 <rect x="68" y="690" width="240" height="100" rx="8" class="node"/>
 <text x="88" y="723" class="name">Session files</text>
 <text x="88" y="750" class="body">Atomic save + restore</text>
@@ -65,13 +65,13 @@
 <path d="M750 743H885" class="arrow"/>
 <text x="777" y="725" class="label">audio</text>
 <rect x="40" y="853" width="1320" height="133" rx="10" fill="#fff" stroke="#9aa7ac" stroke-dasharray="7 5"/>
-<text x="66" y="887" class="lane">PENDING · subsequent integration packages</text>
-<text x="66" y="921" class="body">Full Tracks gestures + devices</text>
-<text x="66" y="946" class="body">Physical devices + media workflows</text>
-<text x="535" y="921" class="body">Website Rust / WASM audio adoption</text>
-<text x="535" y="946" class="body">Browser keeps its current backend today</text>
-<text x="1000" y="921" class="body">Full regression + distribution</text>
-<text x="1000" y="946" class="body">Signing and release validation</text>
+<text x="66" y="887" class="lane">RELATED HOSTS AND TOOLS</text>
+<text x="66" y="921" class="body">Browser player</text>
+<text x="66" y="946" class="body">WebAssembly and AudioWorklet</text>
+<text x="535" y="921" class="body">NOTE Instruments</text>
+<text x="535" y="946" class="body">VST3 and Audio Units</text>
+<text x="1000" y="921" class="body">NOTE Toolkit</text>
+<text x="1000" y="946" class="body">UI, Color and Audio</text>
 <polygon points="418,293 428,288 428,298" fill="#355f6b"/>
 <polygon points="505,293 495,288 495,298" fill="#355f6b"/>
 <polygon points="905,312 895,307 895,317" fill="#355f6b"/>

@@ -1,111 +1,44 @@
 # NOTE architecture
 
-For a visual planning guide, see [ARCHITECTURE-MAP.md](ARCHITECTURE-MAP.md).
+The Mac app and web player share an interface and a Rust music engine. The host determines how audio reaches a device, how files are saved and which controls are available. NOTE Instruments and the toolkit reuse parts of the same code without launching the app.
 
-The accepted target after the rewrite is the shared Rust architecture in [SYSTEMS.md](SYSTEMS.md). This document
-describes the current browser host during migration, not the final architecture. `RUST-REWRITE.md`
-tracks the Rust implementation and separately dated validation evidence. The website now requires Rust by default.
-Remaining TypeScript UI, DSP, scene and application algorithms are still migration work; no parallel TypeScript
-application is part of the target.
+[Desktop diagram](ARCHITECTURE-MAP.md) · [System boundaries](SYSTEMS.md) · [Audio](../AUDIO_SUITE.md) · [Testing](testing.md)
 
-NOTE is a browser instrument: you play notes (on-screen keys, the computer keyboard, a MIDI keyboard, touching the
-scene) and they sound through a Web Audio engine and light a live scene (Galaxy's fluid light, Ink, Pool, Aquarium,
-Constellation, Night Passage, Signal, Living Garden, Prism, Nature, Dance Floor). You can record takes (film and sound,
-or sound only), loop two tracks, save setups and export WAV, MIDI and a DAW session. This file explains how the code
-is put together, so you can change it without breaking the rest. The rules the code keeps, and why, are in **bold**.
-How to run the tests is docs/testing.md; how a release is built and shipped is RELEASE.md; the record of how the code
-got here is docs/system-pass/PLAN.md.
+## Choose an entry point
 
-## The shape of the code
+| Target | Start here | What it connects |
+| --- | --- | --- |
+| Mac app | [Tauri host](../src-tauri/src/) and [desktop client](../src/desktop/client.ts) | Native window, audio and MIDI devices, song library and desktop commands |
+| Browser player | [Host hook](../src/web/host-hook.js) and [web host](../src/web/host.js) | The same interface with an in-page command handler, WebAssembly and Web Audio |
+| Instruments plug-in | [Processor](../plugins/instrument/Processor.cpp) and [Rust library](../rust/note-plugin/src/lib.rs) | A DAW's MIDI and audio buffers, with one instrument engine per instance |
+| Toolkit | [Package sources](../packages/README.md) | Standalone UI controls, color palettes and the web audio engine |
 
-- **Portable Rust with browser adapters.** `rust/src/` owns pitch, note lifecycle, transport, backing-score sequencing,
-  the metronome cursor, full looper state/edits/sequencing, stored-loop validation, session/MIDI export, take
-  metadata, recording lifecycle/capture policy, take-shelf policy and statistics, the take journal, shared visual expression, instrument selection, mixer policy, settings/store,
-  input (including focused-key activation), UI and scene lifecycle models. The current domain inventory and accepted checkpoints are in `RUST-REWRITE.md`.
-  `rust/visuals/` contains portable visual computation: Paper drawing/geometry/paint plans, Pool currents/waves,
-  shared spring/turn helpers and adaptive render quality.
-  `rust/src/water.rs` retains the numeric host boundary; the browser adapter keeps stable texture arrays and
-  the existing renderer. The visual crate is optimized for speed while the main browser core stays size-optimized.
-  `npm run build` compiles Rust to WebAssembly and builds the remaining browser host. The former algorithms
-  are frozen under `tests/reference/`, never imported by the app.
-- **Shared real-time audio.** `rust/audio-render` owns the production renderer, queues, audio clock,
-  capture, meters and sample/voice retirement. It builds on native and WebAssembly without platform
-  imports. `rust/native-audio` supplies device conversion and OS services; website synthesis adoption
-  remains work. See [the renderer contract](rust/SHARED-RENDERER.md).
-  `rust/browser-audio` and its small AudioWorklet/MessagePort adapters now expose that same engine
-  through borrowed stereo buses, with explicit observed suspension clocks. They pass isolated real-browser
-  checks; main application wiring and the website's selected backend are still migration work.
-  `rust/audio-assets` owns decoding, cache/LRU policy and pending Piano/Felt sample holds/readiness.
-  The native loader uses that pending model; browser controller adoption remains next. See
-  [sample readiness](rust/SAMPLE-READINESS.md).
-  `rust/audio-control` now owns all-nine ordinary-thread voice preparation and controller-to-renderer effects.
-  Its shared session also owns logical IDs, reservations, renderer leases, lifecycle accounting and the
-  deterministic cleanup/backing/Looper/metronome wall-timer queue used by the native host.
-  The browser session service now binds that owner/timer queue to WASM with a bounded Rust outbox;
-  confirmed suffixes retry in order and uncertain receipts retain/fault their batch.
-  Browser Organ effects now execute the native host's shared key-ledger model, and a four-worker Rust
-  FLAC service reserves renderer resources before decoding and preserves them through refusal/retry.
-  The native adapter uses it; the browser interface passes prepared native/WASM/AudioWorklet checks.
-  Browser application pumping, shared cache/pending/worker orchestration and readiness adoption still precede backend selection. See
-  [voice control](rust/VOICE-CONTROL.md), [voice session](rust/VOICE-SESSION.md) and
-  [browser session](rust/BROWSER-VOICE-SESSION.md) and [preparation services](rust/AUDIO-PREPARATION-SERVICES.md).
-- **A native integration executable.** `rust/src/bin/note-native.rs` runs selected shared systems without a browser
-  and writes validated event/loop JSON. Separate native audio and egui/wgpu audition hosts reuse shared music,
-  state and input systems; their scope and evidence are in [rust/NATIVE.md](rust/NATIVE.md). Complete desktop
-  interface, scenes and audio parity remain migration work.
-- **Remaining TypeScript, transpiled file for file.** Every `src/**/*.ts` and `scenes/**/*.ts` compiles to the `.js` beside
-  it (`scripts/build-ts.mjs`; `npm run build:ts`, `npm run check`). There is no bundler: pages, tests and the release
-  builder load the emitted `.js`, which is gitignored (the build keeps the list in `.gitignore`). `package.json` says
-  `"type": "module"`. TypeScript is the npm dev dependency; Rust dependencies are declared in `rust/Cargo.toml`.
-  three.js is vendored for the scenes that still use it (`scenes/shared-pool/vendor/`).
-- **ES modules that import what they use.** Nothing is shared through `window` except the handful of globals listed
-  below, each for a reason.
-- **Factories with typed hosts.** A module that needs collaborators exports `create…(host)` and is handed them as typed
-  arguments (`createLiveAudio(host: LiveAudioHost)`, `createPanel(options: PanelOptions)`, …). Tests hand in fakes.
-- **Focused keyboard activation.** `rust/src/key_activation.rs` owns captured pitch/held-state and ordered release
-  policy behind `src/input/key-activation.ts`. `src/ui/release-ui.ts` retains Enter/Space/repeat and focus navigation,
-  DOM elements and accessible presentation; normalization and voice ownership remain the existing NoteBus path.
-  Terminal cleanup is distinct from ordinary focus/key release. See its local evidence.
-- **Shared note editing.** `rust/src/timeline_notes.rs` owns ordered note selection, move/resize previews,
-  cancellation and completed batches for the website and native Tracks. `src/ui/rust-timeline-notes.ts`
-  supplies copied packets; [marquee selection](rust/MARQUEE.md) shares that controller. The Canvas host retains
-  rendering, DOM capture and remaining region/cycle and clipboard/command behavior.
-- **Shared Paper drawing.** `rust/visuals/src/paper.rs` owns the performed drawing and paint instructions;
-  `rust/src/paper.rs` exposes the typed native API and numeric WASM boundary. The browser adapter executes Canvas
-  calls. Ink retains its timeline/morph renderer and consumes the same Paper geometry, with terminal child ownership.
-  See the Paper diagram and ownership contract and accepted evidence.
-- **Shared recording policy.** `rust/src/recorder.rs` owns start/stop, admission, interruption, capture-frame and
-  take-finalization decisions through typed host effects and explicit async completions. The browser adapter
-  owns actual encoder/PCM/stream/canvas/Blob resources; its scalar frame path avoids lifecycle serialization
-  on every render. Native encoder integration remains future host work. See recorder evidence.
-- **One writer per piece of state, one path per kind of thing.** One store, one storage layer, one note bus, one panel
-  system, one scene table, one export registry, one release id.
+## Follow a note
 
-```
-index.html            the page: the casing, the rail, the panel, the keys (all markup is here, in its final form)
-help.html, sw.js, manifest.webmanifest
-rust/src/             portable Rust systems and their WebAssembly adapters
-rust/src/bin/         native integration CLI
-rust/audio-render/    portable real-time renderer, queues, graph, capture and resource ownership
-rust/audio-assets/    portable decoding, cache policy and pending sampled-voice ownership
-rust/audio-control/   portable voice lifecycle and ordinary-thread renderer effects
-rust/browser-audio/   AudioWorklet buffer/command boundary over the shared renderer
-rust/native-audio/    device conversion, OS services and native music/control host
-rust/native-window/   egui/wgpu audition window; complete desktop parity remains work
-src/rust-app.ts       required website entry: load Rust, validate and install its implementations
-src/app.ts            browser composition root, evaluated after Rust is ready
-src/core/             the instrument's boot (main.ts), state, storage, settings, the note bus, scenes' host and table
-src/audio/            the engine, the voices, the transport clock, the click, the mixer, the backing
-src/input/            the keys, computer keys, the canvas, MIDI, Audio & MIDI devices, the shared musical expression
-src/record/           takes (recorder, take log, shelf, library, exports), setups, the looper (engine, format, autosave)
-src/ui/               the interface surfaces and their shared vocabulary
-scenes/<id>/          one folder per scene (ink, prism, walk = Nature's host, trek, overflow, shared-pool = Pool,
-                      galaxy, aquarium, constellation, living-garden, night-passage, signal, systems = shared water)
-styles/               the stylesheets; assets/, demos/: images, models, samples, the house accompaniments
-scripts/              build, test runner, release builder and verifier, preview, smoke, ui-shots, verify-same
-tests/                node tests (*.cjs, *.mjs), browser harness pages (*.html, *.js), shared plumbing (tests/lib)
-tests/reference/      frozen pre-migration algorithms used only for behavioral comparison
-```
+1. A keyboard or pointer gesture reaches the interface through [the app entry point](../src/app.ts). The [desktop client](../src/desktop/client.ts) routes commands to Tauri or the browser host. Native MIDI can reach the Mac engine independently of the view.
+2. The host passes musical intent to Rust. [Song control](../rust/src/song_control.rs) handles track edits, transport and mixing. [Instrument definitions](../rust/instrument/suite/) describe patches and controls.
+3. The [renderer](../rust/audio-render/src/lib.rs) mixes instrument voices and applies processing. Mac audio goes through [native audio](../rust/native-audio/). On the web, an [AudioWorklet](../src/web/engine-processor.js) renders a [WebAssembly session](../rust/web-session/).
+4. Events update the keyboard and [scenes](../scenes/). State changes update controls. Meters report levels without driving the musical clock.
+
+## Tracks and files
+
+The engine supports six song tracks plus drums. The [Rust configuration](../rust/src/config.rs) defines capacity. The [generated TypeScript protocol](../src/platform/protocol.generated.ts) carries it to the interface. Older documents without an explicit track count use a compatibility default.
+
+The Mac app can record microphone and interface inputs. The web player uses browser file selection and downloads. Some desktop features can travel through a web edit even when the browser cannot audition them. See [song interchange](../rust/src/web_control/song_file.rs) and [the file codec](../rust/note-file/).
+
+## Try a change
+
+- **Control or palette** — Start with [the kit](../src/ui/kit.ts) or [palette rules](../src/ui/palette.ts). Check the gallery and the app because they share these sources.
+- **Sound** — Start with the [instrument guide](../rust/instrument/README.md). Compare deterministic renders before changing the baseline.
+- **Host command** — Update [the Rust protocol](../rust/desktop-protocol/), run `npm run generate:protocol` and exercise both hosts.
+- **Scene** — Start with [the scene catalog](../src/core/scene-catalog.ts). Check activation, resizing, input and cleanup.
+
+## Earlier browser implementation
+
+<details>
+<summary>Historical module notes and recipes for the earlier browser host</summary>
+
+The notes below describe an earlier implementation. Its track counts, JavaScript audio paths and migration plans are historical. Use the entry points above for current development.
 
 ## How the page loads
 
@@ -487,3 +420,6 @@ numbered migration in `src/core/settings.ts`, never an edit of an old one.
 and reopened); `npm run test:full` before a merge (every test that needs no browser, once); `npm run test:browser` only
 with nobody at the Mac; `npm run check` (strict TypeScript); `tests/typescript-build.mjs` (the module graph's order, the
 interface's purity, the tags). docs/testing.md has the commands.
+
+
+</details>

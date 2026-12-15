@@ -1,8 +1,6 @@
-/* The faceplate kit (docs/ui-pass/DIRECTION.md, "The kit" and "The shell"; build plan docs/ui-pass/PLAN.md, stage 1):
-   one implementation of each control every panel is built from, and the panel shell. Styles: styles/kit.css, scoped
-   under .kit (a kit root: a shell, a popped Menu, or any element given the class and dealt). Ported from the design
-   mock (docs/ui-pass/mock/kit.js) onto the app's own painter: a figure in a window and an icon on a key are the
-   Display's dots (display-motion.ts paint, display-glyphs.ts FACE_S / FACE_B / KIT_ICON), so they read as the rail.
+/* The faceplate kit (DESIGN_SYSTEM.md) provides the shared controls and panel shell.
+   Styles in styles/kit.css are scoped to .kit. The controls use the Display painter
+   for dot-matrix text and icons (display-motion.ts and display-glyphs.ts).
 
    Colour. No ink is written here or in kit.css: every ink comes from the page's deal by role, as the Display and the
    Tracks band take theirs.

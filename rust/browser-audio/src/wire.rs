@@ -88,7 +88,7 @@ impl BrowserAudio {
     fn submit_checked(&mut self, p: [f64; COMMAND_FIELDS]) -> Option<u32> {
         let op = uint(p[0], 19)? as u32;
         if op <= 9 {
-            let (message, initialized) = note_audio_render::voice_wire::decode(&p)?;
+            let (message, initialized) = note_audio_render::voice_wire::decode(p.first_chunk()?)?;
             return Some(
                 if let Some(at) = initialized {
                     self.port.commands.push_initialized(message, at)

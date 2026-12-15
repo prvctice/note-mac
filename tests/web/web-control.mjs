@@ -14,6 +14,7 @@
 // strip, the meters and the display's spectrum: docs/web/WEB-MIXER.md); Export MIDI (the fixture song's file equals the
 // desktop's bytes: docs/web/WEB-EXPORT.md).
 import assert from 'node:assert/strict';
+import {ENGINE_TRACK_COUNT as TRACKS} from '../../src/platform/protocol.generated.js';
 import {readFileSync} from 'node:fs';
 import {createSongControl} from '../../src/web/control.js';
 import {EngineSession} from '../../src/web/engine-session.js';
@@ -286,7 +287,7 @@ report.push(`drums: 4 stock kits; a groove painted (receipt revision ${receipt.r
 
 // The Mixer (docs/web/WEB-MIXER.md): the strips are the control's (the desktop host's rules), sent to the engine as ops;
 // the engine meters every strip, the drums' strip and the display's spectrum into its state, as host.js reads them.
-const TRACKS = 4, STATE_DRUMS = session.meterStart + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2;
+const STATE_DRUMS = session.meterStart + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2;
 assert.equal(session.stateFields, STATE_SPECTRUM + 1 + 29 + 1, 'the state carries the drums, the spectrum and the drum kit failure (B8)');
 const peakOf = from => pcm.slice(from).reduce((m, q) => Math.max(m, ...q.map(Math.abs)), 0);
 loop('play');
@@ -430,7 +431,7 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
   assert.equal(bytes.length, desktopBytes.length, 'the MIDI file is the desktop\'s length');
   assert.deepEqual(bytes, desktopBytes, 'the MIDI file is the desktop\'s, byte for byte');
   const portable = song.saveSong(0).result;
-  assert.equal(portable.version, 7);
+  assert.equal(portable.version, 8);
   const opened = song.openSong(portable, 1);
   assert.equal(opened.error, null);
   assert.equal(opened.result, true);
@@ -471,7 +472,7 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
   const invalid = structuredClone(saved);
   invalid.layers.at(-1).audio.id = '../asset';
   assert.match(song.openSong(invalid, 3).error, /invalid/);
-  assert.match(song.openSong({...saved, version: 8}, 3).error, /unsupported/);
+  assert.match(song.openSong({...saved, version: 9}, 3).error, /unsupported/);
   assert.match(song.openSong({...saved, layers: [{...saved.layers[0], foreignEdit: 'future'}]}, 3).error, /unsupported field/);
   const retained = song.saveSong(3).result;
   assert.deepEqual({...retained, savedAt: saved.savedAt}, saved);

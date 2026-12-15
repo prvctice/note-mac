@@ -48,10 +48,15 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-1.95-
 
       - name: Install npm packages
-        run: npm ci
+        run: |
+          npm ci
+          npm ci --prefix packages
 
       - name: Type-check the interface
         run: npm run check
+
+      - name: Verify third-party notices
+        run: node scripts/third-party-notices.mjs --check
 
       - name: Desktop protocol matches Rust
         run: npm run check:protocol
@@ -66,7 +71,21 @@ jobs:
         run: node tests/preview-server.mjs
 
       - name: Quick check
+        env:
+          RUST_TEST_THREADS: '2'
         run: npm run test:quick
+
+      - name: Test the toolkit and browser audio protocol
+        run: |
+          npm run build:parts -- --audio
+          npm run test:parts
+          node tests/dsp/browser-audio-wire.mjs dist/parts/audio/engine.wasm
+          node tests/web/web-control.mjs assets/wasm/note_core.wasm dist/parts/audio/engine.wasm
+          node tests/web-host-control.mjs
+          cargo test --locked --manifest-path rust/browser-audio/Cargo.toml --test wire_layout
+
+      - name: Build and test universal AU and VST3 instruments
+        run: bash scripts/build-instruments.sh --with-tests
 
       # The quick check already ran rust/ (the core) and rust/note-file.
       - name: Rust tests (protocol, MCP server, desktop app)

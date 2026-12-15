@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="NOTE Instruments" Language="1033" Version="$(var.Version)"
+           Manufacturer="prvctice" UpgradeCode="3DD9512E-AD9A-470D-B0F3-6CF0A52CA429">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of NOTE Instruments is already installed."
+                  Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPCOMMENTS" Value="NOTE Instruments for Windows x64. Open it on a MIDI track in a VST3 host." />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="CommonFiles64Folder">
+        <Directory Id="VstPlugins" Name="VST3">
+          <Directory Id="Bundle" Name="NOTE Instruments.vst3">
+            <Directory Id="Contents" Name="Contents">
+              <Directory Id="BinaryDir" Name="x86_64-win">
+                <Component Id="VstBinary" Guid="60B334F2-7443-4942-9830-C8C3835FE67B" Win64="yes">
+                  <File Id="Plugin" KeyPath="yes" Source="$(var.Bundle)\Contents\x86_64-win\NOTE Instruments.vst3" />
+                </Component>
+              </Directory>
+              <Directory Id="Resources" Name="Resources">
+                <Component Id="VstMetadata" Guid="66F82149-A340-49C7-BDA6-5D50BA1BBE54" Win64="yes">
+                  <File Id="Metadata" KeyPath="yes" Source="$(var.Bundle)\Contents\Resources\moduleinfo.json" />
+                </Component>
+                <Component Id="LicenseFile" Guid="B33A7C35-42DA-4794-8CC8-52B45FD614A1" Win64="yes">
+                  <File Id="License" Name="LICENSE.txt" Source="$(var.Root)\LICENSE" KeyPath="yes" />
+                </Component>
+                <Component Id="NoticesFile" Guid="C3919B2C-D18C-47E0-825C-3AD15B8BEAF5" Win64="yes">
+                  <File Id="Notices" Source="$(var.Root)\THIRD_PARTY_NOTICES.md" KeyPath="yes" />
+                </Component>
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Instrument" Title="NOTE Instruments VST3" Level="1">
+      <ComponentRef Id="VstBinary" />
+      <ComponentRef Id="VstMetadata" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="NoticesFile" />
+    </Feature>
+    <UIRef Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.License)" />
+  </Product>
+</Wix>

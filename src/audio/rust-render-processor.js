@@ -39,8 +39,12 @@ class NoteRustRenderProcessor extends AudioWorkletProcessor {
         switch (message.type) {
           case 'commands': {
             if (!Array.isArray(message.rows) || message.rows.length > 256) throw Error('Invalid command batch');
-            if (message.rows.some(row => !row || row.length !== this.commandFields)) throw Error('Invalid command width');
+            // Voice batches from audio-control still use 32 values. Only a
+            // full mixer snapshot (12) needs the wider renderer packet.
+            if (message.rows.some(row => !row || (row.length !== this.commandFields &&
+                !(row.length === 32 && row[0] !== 12)))) throw Error('Invalid command width');
             for (const row of message.rows) {
+              if (row.length < this.commandFields) this.command.fill(0, row.length);
               this.command.set(row);
               const status = e.note_browser_audio_submit(this.h);
               if (status !== 0) { const error=Error('Rust command refused: '+status); error.status=status; throw error; }

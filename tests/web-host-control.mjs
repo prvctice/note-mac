@@ -7,7 +7,7 @@
 // Pure Node on stand-ins (tests/lib/web-host-rig.mjs): no browser, nothing plays.
 //   node tests/web-host-control.mjs
 import assert from 'node:assert/strict';
-import {DESKTOP_BRIDGE_VERSION as BRIDGE} from '../src/platform/protocol.generated.js';
+import {DESKTOP_BRIDGE_VERSION as BRIDGE, ENGINE_TRACK_COUNT as TRACKS} from '../src/platform/protocol.generated.js';
 import {installWebHostRig, hostModule} from './lib/web-host-rig.mjs';
 
 const {createWebHost} = await hostModule();
@@ -15,6 +15,20 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const rig = installWebHostRig();
 const host = await createWebHost({query: new URLSearchParams('engine=web&mute=1')});
 const context = rig.context();
+// The master follows every track. The drum and spectrum offsets must move with it.
+const master = 6 + 2 * TRACKS;
+const meters = Array(master + 5 + 29).fill(0);
+meters[master] = -6;
+meters[master + 2] = -12;
+meters[master + 4] = TRACKS;
+meters[master + 5] = -18;
+rig.node().port.deliver({type: 'state', state: meters});
+const mix = await host.invoke('desktop_meters');
+assert.equal(mix.strips.length, TRACKS + 1);
+assert.equal(mix.strips[TRACKS].peak, -6);
+assert.equal(mix.drums.peak, -12);
+assert.equal(mix.spectrum.strip, TRACKS);
+assert.equal(mix.spectrum.bands[0], -18);
 const command = message => host.invoke('desktop_command', {version: BRIDGE, message});
 // The click on: the control has a timer due from now on.
 await command({type: 'click'});

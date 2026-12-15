@@ -1,0 +1,7 @@
+#pragma once
+namespace artwork {
+constexpr auto logo = R"svg(@svg@)svg";
+struct Letter { char key; const char* rows; };
+constexpr Letter letters[] = {
+@glyphs@};
+}

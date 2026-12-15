@@ -2,15 +2,34 @@
 
 Play an instrument, record a take and build a song on your Mac. Use the computer keyboard, a MIDI controller or the on-screen keys. The visuals follow what you play.
 
-[**Download NOTE 0.9.19 for Mac**](https://prvctice.com/note/test-builds/bae035b56b09936eac06de21bb733a48/index.html) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source)
+[**Download NOTE and NOTE Instruments**](https://prvctice.com/note/download/) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source) · [Explore the toolkit](packages/README.md)
 
 ![NOTE playing the Constellation scene](site/download/note-constellation-1440.jpg)
+
+## Where to start
+
+| To… | Start here |
+| --- | --- |
+| Record and arrange a song | [NOTE for Mac](#install-on-mac) supports up to six tracks plus drums. |
+| Play NOTE inside a DAW | [NOTE Instruments](plugins/instrument/README.md) brings ten instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
+| Build a control panel | [NOTE UI](packages/ui/README.md) includes knobs, faders, switches, meters and dot-matrix displays. |
+| Generate a readable palette | [NOTE Color](packages/color/README.md) offers eight presets, seeded variations and contrast checks. |
+| Play or render sound from JavaScript | [NOTE Audio](packages/audio/README.md) runs the Rust instruments in WebAssembly, live or offline. |
+| Work on NOTE itself | Read the [architecture guide](docs/architecture.md), [repository structure](#repository-structure) and [contribution terms](CONTRIBUTING.md#licence-of-contributions). |
+
+The [toolkit gallery](packages/README.md#building-from-the-note-source-tree) runs offline after building. Try a control, change the palette or play a note, then choose **Code** to copy the example into your own page.
 
 ## Install on Mac
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The download page also offers the exact source for the DMG. This branch also fixes browser protocol compatibility, reduces stack use during audio export, removes an obsolete feedback link and updates the contributor documentation.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. This branch includes changes made after NOTE 0.9.19 and NOTE Instruments 0.1.0.
+
+## Install the plug-in
+
+Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
+
+See the [plug-in guide](plugins/instrument/README.md) for installation, controls, source builds and verification.
 
 ## Make a first recording
 
@@ -27,13 +46,12 @@ MIDI Out, Link and Link Audio start off. MIDI Out sends notes to local apps. Lin
 
 ## Updates and backups
 
-Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
+Use the [downloads page](https://prvctice.com/note/download/) for current installers. The in-app updater checks a separate release channel. Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
 An automatic check puts **Update** in the title bar. Click it to see the same notes. Choose **Update & Restart** when you’re ready.
 Keep the app in a writable Applications folder.
 
 Library backups are in `~/Library/Application Support/NOTE Backups/`. In Finder, press **Shift-Command-G**
 and paste that folder path. Each `Library-…` snapshot includes songs, recordings, instruments and settings.
-The Terminal installer also saves a ZIP of the previous app in the `Apps` subfolder.
 See [recovery instructions](docs/release/BUILD.md#recover-a-library) if you need an older Library.
 
 ## Playing and exporting a song
@@ -60,7 +78,7 @@ empty track to play an instrument again. If a track already has parts, use anoth
 
 ## Connect to a DAW on a Mac
 
-Open **Settings → MIDI → Connect to a DAW**. Pick a recording app under **Setup guide**
+To send notes or timing from the standalone app, open **Settings → MIDI → Connect to a DAW**. Pick a recording app under **Setup guide**
 to see its instrument, recording and timing steps. The picker only shows instructions.
 Turn on **MIDI Out** to send notes. **Link** is optional for timing. To capture NOTE’s
 own sound, use **File → Export stems…** or a compatible Link Audio receiver.
@@ -137,24 +155,26 @@ For a build without the optional footage, skip the media download and run `npm r
 | `npm run test:quick` | the quick check: interface logic, the sound against its baseline, the engine's tests (a few minutes) |
 | `npm run notices` | regenerates THIRD_PARTY_NOTICES.md from the Cargo lockfiles |
 
-## What is where
+## Repository structure
 
-| folder | what |
-|---|---|
-| `rust/` | the engine and shared logic, one crate per folder: `dsp` and `instrument` (the sound), `native-audio` (the desktop engine), `audio-render`, `note-file` (song files), `note-mcp` (the local MCP server for assistants), `note-mp3` (the separate LGPL MP3 add-on), and the core in `rust/src` that the interface uses as WebAssembly |
-| `src-tauri/` | the macOS app (Tauri 2): windows, files, devices, the bridge to the engine |
-| `src/` | the interface, in TypeScript; each `.ts` is compiled to a `.js` beside it |
-| `scenes/` | the scenes (WebGL and three.js) |
-| `styles/`, `assets/`, `index.html` | the interface's styles, images, models and page |
-| `scripts/` | build, packaging, release and test scripts |
-| `tests/` | tests and their fixtures |
-| `tools/` | small listening and rendering tools for instrument work |
-| `docs/` | how it works: start with the [architecture](docs/architecture.md), [systems](docs/SYSTEMS.md) and [testing](docs/testing.md) guides. The [instrument guide](rust/instrument/README.md) links to the JSON schema |
-| `site/download/` | the screenshot used in this README |
+| Path | Purpose |
+| --- | --- |
+| `src/`, `styles/` | TypeScript interface, shared controls and [design tokens](DESIGN_SYSTEM.md). The build emits JavaScript beside each TypeScript module. |
+| `packages/` | [Standalone UI, Color and Audio modules](packages/README.md), demo gallery and tests. |
+| `scenes/`, `assets/` | WebGL and Three.js scenes, images, models and [media credits](scenes/signal/assets/CREDITS.md). |
+| `rust/src/` | Shared musical state, transport and editing logic. Also built as WebAssembly. |
+| `rust/dsp/`, `rust/instrument/`, `rust/audio-render/` | Signal processing, [instrument definitions](rust/instrument/README.md) and the audio renderer. |
+| `rust/native-audio/`, `rust/web-session/`, `rust/browser-audio/` | Native device handling, browser playback and the WebAssembly audio interface. |
+| `rust/note-file/`, `rust/note-mcp/`, `rust/note-mp3/` | Song files, the [local assistant server](rust/note-mcp/README.md) and the separate MP3 library. |
+| `src-tauri/` | Tauri 2 macOS host, windows, storage and native commands. |
+| `plugins/instrument/`, `rust/note-plugin/` | [NOTE Instruments](plugins/instrument/README.md) host integration, editor and Rust audio engine. |
+| `scripts/`, `tests/`, `tools/` | Builds, packaging, test fixtures and instrument analysis. |
+| `docs/` | [Architecture](docs/architecture.md), [system boundaries](docs/SYSTEMS.md), [audio](AUDIO_SUITE.md) and [testing](docs/testing.md). |
+| `site/download/` | README screenshot. |
 
 ## Contributing and security
 
-For small, focused code changes, see [Contributing](CONTRIBUTING.md). Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
+Small, focused pull requests are welcome. Read the [contribution terms](CONTRIBUTING.md#licence-of-contributions) first. They include permission for Tim Moore to reuse contributions under other licenses. Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
 
 ## Licence
 
@@ -165,5 +185,6 @@ published by the Free Software Foundation, either version 3 of the License, or (
 See [LICENSE](LICENSE). The MP3 add-on in `rust/note-mp3` is a separate library under the LGPL-3.0. Third-party code
 and data are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The footage in the scenes is Tim Moore's own and isn't covered by the GPL. The films are downloaded from prvctice.com
-(`npm run fetch:media`) rather than kept in this repo; their stills are in `scenes/signal/assets/`.
+The same GPL terms apply to the standalone toolkit and the five [character models](assets/walk/cast/README.md). NOTE Instruments uses JUCE 7 under its GPLv3 option. See the [plug-in guide](plugins/instrument/README.md) for dependencies.
+
+Tim Moore reserves the rights to his films. The films are optional downloads (`npm run fetch:media`). The included poster frames have [separate terms for NOTE and its forks](scenes/signal/assets/CREDITS.md).

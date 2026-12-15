@@ -6,6 +6,8 @@
   "description": "NOTE: shared Rust music systems with a website host. Browser adapters are transpiled file for file beside their TypeScript sources.",
   "scripts": {
     "build": "node scripts/build-rust.mjs",
+    "build:parts": "node packages/build.mjs",
+    "test:parts": "node packages/test.mjs",
     "build:ts": "node scripts/build-ts.mjs",
     "generate:protocol": "node scripts/generate-desktop-protocol.mjs",
     "check:protocol": "node scripts/generate-desktop-protocol.mjs --check",

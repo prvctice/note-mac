@@ -1,0 +1,270 @@
+// Exercise the installed AU or a built VST3 through its real plug-in interface.
+// This process never opens an audio device or a MIDI port. All output stays in memory.
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+
+namespace
+{
+using namespace juce;
+
+void check (bool ok, const String& message)
+{
+    if (! ok)
+        throw std::runtime_error (message.toStdString());
+}
+
+constexpr int maxBlock = 512;
+constexpr int choices = 10;
+constexpr float silence = 1.0e-6f;
+using Event = std::pair<int, MidiMessage>;
+
+struct Host
+{
+    std::unique_ptr<AudioPluginFormat> format;
+    OwnedArray<PluginDescription> descriptions;
+    double processingSeconds = 0, audioSeconds = 0;
+
+    explicit Host (const String& target)
+    {
+        auto identifier = File::getCurrentWorkingDirectory().getChildFile (target).getFullPathName();
+       #if JUCE_PLUGINHOST_AU
+        if (target == "AU" || target.endsWithIgnoreCase (".component"))
+        {
+            format = std::make_unique<AudioUnitPluginFormat>();
+            if (target == "AU")
+                identifier = "AudioUnit:Synths/aumu,Ntin,Prvc";
+        }
+        else
+       #endif
+        {
+            check (target.endsWithIgnoreCase (".vst3"), "Expected the NOTE Instruments.vst3 bundle");
+            format = std::make_unique<VST3PluginFormat>();
+        }
+        format->findAllTypesForFile (descriptions, identifier);
+        check (descriptions.size() == 1, "Expected one instrument in " + identifier);
+        const auto& desc = *descriptions[0];
+        std::cout << desc.pluginFormatName << " | " << desc.name << " " << desc.version << std::endl;
+        check (desc.isInstrument && desc.name.containsIgnoreCase ("NOTE Instruments"), "Unexpected instrument");
+    }
+};
+
+struct Instance
+{
+    Instance (Host& owner, int sampleRate) : host (owner), rate (sampleRate)
+    {
+        String error;
+        plugin = host.format->createInstanceFromDescription (*host.descriptions[0], rate, maxBlock, error);
+        check (plugin != nullptr, "Could not instantiate " + error);
+        plugin->setNonRealtime (true);
+        plugin->prepareToPlay (rate, maxBlock);
+        check (plugin->acceptsMidi() && plugin->getTotalNumOutputChannels() == 2
+               && plugin->getTotalNumInputChannels() == 0, "Expected MIDI in and stereo audio out");
+    }
+
+    ~Instance() { plugin->releaseResources(); }
+
+    AudioProcessorParameter& param (const String& name)
+    {
+        for (auto* p : plugin->getParameters())
+            if (p->getName (128).equalsIgnoreCase (name))
+                return *p;
+        throw std::runtime_error ("Missing parameter " + name.toStdString());
+    }
+
+    void automate (const String& name, float value)
+    {
+        auto& p = param (name);
+        check (p.isAutomatable(), "Cannot automate " + name);
+        p.beginChangeGesture();
+        p.setValueNotifyingHost (value);
+        p.endChangeGesture();
+    }
+
+    // Offsets are relative to the entire render. Split the timeline into
+    // uneven blocks, including single samples, exactly as a DAW may do.
+    float render (int frames, std::initializer_list<Event> events = {}, int quietPrefix = 0, int* onset = nullptr)
+    {
+        constexpr std::array<int, 7> sizes { 512, 1, 31, 64, 127, 256, 511 };
+        AudioBuffer<float> audio (2, maxBlock);
+        MidiBuffer midi;
+        int start = 0;
+        size_t index = 0;
+        float peak = 0;
+        while (start < frames)
+        {
+            const int count = std::min (sizes[index++ % sizes.size()], frames - start);
+            audio.setSize (2, count, false, false, true);
+            audio.clear();
+            midi.clear();
+            for (const auto& [frame, event] : events)
+                if (frame >= start && frame < start + count)
+                    midi.addEvent (event, frame - start);
+
+            const auto before = Time::getHighResolutionTicks();
+            plugin->processBlock (audio, midi);
+            host.processingSeconds += Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - before);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                const float* data = audio.getReadPointer (ch);
+                for (int i = 0; i < count; ++i)
+                {
+                    const float level = std::abs (data[i]);
+                    if (! std::isfinite (level) || level >= 1.0f)
+                        throw std::runtime_error ("Non-finite sample or full-scale peak");
+                    if (start + i < quietPrefix && level > silence)
+                        throw std::runtime_error ("Sound before MIDI offset");
+                    if (onset && level > silence && (*onset < 0 || start+i < *onset))
+                        *onset = start+i;
+                    peak = std::max (peak, level);
+                }
+            }
+            start += count;
+        }
+        host.audioSeconds += double (frames) / rate;
+        return peak;
+    }
+
+    Host& host;
+    int rate;
+    std::unique_ptr<AudioPluginInstance> plugin;
+};
+
+void checkSounds (Host& host)
+{
+    for (int i = 0; i < choices; ++i)
+    {
+        Instance synth (host, 48000);
+        auto& sound = synth.param ("Instrument");
+        check (sound.getNumSteps() == choices, "Incorrect instrument count");
+        synth.automate ("Instrument", float (i) / (choices - 1));
+        const auto peak = synth.render (24000, {
+            { 379, MidiMessage::noteOn (1, 60, 0.83f) },
+            { 512, MidiMessage::noteOn (1, 64, 0.65f) },
+            { 7000, MidiMessage::noteOff (1, 60) },
+            { 9400, MidiMessage::allNotesOff (1) }
+        }, i == 0 ? 379 : 0);
+        const auto name = sound.getText (sound.getValue(), 64);
+        std::cout << "  " << name << "  peak " << peak << std::endl;
+        check (peak > 1.0e-5f, "Silent instrument " + name);
+    }
+}
+
+void checkEditor (Host& host)
+{
+    // Exercise the host wrapper too. A generic parameter list does not
+    // count as the custom instrument editor with Constellation.
+    Instance a (host, 48000);
+    check (a.plugin->hasEditor(), "Plug-in did not advertise an editor");
+    for (int visit = 0; visit != 2; ++visit)
+    {
+        std::unique_ptr<AudioProcessorEditor> view (a.plugin->createEditorIfNeeded());
+        check (view != nullptr, "Could not create editor");
+        std::cout << "  Editor " << visit + 1 << "  " << view->getWidth() << " x " << view->getHeight() << std::endl;
+       #if JUCE_WINDOWS
+        // A Win32 host may give physical rather than logical bounds at high DPI.
+        // Snapshot checks the exact 2x raster independently of desktop scaling.
+        const auto scale = double (view->getWidth()) / 752.0;
+        check (scale >= 0.5 && std::abs (view->getHeight() - 654.0 * scale) <= 2.0,
+               "Custom editor has unexpected geometry");
+       #else
+        check (view->getWidth() == 752 && view->getHeight() == 654, "Custom editor has unexpected geometry");
+       #endif
+        check (a.render (4096, {{ 0, MidiMessage::noteOn (1, 62, .73f) }}) > silence,
+               "Instrument silent with editor open");
+        view.reset();
+        check (a.render (4096, {{ 1024, MidiMessage::noteOff (1, 62) }}) > silence,
+               "Closing the editor stopped audio");
+    }
+}
+
+void checkTiming (Host& host)
+{
+    // Measuring relative onsets includes the instrument's compressor lookahead
+    // and catches a host that quantizes the two notes to the same block edge.
+    int first = -1, later = -1;
+    const auto on = MidiMessage::noteOn (1, 60, 0.8f);
+    Instance a (host, 48000), b (host, 48000);
+    a.render (4096, {{0, on}}, 0, &first);
+    b.render (4096, {{379, on}}, 379, &later);
+    std::cout << "  Note onsets " << first << " and " << later << std::endl;
+    check (first >= 0 && later - first == 379, "Incorrect MIDI delivery offset");
+}
+
+void checkSession (Host& host, int rate)
+{
+    Instance a (host, rate);
+    const auto on = MidiMessage::noteOn (1, 60, 0.85f);
+    const auto off = MidiMessage::noteOff (1, 60);
+    const auto pedalDown = MidiMessage::controllerEvent (1, 64, 127);
+    const auto pedalUp = MidiMessage::controllerEvent (1, 64, 0);
+    a.automate ("Instrument", 3.0f / (choices - 1)); // Organ
+    a.automate ("Output", 0.72f);
+    a.automate ("Pad X", 0.65f);
+    a.automate ("Pad Y", 0.33f);
+    a.automate ("Control 1", 0.39f);
+    a.automate ("Control 2", 0.55f);
+    a.automate ("Control 3", 0.43f);
+    a.render (rate, { { 0, on }, { 512, pedalDown }, { rate / 10, off } });
+    const auto held = a.render (rate / 10);
+    check (held > 1.0e-5f, "Sustain pedal did not hold the organ");
+
+    MemoryBlock state;
+    a.plugin->getStateInformation (state);
+    check (state.getSize() > 0, "Empty host state");
+    Instance b (host, rate);
+    b.plugin->setStateInformation (state.getData(), int (state.getSize()));
+    for (const auto* name : { "Instrument", "Output", "Pad X", "Pad Y", "Control 1", "Control 2", "Control 3" })
+        check (std::abs (a.param (name).getValue() - b.param (name).getValue()) < 0.001f,
+               String ("State did not restore ") + name);
+
+    check (b.render (rate / 10) < silence, "A voice leaked into the restored instance");
+    check (b.render (rate / 10, { { 89, on } }) > 1.0e-5f, "Restored instance silent");
+    b.automate ("Output", 0.0f);
+    b.render (rate / 10); // Allow the output ramp to finish.
+    check (b.render (rate / 10) < silence, "Output automation did not mute");
+    check (a.render (rate / 10) > 1.0e-5f, "Muting one instance affected another");
+    b.render (maxBlock, { { 17, MidiMessage::allNotesOff (1) } });
+
+    a.render (rate * 3, { { 0, pedalUp } });
+    const auto tail = a.render (rate / 10);
+    std::cout << "  " << rate << " Hz  pedal held " << held << "  released " << tail << std::endl;
+    check (tail < held * 0.1f, "Stuck note after pedal release");
+}
+} // namespace
+
+#if JUCE_WINDOWS
+int wmain (int argc, wchar_t** argv)
+#else
+int main (int argc, char** argv)
+#endif
+{
+    juce::ScopedJuceInitialiser_GUI initialise;
+    try
+    {
+       #if JUCE_WINDOWS
+        check (argc == 2, "Usage: NoteHostProbe <path.vst3>");
+        Host host { juce::String (argv[1]) };
+       #else
+        check (argc == 2, "Usage: NoteHostProbe <path.vst3 | AU | installed.component>");
+        Host host (juce::String::fromUTF8 (argv[1]));
+       #endif
+        checkSounds (host);
+        checkTiming (host);
+        checkEditor (host);
+        for (const int rate : { 44100, 48000, 96000 })
+            checkSession (host, rate);
+        // Report timing without imposing a hardware-specific CI deadline.
+        std::cout << "PASS  " << host.audioSeconds << " s of offline audio, "
+                  << host.processingSeconds << " s in processBlock, no device output" << std::endl;
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::cerr << "FAIL  " << error.what() << std::endl;
+        return 1;
+    }
+}

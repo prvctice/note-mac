@@ -2,7 +2,7 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: /
+    directories: ["/", "/packages"]
     open-pull-requests-limit: 1
     groups:
       monthly:
@@ -26,6 +26,7 @@ updates:
       - /rust/note-file
       - /rust/note-mcp
       - /rust/note-mp3
+      - /rust/note-plugin
       - /rust/sound-core
       - /rust/web-session
       - /src-tauri
@@ -36,7 +37,7 @@ updates:
     schedule:
       interval: monthly
   - package-ecosystem: github-actions
-    directory: /
+    directories: ["/", "/packages"]
     open-pull-requests-limit: 1
     groups:
       monthly:

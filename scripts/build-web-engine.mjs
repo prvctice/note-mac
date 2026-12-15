@@ -23,9 +23,18 @@ function standaloneWasm(file) {
   return bytes;
 }
 
-export function buildWebEngine() {
+export function buildWebEngine({portable = false} = {}) {
+  const flags = ['-C', 'target-feature=+simd128'];
+  if (portable) {
+    // Panic messages in the distributed toolkit would otherwise include the
+    // builder's checkout and Cargo registry paths, even in a stripped build.
+    const cargo = process.env.CARGO_HOME || path.join(os.homedir(), '.cargo');
+    flags.push('--remap-path-prefix=' + os.homedir() + '=/home',
+      '--remap-path-prefix=' + path.resolve(cargo) + '=/cargo',
+      '--remap-path-prefix=' + path.resolve(root) + '=/note');
+  }
   buildLibrary('rust/browser-audio/Cargo.toml', 'cdylib',
-    ['--features', 'desktop', '--config', 'target.wasm32-unknown-unknown.rustflags=["-C","target-feature=+simd128"]']);
+    ['--features', 'desktop', '--config', 'target.wasm32-unknown-unknown.rustflags=' + JSON.stringify(flags)]);
   return standaloneWasm(path.join(targetDir, 'note_browser_audio.wasm'));
 }
 

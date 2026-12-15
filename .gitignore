@@ -324,6 +324,7 @@ node_modules/
 /src/ui/note-timeline.js
 /src/ui/note-ui.js
 /src/ui/notify.js
+/src/ui/palette.js
 /src/ui/panel-bridge.js
 /src/ui/panel-doors.js
 /src/ui/panel-registry.js

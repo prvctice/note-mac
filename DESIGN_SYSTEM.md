@@ -1,8 +1,9 @@
 # NOTE design system
 
 NOTE is an instrument you play into a moving picture. The scene is the instrument's
-face; everything else is the casing around it. This document describes the system as
-built (November 2026). The panels use the Faceplate design.
+face; everything else is the casing around it. The panels share the Faceplate design.
+
+For standalone controls, see [NOTE UI](packages/ui/README.md). For palettes and contrast checks, see [NOTE Color](packages/color/README.md).
 
 ## Stance
 
@@ -30,7 +31,7 @@ the picture can be adjusted.
 | Side panel | `#side-panel`, the split view (`src/ui/side-panel.ts`): one panel docked left of the scene, from the top of the frame to the rail, in the solid casing with the frame's corner; the scene keeps the rest, never covered. Docked it has Pop out and Close, and a divider in the gutter (drag, or arrows on it; 320 px panel and 280 px scene at least); popped out it is its own window (`panel.html`) with Put back. A mode, not a layer: opening Sound or a menu leaves it open and Esc never closes it. Its panels are listed under Panels; the Drums cap on the rail and ⌘B open the drums. On a phone it takes the whole frame, the one exception to "never covered". | `side-panel.ts`, `panel-registry.ts`, `panel-doors.ts`, `side-panel.css`, `panels.css`, `src-tauri/src/panels.rs` |
 | Picture | The scene carries no type of its own: no scene name, no Note/BPM. Only `#scene-status` sits at its top left (`#scene-readout`), and a scene's could-not-load notice (`#scene-howto`) at its foot. | `scene-shell.js` |
 | Rail | `#instrument-rail`, above the keys: the Display from the frame's left edge, then the Mixer, Tracks, Drums (desktop), Library and Hide/Show keys as icons on the Display's caps (`display.icon`). The Display's parts are the ways into About, the tray, Sound and Play and the metronome's switch, so those have no words of their own, and its caps are the loop's record, play and loop. ≤960px: the Display takes its own row, the frame's width, over one row of caps; at ≤700px that row runs 5px past the frame each side so the outer faces line up with the Display's edges and seven 44px targets fit at 320. | `design-system.js`, `panel-doors.ts`, `scene-shell.js`, `transport-ui.js`, `instrument-frame.css`, `transport-ui.css` |
-| Tracks band | `#tracks-band`, between the rail and the keys while Tracks is on: two track headers (name and caps) and the lanes. It takes `--tracks-h` from the scene's opening. | `transport-ui.*`, `note-timeline.*`, `note-looper.js` |
+| Tracks band | `#tracks-band`, between the rail and the keys while Tracks is on: one header per active track, up to six, plus a drum lane. It takes `--tracks-h` from the scene's opening. | `transport-ui.*`, `note-timeline.*`, `note-looper.js` |
 | Keyboard band | The bottom band (`--kb-h`) holds the physical keyboard (`#console`), with the loop's progress bar along its top edge. The scene tray (`#scene-strip`) replaces it while open. | `keyboard.css`, `scene-shell.*`, `transport-ui.*` |
 | Panels | One shell (`src/ui/side-panel.ts`), docked in the side panel and registered in `panel-registry.ts`: Play, Sound, Mixer and Drums (desktop), Library (the desktop's songs), Settings and Help (desktop), and on the website Recordings and Audio & MIDI. Beside them are the record menu (`#record-menu`, opened by the Display's ●) and About (`#about-dialog`), which open above the rail as layers. One panel is open at a time, and the keys stay playable under every panel. | `src/ui/panels/*`, `drums-panel.ts`, `kit.ts`, `release-ui.js` |
 
@@ -133,7 +134,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   flat dot-matrix screen, `--display-h` tall, from the frame's left edge, no wider than its natural width
   (`display.natural()`: everything shown, parts 9 dots apart; transport-ui.js sets it as max-width), so it hugs
   its parts and narrows with the rail. It shows information, and each part of it opens the place where that information changes
-  (BRIEF.md, revision 4). Left to right, with a faint dot column between parts:
+  . Left to right, with a faint dot column between parts:
   - **Colour deal** (`note-deal.js`, `window.NoteDeal`, shared with the Tracks): as La Duelle deals a poster
     pairing, each page load deals the instrument one of eight hand-curated combinations, an ink per role: labels, visual, sound, time, tempo (bpm and
     key), metronome, loop (↻ on) and flip (the mark's sparkle and breath, the metronome's reduced-motion beat).
@@ -142,11 +143,10 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     tint of their ink just strong enough to read at 3:1 (an ink that needs more than 62% cannot be a label ink).
     The mark, ▶ and the rail icons stay white. A load never repeats the last load's deal (sessionStorage
     `note.display-deal.v1`); `?deal=<id or index>` pins one. The scene's colour no longer touches the face.
-    Each deal also carries two track pairs (`NoteDeal.current.tracks`: Track 1's and Track 2's notes as solid
-    blocks with letters), La Duelle PAIRS whose letters read at 4.5:1 on the block and whose block reads at 3:1 on
-    the band (#121312–#1a1a19); never vermilion (record's); the two clearly distinct, at least one echoing the
-    deal's Display inks. `docs/timeline-pass/deal-tracks.png` shows all eight. `tests/note-deal.cjs` checks every
-    deal against these rules and the per-load choice.
+    Each palette provides six background and text pairs (`NoteDeal.current.tracks`). Text has
+    at least 4.5:1 contrast against its block. Each block has at least 3:1 contrast against the band.
+    [Palette rules](src/ui/palette.ts) keep the colors distinct and reserve vermilion for recording.
+    [Palette tests](tests/note-deal.cjs) cover all eight presets.
 
   | Part | Shows | Opens (the real button laid over it) |
   | --- | --- | --- |
@@ -160,7 +160,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
 
   - **The mark** is never drawn by hand: the SVG's rectangle and ring are sampled onto the matrix (a dot is
     lit within half a stroke of a path), two mark dots per text dot so it reads as the mark at the content
-    height. `docs/timeline-pass/display-logo-compare.png` shows it beside the SVG and the rejected one-pitch version.
+    height.
   - **Data** comes through events, never by reading other surfaces' DOM: `note-scene-shown` (scene-shell.js:
     name, look), `note-readout` (main.js: note, bpm, key, sound; `__vizi.readout` for the
     current values; sound from `selectInstrument`), `#rail-metronome`'s aria-pressed and `__vizi.clickBeat`
@@ -227,7 +227,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     (1280); then the scene name is cut (1100). Only when a part cannot keep a 44px target is it dropped,
     sound first (1000, 961, 720), then on phones the click and the tempo with its key (390px), and its button
     comes back to the rail right after the Display (`.rail-word`) as a dot-icon cap in the Mixer's family
-    (owner note 21): sound a sine wave, the tempo a tempo mark (♩=, opening Play at Key & tempo as the part did),
+    sound a sine wave, the tempo a tempo mark (♩=, opening Play at Key & tempo as the part did),
     the click the Display's metronome on ten rows (off dim and upright, sounding lit and swinging with the click,
     armed lit and still; lit in the metronome's ink). Doors before readouts: next the time code steps down to
     the small figures under a "time" label (320px at 2x, 360px at 3x) and then goes, before the scene or the
@@ -246,7 +246,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   and follow note-mixer. The meter is read about 20 times a second only while the Mixer shows, and is hidden under
   reduced motion. Without an engine mixer the strips show disabled with a line saying so.
 - **Tracks band** (`#tracks-band`, `transport-ui.js`): the casing itself, no edge or corner of its own.
-  GarageBand-like (`docs/timeline-pass/TRACKS-SPEC.md`). `--tracks-h` is `clamp(276px, 36vh, 340px)`
+  `--tracks-h` is `clamp(276px, 36vh, 340px)`
   (312px at 701–960, 284px on phones), tall enough to letter the notes.
   - Two columns: the track headers, then the lanes to the band's edge. The band has no words of its own: the
     Display's caps are the transport (● ▶ ↻), and the looper's messages go to a visually hidden live region.
@@ -565,31 +565,6 @@ a token fallback.
   instrument (`NoteUI.layer({el, isOpen, close})`: it closes the others when it opens, and closes on Esc with
   `close(true)`, which must return focus to the control that opened it; do not add another Esc handler).
 
-## Owner decisions (27 September 2026)
-
-- A scene has a few looks (2–4) and optionally a subject. There is no fine-tuning: no settings
-  drawer, no scene sliders, no rail knobs.
-- There are no tracked caps. In the scene tray selection is a point of light. (Panels: superseded by the Faceplate pass.)
-- Panels, popovers and the tray are the solid casing colour, with corners matching the frame (28px). Smoked glass was
-  tried and rejected.
-- The keyboard stays physical and is lit a cool white from beneath.
-- Aquarium's looks are Day and Night. Signal has no footage choice, Prism has no Sphere, Ink has
-  no options, and Pool has no Pearls.
-- Daydream is deleted. Saved Daydream settings open the default scene.
-- The tray is one row in the order above, with no group headings.
-
 ## Checks
 
-- `node tests/scene-catalog.cjs` checks the catalog contract, `node tests/note-deal.cjs` the deal, and
-  `node tests/ui-contrast.cjs` contrast, solid panels and frame corners.
-- Headless suites (muted Chrome, trusted clicks and keys): `tests/panel-ui.mjs` (the panels open and close
-  through the side panel from the rail and the Display) and `tests/rail-caps.mjs` (the rail's caps), and
-  `tests/desktop-ui/*.mjs`: `kit.mjs` (the kit's controls and Menus), `side-panel.mjs` (the host, shell and
-  divider), `panels.mjs` (every panel's door and registration), `play-panel.mjs`, `sound-panel.mjs`,
-  `mixer-panel.mjs`, `library-panel.mjs`, `settings-panel.mjs`, `tracks-menus.mjs` (the Tracks band's Menus,
-  right-click and the input sheet), `web-panels.mjs` (the website's Recordings and Audio & MIDI) and `smoke.mjs`.
-  `package.json` lists them (`test:ui-side-panel` and the others).
-- `tests/release-browser.html` checks recording, export and the film guard in the tray, and
-  `tests/session-browser.html` the looper, takes and reload. Both still drive the retired Library card and need
-  rework.
-- `node scripts/ui-shots.mjs --label A` captures surfaces at many widths and `--compare A B` diffs them.
+Run `npm run test:quick` for the palette and scene catalog checks. For the standalone gallery, follow [the toolkit tests](packages/README.md). Use `npm run test:ui-kit` for the in-app controls after building the app interface.

@@ -1,0 +1,108 @@
+* {box-sizing:border-box}
+[hidden] {display:none !important}
+html {color-scheme:dark; background:#0d0d0c; color:#f2efe8; font:16px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif}
+body,h1,h2,h3 {margin:0}
+main {width:min(1100px,92%);margin:auto}
+header,.title,.bar,.tools,.theme,nav,footer,#contrast {display:flex;align-items:center;gap:12px}
+header,.title,.bar,footer {justify-content:space-between}
+header,footer {border-color:#30302f;border-style:solid;border-width:0 0 1px;padding:20px 0}
+nav {gap:4px}
+h1 {font-size:24px;letter-spacing:-.055em}
+h1 span,footer {color:#aaa9a2}
+button,select,nav a {font-weight:500;line-height:1.25;font-family:inherit;font-size:15px;background:#252524;color:inherit;border:0;padding:0 16px;min-height:44px;border-radius:8px;cursor:pointer}
+button:hover,select:hover,nav a:hover {background:#363634}
+nav a {background:transparent;text-decoration:none;display:flex;align-items:center;color:#c7c6be}
+nav a[aria-current],.primary {background:var(--accent);color:var(--letter);font-weight:600}
+:focus-visible {outline:2px solid var(--accent);outline-offset:4px}
+.title {padding:32px 0 24px}
+h2 {font-size:clamp(30px,5vw,48px);letter-spacing:-.045em;line-height:1.1;font-weight:500}
+h3 {font-size:18px;font-weight:500;letter-spacing:-.02em}
+select {padding-right:10px;text-transform:capitalize}
+#preview,.strip {display:flex;gap:3px}
+#preview i {height:23px;width:14px;border-radius:4px}
+#ui {display:grid;gap:14px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+article,#contrast,#instrument {background:#171716;border-radius:18px;padding:16px 24px 24px;min-width:0}
+.bar {margin-bottom:16px}
+.bar button,[data-demo] {background:none;color:#cecdc5;font:14px ui-monospace,monospace;padding:0 6px}
+.bar button:hover,[data-demo]:hover {color:var(--accent)}
+.kit.demo {display:flex;align-items:center;justify-content:space-evenly;gap:14px;min-height:60px;flex-wrap:wrap;--note-lamp:#777772;--note-text-muted:#c3c1ba}
+.kit.demo .kit-key,.kit.demo .kit-field,.kit.demo .kit-selector button {min-height:44px}
+.kit.demo .kit-field input {font-size:16px}
+.kit.demo .kit-field {min-width:0;flex:1 1 144px}
+.kit.demo .kit-key {background-color:#292928}
+.kit.demo .kit-key:hover {background-color:#323231}
+.kit.demo .kit-key.primary,.kit.demo .kit-key.lit {background:var(--kit-ink)}
+#display .demo {justify-content:flex-start;gap:10px}
+#display .kit-figures {flex:1 0 100%;padding:12px 0 24px}
+#display .kit-readout {margin-right:auto}
+#faders {grid-row:span 2;display:flex;flex-direction:column}
+#faders .demo {flex:1;display:grid;grid-template-columns:repeat(4,1fr);justify-items:center}
+#faders .kit-fader .cap {background:#454542}
+#faders .latch {grid-column:1/-1}
+#knobs .demo {padding:5px 0 10px}
+#type .demo,#buttons .demo {justify-content:flex-start}
+#buttons .latch {margin-left:auto}
+#swatches,#presets {display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#swatches button {display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:20px;border-radius:14px;min-height:185px}
+#swatches b {font-size:clamp(42px,6vw,76px);letter-spacing:-.075em;font-weight:500}
+#swatches span {font-weight:600}
+.tools {flex-wrap:wrap;margin:20px 0}
+#color h3 {margin:32px 0 12px}
+#presets {gap:12px}
+#presets button {display:grid;gap:10px;background:#1b1b19;padding:14px;text-align:left}
+#presets button[aria-pressed=true] {outline:2px solid var(--accent)}
+.strip i {height:24px;flex:1;border-radius:3px}
+#contrast {flex-wrap:wrap;gap:24px;padding:24px}
+#contrast label {display:grid;gap:5px;font-size:14px}
+#ratio {flex:1 0 140px;font-variant-numeric:tabular-nums}
+#sample {padding:12px 24px;border-radius:10px;font-size:44px}
+dialog {width:min(680px,95vw);background:#1b1b19;color:inherit;border:1px solid #53534f;border-radius:18px;padding:24px}
+dialog::backdrop {background:#000b}
+dialog pre {background:#101010;border-radius:10px;padding:18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;font:14px/1.6 ui-monospace,monospace;tab-size:2}
+dialog p {color:#cccac1}
+footer {border-width:1px 0 0;margin:36px 0 20px;font-size:14px}
+@media(max-width:940px){
+ #ui {grid-template-columns:1fr 1fr}
+ #faders {grid-column:1/-1;grid-row:auto}
+ #faders .demo {max-width:600px;width:100%;margin:auto}
+ #presets {grid-template-columns:repeat(2,1fr)}
+ #buttons .latch {margin:0}
+}
+@media(max-width:780px){
+ header {flex-wrap:wrap;padding:16px 0}
+ nav {width:100%;order:3}
+ nav a {flex:1;justify-content:center}
+ #ui {grid-template-columns:1fr}
+ #preview i {width:9px}
+ .title {padding:22px 0}
+ #swatches {grid-template-columns:1fr 1fr}
+ #swatches button {min-height:125px;padding:14px}
+ article,#contrast,#instrument {padding:12px 16px 22px}
+ #faders .demo {gap:14px 2px}
+ #contrast {gap:12px}
+ .kit.demo {gap:14px 8px}
+ #display .demo {gap:6px}
+ .theme {gap:6px}
+ .kit.demo .kit-knob {min-width:48px}
+}
+@media(max-width:430px){
+ #faders .demo {grid-template-columns:1fr 1fr}
+ #preview {display:none}
+ .kit.demo .kit-key {padding-inline:12px}
+}
+#instrument .demo,#instrument .bottom {display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+#instrument .demo {justify-content:space-evenly;padding:20px 0;--note-text-muted:#c3c1ba}
+#instrument .bottom {color:#c3c1ba;font-size:15px}
+#instrument .kit-key {min-height:44px;background:#30302f}
+#instrument .latch[aria-pressed=true] {background:var(--accent);color:var(--letter)}
+.piano {display:flex;gap:3px;position:relative;margin:24px 0;user-select:none;touch-action:none}
+.piano button {flex:1;min-width:0;height:clamp(170px,21vw,254px);background:#f2efe8;color:#171716;display:grid;align-content:end;padding:0 0 16px;font-size:18px;font-weight:600}
+.piano .sharp {position:absolute;transform:translateX(-50%);width:7.6%;height:60%;background:#252524;color:#f2efe8;border:3px solid #171716;border-top:0;border-radius:0 0 8px 8px;font-size:15px}
+.piano button:hover {box-shadow:inset 0 -8px var(--accent)}
+.piano button.down {background:var(--accent);color:var(--letter)}
+.piano button:focus-visible {z-index:1}
+@media(max-width:600px){
+ #instrument .demo {gap:16px 6px;padding:0}
+ #instrument .demo .kit-knob {min-width:52px}
+ .piano .sharp {border-width:1px}
+}
