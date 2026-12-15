@@ -1,6 +1,8 @@
 name: Check repository access
 on:
   public:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +34,17 @@ jobs:
             sleep 10
           done
           test -s source/README.md
+
+      - name: Verify the Toolkit archives when the release is public
+        if: github.event.repository.private == false
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY"
+          # The repository can open before the separate Toolkit release.
+          tag=$(git -C source ls-remote --refs origin "refs/tags/$TOOLKIT_TAG")
+          if [ -z "$tag" ] && [ "$GITHUB_REF" != "refs/tags/$TOOLKIT_TAG" ]; then
+            echo "No public $TOOLKIT_TAG tag yet. The download checks run when the release is published."
+            exit 0
+          fi
           curl -fsSL --retry 5 --retry-all-errors "$url/releases/tag/$TOOLKIT_TAG" -o /dev/null
           for file in NOTE.Toolkit.zip NOTE.Source.zip SHA256SUMS.txt; do
             curl -fsSL --retry 5 --retry-all-errors "$url/releases/download/$TOOLKIT_TAG/$file" -o "$file"
