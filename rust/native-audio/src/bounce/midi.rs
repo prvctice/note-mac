@@ -9,12 +9,20 @@ use crate::control::{Host, Instrument, Instruments, LoopSnapshot};
 use crate::library;
 use crate::render::Renderer;
 use note_core::looper::{self, Command};
-use note_core::session::song_midi as shared;
+use note_core::session::{song_midi as shared, MidiOptions};
 
 /// The song's notes as a Standard MIDI File: one track per note track (an
 /// audio track has none), named for its track and instrument, with the
 /// instrument's General MIDI program (`note_core::session::song_midi`).
 pub fn song_midi(view: &LoopSnapshot, instruments: &Instruments, title: &str) -> Result<Vec<u8>> {
+    song_options(view, instruments, title)?.encode_song()
+}
+
+fn song_options(
+    view: &LoopSnapshot,
+    instruments: &Instruments,
+    title: &str,
+) -> Result<MidiOptions> {
     let tracks: Vec<shared::TrackMidi> = (0..view.instruments.len())
         .map(|track| {
             let builtin = view.instruments[track].unwrap_or(Instrument::Glass);
@@ -35,7 +43,7 @@ pub fn song_midi(view: &LoopSnapshot, instruments: &Instruments, title: &str) ->
             }
         })
         .collect();
-    shared::song_midi(
+    shared::song_midi_options(
         &view.state,
         view.document.as_ref().as_ref(),
         view.tempo,
@@ -74,6 +82,15 @@ pub fn document_midi(
     instruments: &Instruments,
     title: &str,
 ) -> Result<Vec<u8>> {
+    document_options(document, tempo, instruments, title)?.encode_song()
+}
+
+pub(super) fn document_options(
+    document: &looper::Document,
+    tempo: f64,
+    instruments: &Instruments,
+    title: &str,
+) -> Result<MidiOptions> {
     let customs = custom_ids(document);
     let (_renderer, port) = Renderer::new(48000)?;
     let set = instruments.detached_with(|id| customs.iter().any(|c| c == id));
@@ -89,5 +106,5 @@ pub fn document_midi(
         .snapshot()
         .looper
         .ok_or("This song could not be read.")?;
-    song_midi(&view, &set, title)
+    song_options(&view, &set, title)
 }

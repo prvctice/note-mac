@@ -1,6 +1,6 @@
 //! Stems export (`desktop_export` of kind `stems`): NOTE asks for a folder,
 //! and the song's stems folder (`note_native_audio::bounce::write_stems`:
-//! each track with parts and the drums, as heard and dry, the mix, the MIDI
+//! each track with parts and the drums, as heard and dry, the mix, combined and per-part MIDI when present
 //! and `info.txt`) appears inside it, whole or not at all. Its name is the
 //! first free one of `<Song> stems`, `<Song> stems 2`, …: nothing there is
 //! ever replaced. The renders run on a worker thread of their own and report
@@ -33,7 +33,7 @@ pub(super) async fn export(
     let dialog = app
         .dialog()
         .file()
-        .set_title("Export stems: choose where the stems folder goes")
+        .set_title("Choose where to save the universal folder")
         .set_can_create_directories(true);
     busy.choosing();
     let parent = match super::qa_folder().await? {
@@ -263,7 +263,15 @@ mod tests {
         assert_eq!((receipt.kind, receipt.missing_takes), (ExportKind::Stems, None));
         let now = exports.state(None).export.unwrap();
         assert_eq!((now.phase, now.renders), (wire::ExportPhase::Finishing, Some(wire::ExportRenders { done: 7, total: 7 })));
-        assert_eq!(listing(&folder), ["As heard", "Dry", "Mix.wav", "Night drive.mid", "info.txt"]);
+        assert_eq!(listing(&folder), ["As heard", "Dry", "MIDI", "Mix.wav", "Night drive.mid", "info.txt"]);
+        assert_eq!(listing(&folder.join("MIDI")), ["01 Track 1.mid", "03 Keys.mid", "Drums.mid"]);
+        let keys = fs::read(folder.join("MIDI/03 Keys.mid")).unwrap();
+        let imported = note_core::midi_import::to_song(&keys).unwrap();
+        assert_eq!(imported.bpm, 100.0);
+        let notes = imported.document["layers"][0]["notes"].as_array().unwrap();
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0]["beat"], 1.0, "the first beat of silence stays");
+        assert_eq!(notes[1]["beat"], 5.0);
         let stems = ["01 Track 1.wav", "03 Keys.wav", "Drums.wav"];
         assert_eq!(listing(&folder.join("As heard")), stems);
         assert_eq!(listing(&folder.join("Dry")), stems);

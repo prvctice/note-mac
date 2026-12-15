@@ -66,6 +66,28 @@ pub fn parts_and_drums_midi(
     drums: Option<&DrumPart>,
     title: &str,
 ) -> Result<Vec<u8>, String> {
+    parts_and_drums_options(bpm, length, notes, parts, drums, title)?.encode_song()
+}
+
+impl MidiOptions {
+    /// Standalone MIDI exports require music. A folder export can still
+    /// carry the audio when the arrangement has no MIDI events.
+    pub fn encode_song(&self) -> Result<Vec<u8>, String> {
+        if self.tracks.iter().all(|t| t.events.is_empty()) {
+            return Err("Record some notes before exporting MIDI.".into());
+        }
+        Ok(midi(self))
+    }
+}
+
+pub(super) fn parts_and_drums_options(
+    bpm: f64,
+    length: f64,
+    notes: &[DrawnNote],
+    parts: &[Option<MidiPart>],
+    drums: Option<&DrumPart>,
+    title: &str,
+) -> Result<MidiOptions, String> {
     if !bpm.is_finite()
         || !(crate::transport::TEMPO_MIN..=crate::transport::TEMPO_MAX).contains(&bpm)
         || !length.is_finite()
@@ -156,17 +178,14 @@ pub fn parts_and_drums_midi(
             });
         }
     }
-    if tracks.iter().all(|t| t.events.is_empty()) {
-        return Err("Record some notes before exporting MIDI.".into());
-    }
-    Ok(midi(&MidiOptions {
+    Ok(MidiOptions {
         bpm,
         name: title.into(),
         rate,
         end: length * frames_per_beat,
         tracks,
         ..Default::default()
-    }))
+    })
 }
 
 #[cfg(test)]

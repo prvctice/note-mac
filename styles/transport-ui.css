@@ -21,6 +21,7 @@ html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#aud
  position:absolute;z-index:1;display:block;box-sizing:border-box;width:44px;min-width:0;height:var(--display-h);min-height:0;margin:0;padding:0;border:0;border-radius:2px;
  background:none;box-shadow:none;color:transparent;text-shadow:none;cursor:pointer;overflow:visible;transition:none;
 }
+html body.instrument-frame #instrument-rail #display-record[aria-disabled=true]:not(.rail-word){cursor:not-allowed}
 html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)>*{visibility:hidden}
 html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word):is(:hover,[aria-expanded=true]){color:transparent;font-weight:inherit}
 html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)::before,html body.instrument-frame #instrument-rail :is(#about-toggle,#scene-browse,#audio-toggle,#hud,#rail-metronome,#display-record,#display-play,#display-loop,#sound-toggle):not(.rail-word)::after{content:none}

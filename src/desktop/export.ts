@@ -19,7 +19,7 @@ export const AUDIO_FORMATS: readonly AudioFormat[] = ['wav', 'aiff', 'flac', 'm4
 /** A format as the row and the line name it. */
 export function formatWord(format: AudioFormat): string { return format.toUpperCase(); }
 /** What an export makes, as the Export window names it: WAV, AIFF…, MIDI or Stems. */
-export function kindWord(kind: ExportKind): string { return kind === 'midi' ? 'MIDI' : kind === 'stems' ? 'Stems' : kind === 'video' ? 'Video' : kind === 'dawproject' ? 'DAWproject' : formatWord(kind); }
+export function kindWord(kind: ExportKind): string { return kind === 'midi' ? 'MIDI' : kind === 'stems' ? 'Folder' : kind === 'video' ? 'Video' : kind === 'dawproject' ? 'DAWproject' : formatWord(kind); }
 /** A video's picture: its height and frame rate (1080p at 30 fps until one is chosen; remembered). */
 export type FilmChoice = FilmOptions;
 export const FILM_CHOICES: readonly FilmChoice[] = FILM_HEIGHTS.flatMap(height => FILM_RATES.map(fps => ({height, fps})));
@@ -31,8 +31,8 @@ export function lastFilm(): FilmChoice {
 }
 export function rememberFilm(o: FilmChoice): void { NoteStorage.write('exportFilm', o.height + '/' + o.fps); }
 /** The stems choice as the Library's Export Menu offers it, and the plain line of what it makes. */
-export const STEMS_LABEL = 'Stems (folder)';
-export const STEMS_LINE = 'One file per track and the drums, as heard and dry, plus the mix and the MIDI.';
+export const STEMS_LABEL = 'Universal folder (stems + MIDI)';
+export const STEMS_LINE = 'WAV stems, MIDI, mix and import guide for Ableton Live, Logic Pro and Reason.';
 export const PROJECT_LINE = 'Audio tracks play first. To hear edited notes, mute the matching audio, assign an instrument to the notes track and unmute it.';
 /** The audio format last exported (WAV until one is): Export… puts focus on it. */
 export function lastAudioFormat(): AudioFormat {
@@ -90,13 +90,13 @@ export function duration(seconds: number): string {
 /** What it says when one is done, in the lengths the display may choose from (DIRECTION.md, Short panels: a result is
     shortened, never cut, and where the file went keeps the file's name): “Bounced ‘Song’ as FLAC · 3:12 ·
     Desktop/Song.flac”, then without the time, then “Saved Desktop/Song.flac”, then “Saved Song.flac”, then “Saved in
-    Desktop” (stems: “Made the stems of ‘Song’ · 3:12 · Desktop/Song stems”); and how many takes
+    Desktop” (stems: “Exported a universal folder for ‘Song’ · 3:12 · Desktop/Song stems”); and how many takes
     the song plays were missing (the bounce has silence there, as the song plays live): “· 1 missing take is silent”. */
 export function exportedForms(receipt: ExportReceipt, name: string): string[] {
     const file = (receipt.path || '').split(/[\\/]/).filter(Boolean).pop() || '';
     const where = receipt.folder && file ? receipt.folder + '/' + file : receipt.folder || file;
     const missing = receipt.missingTakes ? ' · ' + receipt.missingTakes + (receipt.missingTakes === 1 ? ' missing take is silent' : ' missing takes are silent') : '';
-    const what = receipt.kind === 'midi' ? 'Exported the MIDI of “' + name + '”' : receipt.kind === 'stems' ? 'Made the stems of “' + name + '”'
+    const what = receipt.kind === 'midi' ? 'Exported the MIDI of “' + name + '”' : receipt.kind === 'stems' ? 'Exported a universal folder for “' + name + '”'
         : receipt.kind === 'dawproject' ? 'Exported “' + name + '” as DAWproject'
         : receipt.kind === 'video' ? 'Filmed “' + name + '”' : 'Bounced “' + name + '” as ' + formatWord(receipt.kind);
     const at = where ? ' · ' + where : '';
@@ -121,7 +121,7 @@ export function openSongName(songs: Songs): string {
     const all = songs.list?.songs ?? [], open = all.find(song => song.current);
     return (open && songNames(all).get(open.id)) || 'Song';
 }
-/** Export the open song from the menu bar (File → Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export stems…:
+/** Export the open song from the menu bar (File → Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export universal folder…:
     src-tauri/src/menu.rs) or the Tracks band's Song Menu: audio in the format last exported (Library → Export picks another
     and remembers it), MIDI, or a folder of stems, through the Export window (exportRun). `say` puts a line where the eye is (the one voice) for what does not
     reach the window: why not (nothing to play, recording, the MP3 add-on missing, one export at a time). Nothing is
@@ -172,6 +172,7 @@ export const PHASE_WORDS: Record<ExportStep, readonly string[]> = {
 export function phaseForms(view: Pick<ExportView, 'phase' | 'renders'> & Partial<Pick<ExportView, 'kind' | 'fraction'>>): readonly string[] {
     // A video: its sound first (a tenth of the bar), then the visual, filmed.
     if (view.kind === 'video' && view.phase === 'rendering' && (view.fraction ?? 0) > FILM_SOUND_SHARE) return FILMING;
+    if (view.kind === 'stems' && view.phase === 'finishing') return ['Finishing the folder', 'Finishing'];
     const r = view.renders;
     if (view.phase !== 'rendering' || !r) return PHASE_WORDS[view.phase];
     const at = Math.min(r.done + 1, r.total) + ' of ' + r.total;
@@ -185,7 +186,7 @@ export const percent = (fraction: number | null): string => fraction == null ? '
 /** The running export in the voice's forms (the window closed): "Exporting “Song” as WAV · Rendering 42%", then
     shorter. */
 export function runningForms(view: ExportView): string[] {
-    const what = view.kind === 'midi' ? 'the MIDI of “' + view.name + '”' : view.kind === 'stems' ? 'the stems of “' + view.name + '”'
+    const what = view.kind === 'midi' ? 'the MIDI of “' + view.name + '”' : view.kind === 'stems' ? 'a universal folder for “' + view.name + '”'
         : view.kind === 'dawproject' ? '“' + view.name + '” as DAWproject'
         : view.kind === 'video' ? 'the video of “' + view.name + '”' : '“' + view.name + '” as ' + formatWord(view.kind);
     const p = percent(view.phase === 'rendering' ? view.fraction : null), words = phaseForms(view);

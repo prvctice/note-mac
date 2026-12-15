@@ -3,6 +3,7 @@
 //! A muted stereo reference preserves the sound of the NOTE master chain.
 mod xml;
 
+use super::stems::{any_solo, check_stop, strip_flags};
 use super::{
     publish_new, stems, Bounce, Format, Rendered, Result, Setup, Song, Stop, Strip, STOPPED,
 };
@@ -66,33 +67,6 @@ impl Media {
 struct StripMedia {
     strip: Strip,
     sound: Media,
-}
-
-fn strip_flags(song: &Song, strip: Strip) -> (bool, bool) {
-    let d = &song.document;
-    match strip {
-        Strip::Track(i) => (
-            d.muted.get(i) == Some(&true),
-            d.soloed.get(i) == Some(&true),
-        ),
-        Strip::Drums => d
-            .drums
-            .as_ref()
-            .map_or((false, false), |m| (m.strip.mute, m.strip.solo)),
-    }
-}
-
-fn any_solo(song: &Song) -> bool {
-    song.document.soloed.iter().any(|s| *s)
-        || song.document.drums.as_ref().is_some_and(|m| m.strip.solo)
-}
-
-fn check_stop(stop: Option<&Stop>) -> Result<()> {
-    if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
-        Err(STOPPED.into())
-    } else {
-        Ok(())
-    }
 }
 
 struct StoppableWriter<'a> {

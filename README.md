@@ -17,13 +17,13 @@ Play an instrument, record a take and build a song on your Mac. Use the computer
 | Play or render sound from JavaScript | [NOTE Audio](packages/audio/README.md) runs the Rust instruments in WebAssembly, live or offline. |
 | Work on NOTE itself | Read the [architecture guide](docs/architecture.md), [repository structure](#repository-structure) and [contribution terms](CONTRIBUTING.md#licence-of-contributions). |
 
-The [toolkit download](https://github.com/prvctice/note-mac/releases/tag/toolkit-2026-12) includes an offline gallery. Open `index.html` in Chrome or [build it from source](packages/README.md#building-from-the-note-source-tree). Try a control, change the palette or play a note, then choose **Code** to copy the example into your own page.
+[Build the offline toolkit gallery](packages/README.md#building-from-the-note-source-tree) and open `dist/parts/index.html` in Chrome. Try a control, change the palette or play a note, then choose **Code** to copy the example into your own page.
 
 ## Install on Mac
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. This branch includes changes made after NOTE 0.9.19 and NOTE Instruments 0.1.0.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.20 includes universal folder export and revised MIDI Only recording controls. NOTE Instruments is a separate 0.1.0 preview.
 
 ## Install the plug-in
 
@@ -35,7 +35,7 @@ See the [plug-in guide](plugins/instrument/README.md) for installation, controls
 
 1. Choose **Piano** on an empty track. Select **MIDI** for a built-in instrument or **Audio** for a mic or interface.
 2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
-3. Export WAV, MP3, stems or MIDI, or [play into a DAW](#connect-to-a-daw-on-a-mac).
+3. Export WAV, MP3, MIDI or a [universal folder](#move-a-song-to-ableton-live-logic-pro-or-reason), or [play into a DAW](#connect-to-a-daw-on-a-mac).
 
 ## Privacy and connections
 
@@ -46,7 +46,7 @@ MIDI Out, Link and Link Audio start off. MIDI Out sends notes to local apps. Lin
 
 ## Updates and backups
 
-Use the [downloads page](https://prvctice.com/note/download/) for current installers. The in-app updater uses a separate release channel and may not offer the latest download. Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
+Use the [downloads page](https://prvctice.com/note/download/) for current installers. The in-app updater verifies the signed release before installation. Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
 An automatic check puts **Update** in the title bar. Click it to see the same notes. Choose **Update & Restart** when you’re ready.
 Keep the app in a writable Applications folder.
 
@@ -76,12 +76,20 @@ On an empty track, click the instrument dropdown (for example, **Piano ▾**). C
 select your microphone or interface and input, then press **Record**. Choose **MIDI** on an
 empty track to play an instrument again. If a track already has parts, use another empty track.
 
+## Move a song to Ableton Live, Logic Pro or Reason
+
+Choose **File → Export universal folder…** in NOTE on Mac, then choose a destination.
+Open **info.txt** in the new **〈song〉 stems** folder for the tempo and import steps.
+Start the WAV files from **As heard** on separate tracks at bar 1. Keep **Mix.wav**
+muted for comparison. To edit just one part, drag its file from **MIDI** onto an
+instrument track and mute the matching WAV. Audio-only songs skip the MIDI files.
+
 ## Connect to a DAW on a Mac
 
 To send notes or timing from the standalone app, open **Settings → MIDI → Connect to a DAW**. Pick a recording app under **Setup guide**
 to see its instrument, recording and timing steps. The picker only shows instructions.
 Turn on **MIDI Out** to send notes. **Link** is optional for timing. To capture NOTE’s
-own sound, use **File → Export stems…** or a compatible Link Audio receiver.
+own sound, use **File → Export universal folder…** or a compatible Link Audio receiver.
 
 See [DAW setup references](docs/DAW-SETUP.md) for the host manuals and test checklist.
 
@@ -103,6 +111,10 @@ MIDI Out works without Link. Use the audio route to keep the sound of NOTE’s i
 **NOTE + MIDI**. Click it to switch to **MIDI Only**. Click again to hear NOTE too.
 Leave the individual track unmuted so its notes reach Live. If you see **MIDI + Mix**,
 Link Audio is still sharing the stereo mix. Switch off **Link Audio** for MIDI Only.
+
+In **MIDI Only**, NOTE disables local Record (including ⌘R). Use **Arrangement Record** in Live.
+Switch to **NOTE + MIDI** to record locally again. If you change modes during a take, you can still stop it in NOTE.
+For shared playback, enable Link and Start/Stop sync in both apps. With an empty NOTE timeline, start playback in Live.
 
 **Stereo sound.** In Live 12.4 or newer, enable **Link**, then **Link Audio** in its dropdown.
 Enable those two switches in NOTE. Choose **Audio From → Link Audio** on a Live audio track

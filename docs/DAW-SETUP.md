@@ -2,13 +2,30 @@
 
 Open **Settings → MIDI → Connect to a DAW → Setup guide**. Choose a recording app to see its steps offline. The choice only changes the help text. NOTE leaves MIDI, network sync, audio sharing and monitoring under your control.
 
+## Transfer a finished arrangement
+
+Choose **File → Export universal folder…** or **Library → Export → Universal folder (stems + MIDI)**.
+This expands the former **Export stems** command. You can leave MIDI Out and Link off.
+Open **info.txt** for tempo, meter, audio settings, muted parts and import instructions.
+Set the project tempo first, then import **As heard** at bar 1, one WAV per track.
+
+- [Ableton Live](https://help.ableton.com/hc/en-us/articles/360000843404-Importing-and-exporting-stems) — Disable Auto-Warp Long Samples. Hold Command on Mac or Ctrl on Windows when dropping files into Arrangement View.
+- [Logic Pro](https://support.apple.com/guide/logicpro/lgcpd1e675e5/mac) — Drag the files below the last track in the Tracks area and create new tracks.
+- [Reason](https://docs.reasonstudios.com/reason14/importing-and-exporting-audio) — Move the song position to bar 1 and choose File → Import Audio File. Select the WAVs together.
+
+Use **Dry** instead of **As heard** for tracks without the room sound. Both versions
+include the track effects and omit the master processing. Solo **Mix.wav** for the
+original mix. The combined MIDI file and individual files in **MIDI** start at bar 1.
+Load instruments for the parts you want to edit and mute their matching audio.
+Audio recordings stay in the WAVs. Songs without note or drum events skip MIDI.
+
 ## Check a setup
 
 1. Enable **MIDI Out** in NOTE. In the receiving app, enable the **NOTE** input, load an instrument and follow the selected guide to monitor and arm it. If the port is missing, refresh the app’s MIDI inputs with MIDI Out enabled.
 2. Leave the NOTE track unmuted. Play and release a few keys. Check NOTE’s sent count and the receiving instrument’s activity. To hear the receiving instrument alone, leave Link Audio off and click **NOTE + MIDI** beside Loop to get **MIDI Only**.
-3. Record in the receiving app. Play a short phrase in NOTE, stop recording, then inspect the recorded notes and play them back. Start with all channels. For separate parts, use channels 1–6 for the numbered tracks and 10 for drums.
+3. In **MIDI Only**, start recording in the receiving app. NOTE disables local Record until you switch back to **NOTE + MIDI** or leave MIDI Only. Play a short phrase in NOTE, stop recording, then inspect the recorded notes and play them back. Start with all channels. For separate parts, use channels 1–6 for the numbered tracks and 10 for drums.
 4. For shared timing, follow **Tempo** where available. Test tempo separately from recording. If you only need notes you can leave Link off.
-5. For NOTE’s sound with effects, use **File → Export stems…** and import **Mix.wav** or the individual **As heard** tracks. For live stereo in Live 12.4 or later, follow **NOTE sound** in the Ableton Live guide. Link Audio shares the mix and monitored inputs on the local network even when NOTE’s speakers are muted. Turn it off when finished.
+5. For NOTE’s sound with effects, use **File → Export universal folder…** and import **Mix.wav** or the individual **As heard** tracks. For live stereo in Live 12.4 or later, follow **NOTE sound** in the Ableton Live guide. Link Audio shares the mix and monitored inputs on the local network even when NOTE’s speakers are muted. Turn it off when finished.
 
 ## Manuals for the in-app guides
 

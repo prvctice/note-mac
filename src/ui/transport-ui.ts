@@ -131,7 +131,7 @@ export interface TransportOptions {
   /** Export the open song (the desktop app's, src/desktop/export.ts exportOpenSong: audio in the format last used, or
       MIDI), as File → Export audio… (⇧⌘E) and Export MIDI… (⌥⇧⌘E) do; the band's ⋯ offers both under Undo. The
       website has none (null), and offers nothing. */
-  exportSong?: ((kind: 'audio' | 'midi' | 'video' | 'dawproject') => void) | null;
+  exportSong?: ((kind: 'audio' | 'midi' | 'stems' | 'video' | 'dawproject') => void) | null;
   /** The browser’s local file picker and download, or the desktop File menu’s Save song as file… action. */
   openSongFile?: (() => void) | null;
   saveSongFile?: (() => void) | null;
@@ -417,7 +417,9 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       items.push('-', {label: 'Export audio…', shortcut: mac0 ? '⇧⌘E' : 'Ctrl+Shift+E', disabled: cannot, run: () => exportSong('audio')},
         {label: 'Export MIDI…', shortcut: mac0 ? '⌥⇧⌘E' : 'Ctrl+Alt+Shift+E', disabled: cannot, run: () => exportSong('midi')},
         {label: 'Export video…', disabled: cannot, run: () => exportSong('video')});
-      if (desktopCapabilities.exportAudio) items.push({label: 'Export editable project…', disabled: cannot, run: () => exportSong('dawproject')});
+      if (desktopCapabilities.exportAudio) items.push(
+        {label: 'Export universal folder…', disabled: cannot, run: () => exportSong('stems')},
+        {label: 'Export DAWproject…', disabled: cannot, run: () => exportSong('dawproject')});
       // The whole song, takes and sounds, in one file (File → Save song as file…).
       if (openSongFile) items.push({label: 'Open song file…', shortcut: mac0 ? '⌘O' : 'Ctrl+O', disabled: trackRecording(), run: openSongFile});
       if (saveSongFile) items.push({label: 'Save song as file…', shortcut: mac0 ? '⇧⌘S' : 'Ctrl+Shift+S', disabled: openSongFile ? trackRecording() : cannot, run: () => saveSongFile()});
@@ -909,8 +911,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // The deal's track pairs ink the lanes and the headers; a region's take badge opens its takes here.
   // The view (follow, the lanes' split, snap) is remembered; the headers follow the split and the selection. A pressed or
   // dragged note plays on its own track (the instrument's audition: note-audition.ts), never into a take.
+  const midiOnly = () => recordTracks && !!host.midiOnly;
+  const recordInDaw = 'MIDI Only · Record in your DAW';
   const splitStored = +store.get(SPLIT_KEY)!;
-  timeline = NoteTimeline.create(well, {looper, meter: beatsPerBar, tempo: () => host.tempo, deal: NoteDeal.current, audio: audioTracks,
+  timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, tempo: () => host.tempo, deal: NoteDeal.current, audio: audioTracks,
     onError: tell,onMessage:text=>toast(text),
     follow: store.get(FOLLOW_KEY) !== '0', split: splitStored > 0 && splitStored < 1 ? splitStored : .5, snap: store.get(SNAP_KEY) !== '0',
     audition: {on: (t, midi, velocity) => host.auditionOn(t, midi, velocity), off: (t, midi) => host.auditionOff(t, midi)},
@@ -1075,7 +1079,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       // A press the engine has not answered yet stands: a second ● (a double click) sends nothing more.
       if (asked('record', 'stop', 'finish')) return;
       if (trackRecording()) { looper.stop(); return; }
-      if (audioUi?.prepareRecord(looper.armed, () => looper.record())) return;
+      // Every local Record request, including the menu and keyboard, goes through this cap.
+      // A pass already in progress must still be stoppable when monitoring changes.
+      if (midiOnly()) { notifyToast(recordInDaw, {key: 'midi-only-record'}); return; }
+      if (audioUi?.prepareRecord(looper.armed, () => { if (!midiOnly()) looper.record(); })) return;
       looper.record(); return;
     }
     if (host.recordingActive) { host.stopRecording(); recordMenu?.close(); return; }
@@ -1111,7 +1118,17 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     soundKey.classList.add('display-cap'); soundKey.textContent = 'Sound';
     const showSound = () => display.set({soundOn: soundKey.getAttribute('aria-pressed') === 'true',
       monitorMode: soundKey.dataset.monitorMode || ''});
-    new MutationObserver(showSound).observe(soundKey, {attributes: true, attributeFilter: ['aria-pressed', 'data-monitor-mode']});
+    let wasMidiOnly = midiOnly();
+    new MutationObserver(() => {
+      showSound();
+      const only = midiOnly();
+      if (only === wasMidiOnly) return;
+      wasMidiOnly = only;
+      if (only && audioUi?.preparing()) audioUi.cancelRecord();
+      if (!only) dismissToast('midi-only-record');
+      syncTransport();
+      timeline.refresh();
+    }).observe(soundKey, {attributes: true, attributeFilter: ['aria-pressed', 'data-monitor-mode']});
     showSound();
   }
   // The click (#rail-metronome) is the metronome's door, between the tempo and the caps; its words stay its own.
@@ -1171,7 +1188,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   afterPageScripts(queueDoors);
 
   // Hover: the part's inks at full strength. Press: a brief flat dim. Open: full strength while its panel is.
-  const doorAt = (target: EventTarget | null) => { const button = (target as Element | null)?.closest?.('button'); return button && !button.classList.contains('rail-word') && rail.contains(button) ? doorOf(button) : null; };
+  const doorAt = (target: EventTarget | null) => { const button = (target as Element | null)?.closest?.('button'); return button && !(button === capRecord && midiOnly() && !trackRecording()) && !button.classList.contains('rail-word') && rail.contains(button) ? doorOf(button) : null; };
   let pressed: PartId | null = null;
   // Hover (the Display's lift and its parts' hover animations) follows a pointer that hovers, not a touch.
   rail.addEventListener('pointerover', event => { if (event.pointerType === 'touch') return; const door = doorAt(event.target); display.set({hover: door ? door[0] : null}); });
@@ -1240,15 +1257,22 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const p = shown(), running = moves(p), canPlay = looper.playable || running;
     const active = recordTracks ? trackRecording() : take.active;
     const starting = recordTracks ? starts(p) : take.starting;
+    const recordDisabled = midiOnly() && !active;
     // A count-in (the click's bar before a first take's bar 1) shows as a take starting: ● a ring, the time at 0:00.0.
-    display.set({recording: active && !starting && p !== 'countIn', playing: running, armed: starting || p === 'countIn', canPlay, loop: looper.loop});
+    display.set({recordDisabled, recording: active && !starting && p !== 'countIn', playing: running, armed: starting || p === 'countIn', canPlay, loop: looper.loop});
     capRecord.setAttribute('aria-label', active ? 'Stop recording' : 'Record'); capRecord.setAttribute('aria-pressed', String(active));
     // Tooltips name the act and its key (the website's ● opens the record menu: Film + sound or Sound only).
     if (recall) recall.disabled = active;
     const recordKey = mac ? '⌘R' : 'Ctrl+R';
-    capRecord.title = active ? 'Stop recording (' + recordKey + ')' : recordTracks ? 'Record ' + targetWords(looper.armed, looper.withAudio, 'and') + ' (' + recordKey + ')' : 'Record… (' + recordKey + ')';
+    capRecord.setAttribute('aria-disabled', String(recordDisabled));
+    if (recordDisabled) capRecord.setAttribute('aria-description', recordInDaw);
+    else capRecord.removeAttribute('aria-description');
+    capRecord.title = recordDisabled ? recordInDaw + '. Switch to NOTE + MIDI to record here.'
+      : active ? 'Stop recording (' + recordKey + ')'
+      : recordTracks ? 'Record ' + targetWords(looper.armed, looper.withAudio, 'and') + ' (' + recordKey + ')'
+      : 'Record… (' + recordKey + ')';
     // Nothing to play (no notes, no drum steps): ▶ stays dim and says what would give it something.
-    const idle = !canPlay && !active, nothing = $('drums-toggle') ? NOTHING_TO_PLAY : 'Nothing to play yet: record something first';
+    const idle = !canPlay && !active, nothing = midiOnly() ? 'No notes or drums in NOTE. Start playback in your DAW.' : $('drums-toggle') ? NOTHING_TO_PLAY : 'Nothing to play yet: record something first';
     capPlay.setAttribute('aria-label', running || active ? 'Stop' : 'Play'); capPlay.setAttribute('aria-disabled', String(idle));
     if (idle) capPlay.setAttribute('aria-description', nothing); else capPlay.removeAttribute('aria-description');
     capPlay.title = running || active ? 'Stop (Space)' : canPlay ? 'Play (Space)' : nothing;

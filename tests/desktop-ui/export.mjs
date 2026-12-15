@@ -1,11 +1,11 @@
 // Song export on the desktop UI, headless (tests/lib/fake-desktop.mjs; muted headless Chrome, its own $TMPDIR profile, no
 // app window). The bounce and the MIDI file themselves are rust/native-audio/src/bounce.rs's (its cargo tests); this walks
 // the page's side.
-//   The Library row's Export key opens the kit Menu of WAV · AIFF · FLAC · M4A · MP3, a separator, MIDI, Stems (folder)
+//   The Library row's Export key opens the kit Menu of WAV · AIFF · FLAC · M4A · MP3, a separator, MIDI, Universal folder (stems + MIDI)
 // (its plain line of what you get on it: a folder of stems, "Rendering N of M" in the window), a lit dot on the
 // audio format last used (remembered); opened from the keyboard, focus rests on it; it hangs under the key inside the
-// 1440 px window; Esc puts focus back on Export. The row's more Menu's Export audio…, Export MIDI… and Export stems…
-// export too, and so do the menu bar's File → Export audio…, Export MIDI… and Export stems… and the Tracks band's Song
+// 1440 px window; Esc puts focus back on Export. The row's more Menu's Export audio…, Export MIDI… and Export universal folder…
+// export too, and so do the menu bar's File → Export audio…, Export MIDI… and Export universal folder… and the Tracks band's Song
 // Menu. desktop_export is asked for the right song (the open one as the session holds it, another by id without opening it).
 //   The Export window (src/ui/export-window.ts, its own native window: src-tauri/src/panels.rs, a dialog; DIRECTION.md,
 // The Export window), driven as a second page on the fake (openExportWindow): nothing opens and nothing is said while
@@ -30,8 +30,8 @@ if (shots) mkdirSync(shots, {recursive: true});
 const J = JSON.stringify;
 /** A name as a regular expression matches it literally (the export's line ends in the file's own name). */
 const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const WORDS = ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', 'MIDI', 'Stems (folder)', 'Editable project (.dawproject)', 'Video…'];
-const STEMS_LINE = 'One file per track and the drums, as heard and dry, plus the mix and the MIDI.';
+const WORDS = ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'];
+const STEMS_LINE = 'WAV stems, MIDI, mix and import guide for Ableton Live, Logic Pro and Reason.';
 
 await withDesktopPage(async ({page, fake, errors, launched}) => {
   const read = expression => page.eval(expression);
@@ -159,7 +159,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   // From the menu bar too (src-tauri/src/menu.rs disables its items then; desktop_export refuses besides): on the scene.
   await read(`window.NoteDesktop.menu('export-audio'), true`);
   await page.waitFor(`(window.__noteAlerts || []).some(a => (a.message + ' ' + a.detail).startsWith('Record something before exporting.'))`, {what: 'the menu bar’s refusal'});
-  // File → Export stems… of a song with nothing in it: refused the same way, before any chooser, and no folder.
+  // File → Export universal folder… of a song with nothing in it: refused the same way, before any chooser, and no folder.
   {
     const refused = `(window.__noteAlerts || []).filter(a => (a.message + ' ' + a.detail).startsWith('Record something before exporting.')).length`;
     const before = await read(refused), asked = (await dialog()).asked;
@@ -217,20 +217,20 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await exported('MIDI');
   assert.equal(await read(`localStorage.getItem('note.export-format.v1')`), 'mp3');
 
-  // ===== Stems (folder): beside the formats, its plain line on it; a folder of stems, "Rendering N of M" while it runs,
+  // ===== Universal folder (stems + MIDI): beside the formats, its plain line on it; a folder of stems, "Rendering N of M" while it runs,
   // where the folder went once done (Show in Finder reveals the folder); the audio format used last stays as it was.
   {
     await fake.set({exportMs: 2500});
     let asked = (await dialog()).asked;
     await clickIn(0, EXPORT);
     await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the export Menu'});
-    const STEMS_ITEM = `[...document.querySelectorAll('.kit-pop [role=menu] [role^=menuitem]')].find(b => b.textContent === 'Stems (folder)')`;
+    const STEMS_ITEM = `[...document.querySelectorAll('.kit-pop [role=menu] [role^=menuitem]')].find(b => b.textContent === 'Universal folder (stems + MIDI)')`;
     assert.equal(await read(`${STEMS_ITEM}.getAttribute('aria-description')`), STEMS_LINE, 'its plain line of what you get');
     const at = await read(`(r => ({x: r.left + r.width / 2, y: r.top + r.height / 2}))(${STEMS_ITEM}.getBoundingClientRect())`);
     await page.mouse('mouseMoved', at.x, at.y);
     await hint(`t === ${J(STEMS_LINE)}`, 'the Library’s display says what stems make');
     await shot('10-export-menu-stems');
-    await item('Stems (folder)');
+    await item('Universal folder (stems + MIDI)');
     await hint(`t !== ${J(STEMS_LINE)}`, 'the line let go once chosen');
     await opens(++asked, 'the stems export in the window');
     await screenIs('running');
@@ -240,7 +240,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     await win.waitFor(`/^export running rendering \\d+%/.test(${graphic} || '')`, {what: 'the display painted rendering'});
     await sleep(300); await winShot('11-export-stems-rendering');
     await screenIs('finished');
-    assert.match((await screen()).hint, new RegExp('^Made the stems of “' + esc(open.name) + '” · 0:11 · Desktop/' + esc(open.name) + ' stems$'));
+    assert.match((await screen()).hint, new RegExp('^Exported a universal folder for “' + esc(open.name) + '” · 0:11 · Desktop/' + esc(open.name) + ' stems$'));
     assert.deepEqual((await exports()).at(-1), {kind: 'stems', name: open.name}, 'stems asked for by kind, the open song');
     await win.waitFor(`/^export finished /.test(${graphic} || '')`, {what: 'the finished paint'});
     await winShot('12-export-stems-finished');
@@ -248,7 +248,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.equal((await fake.state()).settings.revealed.at(-1), '/Users/you/Desktop/' + open.name + ' stems', 'Show in Finder reveals the stems folder');
     await closes();
     assert.equal(await read(`localStorage.getItem('note.export-format.v1')`), 'mp3', 'stems leave the audio format as it was');
-    // File → Export stems… (no key): the open song's stems, in the window.
+    // File → Export universal folder… (no key): the open song's stems, in the window.
     await read(`window.NoteDesktop.menu('export-stems'), true`);
     await opens(++asked, 'the menu bar’s stems in the window');
     await screenIs('finished', 'the menu bar’s stems finished');
@@ -261,7 +261,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await clickIn(0, '[aria-label^="Options for "]');
   await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the more Menu'});
   assert.deepEqual(await read(`[...document.querySelectorAll('.kit-pop [role=menu] [role=menuitem]')].map(i => [i.textContent, i.getAttribute('aria-keyshortcuts')])`),
-    [['Rename', null], ['Export audio…', '⇧⌘E'], ['Export MIDI…', '⌥⇧⌘E'], ['Export stems…', null], ['Export editable project…', null], ['Export video…', null], ['Delete song', null]], 'Rename, the exports (stems and video with no key), Delete');
+    [['Rename', null], ['Duplicate song', null], ['Version history…', null], ['Export audio…', '⇧⌘E'], ['Export MIDI…', '⌥⇧⌘E'], ['Export universal folder…', null], ['Export DAWproject…', null], ['Export video…', null], ['Delete song', null]], 'Rename, the exports (stems and video with no key), Delete');
   let asked = (await dialog()).asked;
   await item('Export audio…'); await acceptSong();
   await opens(++asked, 'Export audio… in the window');
@@ -421,8 +421,15 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.waitFor(`!!document.querySelector('.kit-pop [role=menu][aria-label="Song"]')`, {what: 'the band’s Song Menu (a kit Menu)'});
   const bandItems = () => read(`[...document.querySelectorAll('.kit-pop [role=menu] [role=menuitem]')].filter(i => /^Export/.test(i.dataset.label))
     .map(i => ({label: i.dataset.label, hint: i.getAttribute('aria-keyshortcuts'), disabled: i.getAttribute('aria-disabled') === 'true'}))`);
-  assert.deepEqual(await bandItems(), [{label: 'Export audio…', hint: '⇧⌘E', disabled: false}, {label: 'Export MIDI…', hint: '⌥⇧⌘E', disabled: false}, {label: 'Export video…', hint: null, disabled: false}, {label: 'Export editable project…', hint: null, disabled: false}]);
+  assert.deepEqual(await bandItems(), [{label: 'Export audio…', hint: '⇧⌘E', disabled: false}, {label: 'Export MIDI…', hint: '⌥⇧⌘E', disabled: false}, {label: 'Export video…', hint: null, disabled: false}, {label: 'Export universal folder…', hint: null, disabled: false}, {label: 'Export DAWproject…', hint: null, disabled: false}]);
   await shot('03-band-export');
+  await item('Export universal folder…');
+  await opens(++asked, 'universal folder from the Song menu');
+  await screenIs('finished');
+  assert.deepEqual((await exports()).at(-1), {kind: 'stems', name: open.name});
+  await closes();
+  await page.clickOn('#tracks-band .tracks-song');
+  await page.waitFor(`!!document.querySelector('.kit-pop [role=menu][aria-label="Song"]')`);
   count = (await exports()).length;
   before = await mainLayout();
   await page.clickOn('.kit-pop [role=menu] [data-label="Export audio…"]');

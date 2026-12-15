@@ -74,6 +74,7 @@ export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
     const isMuted = () => !(monitor.value() ?? !host.hardMute) || host.hardMute || snapshot.hardMuted;
     function ensure(): void { desktopEnsure(); }
     let midiOut = snapshot.midiOutEnabled, linkAudio = snapshot.linkAudioEnabled;
+    const midiOnly = () => midiOut && isMuted() && !linkAudio;
     function refreshSoundControl(): void {
         const button = document.getElementById('sound-toggle');
         if (!button)
@@ -144,7 +145,7 @@ export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
     monitor.onChange(showMuted);
     showMuted();
     ensure();
-    return { engine, transport, ctx: null, get muted() { return isMuted(); }, preMaster: undefined, recordingInput: undefined, externalBus: undefined,
+    return { engine, transport, ctx: null, get muted() { return isMuted(); }, get midiOnly() { return midiOnly(); }, preMaster: undefined, recordingInput: undefined, externalBus: undefined,
         ensure, setMuted, refreshSoundControl, status: desktopStatus, outputLevel: () => Math.min(1, (snapshot.audio?.rms || 0) * 5), voice: unsupported,
         loopNoteOn: unsupported, loopNoteOff: unsupported,
         // The note editor's audition: the engine plays it on the track's own instrument and refuses it in a pass

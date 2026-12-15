@@ -2,7 +2,7 @@
 //! (docs/ui-pass/DIRECTION.md, "Menu bar to build" and "Corrections from the
 //! code"). NOTE (About, Settings… ⌘,, Services, Hide, Hide Others, Show All,
 //! Quit); File (New song, Open song file… ⌘O, Import MIDI file… (no key), Import instrument file… (no key),
-//! Import kit… (no key), Import chain… (no key), Save song as file… ⇧⌘S, Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export stems…, Export editable project…, Export video… (no
+//! Import kit… (no key), Import chain… (no key), Save song as file… ⇧⌘S, Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export universal folder…, Export DAWproject…, Export video… (no
 //! key), Close Window); Edit (Undo ⌘Z, Redo ⇧⌘Z, Cut, Copy, Paste,
 //! Duplicate ⌘D, Split ⌘E, Delete, Select All ⌘A); Transport (Play / Stop,
 //! Record ⌘R, To start, Click, Loop, Count-in); View (Home ⇧⌘H, the panels,
@@ -118,8 +118,8 @@ pub const ITEMS: &[Item] = &[
     item(EXPORT_AUDIO, "export-audio", "Export audio…", Some(AUDIO_KEYS)),
     item(EXPORT_MIDI, "export-midi", "Export MIDI…", Some(MIDI_KEYS)),
     // ⇧⌘E stays the mix's: stems take no key.
-    item(EXPORT_STEMS, "export-stems", "Export stems…", None),
-    item(EXPORT_DAWPROJECT, "export-dawproject", "Export editable project…", None),
+    item(EXPORT_STEMS, "export-stems", "Export universal folder…", None),
+    item(EXPORT_DAWPROJECT, "export-dawproject", "Export DAWproject…", None),
     // A film of the open song and its visual (export/video.rs): no key.
     item(EXPORT_VIDEO, "export-video", "Export video…", None),
     // Edit

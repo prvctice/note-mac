@@ -3,8 +3,8 @@
 //! at all:
 //!
 //! - `Mix.wav`: the song as [`write_wav`](super::write_wav) bounces it,
-//!   master stage and ring-out included. Its length, L frames, is every
-//!   other file's.
+//!   master stage and ring-out included. Shorter WAVs are padded with
+//!   silence if a muted part outlasts the reference.
 //! - `As heard/01 <Track>.wav` … `As heard/Drums.wav`: every strip with
 //!   parts (each track that has any, then the drums, one stem), its mute
 //!   and solo ignored, with its share of the space (the song room, its own
@@ -12,16 +12,18 @@
 //!   While the mix's limiter rests, the set adds up to the mix.
 //! - `Dry/…`: the same strips without any space: the instrument, its
 //!   attitude and its strip's rack only.
-//! - `<Song>.mid` ([`document_midi`]) and `info.txt`.
+//! - An import guide in `info.txt` and, for songs with notes, a combined
+//!   `<Song>.mid` and matching single-track files in `MIDI/`.
 //!
 //! Each file is its own render (`2N + 1` for N strips) at the [`Setup`]'s
 //! rate, every stem from the same frame as the mix
 //! ([`Bounce::render_exact`]). They are written into a staging folder
 //! beside the destination, renamed into place once all are on disk.
 use super::{
-    document_midi, file_stem, Bounce, Format, Rendered, Result, Setup, Song, Stop, WavFile,
+    file_stem, midi::document_options, Bounce, Format, Rendered, Result, Setup, Song, Stop,
+    WavFile, STOPPED,
 };
-use note_core::looper;
+use note_core::{looper, session};
 use note_dsp::mixer::Mix;
 use std::fs::{self, File};
 use std::io::Write;
@@ -106,11 +108,13 @@ pub fn write_stems(
     let total = 1 + 2 * strips.len();
     progress(0, total);
     let staging = Staging::new(folder)?;
-    let mix = render_into(&staging.0.join("Mix.wav"), format, setup.rate, |sink| {
+    let reference = staging.0.join("Mix.wav");
+    let mut mix = render_into(&reference, format, setup.rate, |sink| {
         Bounce::prepare_stoppable(song.clone(), setup, stop.clone())?.render(sink, &mut |_| {})
     })?;
     progress(1, total);
-    let frames = mix.frames;
+    let mut lengths = vec![(reference, mix.frames)];
+    let soloed = any_solo(&song);
     let parts = unmuted(song.clone());
     let mut done = 1;
     for (space, dir) in [(true, AS_HEARD), (false, DRY)] {
@@ -123,21 +127,38 @@ pub fn write_stems(
                 space,
             };
             let path = dir.join(format!("{}.wav", file_name(&song.document, strip)));
-            render_into(&path, format, setup.rate, |sink| {
-                Bounce::prepare_mix(parts.clone(), setup, stop.clone(), keep)?.render_exact(
-                    frames,
-                    sink,
-                    &mut |_| {},
-                )
+            let rendered = render_into(&path, format, setup.rate, |sink| {
+                let bounce = Bounce::prepare_mix(parts.clone(), setup, stop.clone(), keep)?;
+                let (mute, solo) = strip_flags(&song, strip);
+                if mute || (soloed && !solo) {
+                    // An excluded part can start after the reference has ended.
+                    bounce.render(sink, &mut |_| {})
+                } else {
+                    bounce.render_exact(mix.frames, sink, &mut |_| {})
+                }
             })?;
+            lengths.push((path, rendered.frames));
             done += 1;
             progress(done, total);
         }
     }
-    let midi = document_midi(&song.document, song.tempo, &setup.instruments, title)?;
-    write_file(&staging.0.join(format!("{}.mid", file_stem(title))), &midi)?;
-    let info = info(title, song.tempo, setup.rate, format, frames);
+    let frames = lengths
+        .iter()
+        .map(|(_, len)| *len)
+        .max()
+        .unwrap_or(mix.frames);
+    for (path, len) in lengths {
+        check_stop(stop.as_ref())?;
+        if len < frames {
+            WavFile::pad_to(&path, format, setup.rate, frames)?;
+        }
+    }
+    mix.frames = frames;
+    let score = document_options(&song.document, song.tempo, &setup.instruments, title)?;
+    let midi = write_midi(&staging.0, &song.document, score, stop.as_ref())?;
+    let info = info(title, &song, &mix, format, &strips, midi.as_deref());
     write_file(&staging.0.join("info.txt"), info.as_bytes())?;
+    check_stop(stop.as_ref())?;
     staging.commit(folder)?;
     Ok(Stems {
         folder: folder.to_path_buf(),
@@ -177,26 +198,135 @@ pub(super) fn unmuted(mut song: Song) -> Song {
     song
 }
 
-/// What the folder holds, in words.
-fn info(title: &str, tempo: f64, rate: u32, format: Format, frames: u64) -> String {
-    let seconds = frames as f64 / f64::from(rate);
+pub(super) fn strip_flags(song: &Song, strip: Strip) -> (bool, bool) {
+    let d = &song.document;
+    match strip {
+        Strip::Track(i) => (
+            d.muted.get(i) == Some(&true),
+            d.soloed.get(i) == Some(&true),
+        ),
+        Strip::Drums => d
+            .drums
+            .as_ref()
+            .map_or((false, false), |m| (m.strip.mute, m.strip.solo)),
+    }
+}
+
+pub(super) fn any_solo(song: &Song) -> bool {
+    song.document.soloed.iter().any(|s| *s)
+        || song.document.drums.as_ref().is_some_and(|m| m.strip.solo)
+}
+
+pub(super) fn check_stop(stop: Option<&Stop>) -> Result<()> {
+    if stop.is_some_and(|s| s.load(Ordering::Acquire)) {
+        Err(STOPPED.into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Render the same score as a multitrack file and as individual Type 0
+/// files, retaining each part's lead-in, tempo, end tick and MIDI channel.
+fn write_midi(
+    folder: &Path,
+    document: &looper::Document,
+    mut score: session::MidiOptions,
+    stop: Option<&Stop>,
+) -> Result<Option<String>> {
+    if score.tracks.iter().all(|track| track.events.is_empty()) {
+        return Ok(None);
+    }
+    let combined = format!("{}.mid", file_stem(&score.name));
+    write_file(&folder.join(&combined), &session::midi(&score))?;
+    let dir = folder.join("MIDI");
+    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    score.format = 0.0;
+    for track in std::mem::take(&mut score.tracks) {
+        if track.events.is_empty() {
+            continue;
+        }
+        check_stop(stop)?;
+        // The score uses channels 1–6 for NOTE tracks and 10 for drums.
+        let strip = if track.channel == 9.0 {
+            Strip::Drums
+        } else {
+            Strip::Track(track.channel as usize)
+        };
+        let path = dir.join(format!("{}.mid", file_name(document, strip)));
+        score.name.clone_from(&track.name);
+        score.tracks.push(track);
+        write_file(&path, &session::midi(&score))?;
+        score.tracks.clear();
+    }
+    Ok(Some(combined))
+}
+
+fn info(
+    title: &str,
+    song: &Song,
+    mix: &Rendered,
+    format: Format,
+    strips: &[Strip],
+    midi: Option<&str>,
+) -> String {
+    let tempo = song.tempo;
+    let rate = mix.rate;
+    let frames = mix.frames;
+    let seconds = mix.seconds();
     let depth = match format {
         Format::Pcm24 => "24-bit",
         Format::Float32 => "32-bit float",
     };
-    format!(
+    let mut text = format!(
         "{title}\n\n\
          Tempo: {tempo} BPM\n\
+         Time signature: 4/4\n\
          Sample rate: {rate} Hz\n\
          Bit depth: {depth}\n\
-         Length: {}:{:06.3} ({frames} frames, every file)\n\n\
-         {AS_HEARD}: each track and the drums with its share of the room, without the \
-         master rack and limiter. Together they make the mix before its limiter.\n\
-         {DRY}: the same without any room: each instrument and its sound alone.\n\
-         Every file starts at bar 1.\n",
+         Length: {}:{:06.3} ({frames} frames per WAV)\n\n",
         (seconds / 60.0).floor(),
         seconds % 60.0,
-    )
+    );
+    if mix.missing_takes > 0 {
+        text.push_str(&format!(
+            "Missing recordings: {}. Those sections are silent.\n\n",
+            mix.missing_takes
+        ));
+    }
+    text.push_str(&format!(
+        "Start with the audio\n\
+         1. Set your project to {tempo} BPM and 4/4. Keep the original audio speed.\n\
+         2. Drag the WAVs from “{AS_HEARD}” to bar 1, each on its own track.\n\
+         3. Solo Mix.wav to compare. Keep it muted while playing the stems.\n\n\
+         Ableton Live — Turn off Auto-Warp Long Samples. In Arrangement View,\n\
+         hold Command (Mac) or Ctrl (Windows) as you drop the files on separate tracks.\n\
+         Logic Pro — Drag below the last track in the Tracks area and choose Create New Tracks.\n\
+         Reason — Move the song position to bar 1. Use File > Import Audio File\n\
+         and select all the WAVs in “{AS_HEARD}” together.\n\n\
+         Mix.wav includes NOTE’s master processing. The stems leave it off.\n\
+         “{DRY}” gives you the same tracks without the room sound. Use one version per track.\n"
+    ));
+    let soloed = any_solo(song);
+    for &strip in strips {
+        let (mute, solo) = strip_flags(song, strip);
+        if mute || (soloed && !solo) {
+            text.push_str(&format!(
+                "Muted in the reference mix: {}.wav\n",
+                file_name(&song.document, strip)
+            ));
+        }
+    }
+    if let Some(file) = midi {
+        text.push_str(&format!(
+            "\nEdit the notes\n\
+             Import “{file}” at bar 1 for all parts, or choose individual files from “MIDI”.\n\
+             Assign an instrument to each MIDI track and mute its matching WAV.\n\
+             Recorded audio and NOTE’s instrument sounds stay in the WAV files.\n"
+        ));
+    } else {
+        text.push_str("\nThere are no notes to edit, so this folder contains audio only.\n");
+    }
+    text
 }
 
 /// Render through `render` into a new WAV at `path`, on disk when it

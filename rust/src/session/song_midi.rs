@@ -7,7 +7,7 @@
 //! written by [`super::parts_and_drums_midi`]. Moved here from
 //! `rust/native-audio/src/bounce/midi.rs` unchanged in what it does
 //! (docs/web/WEB-EXPORT.md).
-use super::{parts_and_drums_midi, DrumPart, MidiPart};
+use super::{arrangement::parts_and_drums_options, DrumPart, MidiOptions, MidiPart};
 use crate::drum_machine::DrumMachine;
 use crate::looper::{Document, DrawnNote, Publication};
 use crate::{instrument_catalog, loop_format};
@@ -54,6 +54,19 @@ pub fn song_midi(
     kit_name: &dyn Fn(&str) -> String,
     title: &str,
 ) -> Result<Vec<u8>, String> {
+    song_midi_options(publication, document, tempo, tracks, kit_name, title)?.encode_song()
+}
+
+/// Prepare the score once so the complete file and individual parts
+/// share take selection, loop expansion, drum events and beat timing.
+pub fn song_midi_options(
+    publication: &Publication,
+    document: Option<&Document>,
+    tempo: f64,
+    tracks: &[TrackMidi],
+    kit_name: &dyn Fn(&str) -> String,
+    title: &str,
+) -> Result<MidiOptions, String> {
     let kinds = document.map(|d| d.kinds.clone()).unwrap_or_default();
     // A MIDI track for each track the song uses.
     let parts = (0..tracks
@@ -103,7 +116,7 @@ pub fn song_midi(
             drum_part(machine, beats, kit_name(&machine.kit))
         },
     );
-    parts_and_drums_midi(
+    parts_and_drums_options(
         tempo,
         midi_end(publication.beats, document, drums.as_ref()),
         &notes,

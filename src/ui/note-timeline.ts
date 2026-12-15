@@ -190,6 +190,7 @@ export interface TimelineAudio {
 }
 export interface TimelineOptions {
   looper: TimelineLooper;
+  midiOnly?: () => boolean;
   tempo?: () => number;
   meter?: () => number;
   deal?: Pick<ResolvedDeal, 'ink' | 'tracks'>;
@@ -345,6 +346,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
   const POSTER=NoteDeal.INK;
   const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],SHARP=[0,1,0,1,0,0,1,0,1,0,1,0];
   const EMPTY=['Record with ● to fill the tracks'],EMPTY_2=['Record with ●','to fill the tracks'];
+  const DAW_EMPTY=['Record in your DAW'],DAW_EMPTY_2=['Record in','your DAW'];
   const BAR=4,RULER=36,GAP=8,RADIUS=10,LANE_PAD=4,ROW_MAX=15,ROW_READ=11,TINT=.14,TINT_MUTED=.07,EDGE_INK=.4,STRIP=14,STRIP_INK=.3;
   // ZOOM_MIN: the least zoom-out every song gets (16 bars across); a longer song zooms out until it fills 90% of the
   // width (the viewport's zoomMin, Rust's timeline_view::zoom_min), never past 1/1024 (over an hour at any common tempo).
@@ -394,7 +396,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
   const css=(c:Rgb,a=1)=>a===1?`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`:`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
   const over=(c:Rgb,a:number,b:Rgb):Rgb=>[c[0]*a+b[0]*(1-a),c[1]*a+b[1]*(1-a),c[2]*a+b[2]*(1-a)];
 
-  function create(host:HTMLElement,{looper,tempo=()=>120,deal=NoteDeal.current,meter=()=>BAR,onTakes=null,onContext=null,onView=null,onSelect=null,onError,onMessage,audio=null,follow:followAt=true,split:splitAt=.5,snap:snapAt=true,onSnap=null,audition:auditionSink=null,onLanes=null,onVelocity=null}:TimelineOptions={} as TimelineOptions):TimelineView{
+  function create(host:HTMLElement,{looper,midiOnly=()=>false,tempo=()=>120,deal=NoteDeal.current,meter=()=>BAR,onTakes=null,onContext=null,onView=null,onSelect=null,onError,onMessage,audio=null,follow:followAt=true,split:splitAt=.5,snap:snapAt=true,onSnap=null,audition:auditionSink=null,onLanes=null,onVelocity=null}:TimelineOptions={} as TimelineOptions):TimelineView{
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
     canvas.className='note-timeline-canvas';canvas.setAttribute('aria-hidden','true');
     host.classList.add('note-timeline');host.appendChild(canvas);
@@ -1166,8 +1168,9 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       const want=w.st==='empty'&&desktopCapabilities.recording?1:0;
       msg=msg===null||reduced?want:msg+(want-msg)*(1-Math.exp(-dt/.12));if(Math.abs(msg-want)<.01)msg=want;
       if(msg>0){
-        let copy=EMPTY,lw=width(tone.line,EMPTY[0]);
-        if(lw>W-48){copy=EMPTY_2;lw=Math.max(...copy.map(l=>width(tone.line,l)));}
+        const external=midiOnly();
+        let copy=external?DAW_EMPTY:EMPTY;
+        if(width(tone.line,copy[0])>W-48)copy=external?DAW_EMPTY_2:EMPTY_2;
         const my=Math.min(H-footSpace-8,Math.max(RULER+16,top(armed)+laneH(armed)/2+5));
         ctx.globalAlpha=msg;ctx.font=tone.line;ctx.fillStyle=css(tone.muted);ctx.textAlign='center';
         copy.forEach((l,i)=>ctx.fillText(l,W/2,my+(i-(copy.length-1)/2)*19));ctx.textAlign='left';ctx.globalAlpha=1;

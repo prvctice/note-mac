@@ -126,6 +126,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   ok('"Waiting for your first note" comes back after a passing line on the scene, and goes with the wait');
 
   // ---- The header holds the longest stock instrument's word whole.
+  await fake.send({type: 'trackInstrument', track: 0, id: 'note-electric-piano'});
   await page.clickOn('#tracks-toggle'); await page.waitFor(`document.body.classList.contains('tracks-open')`); await sleep(900);
   const word = await read(`(b => ({text: b.textContent, fits: b.scrollWidth <= b.clientWidth}))(document.querySelector(${J(head(0) + ' .tracks-instrument')}))`);
   assert.deepEqual(word, {text: 'Electric piano', fits: true});
@@ -167,12 +168,27 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.equal(await read(`document.querySelector(${J(head(1) + ' .tracks-arm')}).getAttribute('aria-pressed')`), 'true', 'Arm is lit');
   ok('● armed the input (' + sent.join(' ') + '); the level runs during the one-bar count-in (' + level.shown + ')');
   await page.waitFor(`!__vizi.looper.countIn`, {timeout: 8000});
+  const midiOnly = async on => {
+    await fake.set({health: {midiOutEnabled: on, monitor: !on}});
+    await page.waitFor(`(document.querySelector('#sound-toggle').dataset.monitorMode || '') === ${J(on ? 'MIDI Only' : '')}`,
+      {what: on ? 'MIDI Only' : 'back to local monitoring'});
+  };
+  await midiOnly(true);
+  assert.equal(await read(`document.querySelector('#display-record').getAttribute('aria-label')`), 'Stop recording');
   await page.clickOn('#display-record'); await sleep(500);
   ok('3 clicks from an empty Track 2 to an audio take: instrument word, Audio, ●');
 
   // ---- README row 4: an audio-only take whose input cannot start never runs with nothing capturing. The engine
   // refuses it, the transport stays where it was, and the band says so.
   await page.waitFor(`window.NoteDesktop.snapshot().audio?.loop?.state?.phase === 'paused'`, {what: 'the take stopped'});
+  await page.waitFor(`document.querySelector('#display-record').getAttribute('aria-disabled') === 'true'`,
+    {what: 'MIDI Only blocks Record only after Stop'});
+  await page.clickOn('#display-play');
+  await page.waitFor(`__vizi.looper.state === 'playing'`, {what: 'MIDI Only allows playing a local song'});
+  await page.clickOn('#display-play');
+  await page.waitFor(`__vizi.looper.state === 'paused'`, {what: 'MIDI Only allows stopping local playback'});
+  await midiOnly(false);
+  ok('MIDI Only preserves Stop for an active local take and permits timeline playback');
   await fake.set({refuseTakes: true});
   await page.clickOn('#display-record');
   await page.waitFor(`/nothing was recorded/.test(document.querySelector('.tracks-status')?.textContent || '')`, {what: 'the refusal said'});
@@ -242,7 +258,24 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await page.waitFor(`((window.__noteSaid || []).filter(e => e.kind !== 'state').at(-1)?.text ?? '') === ${J(denied)}`, {what: 'the same error said again', timeout: 12000});
   await page.waitFor(`document.getElementById('display-record').getAttribute('aria-label') === 'Record'`, {what: '● ending on the same error'});
   ok('A failing input: ● says ' + J(denied) + ', and says it again the next time');
-  await fake.set({armFails: null});
+  // A slow input may finish opening after the musician already switched to the DAW and back.
+  await fake.set({armFails: {error: null}, audioTracks: {input: {open: false, error: null}}});
+  await fake.clearCommands();
+  await page.clickOn('#display-record');
+  await page.waitFor(`__fakeDesktop.messages('audioArm').some(m => m.enabled)`, {what: 'input opening'});
+  await midiOnly(true);
+  await page.waitFor(`document.querySelector('#display-record').getAttribute('aria-disabled') === 'true'`,
+    {what: 'MIDI Only cancels the pending local take'});
+  await fake.clearCommands();
+  await page.clickOn('#display-record');
+  await page.key('r', META);
+  await midiOnly(false);
+  await fake.set({armFails: null, audioTracks: {input: {armed: true, open: true, channels: 2, sampleRate: 48000}}});
+  await page.waitFor(`NoteDesktop.snapshot().audioTracks.input.open`, {what: 'late input opened'});
+  await sleep(300);
+  assert.equal((await fake.messages('audioArm')).some(m => m.enabled), false, 'MIDI Only cannot open a microphone');
+  assert.equal((await fake.messages('loop')).some(m => m.action === 'record'), false, 'delayed input cannot start a take');
+  ok('MIDI Only cancels a pending take before the microphone opens');
 
   assert.deepEqual(errors, []);
   console.log(J({accepted: true}));

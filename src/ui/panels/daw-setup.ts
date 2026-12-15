@@ -27,7 +27,7 @@ const guides: Guide[] = [
     input: 'In Live’s Settings → Link, Tempo & MIDI, enable Track for the NOTE input.',
     instrument: 'Load an instrument on a MIDI track. Choose MIDI From → NOTE → All Channels, set Monitor to Auto and arm the track.',
     record: 'Click Arrangement Record in Live and play in NOTE. Stop in Live and double-click the clip to edit the notes.',
-    timing: 'Enable Link on Live’s control bar. For shared playback, enable Sync Start/Stop in both apps.',
+    timing: 'Enable Link and Start Stop Sync in Live, then Sync Start/Stop in NOTE. Play and Stop sync when NOTE has a part to play. Start Arrangement Record in Live.',
     audio: 'In Live 12.4 or later, enable Link and Link Audio in both apps. On an audio track choose Audio From → Link Audio → NOTE → Mix. Set Monitor to Off if listening in NOTE. Arm the audio track and click Arrangement Record.'},
   {app: 'Bitwig Studio',
     input: 'Open Dashboard → Settings → Controllers. Add a Generic MIDI Keyboard and assign NOTE as its input port.',
@@ -128,7 +128,7 @@ export function dawSetup() {
       ? 'Turn on Link in NOTE. ' + guide.timing
       : 'Set the same BPM in both apps. You can play and record MIDI without Link.');
     audio.replaceChildren(h('strong', null, 'NOTE sound'), ' ', guide.audio ||
-      'Choose File → Export stems… in NOTE. Import Mix.wav for the full mix or the tracks in “As heard” for separate parts.');
+      'Choose File → Export universal folder… in NOTE. Open info.txt for the tempo and import steps. Use Mix.wav for the full mix or “As heard” for separate tracks.');
     block.scrollIntoView({block: 'nearest'});
   }
   return block;

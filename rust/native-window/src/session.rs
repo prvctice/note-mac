@@ -615,6 +615,21 @@ fn waits_for_the_saved_song(command: &Command) -> bool {
             | Command::Recall { .. }
     )
 }
+/// In MIDI Only, Record belongs to the DAW. A Record press during an
+/// existing NOTE take still finishes it, even after a monitoring change.
+fn blocks_midi_only_take(
+    command: &note_core::looper::Command,
+    phase: note_core::looper::Phase,
+    midi_out: bool,
+    monitor: bool,
+    link_audio: bool,
+) -> bool {
+    matches!(command, note_core::looper::Command::Record)
+        && midi_out
+        && !monitor
+        && !link_audio
+        && !phase.in_pass()
+}
 /// Only a successful play request or a fresh strike can lift Stop. Editing
 /// a pattern (including erasing a pad) must leave the device silent.
 fn can_resume_output(command: &Command) -> bool {
@@ -1743,6 +1758,21 @@ fn run(
                 // Published with this turn's state: the page sees the answer
                 // with what the command did (or did not do: refused below).
                 device.host.answer_loop(ticket);
+            }
+            // A pending record request can outlive its window's monitoring
+            // snapshot. Answer the ticket above, then refuse before touching
+            // the looper, Link or the output gate.
+            if let Command::Loop(cmd) = &command {
+                if blocks_midi_only_take(
+                    cmd,
+                    device.host.loop_snapshot()
+                        .map_or(note_core::looper::Phase::Empty, |s| s.state.phase),
+                    midi_out.enabled(),
+                    device.monitor_enabled(),
+                    link.audio_enabled(),
+                ) {
+                    continue;
+                }
             }
             if !device.output_available()
                 && matches!(
@@ -2906,6 +2936,37 @@ mod tests {
         assert!(!handle.lifecycle.output_cut());
         handle.try_send(Command::Loop(Loop::Stop(String::new()))).unwrap();
         assert!(handle.lifecycle.output_cut());
+    }
+    #[test]
+    fn midi_only_refuses_new_takes_and_overdubs() {
+        use note_core::looper::{Command as Loop, Phase as P};
+        let (command, ticket) = take_request(Command::LoopRequest(Loop::Record, 7));
+        assert_eq!(ticket, Some(7));
+        let Command::Loop(record) = command else {
+            panic!("expected a looper command")
+        };
+        for phase in [P::Empty, P::Paused, P::Playing] {
+            assert!(blocks_midi_only_take(&record, phase, true, false, false));
+            // Local mute alone, NOTE + MIDI, and MIDI + Mix all permit takes.
+            assert!(!blocks_midi_only_take(&record, phase, false, false, false));
+            assert!(!blocks_midi_only_take(&record, phase, true, true, false));
+            assert!(!blocks_midi_only_take(&record, phase, true, false, true));
+        }
+    }
+    #[test]
+    fn midi_only_preserves_active_takes_and_playback_controls() {
+        use note_core::looper::{Command as Loop, Phase as P};
+        for phase in [P::CountIn, P::Waiting, P::Recording, P::Overdubbing] {
+            assert!(!blocks_midi_only_take(&Loop::Record, phase, true, false, false));
+        }
+        for command in [
+            Loop::Play,
+            Loop::PlayAt(1.0),
+            Loop::Stop(String::new()),
+            Loop::Finish(String::new()),
+        ] {
+            assert!(!blocks_midi_only_take(&command, P::Playing, true, false, false));
+        }
     }
     #[test]
     fn record_and_play_wait_for_the_saved_song() {

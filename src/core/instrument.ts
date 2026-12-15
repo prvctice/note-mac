@@ -66,6 +66,8 @@ export interface Instrument {
   stopRecording(notice?: string): void;
   startRecording(mode?: RecordMode): Promise<void>;
   readonly muted: boolean;
+  /** The desktop sends MIDI with local monitoring and Link Audio both off. */
+  readonly midiOnly?: boolean;
   readonly ctx: BaseAudioContext | null;
   readonly masterGain: AudioNode | null | undefined;
   readonly output: AudioNode | null;

@@ -67,18 +67,17 @@ impl<W: Write + Seek> WavFile<W> {
             dither: Dither::new(),
             bytes: Vec::new(),
         };
-        let header = file.header()?;
+        let header = Self::header(format, rate, 0)?;
         file.out.write_all(&header).map_err(|e| e.to_string())?;
         Ok(file)
     }
-    fn header(&self) -> Result<Vec<u8>> {
-        let (tag, bits, fact) = match self.format {
+    fn header(format: Format, rate: u32, frames: u64) -> Result<Vec<u8>> {
+        let (tag, bits, fact) = match format {
             Format::Pcm24 => (1u16, 24u16, false),
             Format::Float32 => (3, 32, true),
         };
         let align = 2 * bits / 8;
-        let data = self
-            .frames
+        let data = frames
             .checked_mul(u64::from(align))
             .and_then(|b| u32::try_from(b).ok())
             .filter(|b| u64::from(*b) + 56 <= u64::from(u32::MAX))
@@ -90,14 +89,14 @@ impl<W: Write + Seek> WavFile<W> {
         h.extend_from_slice(&16u32.to_le_bytes());
         h.extend_from_slice(&tag.to_le_bytes());
         h.extend_from_slice(&2u16.to_le_bytes());
-        h.extend_from_slice(&self.rate.to_le_bytes());
-        h.extend_from_slice(&(self.rate * u32::from(align)).to_le_bytes());
+        h.extend_from_slice(&rate.to_le_bytes());
+        h.extend_from_slice(&(rate * u32::from(align)).to_le_bytes());
         h.extend_from_slice(&align.to_le_bytes());
         h.extend_from_slice(&bits.to_le_bytes());
         if fact {
             h.extend_from_slice(b"fact");
             h.extend_from_slice(&4u32.to_le_bytes());
-            h.extend_from_slice(&(self.frames as u32).to_le_bytes());
+            h.extend_from_slice(&(frames as u32).to_le_bytes());
         }
         h.extend_from_slice(b"data");
         h.extend_from_slice(&data.to_le_bytes());
@@ -121,13 +120,33 @@ impl<W: Write + Seek> WavFile<W> {
     }
     /// Patch the sizes; the writer back, flushed.
     pub fn finish(mut self) -> Result<W> {
-        let header = self.header()?;
+        let header = Self::header(self.format, self.rate, self.frames)?;
         self.out.flush().map_err(|e| e.to_string())?;
         let mut out = self.out.into_inner().map_err(|e| e.to_string())?;
         out.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         out.write_all(&header).map_err(|e| e.to_string())?;
         out.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
         Ok(out)
+    }
+}
+
+impl WavFile<std::fs::File> {
+    /// Extend a shorter staged stem with silence, without decoding or
+    /// quantizing its samples a second time. Only NOTE's own WAVs use this.
+    pub(super) fn pad_to(path: &Path, format: Format, rate: u32, frames: u64) -> Result<()> {
+        let header = Self::header(format, rate, frames)?;
+        let bytes = match format {
+            Format::Pcm24 => 6,
+            Format::Float32 => 8,
+        };
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .map_err(|e| e.to_string())?;
+        file.set_len(header.len() as u64 + frames * bytes)
+            .and_then(|_| file.write_all(&header))
+            .and_then(|_| file.sync_all())
+            .map_err(|e| e.to_string())
     }
 }
 

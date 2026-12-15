@@ -315,6 +315,7 @@ const api: Instrument = {
   // A take: film + sound where the browser can film the scene, else sound only (mode forces one).
   startRecording: mode => recording.start(mode || (recording.filmSupported() ? 'video' : 'audio')),
   get muted() { return audio.muted; },
+  get midiOnly() { return !!audio.midiOnly; },
   get ctx() { return audio.ctx; },
   get masterGain() { return engine.taps && engine.taps.monitor; },
   get output() { return engine.output; },

@@ -145,7 +145,7 @@ export const STATUS_SEP = '\u001f';
 /** The Display's state: what it shows. */
 export interface DisplayState {
   scene: string; look: string; sound: string; time: number; bpm: number; key: string; note: string; click: boolean;
-  recording: boolean; playing: boolean; armed: boolean; loop: boolean; canPlay: boolean;
+  recordDisabled: boolean; recording: boolean; playing: boolean; armed: boolean; loop: boolean; canPlay: boolean;
   /** The speaker controls local monitoring. With MIDI Out on, its cap names the current mode. */
   soundOn: boolean;
   monitorMode: string;
@@ -309,7 +309,7 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
   const capIds = CAPS.filter(c => c === 'out' || has[c]); // the caps this host has
   const markFine = opts.markFine || MARK_FINE, markGlyph = () => mark(17 * markFine, opts.markTune == null ? MARK_TUNE : opts.markTune, opts.markSoft == null ? MARK_SOFT : opts.markSoft);
   const state: DisplayState = {scene: '', look: '', sound: '', time: 0, bpm: 120, key: '', note: '', click: false,
-    recording: false, playing: false, armed: false, loop: true, canPlay: false, soundOn: true, monitorMode: '', status: '', reading: '', chord: '', hover: null, press: null, open: null};
+    recordDisabled: false, recording: false, playing: false, armed: false, loop: true, canPlay: false, soundOn: true, monitorMode: '', status: '', reading: '', chord: '', hover: null, press: null, open: null};
   // The deal's inks by role: RGB for the fields, CSS for the animators. The one place a role becomes an ink.
   const deal = Deal.deal(opts.deal), inkRGB: Record<string, number[]> = Object.fromEntries(Deal.ROLES.map(r => [r, rgb(deal.ink(r))])), inks = Object.fromEntries(Deal.ROLES.map(r => [r, deal.ink(r)])) as Record<Role, string>;
   el.dataset.deal = deal.id;

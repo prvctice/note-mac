@@ -191,7 +191,7 @@ const helpers = page => {
     // ---- The band's Song Menu: the song's actions (the website reaches them here: it has no menu bar).
     await page.clickOn('#tracks-band .tracks-song'); await opened('Song');
     m = await menu();
-    assert.deepEqual(labels(m), ['Recall…', 'Master volume automation…', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Keyboard shortcuts…', 'Export audio…', 'Export MIDI…', 'Export video…', 'Export editable project…', 'Save song as file…', 'Clear all']);
+    assert.deepEqual(labels(m), ['Recall…', 'Master volume automation…', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Keyboard shortcuts…', 'Export audio…', 'Export MIDI…', 'Export video…', 'Export universal folder…', 'Export DAWproject…', 'Save song as file…', 'Clear all']);
     assert.deepEqual(Object.fromEntries(m.rows.filter(r => r.sc).map(r => [r.label, r.sc])), {'Recall…': '⇧⌘R', Undo: '⌘Z', Redo: '⇧⌘Z', 'Fit whole song': '⌘0', 'Export audio…': '⇧⌘E', 'Export MIDI…': '⌥⇧⌘E', 'Save song as file…': '⇧⌘S'});
     await page.key('Escape'); await closed();
     ok('Song Menu: Undo · Redo · Fit whole song · Keyboard shortcuts… · Export audio… · Export MIDI… · Export video… · Save song as file… · Clear all');

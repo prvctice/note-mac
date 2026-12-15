@@ -295,8 +295,12 @@ export const ANIMATORS: Animators = {
   // ● recording: solid vermilion on a vermilion face, one darker dot (with a short soft tail) going round the
   // edge once a bar. Hover: its dots draw in clockwise.
   record: {
-    moving: (t, s) => !s.still && (s.recording || t - s.since.rec < PRESS_IN || hovering(s.hov.rec)),
+    moving: (t, s) => !s.recordDisabled && !s.still && (s.recording || t - s.since.rec < PRESS_IN || hovering(s.hov.rec)),
     frame(t, s) {
+      if (s.recordDisabled) {
+        const g = TR.recOff;
+        return {w: g.w, h: g.h, face: null, layers: [layerOf(g, INK.white, .32, true)]};
+      }
       const g = s.recording ? TR.rec : TR.recRing, lit = s.recording || s.armed, ink = lit ? INK.vermilion : INK.white, p = s.hov.rec;
       let alpha: number | number[] = lit ? 1 : REST;
       if (s.recording && !s.still) {

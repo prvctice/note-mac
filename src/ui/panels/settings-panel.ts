@@ -183,7 +183,7 @@ function linkSettings(bridge: DesktopSettings) {
   const body = section('Connect to a DAW',
     setting('Editable notes', midi.el, midiStatus.el), monitorTip, dawSetup(),
     setting('Tempo and beat', enabled.el, status.el),
-    setting('Playback', startStop.el, 'Share Play and Stop with linked apps.'),
+    setting('Playback', startStop.el, 'Sync Play and Stop in both apps. Start recording in your DAW.'),
     setting('Stereo mix', mix.el, audioStatus.el),
     h('p', 'set-note', 'Link Audio shares the mix and monitored inputs on your local network, even with NOTE muted.'));
 
@@ -199,7 +199,7 @@ function linkSettings(bridge: DesktopSettings) {
     monitorTip.hidden = !out?.enabled;
     const tip = state?.audioEnabled
       ? 'Turning off NOTE sound keeps MIDI and the stereo mix going. Turn off Link Audio for MIDI Only.'
-      : 'To hear just your DAW’s instrument, switch NOTE + MIDI to MIDI Only beside Loop. Leave the track unmuted.';
+      : 'Switch NOTE + MIDI to MIDI Only beside Loop to hear just your DAW. Keep the track unmuted. In MIDI Only, record in your DAW.';
     if (monitorTip.textContent !== tip) monitorTip.textContent = tip;
     midiStatus.set(!out ? '…' : out.error || (!out.enabled ? 'Play keys or send timeline notes on this Mac'
       : out.port + ' · ' + out.notes + (out.notes === 1 ? ' note sent' : ' notes sent') + (out.held ? ' · ' + out.held + ' held' : '')),

@@ -189,6 +189,8 @@ fn a_stems_folder_holds_every_strip_twice_as_long_as_the_mix() {
             "Dry/01 Track 1.wav",
             "Dry/02 Voice  take 2.wav",
             "Dry/Drums.wav",
+            "MIDI/01 Track 1.mid",
+            "MIDI/Drums.mid",
             "Mix.wav",
             "Night drive.mid",
             "info.txt",
@@ -213,6 +215,40 @@ fn a_stems_folder_holds_every_strip_twice_as_long_as_the_mix() {
         .all(|(a, b)| a.to_bits() == b.to_bits()));
     let info = fs::read_to_string(folder.join("info.txt")).unwrap();
     assert!(info.starts_with("Night drive\n"), "{info}");
+    for expected in [
+        "Tempo: 120 BPM",
+        "Time signature: 4/4",
+        "Ableton Live",
+        "Logic Pro",
+        "Reason",
+        "Muted in the reference mix: 02 Voice  take 2.wav",
+        "Night drive.mid",
+    ] {
+        assert!(info.contains(expected), "{info}");
+    }
+    let piano = fs::read(folder.join("MIDI/01 Track 1.mid")).unwrap();
+    assert_eq!(&piano[..12], b"MThd\0\0\0\x06\0\0\0\x01");
+    let imported = note_core::midi_import::to_song(&piano).unwrap();
+    assert_eq!(imported.bpm, song.tempo);
+    assert_eq!(
+        imported.document["layers"][0]["notes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
+    let drums = fs::read(folder.join("MIDI/Drums.mid")).unwrap();
+    assert!(drums.contains(&0x99), "drums use channel 10");
+    assert_eq!(
+        fs::read(folder.join("Night drive.mid")).unwrap(),
+        document_midi(
+            &song.document,
+            song.tempo,
+            &setup.instruments,
+            "Night drive"
+        )
+        .unwrap()
+    );
     assert!(
         info.contains("Sample rate: 48000 Hz") && info.contains("32-bit float"),
         "{info}"
@@ -244,6 +280,105 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
         }
     }
     out
+}
+
+#[test]
+fn a_late_solo_excluded_part_survives_and_all_wavs_align() {
+    let dir = scratch("stems-late");
+    let (mut song, setup) = fixture(&dir, 1);
+    let value = serde_json::json!({
+        "version": 3, "length": 16, "instruments": [null, null],
+        "soloed": [true, false],
+        "layers": [
+            {"track": 0, "notes": [{"id":1,"midi":60,"beat":0,"duration":0.5,"velocity":0.8}]},
+            {"track": 1, "notes": [{"id":2,"midi":72,"beat":12,"duration":1,"velocity":0.8}]}
+        ]
+    });
+    song.document = note_core::loop_format::sanitize_audio(&value, note_core::config::TRACK_COUNT)
+        .unwrap()
+        .into();
+    song.fallback = Choice::Builtin(Instrument::Glass);
+    assert!(song.music_beats() < 12.0);
+    for format in [Format::Float32, Format::Pcm24] {
+        let folder = dir.join(format!("{format:?}"));
+        let stems = write_stems(
+            song.clone(),
+            &setup,
+            format,
+            "Late",
+            &folder,
+            None,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        for path in walk(&folder)
+            .into_iter()
+            .filter(|p| p.extension().unwrap() == "wav")
+        {
+            let wav = read_wav(&path).unwrap();
+            assert_eq!(wav.frames as u64, stems.frames);
+            let late = &wav.samples[12 * RATE as usize..]; // stereo at 120 BPM
+            assert_eq!(
+                late.iter().any(|x| x.abs() > 1e-3),
+                path.ends_with("02 Track 2.wav"),
+                "{path:?}"
+            );
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn audio_only_folder_keeps_the_recording_without_empty_midi_files() {
+    let dir = scratch("stems-recording");
+    let (mut song, setup) = fixture(&dir, 1);
+    song.document.layers.retain(|l| l.audio.is_some());
+    let folder = dir.join("Voice stems");
+    assert!(document_midi(&song.document, song.tempo, &setup.instruments, "Voice").is_err());
+    write_stems(
+        song,
+        &setup,
+        Format::Pcm24,
+        "Voice",
+        &folder,
+        None,
+        &mut |_, _| {},
+    )
+    .unwrap();
+    assert!(!folder.join("MIDI").exists());
+    assert!(!folder.join("Voice.mid").exists());
+    assert!(fs::read_to_string(folder.join("info.txt"))
+        .unwrap()
+        .contains("audio only"));
+    let wav = read_wav(&folder.join("As heard/02 Track 2.wav")).unwrap();
+    assert!(wav.samples.iter().any(|x| x.abs() > 1e-3));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn stopping_after_the_last_wav_discards_the_staged_folder() {
+    let dir = scratch("stems-final-stop");
+    let (song, setup) = one_note(&dir, 4, RATE);
+    let folder = dir.join("Song stems");
+    let stop: Stop = Arc::new(AtomicBool::new(false));
+    let result = write_stems(
+        song,
+        &setup,
+        Format::Pcm24,
+        "Song",
+        &folder,
+        Some(stop.clone()),
+        &mut |done, total| {
+            if done == total {
+                stop.store(true, Ordering::Release);
+            }
+        },
+    );
+    assert_eq!(result.unwrap_err(), STOPPED);
+    assert!(fs::read_dir(&dir)
+        .unwrap()
+        .all(|entry| entry.unwrap().path().is_file()));
+    fs::remove_dir_all(dir).unwrap();
 }
 
 /// A stopped export ends with [`STOPPED`] and leaves nothing behind.

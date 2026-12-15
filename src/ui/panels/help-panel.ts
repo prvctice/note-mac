@@ -51,7 +51,9 @@ export function guide(c: GuideHost): [string, string[]][] {
       'Keep puts editable notes on an empty track. ⌘Z undoes it. Save MIDI… works even when all tracks are full.',
       'NOTE remembers recent notes in memory while you play outside Record. It captures no microphone audio. Forget clears that history, as does opening another song or ' + (c.desktopApp ? 'quitting NOTE.' : 'reloading the page.')
     ]] as [string, string[]]] : []),
-    ...(c.desktopApp ? [['Editable projects', ['File → Export editable project… saves a DAWproject file for compatible recording software. The rendered tracks play when the project opens. To hear your note edits, mute the matching audio, assign an instrument to the notes track and unmute it. The stereo mix is muted for reference.']] as [string, string[]]] : []),
+    ...(c.desktopApp ? [
+      ['Universal folder', ['Choose File → Export universal folder… for Ableton Live, Logic Pro or Reason. Read info.txt for the tempo and import steps. Place the WAV files from “As heard” on separate tracks at bar 1. Use the MIDI folder to edit individual parts and Mix.wav to compare the result.']] as [string, string[]],
+      ['Editable projects', ['File → Export DAWproject… saves a DAWproject file for compatible recording software. The rendered tracks play when the project opens. To hear your note edits, mute the matching audio, assign an instrument to the notes track and unmute it. The stereo mix is muted for reference.']] as [string, string[]]] : []),
     ...(!c.songs && c.songFiles ? [['Your song', ['In Tracks, open ⋯ and choose Save song as file… to download a .notesong copy. Use Open song file… to continue in NOTE on the web or desktop.',
       'Save again after editing. The rail shows Not saved while there are changes. Its button downloads the latest copy.',
       ...(c.exportMidi ? ['Choose Export MIDI… to download the notes for another music app.'] : [])]] as [string, string[]]] : []),

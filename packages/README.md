@@ -11,7 +11,7 @@ Each built folder works on its own. The web modules use standard JavaScript impo
 
 ## Using a built copy
 
-[Download the toolkit, gallery and matching source](https://github.com/prvctice/note-mac/releases/tag/toolkit-2026-12).
+The [build instructions](#building-from-the-note-source-tree) produce the gallery and standalone folders.
 
 Open `index.html` directly in Chrome to explore the gallery. It works offline.
 For your own page, copy the folders you need beside your HTML and serve that directory on localhost or HTTPS.

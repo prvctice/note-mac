@@ -237,7 +237,7 @@ pub async fn desktop_export(
             .file()
             .set_title(match kind {
                 ExportKind::Midi => "Export MIDI",
-                ExportKind::DawProject => "Export editable project to a new file",
+                ExportKind::DawProject => "Export DAWproject to a new file",
                 _ => "Export audio",
             })
             .set_file_name(&name)

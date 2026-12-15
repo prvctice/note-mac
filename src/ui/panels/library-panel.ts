@@ -254,14 +254,14 @@ export function buildLibraryView(songs: Songs): LibraryView {
     {label: 'Version history…', run: () => act(() => showHistory(song, name))},
     {label: 'Export audio…', shortcut: '⇧⌘E', run: () => exportAs(song, name, lastAudioFormat())},
     {label: 'Export MIDI…', shortcut: '⌥⇧⌘E', run: () => exportAs(song, name, 'midi')},
-    {label: 'Export stems…', hint: STEMS_LINE, run: () => exportAs(song, name, 'stems')},
-    {label: 'Export editable project…', hint: PROJECT_LINE, run: () => exportAs(song, name, 'dawproject')},
+    {label: 'Export universal folder…', hint: STEMS_LINE, run: () => exportAs(song, name, 'stems')},
+    {label: 'Export DAWproject…', hint: PROJECT_LINE, run: () => exportAs(song, name, 'dawproject')},
     videoItem(song, name, 'Export video…', main),
     '-',
     {label: 'Delete song', danger: true, run: () => act(async () => { await songs.remove(song.id); say('“' + name + '” deleted.', true); })},
   ];
   /** The stems line's shorter form, and letting go of it (the Menu closed, or another item pointed at). */
-  const STEMS_SHORT = 'Tracks and drums as heard and dry, mix, MIDI.';
+  const STEMS_SHORT = 'For Ableton Live, Logic Pro and Reason.';
   const untell = () => { if (line.text[0] === STEMS_LINE) say(''); };
   /** Video: the open song only (its visual films it as it plays here); its options step opens at `at`. */
   const videoItem = (song: Song, name: string, label: string, at: () => HTMLElement): MenuItem => song.current

@@ -7,7 +7,7 @@
 //   - The rows: one line each, the name and when it changed (a left-aligned column), the open song lit with its lamp
 //     in the deal's ink; Export and the more key on the open and the pointed row only, keeping their room on the others;
 //     a long name ends in an ellipsis and overlaps nothing.
-//   - The Menus: the more key's (Rename, Duplicate song, Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export stems…, Export video…, Delete song in the danger ink, after a
+//   - The Menus: the more key's (Rename, Duplicate song, Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export universal folder…, Export video…, Delete song in the danger ink, after a
 //     separator), the same at a right-click and on the ContextMenu key; Export's (the formats, a lit dot on the one used
 //     last, a separator, MIDI).
 //   - The display: at rest `song`, its length, tempo and key, the song's shape on the screen; a touched row reads its name and
@@ -138,7 +138,7 @@ try {
   // ---- The Menus.
   await page.mouse('mouseMoved', b2.x, b2.y); await sleep(150);
   await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Options for "]').click(), true`); await sleep(200);
-  const more = {label: 'Options for ' + rows[2].name, items: ['Rename', 'Duplicate song', 'Version history…', 'Export audio…', 'Export MIDI…', 'Export stems…', 'Export editable project…', 'Export video…', '-', 'Delete song'], checked: [], keys: ['⇧⌘E', '⌥⇧⌘E'], danger: ['Delete song']};
+  const more = {label: 'Options for ' + rows[2].name, items: ['Rename', 'Duplicate song', 'Version history…', 'Export audio…', 'Export MIDI…', 'Export universal folder…', 'Export DAWproject…', 'Export video…', '-', 'Delete song'], checked: [], keys: ['⇧⌘E', '⌥⇧⌘E'], danger: ['Delete song']};
   assert.deepEqual(await menu(), more, 'the more key: Rename, the exports with their keys, then Delete in the danger ink');
   assert.equal(await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Options for "]').getAttribute('aria-expanded')`), 'true');
   await page.key('Escape'); await sleep(150);
@@ -159,7 +159,7 @@ try {
   await read(`localStorage.setItem('note.export-format.v1', 'flac'), true`);
   await page.mouse('mouseMoved', b2.x, b2.y); await sleep(150);
   await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Export "]').click(), true`); await sleep(200);
-  assert.deepEqual(await menu(), {label: 'Export ' + rows[2].name + ' as', items: ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', '-', 'MIDI', 'Stems (folder)', 'Editable project (.dawproject)', 'Video…'], checked: ['FLAC'], keys: [], danger: []}, 'Export: the formats, the last used lit, then MIDI, Stems and Video');
+  assert.deepEqual(await menu(), {label: 'Export ' + rows[2].name + ' as', items: ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', '-', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'], checked: ['FLAC'], keys: [], danger: []}, 'Export: the formats, the last used lit, then MIDI, Stems and Video');
   assert.equal(await read(`document.querySelectorAll('.kit-pop [role=menuitemradio]').length`), 5, 'the formats are a choice');
   await page.key('Escape'); await sleep(150);
   ok('the Menus: more (and right-click, ⇧F10) with Rename, the two exports and Delete in the danger ink; Export with the last format lit and MIDI');

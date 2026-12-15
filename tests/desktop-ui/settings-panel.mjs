@@ -251,6 +251,10 @@ try {
       && NoteDesktop.snapshot().monitor === ${local}`, {what: mode || 'regular speaker'});
     const label = await main(`document.querySelector('#sound-toggle').getAttribute('aria-label')`);
     assert.equal(label, mode ? mode + ' · NOTE sound' : 'Sound');
+    const blocked = mode === 'MIDI Only';
+    await page.waitFor(`(document.querySelector('#display-record').getAttribute('aria-disabled') === 'true') === ${blocked}`,
+      {what: (mode || 'MIDI Out off') + (blocked ? ' blocks local Record' : ' permits local Record')});
+    if (blocked) assert.match(await main(`document.querySelector('#display-record').title`), /DAW/i);
   };
   await monitor('', true);
   await pressLink(midiOut); await outputStatus(midiOut, '0 notes sent');
@@ -261,6 +265,19 @@ try {
   await monitor('MIDI Only', false);
   assert.deepEqual(await page.box('#sound-toggle'), localBox, 'the monitor button stays put');
   assert.equal(await isOn(midiOut), true, 'local mute leaves MIDI on');
+  await fake.clearCommands();
+  await page.clickOn('#display-record');
+  await page.key('r', 4); // Cmd+R
+  await main(`window.NoteDesktop.menu('record'), true`);
+  await main(`window.dispatchEvent(new CustomEvent('note-transport-ask', {detail: {name: 'record'}}))`);
+  await settle();
+  assert.equal(await main(`document.querySelectorAll('.note-toast[data-key="midi-only-record"]').length`), 1,
+    'repeat presses share one recording hint');
+  assert.deepEqual((await fake.messages('loop')).filter(m => m.action === 'record'), [],
+    'MIDI Only rejects local Record from the rail, shortcut, menu and panel');
+  await page.clickOn('#sound-toggle'); await monitor('NOTE + MIDI', true);
+  await page.clickOn('#sound-toggle'); await monitor('MIDI Only', false);
+  ok('MIDI Only blocks starting a local take and restoring NOTE sound brings Record back');
   await fake.set({settings: {link: {midiOut: {notes: 1, held: 1}}}});
   await outputStatus(midiOut, '1 note sent · 1 held');
   assert.equal(await isOn(link), false, 'MIDI works without joining the network');

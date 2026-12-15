@@ -62,6 +62,8 @@ export interface LiveAudio {
   /** null until the first ensure(). */
   readonly ctx: BaseAudioContext | null;
   readonly muted: boolean;
+  /** The desktop sends MIDI with local monitoring and Link Audio both off. */
+  readonly midiOnly?: boolean;
   readonly preMaster: AudioNode | undefined;
   readonly recordingInput: AudioNode | undefined;
   readonly externalBus: AudioNode | undefined;
