@@ -1,7 +1,7 @@
 # NOTE Instruments · 0.1.1 preview
 
-Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The instrument receives notes and
-returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your
+Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The plug-in uses the instrument synthesis and processing code from Glimmer, NOTE’s audio engine.
+It receives MIDI and returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your
 songs or require Link. It has its own build, independent of the desktop app and its installer.
 
 ## Install

@@ -7,7 +7,7 @@ Each built folder works on its own. The web modules use standard JavaScript impo
 | --- | --- | --- |
 | Make a panel with NOTE controls | `ui/` | [Component library](ui/README.md) |
 | Pick readable colors or generate a palette | `color/` | [Color system](color/README.md) |
-| Play the instruments or render stereo samples | `audio/` (optional build) | [Audio engine](audio/README.md) |
+| Play the instruments or render stereo samples | `audio/` (optional build) | [NOTE Audio](audio/README.md) · Glimmer for JavaScript |
 
 ## Using a built copy
 

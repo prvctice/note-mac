@@ -1,4 +1,6 @@
-# NOTE audio
+# Glimmer
+
+Glimmer is NOTE’s audio engine, written in Rust. It synthesizes each voice, processes the sound of the instrument and mixes the tracks. On Mac it runs natively. In the browser it runs as WebAssembly.
 
 The [stock suite](rust/instrument/suite/) contains eleven instruments. The Mac app, web player, [NOTE Instruments](plugins/instrument/README.md) and [NOTE Audio](packages/audio/README.md) draw on the same instrument definitions.
 
@@ -11,7 +13,7 @@ The [stock suite](rust/instrument/suite/) contains eleven instruments. The Mac a
 
 The [instrument crate](rust/instrument/README.md) prepares voices. [DSP](rust/dsp/README.md) implements synthesis and processing. The [renderer](rust/audio-render/README.md) combines the app's tracks, drum part and master output. The six track strips are followed by the master. The drum meter is reported separately.
 
-The Mac app uses native device I/O. The browser runs [a WebAssembly session](rust/web-session/) in an AudioWorklet. A DAW plug-in receives MIDI and returns stereo audio to its host. The standalone JavaScript module can also render a phrase offline.
+The Mac app sends the mix to your audio device. In the browser, an AudioWorklet hosts [the playback session](rust/web-session/). The [DAW plug-in](rust/note-plugin/src/lib.rs) uses Glimmer’s instrument code and leaves track and master processing to the DAW. The standalone NOTE Audio module can also render a phrase offline.
 
 The Mac listening level changes what you hear without changing the exported mix. The metronome is for monitoring. See [gain staging](docs/gain-staging.md) for output levels.
 

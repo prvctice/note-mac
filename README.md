@@ -2,6 +2,8 @@
 
 Play an instrument, record a take and build a song on your Mac. Use the computer keyboard, a MIDI controller or the on-screen keys. The visuals follow what you play.
 
+[**Glimmer**](AUDIO_SUITE.md) is the audio engine we built for NOTE. It runs the same eleven instruments on Mac and in your browser, from the resonant strings of the piano to the slow sweep of [Star Saw](docs/instruments/star-saw.md).
+
 [**Download NOTE and NOTE Instruments**](https://prvctice.com/note/download/) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source) · [Explore the toolkit](packages/README.md)
 
 ![NOTE playing the Constellation scene](site/download/note-constellation-1440.jpg)
@@ -178,11 +180,11 @@ See the [build and test guide](docs/release/BUILD.md) for verification steps.
 | `packages/` | [Standalone UI, Color and Audio modules](packages/README.md), demo gallery and tests. |
 | `scenes/`, `assets/` | WebGL and Three.js scenes, images, models and [media credits](scenes/signal/assets/CREDITS.md). |
 | `rust/src/` | Shared musical state, transport and editing logic. Also built as WebAssembly. |
-| `rust/dsp/`, `rust/instrument/`, `rust/audio-render/` | Signal processing, [instrument definitions](rust/instrument/README.md) and the audio renderer. |
+| `rust/dsp/`, `rust/instrument/`, `rust/audio-render/` | Glimmer’s signal processing, [instrument definitions](rust/instrument/README.md) and [audio renderer](rust/audio-render/README.md). |
 | `rust/native-audio/`, `rust/web-session/`, `rust/browser-audio/` | Native device handling, browser playback and the WebAssembly audio interface. |
 | `rust/note-file/`, `rust/note-mcp/`, `rust/note-mp3/` | Song files, the [local assistant server](rust/note-mcp/README.md) and the separate MP3 library. |
 | `src-tauri/` | Tauri 2 macOS host, windows, storage and native commands. |
-| `plugins/instrument/`, `rust/note-plugin/` | [NOTE Instruments](plugins/instrument/README.md) host integration, editor and Rust audio engine. |
+| `plugins/instrument/`, `rust/note-plugin/` | [NOTE Instruments](plugins/instrument/README.md) host integration, editor and Glimmer instrument processing. |
 | `scripts/`, `tests/`, `tools/` | Builds, packaging, test fixtures and instrument analysis. |
 | `docs/` | [Architecture](docs/architecture.md), [system boundaries](docs/SYSTEMS.md), [audio](AUDIO_SUITE.md) and [testing](docs/testing.md). |
 | `site/download/` | README screenshot. |

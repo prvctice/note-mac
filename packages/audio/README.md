@@ -1,12 +1,12 @@
-# NOTE audio
+# NOTE Audio
 
-Copy the built `audio/` directory intact. This package exposes one playable track with eleven stock instruments,
-sustain, volume, pan and three-band EQ. The same Rust engine runs live in an AudioWorklet or offline in WebAssembly.
+NOTE Audio is the JavaScript module for Glimmer, NOTE’s audio engine. It gives you one playable track with eleven stock instruments, sustain, volume, pan and three-band EQ. Glimmer runs live in an AudioWorklet or offline in WebAssembly.
+
 The piano is synthesized. You don't need separate samples, a NOTE project, external hardware or microphone access.
 
 ## Play in the browser
 
-Serve this HTML next to the audio folder on localhost or HTTPS. Start the player from a user gesture.
+Copy the built `audio/` directory intact. Serve this HTML next to the audio folder on localhost or HTTPS. Start the player from a user gesture.
 Keep it open across notes and close it when the instrument leaves the page.
 
 ```html

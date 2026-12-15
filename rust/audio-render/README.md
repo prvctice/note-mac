@@ -1,5 +1,7 @@
 # Shared audio renderer
 
+This crate mixes voices and tracks for Glimmer, NOTE’s audio engine.
+
 `note-audio-render` owns the real-time clock, ordered bounded commands,
 generation-stamped voice acknowledgments, sample publication/return credits,
 instrument routing, mixer/room/master graph, meters and pre-monitor PCM capture.

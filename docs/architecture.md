@@ -1,6 +1,6 @@
 # NOTE architecture
 
-The Mac app and web player share an interface and a Rust music engine. The host determines how audio reaches a device, how files are saved and which controls are available. NOTE Instruments and the toolkit reuse parts of the same code without launching the app.
+The Mac app and web player share an interface and [Glimmer](../AUDIO_SUITE.md), NOTE’s Rust audio engine. The host determines how audio reaches a device, how files are saved and which controls are available. NOTE Instruments and the toolkit reuse parts of the same code without launching the app.
 
 [Desktop diagram](ARCHITECTURE-MAP.md) · [System boundaries](SYSTEMS.md) · [Audio](../AUDIO_SUITE.md) · [Testing](testing.md)
 
@@ -11,7 +11,7 @@ The Mac app and web player share an interface and a Rust music engine. The host 
 | Mac app | [Tauri host](../src-tauri/src/) and [desktop client](../src/desktop/client.ts) | Native window, audio and MIDI devices, song library and desktop commands |
 | Browser player | [Host hook](../src/web/host-hook.js) and [web host](../src/web/host.js) | The same interface with an in-page command handler, WebAssembly and Web Audio |
 | Instruments plug-in | [Processor](../plugins/instrument/Processor.cpp) and [Rust library](../rust/note-plugin/src/lib.rs) | A DAW's MIDI and audio buffers, with one instrument engine per instance |
-| Toolkit | [Package sources](../packages/README.md) | Standalone UI controls, color palettes and the web audio engine |
+| Toolkit | [Package sources](../packages/README.md) | Standalone UI controls, color palettes and the NOTE Audio module for Glimmer |
 
 ## Follow a note
 
