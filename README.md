@@ -1,8 +1,6 @@
 # NOTE
 
-Play an instrument, record a take and build a song on your Mac. Use the computer keyboard, a MIDI controller or the on-screen keys. The visuals follow what you play.
-
-[**NOTE Audio**](AUDIO_SUITE.md) is our custom audio engine, written in Rust. It powers the same eleven instruments on Mac and in your browser, from the resonant strings of the piano to the slow sweep of [Star Saw](docs/instruments/star-saw.md).
+Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience with intuitive controls, great-sounding instruments, and immersive graphics. I made the instrument I always wanted: easy to use, open to a variety of playing styles, and something you can make your own. With 12 interactive scenes, 11 crafted instruments, and tools to build chords, sequence ideas, and never lose what you just played, NOTE is a unique experience that works on its own or connects to your current workflow.
 
 [**Download NOTE and NOTE Instruments**](https://prvctice.com/note/download/) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source) · [Explore the toolkit](packages/README.md)
 
