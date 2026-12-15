@@ -736,21 +736,33 @@ fn the_list_is_the_open_song_then_the_others_most_recent_first() {
     let (b, c) = (songs.create().unwrap(), songs.create().unwrap());
     write(&temp, &format!("songs/{b}.json"), &song(60.0, None));
     write(&temp, &format!("songs/{c}.json"), &song(61.0, None));
-    // Made later, listed first while neither has changed since.
-    assert_eq!(ids(&songs), vec![open.clone(), c.clone(), b.clone()]);
-    // A song's own file time counts: b changed most recently.
-    let at = |rel: String, hours: u64| {
+    // Both creates can land in the same millisecond. Set the file and
+    // index times explicitly so the test never depends on disk speed.
+    let at = |id: &str, seconds: u64| {
         File::options()
             .write(true)
-            .open(temp.path(&rel))
+            .open(temp.path(&format!("songs/{id}.json")))
             .unwrap()
-            .set_modified(SystemTime::now() + std::time::Duration::from_secs(3600 * hours))
+            .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds))
             .unwrap()
     };
-    at(format!("songs/{b}.json"), 2);
-    at(format!("songs/{c}.json"), 1);
+    for entry in &mut songs.index.songs {
+        if entry.id == b || entry.id == c {
+            entry.created = 1000;
+            entry.modified = 1000;
+            at(&entry.id, 3);
+        }
+    }
+    // A complete tie keeps index order. A later creation breaks that tie.
     assert_eq!(ids(&songs), vec![open.clone(), b.clone(), c.clone()]);
-    at(format!("songs/{c}.json"), 3);
+    let newer = songs.index.songs.iter_mut().find(|e| e.id == c).unwrap();
+    newer.created += 1;
+    newer.modified += 1;
+    assert_eq!(ids(&songs), vec![open.clone(), c.clone(), b.clone()]);
+    // A song's own file time counts: b changed most recently.
+    at(&b, 4);
+    assert_eq!(ids(&songs), vec![open.clone(), b.clone(), c.clone()]);
+    at(&c, 5);
     assert_eq!(ids(&songs), vec![open, c, b]);
 }
 
