@@ -407,6 +407,34 @@ fn a_song_with_drums_bounces_as_a_real_time_play() {
 }
 
 #[test]
+fn metronome_volume_cannot_change_exported_audio() {
+    let dir = scratch("metronome-volume");
+    let (mut song, setup) = fixture(&dir, 1);
+    song.settings.metronome_volume = 0;
+    let (plain, _) = bounce(&song, &setup);
+    assert!(rms(&plain) > 1e-3);
+
+    // Even if a click is explicitly enabled in the export host, its
+    // monitor-only signal must never reach the samples sent to the encoder.
+    song.settings.metronome_volume = 100;
+    let mut clicked = Bounce::prepare(song, &setup).unwrap();
+    clicked.host.click_command(note_core::click_controller::Command::Set(true)).unwrap();
+    let click = clicked.host.snapshot().click;
+    assert!(click.enabled);
+    assert_eq!(click.volume, 100);
+    let mut exported = Vec::new();
+    clicked.render(
+        &mut |frames| {
+            exported.extend_from_slice(frames);
+            Ok(())
+        },
+        &mut |_| {},
+    ).unwrap();
+    assert!(same_bytes(&plain, &exported));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_same_song_bounces_the_same_bytes_and_the_takes_folder_is_untouched() {
     let dir = scratch("again");
     let (song, setup) = fixture(&dir, 2);

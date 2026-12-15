@@ -1,21 +1,31 @@
 # Technical release procedure
 
-Domain and product naming are deliberately independent of these steps. Nothing here publishes automatically.
+Use the [Mac build guide](docs/release/BUILD.md) to package NOTE for macOS and the
+[plug-in guide](plugins/instrument/README.md) to build NOTE Instruments. The commands below
+build and preview the web player and the Mac app’s front end locally. They do not publish anything.
 
 ## Build and verify
 
-Two builds ship, both from `scripts/build-release.mjs` (the old website's own release, `dist/releases/<id>`, was
-retired with its code on 2026-11-23; the frozen October copy on the live site is an upload, not built from here):
+Complete the [source setup](README.md#build-from-source) and run `npm run test:quick`.
+Run `npm run fetch:media` to include the Signal and Shimmer clips for local playback.
+To use stills instead of missing clips, add `--without-media` to each build command.
+Check the [media terms](scenes/signal/assets/CREDITS.md) before distributing a build.
 
+```sh
+# Build the Mac app’s front end in artifacts/desktop-frontend/
+node scripts/build-release.mjs --desktop --base=/
+
+# Build and serve the web player at http://127.0.0.1:8080/note/
+node scripts/build-release.mjs --play --base=/note/ --out=dist/play --download=https://prvctice.com/note/download/
+node scripts/serve-play.mjs dist/play/site --base=/note/
 ```
-node scripts/build-release.mjs --play --base=/note/ --out=<folder>   # the web: the desktop interface on the web host
-node scripts/build-release.mjs --desktop --base=/                     # the app's front end, into artifacts/desktop-frontend
-node scripts/serve-play.mjs <folder>/site --base=/note/               # look at a play build locally
-```
 
-Before either goes to the owner, run `npm run test:quick` (docs/testing.md).
-
-The build first compiles the TypeScript of the copy it builds (`scripts/build-ts.mjs`, each `.ts` to the `.js` beside it; `.ts` sources never ship). It uses the nearest `node_modules/typescript` above that copy, so a clean archive inside the main checkout (under `dist/`) uses the checkout's `npm install`; elsewhere pass `--typescript=<checkout>/node_modules/typescript` or set `NOTE_TYPESCRIPT`. The build then prints its content-derived release ID and writes `site/`, `manifest.json`, and `headers.json` (into `--out` for the play build, `artifacts/desktop-frontend` for the app).
+The `--download` URL sets the web player’s **Get the app** link. Omit it to hide the link.
+The builder checks the desktop protocol, compiles TypeScript and WebAssembly, and generates
+any missing Cumulus cloud templates. TypeScript compiles to JavaScript beside each source file.
+Only the compiled scripts ship. The builder uses the nearest `node_modules/typescript` or the
+path supplied by `--typescript` or `NOTE_TYPESCRIPT`. Each build prints its content-derived
+release ID and writes `site/`, `manifest.json`, and `headers.json` to its output directory.
 
 Publish only the files listed in the manifest beneath `site/`. Do not sync the working tree. Both products ship the synthesized stock instruments. The release builder follows scene dependencies and excludes development files and filesystem metadata.
 
@@ -31,7 +41,7 @@ Every JavaScript and stylesheet reference gets the same content-derived version,
 
 `manifest.webmanifest` (icons in `assets/icons/`, rendered from the logo by `node scripts/render-app-icons.mjs`) makes NOTE installable; `index.html` carries the iOS tags and `viewport-fit=cover`, and the casing widens by `env(safe-area-inset-*)` (zero on desktop, so desktop layout is unchanged).
 
-`sw.js` gives offline play. The builder stamps it with the release id and a precache list with subresource integrity: entry pages, the module entry `src/app.js` and every module it imports statically (`bootModules`: what a page evaluates before it plays, so the reload after a first, uncontrolled visit boots offline), the app scripts (`src/`), styles (`styles/`) and page-script scenes, icons, tray posters, and the opening scene (Constellation) with the shared-pool renderer, following module imports only. Ordinary assets have a 2 MiB precache limit. The interface core has a 4 MiB budget and the Play audio engine has a 16 MiB budget. Play also precaches the bundled instrument definitions under the versioned URL the host requests. The worker carries integrity hashes for versioned scripts, stylesheets, WASM modules and Play instrument definitions. At runtime, `?v=` URLs are cache-first, other same-origin GETs under `/note/` are stale-while-revalidate, navigations are network-first with the cached entry page as the offline fallback. Range requests, video/audio elements, `api/`, `__checks/`, POSTs and other origins are never cached. Integrity makes an install during a half-finished upload fail and retry later rather than cache mixed files. `verify-release.mjs` checks the stamp, every precache entry and its integrity, that the entry's whole static graph is precached, that every published script and stylesheet has a matching versioned integrity, and the manifest icons.
+`sw.js` gives offline play. The builder stamps it with the release ID and a precache list with subresource integrity: entry pages, the module entry `src/app.js` and every module it imports statically (`bootModules`: what a page evaluates before it plays, so the reload after a first, uncontrolled visit boots offline), the app scripts (`src/`), styles (`styles/`) and page-script scenes, icons, tray posters, and the opening scene (Constellation) with the shared-pool renderer, following module imports only. Ordinary assets have a 2 MiB precache limit. The interface core has a 4 MiB budget and the Play audio engine has a 16 MiB budget. Play also precaches the bundled instrument definitions under the versioned URL the host requests. The worker carries integrity hashes for versioned scripts, stylesheets, WASM modules and Play instrument definitions. At runtime, `?v=` URLs are cache-first, other same-origin GETs under `/note/` are stale-while-revalidate, navigations are network-first with the cached entry page as the offline fallback. Range requests, video/audio elements, `api/`, `__checks/`, POSTs and other origins are never cached. Integrity makes an install during a half-finished upload fail and retry later rather than cache mixed files. `verify-release.mjs` checks the stamp, every precache entry and its integrity, that the entry's whole static graph is precached, that every published script and stylesheet has a matching versioned integrity, and the manifest icons.
 
 ### Update lifecycle
 
@@ -51,18 +61,28 @@ Deploying: upload `sw.js` with the entry HTML, last. Serve `manifest.webmanifest
 ## Hosting contract and rollback
 
 - Serve HTML, JS, CSS, JSON, SVG, FLAC and text licenses with the correct MIME types. Use gzip/Brotli for text, not already-compressed FLAC.
-- Apply `headers.json`: CSP, no sniffing, referrer policy, and camera/geolocation restrictions with same-origin microphone/MIDI access.
+- Apply the settings in `headers.json`. Both builds block camera and geolocation access and allow same-origin MIDI. The web player blocks microphone access. The desktop front end allows same-origin microphone access.
 - Use HTTPS in production. Localhost's secure-context exception is for development only.
 - Start with `Cache-Control: public, max-age=0, must-revalidate`. The current layout uses stable file paths plus release queries, so **do not set year-long immutable caching** on those paths. For longer CDN caching, first move whole releases beneath versioned paths and test that routing.
 - Upload assets before entry HTML; invalidate changed HTML/JS/CSS at the CDN when it is configured. Test a returning visitor with an old tab as well as a fresh visitor.
 - Keep the previous complete release folder and its header configuration. Roll back by restoring its full manifest, entry HTML, and headers, then invalidating the same paths. Avoid deleting assets needed by still-open tabs during an update.
-- Staging and public origins have separate browser settings. No account migration or user-audio transfer is involved.
-- Set a hosting budget alert and a basic availability check when the hosting account and target are chosen. There are no paid APIs or application backend in this build; asset transfer is the relevant cost.
+- Browser settings are scoped to the origin. Pages under different paths on the same origin share local storage.
+- Monitor availability and asset transfer costs. The web player runs without an application server.
 
-## Recording contract
+## Local checks
 
-This section and "Personal setups and loops" describe the old website (the page without a host), retired; the
-desktop app records and saves songs natively, and the play build saves no songs (docs/web/WEB-SAVE.md).
+See the [testing guide](docs/testing.md) for the scope of `npm run test:quick`, `npm run test:full`,
+and `npm run test:browser`. For the web player, check that you can [save and reopen a
+`.notesong` file](docs/web/WEB-SAVE.md) and [export MIDI](docs/web/WEB-EXPORT.md).
+Test the Mac app’s local song library and audio exports separately.
+
+<details>
+<summary>Historical recording behavior on the retired website</summary>
+
+The following notes describe the website retired in November 2026. Its IndexedDB recording
+shelf, personal setups, and packaged preview harness belonged to that version.
+
+### Recording contract
 
 Finished takes commit atomically to IndexedDB (metadata plus original encoded media, stereo PCM, and MIDI); `docs/data.md` maps every store, the take record schema and the export registry. Only transaction completion marks a take saved. Stored recordings load their media on demand after reload. Starting/active recordings and takes that are neither persisted nor downloaded register a leave warning; a failed save retains the take and offers retry. Local data is scoped to this browser and origin and can be cleared or evicted; download and verify keepers. Storage protection can be requested explicitly in the recording menu. Deleting an undownloaded take asks for confirmation. Exporting MIDI does not count as saving the sound; exporting WAV alone does not count as saving a film.
 
@@ -74,16 +94,14 @@ After the browser-storage transaction commits, the shelf releases the media and 
 
 Changing to another renderer ends a film clearly; this avoids frozen/blank footage from a canvas that no longer renders. Backgrounding, graphics interruption and audio interruption stop capture. A stalled audio-worklet flush times out and identifies potentially incomplete audio. Interrupted recordings should be checked after download.
 
-## Local checks
-
-What to run before a build goes to the owner, and what runs when: docs/testing.md (`npm run test:quick`,
-`npm run test:full`, `npm run test:browser`). The old website's recording harness pages and its packaged-release
-checks (`preview-release.mjs --checks`) were deleted with the old website on 2026-11-23.
-
-## Personal setups and loops
+### Personal setups and loops
 
 Audio settings → Your setups stores complete settings snapshots in IndexedDB. Recall stops held notes and loops, restores settings through the existing migrations and prepares the instrument. Songs and sampler buffers are not included.
 
 The phrase looper records player note events in beats with velocity, repeats through the current instrument, and supports overdub, undo, pause, and clear. Loop playback has its own note ownership, separate from the player. Audio-clock interruptions pause and release loop notes. Loops are tab-local; use the normal recorder to preserve performances.
 
-Run `node tests/note-looper.cjs` and `node tests/note-expression.cjs`. With `--checks`, `/note/__checks/session-browser.html` exercises actual setup recall, recording persistence/reload, decoding, save failure/retry, and loop ownership against the packaged release. Test recordings are left in that local preview origin for review.
+The original checks included `tests/note-looper.cjs` and `tests/note-expression.cjs`. The
+retired `/note/__checks/session-browser.html` preview tested setup recall, recording
+persistence, decoding, save failures, retries, and loop ownership.
+
+</details>

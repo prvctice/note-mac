@@ -31,7 +31,7 @@ import {readSongFile, writeSongFile} from './song-file.js';
 import {createSongFileSession} from './song-file-session.js';
 import {compileWasm} from '../core/wasm-module.js';
 
-const VERSION = 47; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
+const VERSION = 48; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
 // The engine's state poll (rust/web-session STATE_*): the strips' meters, the drums' strip's, the display's spectrum.
 const STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
 /** 1 while the song's drum kit could not install (rust/web-session STATE_DRUM_KIT_FAILED, B8). */
@@ -486,8 +486,11 @@ export async function createWebHost({query, bundled = false}) {
       case 'initialize': {
         const settings = message.settings && typeof message.settings === 'object' ? message.settings : {};
         if (typeof settings.instrument === 'string' && suite.some(s => s.entry.id === settings.instrument)) selectInstrument(settings.instrument, false);
-        // The Mixer starts flat on every visit (nothing is saved on the web): the page's own saved mixer is not taken.
-        const {bpm: _b, countIn: _c, metronomeOn: _m, mixer: _x, ...preferences} = settings;
+        // The mixer starts flat and the click starts off. Remember its monitor level, including mute.
+        const {bpm: _b, countIn: _c, metronomeOn: _m, metronomeVolume, mixer: _x, ...preferences} = settings;
+        if (Number.isInteger(metronomeVolume) && metronomeVolume >= 0 && metronomeVolume <= 100) {
+          controlMessage({type: 'clickVolume', percent: metronomeVolume});
+        }
         initialSound = Object.fromEntries(['attackMs', 'releaseMs', 'brightness', 'volume', 'reverb'].filter(k => Number.isFinite(preferences[k])).map(k => [k, preferences[k]]));
         S.music = {...S.music, initialized: true, revision: S.music.revision + 1, preferences: {...preferences, instrument: S.music.instrument, mixer: controlLanes.read().lanes.mixer}};
         return null;
@@ -511,7 +514,7 @@ export async function createWebHost({query, bundled = false}) {
       // A transport command happens when it reached the host, like a key (the desktop session stamps them): one that
       // ends held notes (a new record target, the end of a take, a locate) ends them where the player heard it.
       case 'loop': case 'renameTrack': controlMessage({...message, heard: heard()}); return null;
-      case 'tempo': case 'countIn': case 'click': controlMessage(message); return null;
+      case 'tempo': case 'countIn': case 'clickVolume': case 'click': controlMessage(message); return null;
       // The timeline's editing: an edit checked, admitted and run by the song control as the desktop does, answered
       // with its receipt; the note audition on the track's instrument (the engine sounds it).
       case 'edit': return controlMessage(message);

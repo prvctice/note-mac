@@ -127,7 +127,7 @@ export function createPaletteModel(root: DealPage, trackCount?: number): NoteDea
     const broken: string[] = [];
     for (const r of ROLES) if (!TEXT.includes(d[r]) || contrast(INK[d[r]], PANEL) < 4.5) broken.push(r + ' is not a readable panel ink');
     if (labelTint(INK[d.labels] || '#000000') > LABEL_MAX) broken.push('labels need too strong a tint');
-    NEIGHBOURS.forEach((r, i) => { if (i && d[r] === d[NEIGHBOURS[i - 1]]) broken.push(r + ' shares its neighbour\'s ink'); });
+    NEIGHBOURS.forEach((r, i) => { if (i && d[r] === d[NEIGHBOURS[i - 1]]) broken.push(r + ' shares its neighbor\'s ink'); });
     for (const r of ['on', 'loop', 'metronome'] as const) if (INK[d[r]] && contrast(INK[d[r]], face(INK[d[r]])) < 3) broken.push(r + ' does not read on its lit face');
     const tracks = d.tracks || [];
     if (tracks.length !== TRACK_INKS) broken.push(TRACK_INKS + ' track pairs');

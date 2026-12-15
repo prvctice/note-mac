@@ -181,6 +181,7 @@ if (desktop && desktopCapabilities.popOut) serveMixer({instrument, looperHost: p
 // Sound and Play popped out into their own windows show and set these controls (controls-bridge.ts): the host the docked
 // panels run on, served.
 if (desktop && desktopCapabilities.popOut) serveControls({...soundPanels, tempo: () => instrument.tempo, range: NoteTransport.TEMPO, clickOn: () => !!NoteStore.get().session.metronomeOn,
+  clickVolume: () => instrument.metronomeVolume, setClickVolume: percent => { instrument.metronomeVolume = percent; },
   setTempo: bpm => instrument.setTempo(bpm), clickBeat: () => instrument.clickBeat, meter: () => Number(instrument.loopTiming?.meter?.()) || 4, bus: parts.bus,
   floating: () => sidePanel.shows('sound') === 'floating' || sidePanel.shows('play') === 'floating',
   open: (id, page) => { sidePanel.show(id as Parameters<SidePanelHost['show']>[0], page ? {page} : undefined); }});

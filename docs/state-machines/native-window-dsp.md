@@ -17,7 +17,7 @@ Confidence tags: [confirmed] = I traced the code path and it holds as written. [
 |---|---------|----------|------|
 | 1 | Open-song cycle (begin / load / save / finish, journal, recovery) | `rust/native-window/src/songs.rs`, `src/desktop/songs.ts:113-127`, `src-tauri/src/songs.rs` | high |
 | 2 | Song-level undo (`pending` delete or clear) | `src/desktop/songs.ts:134-160,239-270` | medium |
-| 3 | Sustain pedal: held / pedalled / sustain, and physical vs model pedal | `rust/src/midi_input.rs:1035-1145`, `native-audio/.../midi_host.rs:109-125`, `native-window/src/midi.rs:289-330` | medium |
+| 3 | Sustain pedal: `held` / `pedalled` / `sustain`, and physical vs model pedal | `rust/src/midi_input.rs:1035-1145`, `native-audio/.../midi_host.rs:109-125`, `native-window/src/midi.rs:289-330` | medium |
 | 4 | Loop-file persistence pipeline lifecycle | `rust/native-window/src/persistence.rs` | medium |
 | 5 | Custom instrument version install and swap (3 parallel slot arrays + renderer bus states) | `native-audio/.../custom_host.rs`, `instrument/src/live.rs` | medium |
 | 6 | MIDI keyboard connection lifecycle | `rust/native-window/src/midi.rs:60-330` | medium |
@@ -130,15 +130,15 @@ The "phase" is inferred from file presence, never stored.
 
 **Location.** Core: `rust/src/midi_input.rs` `State{held, pedalled: Ordered, sustain: bool}` :464-500, `handle` :1035-1145 (note on/off, CC64, CC121, CC120/123), `panic` :803-820. Native adapter: `rust/native-audio/src/control/midi_host.rs` `MidiPlayer::release` :109, `panic` :115, `reset` :121, `synchronize` :46. Window pump: `rust/native-window/src/midi.rs` `Midi::pump` :289-330.
 
-**States, per MIDI key.** Silent; Held (finger down); Pedalled (finger up, pedal down, still sounding). Global: pedal Up or Down.
+**States, per MIDI key.** Silent; Held (finger down); Pedaled (finger up, pedal down, still sounding). Global: pedal Up or Down.
 
-**Representation.** Three independent structures: the `held` ordered map, the `pedalled` ordered set, and a `sustain: bool`, plus the voice layer's own record of what is sounding. Per-key state is "in held / in pedalled / in neither".
+**Representation.** Three independent structures: the `held` ordered map, the `pedalled` ordered set, and a `sustain: bool`, plus the voice layer's own record of what is sounding. Per-key state is in `held`, in `pedalled`, or in neither.
 
 **Transitions.**
-- Press: insert held, remove from pedalled, bus `On` (:1048-1060).
-- Release with pedal down: held -> pedalled (:1086-1096), bus `KeyUp` only (voice keeps sounding).
+- Press: insert into `held`, remove from `pedalled`, bus `On` (:1048-1060).
+- Release with pedal down: `held` → `pedalled` (:1086-1096), bus `KeyUp` only (voice keeps sounding).
 - Release with pedal up: bus release now.
-- Pedal up: release every pedalled key not currently held (:1121-1141), clear pedalled.
+- Pedal up: release every pedaled key not currently held (:1121-1141), clear `pedalled`.
 - CC121: only when `sustain` already true, sets `d2=0` and runs the pedal-up path.
 
 **Invalid or impossible combinations.** A key in both `held` and `pedalled` (prevented by the remove-on-press). `pedalled` non-empty with `sustain=false` (prevented by pedal-up clearing). A voice sounding with no entry in either set (see bugs).
@@ -150,7 +150,7 @@ The "phase" is inferred from file presence, never stored.
 **Bugs.**
 - [confirmed by reading] Overflow handler `Midi::pump` (`midi.rs:~300`) calls `player.release(host)` on a packet-queue overflow. That resets the model's `sustain` to false even though the physical pedal is still down. Subsequent notes release on key-up instead of being sustained until the player re-presses the pedal (no new CC64 message arrives). Same on `close_port` (disconnect, intended) and on any `Midi::select` of another port (intended); the overflow case is the unintended one. Contrast `reset`, which keeps the pedal.
 - [suspected] Instrument change while held: `release_player` bumps `player_release_revision` and `synchronize` then runs `reset`, which forgets `held`/`pedalled`. A key still physically down then sends a Note Off with no entry, so `was` is undefined and the code releases `n(data1)`, the raw key number, not the normalized (in-key) midi. With in-key remapping that can release the wrong pitch, which is harmless because the voice was already released, but another sounding note of the remapped pitch could be cut.
-- [suspected] Re-striking a key that is pedalled: `pedalled.remove(&midi)` and a new bus `On`, but the earlier voice for the same pitch is not released by this code. Whether the bus retriggers, doubles, or releases it is in the core `bus` machine (not read).
+- [suspected] Re-striking a key that is pedaled: `pedalled.remove(&midi)` and a new bus `On`, but the earlier voice for the same pitch is not released by this code. Whether the bus retriggers, doubles, or releases it is in the core `bus` machine (not read).
 - [confirmed, low] `paused` toggling: `Midi::pump` calls `panic` on the pause edge (clears `sustain`) but nothing restores it when unpausing, even though the physical pedal may still be down.
 
 **Risk.** Medium. Audible only as stuck or missing sustain, but the pedal belief is held in two models with different reset rules.
@@ -176,7 +176,7 @@ The "phase" is inferred from file presence, never stored.
 - `closing` is never cleared once set (`flush` has no inverse); fine at session end, wrong if reused.
 
 **Bugs.**
-- [confirmed by reading] `Reply::Read(Ok(Some(record)))` with a non-Empty looper (user pressed record before the read landed), `closing`, or `restore_can_read_state` false falls through to `Ok(Some(_)) => {}` (:~330): the saved song is neither loaded nor reported, `saved` stays None, and the next autosave overwrites it. Only a `changed_since_start` flag and the `suite_admitted` sequencing (`admit_suite_adoption`) protect the common ordering; the window in `session.rs` blocks LoadLoop and CaptureLoop while `loading`, but not direct `Loop(Record)` commands: the `input_ready` flag is `!audio.stopped && !storage.loading` and only the UI honours it.
+- [confirmed by reading] `Reply::Read(Ok(Some(record)))` with a non-Empty looper (user pressed record before the read landed), `closing`, or `restore_can_read_state` false falls through to `Ok(Some(_)) => {}` (:~330): the saved song is neither loaded nor reported, `saved` stays None, and the next autosave overwrites it. Only a `changed_since_start` flag and the `suite_admitted` sequencing (`admit_suite_adoption`) protect the common ordering; the window in `session.rs` blocks LoadLoop and CaptureLoop while `loading`, but not direct `Loop(Record)` commands: the `input_ready` flag is `!audio.stopped && !storage.loading` and only the UI honors it.
 - [confirmed] `Reply::Prepared` and `Reply::Committed` use `.expect()`/`assert_eq!` on queue heads. A protocol slip panics the control thread (caught by `catch_unwind` in `Worker`, which ends the session with an error).
 - [suspected] The storage thread's `Commit` can race the songs module's file moves (see #1 B5): two writers (the storage thread and `Songs`) mutate `current-loop.json` with no shared lock.
 
@@ -260,7 +260,7 @@ The "phase" is inferred from file presence, never stored.
 - `release` after `stop` is ignored (`if !self.released`), and `stop` after `release` re-anchors the fade from the current level (`end(at, STOP_SECONDS, at)`) as intended; the rhodes branch has its own `!rhodes.stopped` guard, so the two families differ in what a second `stop` does.
 
 **Bugs.**
-- [confirmed by reading, behaviour] A sampled (piano) voice that is released before its recordings are attached stays silent forever: `attach_piano_sources` returns `Ok(false)` for `released`, and `render_command(Envelope)` sets `voice.released = true` for any piano voice (:~2245). A quick tap on a cold key (sample not resident yet) therefore never sounds, by documented design ("later readiness must not revive the key"). It surfaces as dropped quick notes after an instrument switch to Piano/Felt or after the first load; `warm_piano()` after a selection (instrument_host.rs:~360) narrows it.
+- [confirmed by reading, behavior] A sampled (piano) voice that is released before its recordings are attached stays silent forever: `attach_piano_sources` returns `Ok(false)` for `released`, and `render_command(Envelope)` sets `voice.released = true` for any piano voice (:~2245). A quick tap on a cold key (sample not resident yet) therefore never sounds, by documented design ("later readiness must not revive the key"). It surfaces as dropped quick notes after an instrument switch to Piano/Felt or after the first load; `warm_piano()` after a selection (instrument_host.rs:~360) narrows it.
 - [suspected] `release()` for piano calls `piano.key_up(at.max(now))` but `end(at, ..)` uses the unclamped `at`; the damper noise and the envelope fade can start at different times for a release scheduled in the past.
 - No voice-stealing exists at this layer: capacity is `Error::Capacity` (:2571), see #8.
 
@@ -280,14 +280,14 @@ The "phase" is inferred from file presence, never stored.
 
 **Representation.** `self.releasing: VecDeque<id>` bounded by `MAX_RELEASING`, plus the voice's own `state().released`, `refused_voice_starts` counter.
 
-**Behaviour.**
+**Behavior.**
 - A held note is never stolen. When `active_leases() >= VOICES`, a new note-on is refused (counter plus visual refusal), including a loop playback note.
 - Releasing voices beyond `MAX_RELEASING` are Stopped (fast fade) oldest-first (:816-819).
 
 **Bugs / observations.**
 - [confirmed] Release-overflow stop applies only when a NEW first release happens; if releasing voices exceed the limit through another path (the backing/loop owner), the queue is not trimmed. Capacity refusal and release trimming are two policies driven by two counts (`active_leases` vs `releasing.len()`), not one allocator state.
 - [confirmed] Capacity exhaustion drops loop playback notes the same way as live notes (Owner::Demo has no priority): a held chord plus a dense loop can silently thin the loop.
-- Sustain (#3) does not hold voices out of `releasing`; a pedalled voice is Held at this layer.
+- Sustain (#3) does not hold voices out of `releasing`; a pedaled voice is Held at this layer.
 
 **Risk.** Medium-low (audible thinning, no corruption).
 
@@ -427,7 +427,7 @@ The "phase" is inferred from file presence, never stored.
 ## 18. Piano sample state and click voices (LOW)
 
 - `dsp/src/piano.rs` `State{ready, retained}`: Pending -> Ready -> Retained -> Released. `attach` rejects an already-ready state; `retain` rejects `!ready || retained`; `release` is a no-op unless `retained`. Sound, but three booleans for four states; `Action.key_up: Option<f64>` is the damper phase.
-- `dsp/src/click.rs:143` `Click{started, gain_initialized, gain_pruned, phase_initialized, completion: Option}`: a lifecycle encoded as flags (pre-start, started, completed); mirrors Web Audio parity behaviour, explicit routing state lives in `click_route::RenderStatus`.
+- `dsp/src/click.rs:143` `Click{started, gain_initialized, gain_pruned, phase_initialized, completion: Option}`: a lifecycle encoded as flags (pre-start, started, completed); mirrors Web Audio parity behavior, explicit routing state lives in `click_route::RenderStatus`.
 
 ---
 
@@ -439,4 +439,4 @@ The "phase" is inferred from file presence, never stored.
 4. **Instrument selection**: `Host.instruments.{selected, custom}` vs the looper's per-track instrument ids vs TS settings; the follow-armed-track rule is deferred through `follow_queued`.
 5. **Custom instrument versions**: `InstrumentSet` generation (shared above the session), renderer `Plans`, host `status[]`/`refused[]`/`last_bound[]`, and the library's own plan acks.
 6. **Storage status**: `StorageStatus` (Rust) -> `Status` -> TS `snapshot.storage`; plus `saves` waiters and the `SessionPatch.loading/input_ready` flags that gate UI input.
-7. **Voice lifecycle**: `VoiceControl` (logical) vs `ModalVoice` (rendered) vs `bus` held-voice bookkeeping (`bus.held_voices()`) vs the MIDI model's held/pedalled.
+7. **Voice lifecycle**: `VoiceControl` (logical) vs `ModalVoice` (rendered) vs `bus` held-voice bookkeeping (`bus.held_voices()`) vs the MIDI model's `held`/`pedalled`.

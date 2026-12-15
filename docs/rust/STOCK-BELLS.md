@@ -54,13 +54,13 @@ allocation proof (`chain_allocations.rs`).
 - **Keyscape** is praised across its instruments for mechanical and release noise; that is the
   gap Bells does not close (below).
 
-Measurable behaviours: bar mode ratios; pitch; T60 by key and its control; velocity and mallet
+Measurable behaviors: bar mode ratios; pitch; T60 by key and its control; velocity and mallet
 to spectral centroid and partial balance; motor rate, depth, band weighting and shared phase;
 damper drop after the key up; stereo image; loudness across the range; aliasing.
 
 ## Measured (`render-phrase bells measure`, the voice alone unless noted)
 
-| behaviour | Bells | the old sound |
+| behavior | Bells | the old sound |
 | --- | --- | --- |
 | struck partials (C4, v 1) | 1 : 4.009 (-8 dB) : 9.92 (-29 dB) | Vibraphone 1 : 4.009 (-15 dB) : 9.81 (-41 dB) |
 | glass point (pad x 0.36) | 1 : 2.755 (-8 dB) : 5.397 (-21 dB) : 8.936 (-29 dB) | Glass: harmonic 1 : 2 : 4 : 6 |
@@ -84,7 +84,7 @@ damper drop after the key up; stereo image; loudness across the range; aliasing.
   driven by the bus's phase; not built.
 - **No noise in the modal family**: the mallet's contact is a short inharmonic sine (15.7 f0,
   8-18 ms), not a felt or rubber burst; no damper-bar thump, pedal noise or dead strokes.
-- **The damper is the release fade**, shaped by the pad, not a modelled damper; half-pedal is
+- **The damper is the release fade**, shaped by the pad, not a modeled damper; half-pedal is
   the host's sustain pedal only.
 - The motor freezes while the bus is idle (an idle chain stops), so after silence it restarts
   where it stopped rather than where a turning shaft would be. Inaudible.

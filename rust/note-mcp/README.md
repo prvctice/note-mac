@@ -186,7 +186,7 @@ Use absolute beats starting at zero. A whole-lane replacement has up to 512 stri
   other's captures). The staged folder is checked, then moved into place file by
   file, `definition.json` last; each file it replaces is moved aside first, so a
   move that fails puts the previous version back whole. A fit that fails, times
-  out or is cancelled leaves the library as it was.
+  out or is canceled leaves the library as it was.
 - **save_as** onto an existing instrument removes its `attitude.json` /
   `environment.json`, which would otherwise play over the new definition.
 

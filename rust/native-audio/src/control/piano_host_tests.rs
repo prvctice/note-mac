@@ -122,7 +122,7 @@ fn failed_or_cancelled_preparation_preserves_live_music_and_does_not_poison_read
     });
     assert!(
         host.piano_snapshot().error.is_none(),
-        "Late cancelled failures belong to their preparation"
+        "Late canceled failures belong to their preparation"
     );
     assert_eq!(host.music_settings(), before);
     assert_eq!(host.bus.held_voices(), held);

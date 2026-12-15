@@ -28,7 +28,7 @@ Version 6 mutes the voice further below pad x 0.15, by `D = ((0.15 - pad_x) / 0.
 
 Through the host's live-keys path, a C4 at 0.7 at the edge against x 0.25: 2-8 kHz 22 dB lower (version 5: 6), the top of its first 30 ms 21 dB lower, its first 10 ms 4 dB softer, its room's tail 8 dB lower; body (100-400 Hz) within 1 dB and peak no higher. Test: `rust/native-audio/tests/stock_piano_muted.rs`.
 
-## Version 5: the felt side, the website's rooms and a centred low end (November 7, 2026, after Tim played version 4)
+## Version 5: the felt side, the website's rooms and a centered low end (November 7, 2026, after Tim played version 4)
 
 Tim found version 4's muted side rough and distorted. He missed the website's "dreamy reverb and rounded muted sound", and his exported song's low end was "out of control" on headphones. Measured against prvctice.com's own Felt and Grand piano, rendered offline from the deployed code (`docs/piano/M10.md`, `tools/site-piano`):
 
@@ -43,7 +43,7 @@ Version 5 keeps the controls, the resting voice and the migrations:
   - a gentler key up (the damper lifted 0.35 more);
   - no bass boost anywhere.
 - **Toward Open:** a harder hammer and +2 dB at 3.5 kHz.
-- **The low end:** the voice's partials under 150 Hz are centred in phase, at the same power.
+- **The low end:** the voice's partials under 150 Hz are centered in phase, at the same power.
 - **The room:**
   - the site Grand's at rest (1.5 s, mix 0.28);
   - the site Felt's toward Muffled (1.8 s, mix 0.42);
@@ -84,7 +84,7 @@ The Piano now plays the fitted resonator piano (`docs/piano/M8.md`). Nothing rec
   - Tape: the cassette.
 - **The ends of the pad.** Loudness at rest is within 0.3 dB of v2, and within about 1 dB at the pad's ends.
 - **Migrations.** The Felt and Bedroom Felt migrate to pad x 0.15 and 0.14. The old Piano opens on the Piano at rest (November 8, 2026). It used to open at the open end with a hard hammer (pad x 1.0, Hammer 0.7), which Tim heard as a harpsichord. Songs that already keep controls keep them.
-- **Cost.** The voice is 35/48 units, measured on the heaviest key's onset. 96 pedalled voices take at most 83 % of a 128-frame callback (p99 56 %).
+- **Cost.** The voice is 35/48 units, measured on the heaviest key's onset. 96 pedaled voices take at most 83 % of a 128-frame callback (p99 56 %).
 - **Compare.** `render-phrase piano compare` measures v3 against v2 at rest and at every control's ends.
 
 The sections below describe version 2 (sampled) and version 1.
@@ -118,11 +118,11 @@ answers in `chain_blocks.rs`; in the allocation proof; priced 9 bus units.
 - The resting position is the middle of the pad.
 
 Measured with `render-phrase piano moody`: the whole instrument with its own chains, no shared
-room. Air is the energy between a held C4's partials, 0.05-0.7 s. Ring is a pedalled staccato
-C4's tail against its head. Velocity colour is harmonics 3-8 against the fundamental, velocity 1
+room. Air is the energy between a held C4's partials, 0.05-0.7 s. Ring is a pedaled staccato
+C4's tail against its head. Velocity color is harmonics 3-8 against the fundamental, velocity 1
 minus 0.2.
 
-| setting | air | ring | L/R correlation | velocity colour | velocity level |
+| setting | air | ring | L/R correlation | velocity color | velocity level |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | version 1 at rest | -37.5 dB | -11.7 dB | 0.74 | +4.8 dB | 11.9 dB |
 | version 1, cleanest (grand, close, no pedal or tape) | -35.6 | -14.6 | 0.72 | +5.3 | 14.4 |
@@ -139,7 +139,7 @@ minus 0.2.
   filter, so it cannot put steady energy between a held note's partials. Only the room's tail,
   the tape's wow and the noises do. The cleanest corner's air is -38 dB against version 1's -36,
   but it rings 4 dB longer. The voice's own width stays narrow (0.22-0.4) because the C5 recording is out of phase; the width comes from the body's modes, the reflections and the room.
-- **The open end's colour change by velocity is modest** (+6 dB) beside the muffled end's
+- **The open end's color change by velocity is modest** (+6 dB) beside the muffled end's
   (+27-29 dB). A two-pole lowpass is gentle above the partials that matter at C4. A steeper or
   dynamic tone filter in the voice would widen it.
 - **Velocity level range** at rest is 11.5 dB, against the old Grand's 16.5. Tape and
@@ -181,19 +181,19 @@ Pedal 0.3, Tape 0.
 
 - **Keyscape** (Spectrasonics): enormous multisampling of real instruments, release samples and
   pedal noise per instrument, felt and upright pianos with their mechanics recorded.
-- **Pianoteq** (Modartt): physical modelling, so no velocity steps, true sympathetic resonance and
+- **Pianoteq** (Modartt): physical modeling, so no velocity steps, true sympathetic resonance and
   half-pedal, una corda, key-tracked dampers, zero latency and no repetition.
 - **Spitfire Soft Piano / Felt Piano** (Spitfire LABS, Originals): intimacy close up, the felt and
   the mechanical noise as part of the sound, a narrow, honest image.
 - **Logic's Steinway Grand / Studio Piano**: a clean, balanced stereo image across the keyboard,
   release samples, pedal-down resonance.
-- **Arturia Piano V**: modelled; praised for sympathetic resonance, hammer hardness and mic
+- **Arturia Piano V**: modeled; praised for sympathetic resonance, hammer hardness and mic
   positions as controls.
 
 What that makes measurable here, and what we measured (`render-phrase piano measure`, voices dry;
 the old built-ins on the same phrases):
 
-| behaviour | the old Felt / Grand | Piano | |
+| behavior | the old Felt / Grand | Piano | |
 | --- | --- | --- | --- |
 | crescendo seams: the largest fall in level as velocity rises (39 velocities, C4 / C2) | 3.9 / 5.5 dB | 1.0 / 0.7 dB | closed (engine) |
 | crescendo range (C4) | 16.2 dB | 18.8 dB | |
@@ -206,7 +206,7 @@ the old built-ins on the same phrases):
 | damper felt landing against the note at the key up | none | -28 to -42 dB | closed (engine) |
 | release click (energy above 8 kHz jumping at the key up) | -0.8 dB | 0.0 dB | |
 | stereo: worst L/R correlation across the keyboard (11 keys) | -0.71 (C5 is out of phase) | 0.48 at rest (C5), 0.62 at the felt end | mostly closed (engine) |
-| stereo: balance, bass left of treble | erratic (+6, -3, +3 dB between neighbours) | bass +4 to +6 dB left, treble -1 to -4 dB right, C5 still -8 dB | partly |
+| stereo: balance, bass left of treble | erratic (+6, -3, +3 dB between neighbors) | bass +4 to +6 dB left, treble -1 to -4 dB right, C5 still -8 dB | partly |
 
 ## Engine (the sampled family)
 
@@ -218,9 +218,9 @@ All in `note-dsp` `piano.rs` and `note-instrument` `compile/sampled.rs`; a built
 - **`mechanics.align`** (seconds): each recording starts that long before its own attack,
   measured once when the recording is prepared (`sample::Pcm::onset`: the first frame within 5 % of
   the opening peak). The Salamander layers of one note differ by 2-6 ms of pre-roll, which
-  cancelled their low partials in a blend (the 4-5 dB dips) and added about 10 ms of latency.
+  canceled their low partials in a blend (the 4-5 dB dips) and added about 10 ms of latency.
 - **`variation`**: per-strike tuning (±1.6 cents), level (±0.8 dB), tone (±10 %), start (+1.5 ms)
-  and, on about half the strikes, the neighbouring root on the key's other side within 2 semitones
+  and, on about half the strikes, the neighboring root on the key's other side within 2 semitones
   (another string's recording). Seeded like `rand` (onset frame and key), so renders repeat.
 - **`mechanics`**: `hammer` and `damper_noise` bursts (seeded white noise through a one-pole
   low-pass and a bandpass, exponential decay, through the voice's tone filters so a felt voice's
@@ -239,15 +239,15 @@ Costs: voice 4/48 units (as Felt; the action is priced at two stereo filters, `c
 
 ## Open
 
-- **Real release samples** are not in the 120-file set; key-up is modelled (damper fall plus felt
+- **Real release samples** are not in the 120-file set; key-up is modeled (damper fall plus felt
   noise), not recorded.
 - **The resonance follows the Pedal knob, not the sustain pedal.** Chains do not see CC64; the
   sustain pedal holds notes (and their own ring) as before. A pedal-driven key into the block
   would close it.
-- **Una corda** is the felt end's tone, not a recorded or modelled two-string strike.
-- **Round robin** is the neighbouring root plus micro-variation; a key on a root (one in three)
+- **Una corda** is the felt end's tone, not a recorded or modeled two-string strike.
+- **Round robin** is the neighboring root plus micro-variation; a key on a root (one in three)
   has no second recording within 2 semitones (similarity 0.98-0.99), and an alternate root can be
-  up to 3 dB louder or softer than its neighbour (the recordings' own levels; seen as a 0.9-1 dB
+  up to 3 dB louder or softer than its neighbor (the recordings' own levels; seen as a 0.9-1 dB
   spread over five strikes).
 - **Stereo** is narrowed and panned, not re-imaged: a recording whose own balance is off (C5,
   -8 dB) stays off. Measuring each recording's balance at preparation would let the voice correct

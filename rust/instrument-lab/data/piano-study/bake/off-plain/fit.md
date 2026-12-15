@@ -118,9 +118,9 @@ The level surface fitted with no notch and with the notch at each depth (strike 
 
 ## Partial laws
 
-RMS residuals: on the fitted keys; leave-one-key-out on the fitted keys (CV); on the held-out keys by the law alone and by the law plus the neighbours' residuals at weight w (w chosen on the fitted keys).
+RMS residuals: on the fitted keys; leave-one-key-out on the fitted keys (CV); on the held-out keys by the law alone and by the law plus the neighbors' residuals at weight w (w chosen on the fitted keys).
 
-| law | points | smoothing (key, n) | fitted RMS | CV RMS | held-out RMS, law | w | held-out RMS, law + w neighbours |
+| law | points | smoothing (key, n) | fitted RMS | CV RMS | held-out RMS, law | w | held-out RMS, law + w neighbors |
 |---|---:|---|---:|---:|---:|---:|---:|
 | level dB (v ref, notch out) | 702 | 1.00, 0.10 | 6.303 | 7.167 | 6.132 | 0.20 | 5.846 |
 | early decay log2 T60 | 468 | 1000.00, 1000.00 | 0.891 | 0.914 | 0.811 | 0.25 | 0.771 |

@@ -243,6 +243,7 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
         // (note_core::song_control), as every host that runs the looper reads them.
         Message::Tempo { bpm } if song_control::admits_tempo(bpm) => Command::Tempo(bpm),
         Message::CountIn { bars } if song_control::admits_count_in(bars) => Command::CountIn(bars),
+        Message::ClickVolume { percent } if percent <= 100 => Command::ClickVolume(percent),
         Message::Click { action, enabled } => {
             Command::ClickAction(song_control::click_command(action.as_deref(), enabled)?)
         }

@@ -58,9 +58,10 @@ and instrument selection through a shared Rust projection. The existing native a
 settings and track records; filesystem work remains in bounded ordinary storage owners.
 
 
-Native count-in and monitor click now connects the same Rust click controller,
-metronome cursor and DSP through a dedicated native monitoring lane. Website count-in choice also lives
-in Rust. Native session settings persistence and complete musical workflows remain separate work.
+On Mac and the web, the metronome and count-in share a monitor level. The Play panel sends
+`clickVolume` and reads `audio.click.volume`. NOTE saves the level as `metronomeVolume`
+(0–100%, default 25%). The click starts off on launch. Changing the level leaves timing,
+beat lights, song audio, recordings and exports alone.
 
 
 The current local test package is `e728debe52ff029c`. Both hosts now use shared Rust note selection,

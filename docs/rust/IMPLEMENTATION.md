@@ -70,8 +70,8 @@ Current evidence and the complete inventory are maintained in `RUST-REWRITE.md` 
 | Ink progressive reveal | Shared typed Rust stable selection, eased prefixes/closure and normalization; same source registry and borrowed compiler views with late fill/erase/Frame overlays | 645,897 exact Float32 values, 24 lifetime and six scene cases; 115 exact Canvas pairs plus Film/offline/session checks. Captured-array mutation/reassignment remains distinct; validation. Material/render planning remains |
 | Ink pen and stroke projection | Shared pen mixing, reveal gate, boil/camera projection, pressure and taper; existing slab and leases preserve draw arrays and callback stages | 313,590 exact Float32 values, 53,321 scalar/Canvas comparisons with zero drift, four path reentry and ten terminal/failure cases; 142 default regressions, 115 exact image pairs and Film/offline/session pass. Cached native projection allocates no storage; fill materials and path/render planning remain; validation |
 | Ink paint materials | Shared hatch/opacity, Lab/sRGB, wash/edge and hatch alpha with original alias/callback stages; same owner and fixed packet | 291 exact RGB channels and 72,980 numeric comparisons with zero drift; 143 regressions, 115 exact image pairs and Film/offline/session pass. Native material calls allocate no storage; texture/path planning remains; validation |
-| Ink texture pixels | Shared tooth, grain, paper mottle and fibre RGBA kernels with exact clamped-byte conversion; same controller owns reusable output storage | 8,803,464 exact bytes across 58 images, eight callback and nine terminal cases; 144 regressions, 115 exact Canvas pairs and Film/offline/session pass. Canvas factories and procedural drawing remain host work; validation |
-| Ink procedural drawing | Shared invocation-local hatch/fibre cursors, PRNG and vignette geometry; same fixed controller packet, original late DPR/style callback stages | 28 factories, 12,025,872 exact pixel bytes and 12,727 numeric comparisons with zero drift; eight callback and nine terminal cases, 145 regressions, 115 exact Canvas pairs and Film/offline/session pass. Per-frame paths and Canvas remain; validation |
+| Ink texture pixels | Shared tooth, grain, paper mottle and fiber RGBA kernels with exact clamped-byte conversion; same controller owns reusable output storage | 8,803,464 exact bytes across 58 images, eight callback and nine terminal cases; 144 regressions, 115 exact Canvas pairs and Film/offline/session pass. Canvas factories and procedural drawing remain host work; validation |
+| Ink procedural drawing | Shared invocation-local hatch/fiber cursors, PRNG and vignette geometry; same fixed controller packet, original late DPR/style callback stages | 28 factories, 12,025,872 exact pixel bytes and 12,727 numeric comparisons with zero drift; eight callback and nine terminal cases, 145 regressions, 115 exact Canvas pairs and Film/offline/session pass. Per-frame paths and Canvas remain; validation |
 | Paper-to-Ink projection | Shared stroke filtering, reference-space projection, radius conversion, wash/style and normalization in the existing retained source store; scene-owned Paper closures | 66 shapes, 72 plans, 238,614 exact Float32 values, 147 regressions, 115 exact Canvas pairs and Film/offline/session pass. Original callback captures retained; initial scope build failure corrected and preserved. Preparation allocates; validation |
 | Ink staged film appearance | Shared pen-blend amount, stroke controls, exit/warp timing, tint and fade; current metadata, separate clock reads and Frame aliases remain captured at original stages | 80 stages, seven alias/clock/Frame cases and 17,221 numeric comparisons with zero drift; four reentry/seven terminal cases, 146 regressions, 115 exact Canvas pairs and Film/offline/session pass. No frame snapshot or new owner; validation |
 | Scene simulation / rendering | Remaining TypeScript / existing scene renderers | Port remaining state, geometry and simulation; preserve event response and stable recording surface |
@@ -129,7 +129,7 @@ ingress or indefinite clock renewal is established.
 ## Current MIDI input integration
 
 The 28th required domain routes Web MIDI events through shared Rust input policy into the existing note bus and
-pitch normalizer. Rust owns held/pedalled input mappings, channel/wheel/control decisions, selected-device recovery
+pitch normalizer. Rust owns held/pedaled input mappings, channel/wheel/control decisions, selected-device recovery
 and connection generations; it does not create a second voice authority. Native port adapters can use the same
 typed commands and effects, while actual permission requests and port/listener/timer objects remain platform
 services. Native MIDI device integration is not yet part of the audition host.
@@ -146,7 +146,7 @@ MIDI hardware and real permission prompts were not exercised. See `midi-input-va
 ## Previous accepted orb-light package after that preview
 
 Candidate `894929cf87e4296b` contains 525 verified files and a 1,740,748-byte import-free core. The accepted 27th
-Rust domain is Constellation's centre-light model. It consumes the existing voice bank and live theme values;
+Rust domain is Constellation's center-light model. It consumes the existing voice bank and live theme values;
 its fixed frame storage supplies energy/ranking/color, pulse, spring motion and camera-fit results to the existing
 NOTE-logo/Tim renderers. Three loads with the scene through constructor injection; shaders, uniforms and camera
 objects keep their existing identities. There is no second voice bank or native renderer in this slice.

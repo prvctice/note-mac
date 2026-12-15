@@ -8,7 +8,7 @@ classic three, blues, full gospel), rotor speed up the pad, percussion
 
 ## Reference
 
-None usable. Searched: the sfzinstruments organisation (no tonewheel set),
+None usable. Searched: the sfzinstruments organization (no tonewheel set),
 Freesound CC0 (24 "hammond" sounds: loops, effects, emulations; the one
 single note, an M100 "flute C", turned out to be a three-drawbar
 registration starting mid-sound, and only a lossy preview is downloadable
@@ -53,7 +53,7 @@ C3 G3 C4 E4 struck together, percussion on: the 3rd harmonic of each note
 at 50 ms was -38 / -66 / -75 / -80 dB (C4 alone with percussion: -43;
 without: -76). Only the first key the host started got the percussion.
 
-Cause: the percussion was modelled as each key's own envelope, given only
+Cause: the percussion was modeled as each key's own envelope, given only
 to a key pressed with no other held (`when: "first_key"`, from the
 destination ledger). Keys of a struck chord arrive one after another in
 the same instant, so the second and later saw a key held and got none. On
@@ -100,12 +100,12 @@ wheels). Now the same fold-back limit as the drawbars.
    ramp makes the click too polite needs a recording of a B3 key going
    down. None with a usable license was found.
 2. **No tonewheel leakage.** The real generator's crosstalk (other wheels
-   faintly under every note, roughly 40-60 dB down) is not modelled. It is
+   faintly under every note, roughly 40-60 dB down) is not modeled. It is
    part of the instrument's "air"; adding it is an engine feature
-   (a few extra quiet partials per key from the neighbouring wheels and
+   (a few extra quiet partials per key from the neighboring wheels and
    the filter transformers), not a definition change. Not done tonight.
 3. The percussion's level drop of the drawbars ("normal" percussion
-   lowers the organ's volume on the B3) is not modelled.
+   lowers the organ's volume on the B3) is not modeled.
 4. The room (k3) separated: not measured in detail for this instrument;
    the shared reverb is being reworked elsewhere.
 
@@ -134,11 +134,11 @@ Published figures are a model's, not a measurement: setBfree's
 documented defaults (from its author's study of the B3's generator) put
 -40 dB (0.01) of crosstalk on each wheel from its compartment partner
 (the wheel four octaves away on the same shaft) and from its two
-neighbours on the terminal strip (and -40 dB of wiring crosstalk between
-one key's busbar wires, not modelled).
+neighbors on the terminal strip (and -40 dB of wiring crosstalk between
+one key's busbar wires, not modeled).
 
 Leakage is a property of the generator, not of a key: 91 wheels always
-turning, each carrying a little of its neighbours, every key and every
+turning, each carrying a little of its neighbors, every key and every
 busbar picking from the same wheels. In this engine a key was a voice
 with its own nine sines started at a random phase per press, so it could
 neither leak nor share a wheel's phase with another key.
@@ -146,7 +146,7 @@ neither leak nor share a wheel's phase with another key.
 Engine (`organ::Wheels`): one generator per engine, prepared with the
 Organ bank: 91 recursive sine oscillators (C1 32.7 Hz to F#8 5.9 kHz,
 equal temperament, each at its own phase), turning frame by frame while
-any key is on them, each with its leakage sum (two neighbours and the
+any key is on them, each with its leakage sum (two neighbors and the
 partner). A tonewheel definition whose drawbars source has `leakage`
 plays from it: each drawbar's and the percussion's tone is the wheel
 nearest its pitch plus `leakage` times that wheel's leakage; the click and
@@ -159,9 +159,9 @@ expressions are now unused by the stock Organ (the wheel has the phase).
 
 C4 with the 8' and 4' (pad 0), the peaks within 75 dB of C4, held:
 before, B3 and C#4 at -71 and below (the voice's own sines, nothing
-else); after, B3 -39 and C#4 -38 (the 8' wheel's neighbours), B4 and C#5
+else); after, B3 -39 and C#4 -38 (the 8' wheel's neighbors), B4 and C#5
 -52 (the 4''s, scaled by its drawbar). Test: `stock_organ.rs` (C4's
-neighbours 33-45 dB under it).
+neighbors 33-45 dB under it).
 
 ### The chorus-vibrato scanner (built: see "1977")
 
@@ -196,13 +196,13 @@ brand names, is the definition's description.
   a ladder of 16 LC sections; a capacitive rotor driven at about 7 Hz picks
   the taps off in turn, forward and back, so the delay rises and falls as
   a triangle whose corners are rounded (the rotor's plate spans
-  neighbouring stator plates). The block reads `MIN + depth (1 + s)`, `s`
+  neighboring stator plates). The block reads `MIN + depth (1 + s)`, `s`
   the triangle's first two harmonics, peak +-1: its pitch is a rounded
   square, the scanner's flat-then-sharp. `depth` is half the swing (V3
   0.65 ms: 2.4 % peak pitch, 41 cents, at 7 Hz); `mix` 1 is V, 0.5 is C,
   the scanned signal mixed equally with the line's undelayed input, a comb
   whose notches move (first near 770 Hz). Moving the depth never bends the
-  pitch (it moves at most 0.5 ms a second). Not modelled: the LC line's own
+  pitch (it moves at most 0.5 ms a second). Not modeled: the LC line's own
   top-end loss, for want of a measured figure. Tests (`chain_blocks.rs`):
   `scanner_sweeps_the_line_as_a_rounded_triangle` (the delay from the
   first tap to 2 x depth and back, 7 sweeps a second, the steepest slope
@@ -220,7 +220,7 @@ brand names, is the definition's description.
     Hz; the 7.5 kHz shelf's -2 dB is gone: the tape does the softening now);
   - the console's line amplifier, a transformer stage (`saturation`,
     transformer curve, 4 dB of drive, 2x);
-  - the levelling amp before the tape (the same slow RMS compressor, now
+  - the leveling amp before the tape (the same slow RMS compressor, now
     on the way to the tape, not after it);
   - the tape at 15 ips: wow 0.03 %, flutter 0.02 %, head bump +1.5 dB at
     55 Hz, flat to 18 kHz, hiss -86 dBFS (follows the music), age 0.1, and
@@ -232,7 +232,7 @@ brand names, is the definition's description.
 - **The tape's saturation, built** (`rust/dsp/src/chain/tape.rs`,
   `saturation_db`, default 30 = out of the path, so every other tape is
   unchanged): the record amplifier's NAB pre-emphasis (first order from
-  3183 Hz, 50 us, levelled 16.4 dB up at 21 kHz), `tanh(x / s) * s`, then
+  3183 Hz, 50 us, leveled 16.4 dB up at 21 kHz), `tanh(x / s) * s`, then
   the exact inverse. Small signals come back unchanged; at the saturation
   level a 1 kHz tone is compressed 2.0 dB with its third harmonic at -25
   dBc and no even ones, a 10 kHz tone 8-10 dB: the high-frequency
@@ -256,7 +256,7 @@ the first note's 250 Hz and lifts its 500: centroid 253 -> 221 Hz with it
 in); the console stage takes 0.9 dB off the peaks (crest 13.2 -> 12.3
 with it), the tape's saturation 0.2-0.8 dB (peaks -11.0 -> -11.2 at the
 same LUFS after the trim; nothing at the first note, which stays 8 dB
-and more under it); the levelling amp before the tape rather than after
+and more under it); the leveling amp before the tape rather than after
 it. The loudness is where it was (-21.3 against -21.2); the low end is the
 888's 16' (63 Hz -10 re total, was -11), the tape bump at 55 Hz rather
 than 80, under the 30 Hz high-pass.

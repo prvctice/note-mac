@@ -1,5 +1,5 @@
 // Generated from Rust. Run node scripts/generate-desktop-protocol.mjs.
-export const DESKTOP_BRIDGE_VERSION = 47 as const;
+export const DESKTOP_BRIDGE_VERSION = 48 as const;
 export const ENGINE_TRACK_COUNT = 6 as const;
 export const EXPORT_STOPPED = "Stopped. Nothing was saved." as const;
 export const EXPORT_RATES = [44100, 48000, 96000] as const;
@@ -528,7 +528,7 @@ age?: number | null, } | { "type": "release" } | { "type": "chords", settings: C
 /**
  * 0–1, the note's own.
  */
-velocity: number, } | { "type": "auditionOff" } | { "type": "drag", midi: number, x: number, y: number, bend: number, voice: number, } | { "type": "bend", semitones: number, } | { "type": "monitor", enabled: boolean, } | { "type": "instrument", id: string, } | { "type": "trackInstrument", track: number, id: string, } | { "type": "organ", registration: string, chorus: string, rotary: string, } | { "type": "scene", scene: Record<string, unknown>, chosen: boolean, } | { "type": "sound", attack: number, release: number, brightness: number, volume: number, reverb: number, } | { "type": "tempo", bpm: number, } | { "type": "countIn", bars: number, } | { "type": "click", action?: string | null, enabled?: boolean | null, } | { "type": "metering", enabled: boolean, } | { "type": "spectrum", strip?: number | null, } | { "type": "loop", action: string, track?: number | null, value?: number | null,
+velocity: number, } | { "type": "auditionOff" } | { "type": "drag", midi: number, x: number, y: number, bend: number, voice: number, } | { "type": "bend", semitones: number, } | { "type": "monitor", enabled: boolean, } | { "type": "instrument", id: string, } | { "type": "trackInstrument", track: number, id: string, } | { "type": "organ", registration: string, chorus: string, rotary: string, } | { "type": "scene", scene: Record<string, unknown>, chosen: boolean, } | { "type": "sound", attack: number, release: number, brightness: number, volume: number, reverb: number, } | { "type": "tempo", bpm: number, } | { "type": "countIn", bars: number, } | { "type": "clickVolume", percent: number, } | { "type": "click", action?: string | null, enabled?: boolean | null, } | { "type": "metering", enabled: boolean, } | { "type": "spectrum", strip?: number | null, } | { "type": "loop", action: string, track?: number | null, value?: number | null,
 /**
  * The page's request number: once the engine has handled (or
  * refused) the command, the transport state's `answered` reaches it.
@@ -668,7 +668,7 @@ scene: Record<string, unknown> | null,
  */
 sceneOpened: number, };
 export type ClickMode = "off" | "armed" | "sounding";
-export type ClickState = { enabled: boolean, state: ClickMode, beat: number | null, countIn: number, };
+export type ClickState = { enabled: boolean, state: ClickMode, beat: number | null, countIn: number, volume: number, };
 export type LoopData = { revision: number, notes: Array<DrawnNote>, regions: Array<Region>, takes: Array<Array<TakeGroup>>, instruments: Array<string | null>, quantize: Array<number>, document: LoopDocument | null, };
 export type TransportState = { state: Publication, position: number, tempo: number, pass: Array<DrawnNote>, canUndo: boolean, canRedo: boolean,
 /**

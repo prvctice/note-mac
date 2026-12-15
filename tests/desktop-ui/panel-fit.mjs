@@ -130,7 +130,7 @@ async function visualRules(c) {
     ['side by side, the list the one scroller in its column, and it says it scrolls', !v.bodyScrolls && v.says, J(v)],
     // Docked on Constellation (the windows show the boot's Galaxy: its Look).
     ...(c.pop ? await named(c.page, [['Look', '#side-panel .vis-look']], ['Look'])
-      : await named(c.page, [['Look', '#side-panel .vis-look'], ['Centre', '#side-panel .vis-subject']], c.width === 960 ? ['Look', 'Centre'] : []))];
+      : await named(c.page, [['Look', '#side-panel .vis-look'], ['Center', '#side-panel .vis-subject']], c.width === 960 ? ['Look', 'Center'] : []))];
 }
 /** The step grid's rows wholly in view (a row's name and its sixteenth step), and how many there must be: with the band
     open (two tracks and the Drums lane) all 12 at the 1728x1117 window, 9 at a zoomed 14-inch's (1512x917 page), 8 at

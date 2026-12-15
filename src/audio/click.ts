@@ -19,8 +19,10 @@ import type {Looper} from '../record/note-looper.js';
 export type ClickState = 'off' | 'armed' | 'sounding';
 /** A tap more than this long after the last starts a new tap tempo. */
 export const TAP_RESET_MS = 2500;
+/** Percent of the original monitor click, matching the Rust music settings default. */
+export const DEFAULT_METRONOME_VOLUME = 25;
 
-export interface ClickSettings { metronomeOn?: unknown; bpm: number; countIn?: unknown }
+export interface ClickSettings { metronomeOn?: unknown; metronomeVolume?: number; bpm: number; countIn?: unknown }
 export interface Classy { classList: {add(name: string): void; remove(name: string): void; toggle(name: string, on?: boolean): unknown} }
 export interface Button extends Classy { setAttribute(name: string, value: string): void }
 
@@ -30,7 +32,7 @@ export interface ClickHost {
   transport: Transport;
   ctx(): BaseAudioContext | null;
   /** The click bus (the engine's, monitoring only). */
-  clickBus(): AudioNode | undefined;
+  clickBus(): GainNode | undefined;
   looper(): Pick<Looper, 'beat'> | null | undefined;
   settings(): ClickSettings;
   save(): void;
@@ -86,6 +88,8 @@ export interface Click {
       desktop's): the shown value changed, a request included (settings.countIn, its saved cache, follows the engine
       only; the website's settings.countIn is the value, and its store notification says so). */
   readonly countIn: {value(): number; set(bars: number): void; onChange?(fn: () => void): () => void};
+  /** Monitor click and count-in volume, independent of the song. */
+  readonly volume: {value(): number; set(percent: number): void; onChange?(fn: () => void): () => void};
   /** What the looper schedules its clicks and count-in with (the instrument's loopTiming). */
   loopTiming(): LoopTiming;
 }

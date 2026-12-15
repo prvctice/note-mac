@@ -110,9 +110,10 @@ pub const CLICK_BUS_GAIN: f32 = 0.5;
 pub const MONITOR_CEILING: f32 = 0.99;
 pub const MONITOR_RELEASE_SECONDS: f64 = 0.08;
 /// The monitor's sum: the music (the `pre_master` tap), the click bus and
-/// the input monitor, at the volume. The music is limited to -1 dBTP and a
-/// click peaks at -6 dBFS (-3 an accent) at the default volume, so a click
-/// on a loud chord can pass full scale. Then, and only then, the guard
+/// the input monitor, at the volume. The music is limited to -1 dBTP. With
+/// the metronome at 100% and default monitor volume a click peaks at -6 dBFS
+/// (-3 for an accent), so a click on a loud chord can exceed full scale.
+/// Then, and only then, the guard
 /// lowers the music (and the input monitor) for that moment, at once, and
 /// lets it back over [`MONITOR_RELEASE_SECONDS`]: the click itself is never
 /// touched, so it is never squashed or pumped away, and the click never

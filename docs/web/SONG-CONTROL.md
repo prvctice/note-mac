@@ -9,7 +9,7 @@ desktop host (`rust/native-audio`, `impl Host`, which cannot compile to
 WebAssembly) and the Tauri shell (`src-tauri/src/main.rs`). This step moves
 them into `note-core` as plain functions. It is the same method as the sound
 core (`SOUND-CORE.md`, stage 3): moves, not rewrites; the call sites stay and
-call the shared code; the desktop's behaviour and sound are proven unchanged.
+call the shared code; the desktop's behavior and sound are proven unchanged.
 
 No web-side work is in this step: `rust/web-session`, `src/web` and `src/`
 are untouched.

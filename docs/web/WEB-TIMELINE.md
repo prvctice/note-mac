@@ -1,4 +1,7 @@
-# The song's timeline on the web: transport, tempo, click, tracks
+# Transport, tempo, click, and tracks on the web
+
+These notes cover the first browser timeline. Recording, editing, drums, and the
+[Mixer](WEB-MIXER.md) are now available. See [song files](WEB-SAVE.md) for saving and reopening work.
 
 The web host (`WEB-HOST.md`) was play-only. This stage gives it the
 control side of the song: the transport, the tempo (BPM, tap tempo), the
@@ -118,7 +121,7 @@ tracks").
 | the same, `the_metronome_clicks_as_the_desktop_hosts_does` | the click key at 60, 100, 137 and 200 bpm, the tempo changed while it runs (to 75, 137, 90, 220), off in mid-bar, switched on with nothing playing (armed, silent), off, on again; clicks alone and with held notes | **8 of 8 bit-identical** to the desktop host |
 | the same, `the_click_with_a_playing_song_sounds_as_the_desktop_hosts_does` | the click on and a song played (its track muted: the web does not play a song's notes yet) at 72, 120 and 176 bpm, the tempo changed, the click tapped off and on, a locate, a stop | **3 of 3 bit-identical** |
 | the earlier parity tests | unchanged | 9 of 9 pass |
-| `rust/web-session/tests/allocations.rs` `clicks_and_their_batches_allocate_nothing` | 3,000 quanta, two clicks every 9th, cancels, a late click | sending 0/335 calls allocate, cancelling 0/16, pull 0/3000, service 0/3000; the late click skipped; every lease free after |
+| `rust/web-session/tests/allocations.rs` `clicks_and_their_batches_allocate_nothing` | 3,000 quanta, two clicks every 9th, cancels, a late click | sending 0/335 calls allocate, canceling 0/16, pull 0/3000, service 0/3000; the late click skipped; every lease free after |
 | `tests/web/web-control.mjs` (pure Node: `node tests/web/web-control.mjs <note_core.wasm> <note_browser_audio.wasm>`) | `src/web/control.js` and `engine-session.js` driven as `host.js` drives them, 128-frame quanta, a pump every 4 | the lanes; tempo 120 taken, 300 refused; count-in; 9 clicks in 4 s at 120 bpm, each sent 50–119 ms ahead, each sounding at its frame (775–779 frames later: the output stage's delay, every bus alike), none late; off in mid-bar, silent after; tap tempo 120; tracks added, armed (the player follows), renamed, muted, removed, undone, redone; a song's playhead moved 3.28 beats in 2 s of frames (3.33 at 100 bpm: the looper's 25 ms tick), rendered in 0.4 s of wall time; nothing refused |
 | `render_hashes` (`rust/instrument-lab`) | the desktop unchanged | **152 of 152 identical** to `song-control-lift/after` (sha256 `7ff891bb…57a3fe`) |
 | `npm run check` | the interface | pass |
@@ -359,7 +362,7 @@ from `nameOthers`, which only the instrument selection
 (`desktop/audio.ts`) is built before it and resolves the saved instrument
 in its first selection (`engine.selectInstrument` → `catalogResolve`), the
 stock Piano on the web host. Whatever resolves it then gets the
-fallback's record: its name (Rhodes), its colour and sound rules where
+fallback's record: its name (Rhodes), its color and sound rules where
 the page reads them. The naming is now installed by the first native
 adapter built (`library.ts` `nameHostInstruments`, called by
 `createDesktopAudio` and again by `createDesktopInstruments`). Not seen

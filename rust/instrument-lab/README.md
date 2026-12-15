@@ -12,7 +12,7 @@ opens a device or plays a sound.
   character ids by `track_sound`, as `Host::set_track_sound` does), and a
   song environment. `voice::sung_line` is a deterministic synthetic singer
   for those tracks (glottal source, gliding formants, vibrato, "s"/"sh"
-  bursts, soft to belted phrases, every vowel and sibilant span labelled).
+  bursts, soft to belted phrases, every vowel and sibilant span labeled).
 - `capture::analyze`: measures a recording so it can be copied into a playable
   instrument and a character chain (below).
 - `audio_file::read`: WAV (8/16/24/32-bit PCM, 32/64-bit float, plain or
@@ -100,7 +100,7 @@ better.
   THD of the generated harmonics, the tone's own `harmonics_db`, even-odd
   balance, equivalent tanh drive, per-harmonic slopes); `wow_flutter`
   (rate, depth, confidence, or limits); `noise_floor` (level, 1/3-octave bands,
-  hiss level, tilt and colour, mains hum and harmonics, crackle rate);
+  hiss level, tilt and color, mains hum and harmonics, crackle rate);
   `stereo` (correlation, width, balance, per-band correlation).
 - `environment` (where it lives): `words`, `description`, axes `close_far` and
   `small_vast`, `distance`, RT60 (500 Hz-1 kHz), EDT, predelay, direct-to-reverb
@@ -122,11 +122,11 @@ the reason in `could_not_measure`.
 It can tell:
 
 - **One note with vibrato**, even ±100 cents: the YIN contour is cleaned of
-  octave slips against its running median, its centre is the constant of a
+  octave slips against its running median, its center is the constant of a
   sinusoid-plus-line fit, and a smooth periodic contour wider than 8 cents
   is resampled along itself before its spectrum is read, so the harmonics
   stand still and the multi-pitch search sees one series (no "strum",
-  "chord" or "unclear"); the pitch is the vibrato's centre within a cent.
+  "chord" or "unclear"); the pitch is the vibrato's center within a cent.
 - **Vibrato from tape wow and flutter, by physics, not depth.** A vibrato
   is each note's own and restarts with it; a tape's wobble is one process
   in absolute time through every note and gap. A note's strong 3.5-9 Hz
@@ -237,7 +237,7 @@ piano-study release-listen --tables <tables.json> --out <dir>
   leave-one-key-out cross-validation on the fitted keys), and writes
   `laws.json`, `fit.md` (residuals: fitted, cross-validated, held out) and
   `tables.json`. Fitted keys keep their own measurements; every other key
-  is the law plus its fitted neighbours' residuals at a weight chosen on
+  is the law plus its fitted neighbors' residuals at a weight chosen on
   the fitted keys. Each partial's modes are calibrated by analysis by
   synthesis: their summed envelope is read by the same `life` the
   recordings are read by until the early and late decay and beat depth
@@ -258,14 +258,14 @@ synthetic signals (`tests/support`) at 44.1, 48 and 96 kHz, mono and stereo,
 including independently generated piano tones. The sample-loader tests use
 Node to generate a deterministic FLAC bank in the build cache. Historical
 comparisons of the retired sampled piano are opt-in with `NOTE_PIANO_ASSETS=/path/to/reference-bank cargo test --test piano -- --ignored`.
-`tests/capture_independent.rs` uses signals the analyser's and the chain's
+`tests/capture_independent.rs` uses signals the analyzer's and the chain's
 code did not make: an additive singer at ±10/30/60 cents and 44.1/48/96 kHz
 (vibrato, no wow, flutter or compressor), a dry dark pluck through the
 test's own low-pass (no tape, saturation or compressor), independent piano
 notes through the test's own delay-line tape and playback filter (the wow,
 hiss and edge come back), and plucks in the test's own feedback delay
 network (its RT60 comes back). The fit's known answers in
-`tests/capture_fit.rs` are labelled self-inversion where the reference is
+`tests/capture_fit.rs` are labeled self-inversion where the reference is
 rendered with the blocks the fitter writes. The
 character suites (`characters.rs`, `signature_characters.rs`,
 `vocal_characters.rs`, `two_track_pairing.rs`) measure every shipped
@@ -295,7 +295,7 @@ note:
   temperament at playback); a second opinion from the lab's fundamental
   estimate warns when the two disagree by more than 5 cents;
 - notes on one key at velocities 0.12 or more apart are velocity layers,
-  split at the midpoints on 1..127 and blended between neighbours; notes
+  split at the midpoints on 1..127 and blended between neighbors; notes
   closer than that keep the cleaner take (round robins are not played);
 - key ranges split at the midpoints between roots (ties up), an octave past
   the outer roots; keys stretched more than 5 semitones are warned about;
@@ -415,7 +415,7 @@ own chain):
 | quantity | known | read | tolerance |
 | --- | ---: | ---: | --- |
 | singer ±10/30/60 c, 44.1/48/96 kHz: vibrato depth | 10 / 30 / 60 c | 9.97 / 29.9 / 59.8 c | 15 % |
-| singer: pitch centre | 0 c | within 0.7 c | 3 c |
+| singer: pitch center | 0 c | within 0.7 c | 3 c |
 | singer: wow, flutter, compressor, tape block | none | none | asserted |
 | dry dark pluck: tape, saturation, compressor, playback low-pass | none | none | asserted |
 | piano on the test's tape: wow | 0.6 Hz, ±7 c | 0.60 Hz, ±6.75 c | 0.06 Hz, 25 % |

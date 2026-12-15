@@ -1,7 +1,8 @@
 # Shared voice control
 
-`note-audio-control` executes the existing Suite and Rhodes control models for
-all nine instruments. It prepares the canonical construction message, retains
+`note-audio-control` executes the Suite and Rhodes control models for
+the nine original instruments. See the [stock instrument definitions](../instrument/suite/)
+for the current eleven instruments. It prepares the canonical construction message, retains
 source identities and original detunes, and translates model effects into the
 shared renderer's typed commands. It also owns logical voice IDs, renderer leases
 and a deterministic wall-clock timer queue. It contains no synthesizer, audio

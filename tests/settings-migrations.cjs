@@ -21,6 +21,7 @@ const OLD_LOADER=`
     NoteScenes.migrateSettings(merged, saved, DEFAULTS);
     // Playback is session-only: a restored flag must not claim silent audio is on.
     merged.metronomeOn = false;
+    if (!Number.isInteger(merged.metronomeVolume) || merged.metronomeVolume < 0 || merged.metronomeVolume > 100) merged.metronomeVolume = 25;
     merged.countIn = [0, 1, 2].indexOf(merged.countIn) >= 0 ? merged.countIn : 1;
     merged.accompanimentVolume = Number.isFinite(merged.accompanimentVolume) ? Math.max(0, Math.min(3, merged.accompanimentVolume)) : 1.5;
     delete merged.layerInstrument; delete merged.layerBlend;
@@ -122,8 +123,8 @@ const shapes={
   'stashed felt tape without its flag':{...flags,feltTapeV1:undefined,iceVoiceV1:undefined,instrumentSounds:{lofi:{attackMs:9}}},
   'ice done':{...flags,instrument:'ice',instrumentSounds:{ice:{attackMs:8}}},
   // The every-load normalizations
-  'session-only and clamps':{...flags,metronomeOn:true,countIn:7,accompanimentVolume:9,layerInstrument:'organ',layerBlend:.5,organRegistration:'nope',organChorus:'loud',keyboardLayout:'continuous',showStats:true},
-  'count-in kept':{...flags,countIn:0,accompanimentVolume:0},
+  'session-only and clamps':{...flags,metronomeOn:true,metronomeVolume:101,countIn:7,accompanimentVolume:9,layerInstrument:'organ',layerBlend:.5,organRegistration:'nope',organChorus:'loud',keyboardLayout:'continuous',showStats:true},
+  'count-in kept':{...flags,countIn:0,metronomeVolume:0,accompanimentVolume:0},
   'backing volume NaN':{...flags,accompanimentVolume:'loud'},
   'organ kept':{...flags,instrument:'organ',organRegistration:'gospel',organChorus:'wide',rotary:'fast'},
   'attack below the voice minimum':{...flags,instrument:'organ',attackMs:0},

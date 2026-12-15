@@ -13,11 +13,11 @@
 //! frames since the onset; the website's Web Audio click (src/audio/metronome.ts)
 //! plays the same numbers.
 //!
-//! Levels: [`BEAT_PEAK`] and [`ACCENT_PEAK`] are the click bus's input. The host
-//! applies the click bus gain (0.5, `metroGain`), the volume (0.85 by default)
-//! and mute, so at the defaults a beat peaks at -6 dBFS and an accent at -3 dBFS
-//! at the output, over a limited mix at -1 dBTP (note_dsp::mixer's monitor
-//! guard keeps their sum under full scale without touching the click).
+//! [`BEAT_PEAK`] and [`ACCENT_PEAK`] are the raw peaks. At 25% metronome
+//! volume, the click bus gain (0.5) and default monitor volume (0.85) put a
+//! beat near -18 dBFS and an accent near -15 dBFS. At 100% metronome volume
+//! the original levels are -6 and -3 dBFS. The monitor guard keeps the sum
+//! with the music under full scale without turning down the click.
 use std::f64::consts::TAU;
 
 /// The source runs this long after its onset; [`voice`] is silent from here.
@@ -917,8 +917,8 @@ mod tests {
                     .fold(0.0, f32::max)
             };
             let (beat, accent) = (peak(false), peak(true));
-            // The click bus input; at the defaults (bus 0.5, volume 0.85) a
-            // beat peaks at -6 dBFS and an accent at -3 dBFS.
+            // At 100% metronome volume, with bus gain 0.5 and monitor
+            // volume 0.85, a beat peaks at -6 dBFS and an accent at -3 dBFS.
             let within = if rate > 48_000.0 { 0.06 } else { 0.015 };
             assert!(
                 (beat / BEAT_PEAK - 1.0).abs() < within,

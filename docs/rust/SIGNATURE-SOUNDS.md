@@ -130,7 +130,7 @@ cargo run --release --manifest-path rust/instrument-lab/Cargo.toml --bin render-
 ```
 
 Writes one phrase per instrument (a funk riff with ghost notes, dry and then with the wah pushed;
-slow soul chords; a sparse pedalled felt melody; a glass arpeggio) and the same phrase on the
+slow soul chords; a sparse pedaled felt melody; a glass arpeggio) and the same phrase on the
 nearest built-in (`rhodes`, `lofi`, `glass`) for an A/B, each matched to -16 LUFS (quieter only
 where a peak would pass -1 dBTP), plus `index.md`, `index.json` and `measurements.json`.
 `render-phrase signature measure <id>` prints one instrument's measurements.
@@ -177,9 +177,9 @@ The demos (each matched to -16 LUFS; energy above 3 kHz against the whole):
 | `01-funk-clav.wav` | A sixteenth-note funk riff with ghost notes, gently, then pushed so the wah digs in | -1.7 dBTP | 0.93 | -14.2 dB | -10.3 dB |
 | `02-soul-suitcase.wav` | Slow soul chords, rolled, with a bass note under each | -3.8 dBTP | 0.57 | -5.6 dB | -53.9 dB |
 | `02-soul-suitcase-built-in-rhodes.wav` | The same phrase on the built-in rhodes, for comparison | -5.3 dBTP | 0.78 | -9.2 dB | -55.9 dB |
-| `03-bedroom-felt.wav` | A sparse late-night melody over soft left-hand chords, pedalled | -1.8 dBTP | 0.37 | -3.3 dB | -48.3 dB |
+| `03-bedroom-felt.wav` | A sparse late-night melody over soft left-hand chords, pedaled | -1.8 dBTP | 0.37 | -3.3 dB | -48.3 dB |
 | `03-bedroom-felt-built-in-lofi.wav` | The same phrase on the built-in lofi, for comparison | -1.0 dBTP | 0.14 | -1.2 dB | -46.8 dB |
-| `04-dream-glass.wav` | A rising and falling arpeggio over two chords, pedalled | -4.8 dBTP | 0.13 | -1.1 dB | -25.8 dB |
+| `04-dream-glass.wav` | A rising and falling arpeggio over two chords, pedaled | -4.8 dBTP | 0.13 | -1.1 dB | -25.8 dB |
 | `04-dream-glass-built-in-glass.wav` | The same phrase on the built-in glass, for comparison | -5.1 dBTP | 0.97 | -16.6 dB | -28.3 dB |
 
 ### Measured (the voice alone, across the range at velocities 0.3, 0.65 and 1)

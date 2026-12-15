@@ -41,6 +41,7 @@ import {NoteRhodesVoice} from './rhodes-voice.js';
 import {NoteTransport} from './audio-transport.js';
 import {TRACK_COUNT, trackChannel} from '../core/tracks.js';
 import {createMixerShape as mixerShape} from './mixer-shape.js';
+import {DEFAULT_METRONOME_VOLUME} from './click.js';
 import type {TrackChannel} from '../core/tracks.js';
 
 // window in the page (the audio context and navigator.audioSession); the context's global in node tests.
@@ -53,6 +54,7 @@ export interface EngineSettings extends SoundSettings {
   rotary: string;
   organChorus: string;
   accompanimentVolume: number;
+  metronomeVolume?: number;
   mixer?: unknown;
 }
 /** A mixer strip: each track's ('track0', 'track1', …) and the master. */
@@ -231,7 +233,7 @@ function buildGraph(audioCtx: BaseAudioContext, settings: EngineSettings, option
   audioSuite.setRotary(settings.rotary);
   audioSuite.setOrganChorus(settings.organChorus);
   metroGain = audioCtx.createGain();
-  metroGain.gain.value = 0.5;
+  metroGain.gain.value = 0.5 * (settings.metronomeVolume ?? DEFAULT_METRONOME_VOLUME) / 100;
   var outputGuard = NoteAudioSuite.outputGuard(audioCtx);
   convolver.connect(wetGain);
   recordingInput = audioCtx.createGain();

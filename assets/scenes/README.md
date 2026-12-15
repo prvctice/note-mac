@@ -19,7 +19,7 @@ textures, tank and glass surface were generated for the scene; the user's
 reference photographs are not embedded in the runtime or scene card.
 
 `shimmer.jpg` is the approved Shimmer look-dev still `r4-c03-1.png` (clip c03-1, look r4; made when the scene was
-called Gust, artifacts/scenes/gust-study/approved in the main checkout), centre-cropped to 1280 × 720 on 2026-11-21.
+called Gust, artifacts/scenes/gust-study/approved in the main checkout), center-cropped to 1280 × 720 on 2026-11-21.
 
 `cumulus.jpg` is rendered from the live Cumulus scene itself (scenes/clouds/sky-scene.ts) by the study's still path
 (steady medium notes from the first massifs sky until its maturity reaches 0.5, about half the frame covered), at

@@ -112,7 +112,7 @@ That is the definition's description.
   lerp(0.4, 0.55, pad y) (0.28 -> 0.46 at rest: on, as a string
   machine's is); the shape EQ; the console's transformer stage in place of
   the tape-curve "warmth" stage, its drive still on Drift (3-9 dB, 4.2 at
-  rest); the levelling amp (now before the tape); the tape at 15 ips whose
+  rest); the leveling amp (now before the tape); the tape at 15 ips whose
   wear still grows with Drift (wow 0.03-0.38 %, flutter 0.02-0.08 %, top
   18 -> 7.5 kHz, hiss -90 -> -80, age 0-0.7; at rest wow 0.10 %, was 0.15,
   top 15.9 kHz, was 13.7, age 0.14, was 0.25), bump +1.5 dB at 55 Hz, oxide

@@ -87,7 +87,7 @@ replaced.
    grouping. Independence: a decimator's odd history holds only earlier
    frames' samples (its push of the previous odd sample moves before the
    frame's work), and the 4x shaper's first inner stage reads the outer
-   stage's centre tap. Stereo pairs share loops (`Shaper2x::process_pair`,
+   stage's center tap. Stereo pairs share loops (`Shaper2x::process_pair`,
    `Shaper4x::process_pair`; saturation, amp, the output guard). Null test
    `the_shapers_with_their_convolutions_together_are_bit_for_bit_one_at_a_time`.
    Gain: band + racks -12 %, band -9 % (mean per callback).
@@ -163,7 +163,7 @@ every song.
 What the rest is made of, and why it does not go bit-identically:
 
 - Four Pianos: the resonator strings and knock (over half the callback,
-  already vectorised in the piano pass), and the open strings (every
+  already vectorized in the piano pass), and the open strings (every
   bank's resonators every frame while any string sounds: about 13 %).
   Their arithmetic is the sound; it can only be reordered where the order
   is free, and it is not (each resonator's recursion, each lane's sum).

@@ -23,7 +23,7 @@ Unless `NOTE_DESKTOP_QA_FOCUS` is set, it:
   owner is working.
 - **creates its window hidden and unfocused**, then orders it in *behind*
   every other window (`orderBack:`). That call changes neither the key window
-  nor the active app. The window is never hidden or minimised, because both
+  nor the active app. The window is never hidden or minimized, because both
   stop WebKit's animation frames.
 - **keeps rendering while covered.** WebKit treats an occluded window's page
   as hidden and stops its animation frames. The 2026-11-04 scene run on a
@@ -47,7 +47,7 @@ Info.plist bytes and the same window config.
 
 - **`NOTE_DESKTOP_QA_FOCUS`** (`tests/desktop/focus.js`) waits for the real
   window to gain OS focus, which the agent gives it with computer use. That
-  launch keeps the old foreground behaviour: Regular app, activated, Dock
+  launch keeps the old foreground behavior: Regular app, activated, Dock
   tile. It takes the owner's keyboard by design, so it runs only with his OK.
   No `npm` script sets it.
 - **The `failure-ui` close phase** shows the real native save-failure dialog

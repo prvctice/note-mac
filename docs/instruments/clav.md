@@ -90,7 +90,7 @@ Slopes, dB/s, 0.3-2.5 s, voice alone, v 0.7:
 Against the study: partials above the fourth now fall faster the higher
 they are, the lowest two to four last longest; a held E4 darkens through
 its sustain instead of holding the spectrum it had at 0.3 s. The study's
-T60 ripple from partial to partial is not modelled.
+T60 ripple from partial to partial is not modeled.
 
 Test: `stock_clav.rs` (a held E4: h8-h12 decay at least 5 dB/s faster
 than h1-h4; it read 2 before).
@@ -116,7 +116,7 @@ small amp with an envelope wah ready to be turned up, onto 2-inch tape at
   warmest setting that keeps the signature is 0.5.
 - Attitude "Clav amp, wah and two-inch tape": the amp's tone, the wah and
   the amp (unchanged), the console's transformer stage (4 dB), the
-  levelling amp (now before the tape), the 15 ips tape (wow 0.05 -> 0.03
+  leveling amp (now before the tape), the 15 ips tape (wow 0.05 -> 0.03
   %, bump +1.0 dB at 95 Hz -> +1.5 dB at 55 Hz, flat to 18 kHz (was 12),
   hiss -84 -> -86, age 0.25 -> 0.1, oxide saturating at -5 dBFS), the
   trim +0.3 dB.

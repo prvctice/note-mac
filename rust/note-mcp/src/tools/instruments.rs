@@ -649,7 +649,7 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
     let app = library::library_listing(&effective_compiled);
     Ok(Output::new(
         format!(
-            "{} '{id}' ({}) in {}: wrote {}.{} The person finds it as '{}' in {}. The running app reads it within a second or two (its live state reads pending until then: ask get_instrument again); ask them to pick it there (a refused one is greyed out with its reason).",
+            "{} '{id}' ({}) in {}: wrote {}.{} The person finds it as '{}' in {}. The running app reads it within a second or two (its live state reads pending until then: ask get_instrument again); ask them to pick it there (a refused one is grayed out with its reason).",
             if existed { "Replaced" } else { "Added" },
             info["family"].as_str().unwrap_or_default(),
             folder.display(),

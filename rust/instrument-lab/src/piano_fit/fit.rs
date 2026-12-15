@@ -1379,8 +1379,8 @@ fn report(
     }
 
     // Partial laws.
-    let _ = writeln!(md, "\n## Partial laws\n\nRMS residuals: on the fitted keys; leave-one-key-out on the fitted keys (CV); on the held-out keys by the law alone and by the law plus the neighbours' residuals at weight w (w chosen on the fitted keys).\n");
-    let _ = writeln!(md, "| law | points | smoothing (key, n) | fitted RMS | CV RMS | held-out RMS, law | w | held-out RMS, law + w neighbours |\n|---|---:|---|---:|---:|---:|---:|---:|");
+    let _ = writeln!(md, "\n## Partial laws\n\nRMS residuals: on the fitted keys; leave-one-key-out on the fitted keys (CV); on the held-out keys by the law alone and by the law plus the neighbors' residuals at weight w (w chosen on the fitted keys).\n");
+    let _ = writeln!(md, "| law | points | smoothing (key, n) | fitted RMS | CV RMS | held-out RMS, law | w | held-out RMS, law + w neighbors |\n|---|---:|---|---:|---:|---:|---:|---:|");
     for q in QS {
         let f = &fits[q.name()];
         let s = &laws.surfaces[&q];

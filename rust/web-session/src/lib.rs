@@ -2535,6 +2535,14 @@ impl WebSession {
     pub fn hits_seen(&self) -> u64 {
         self.drums.hits_total
     }
+    /// Set the monitor level for all clicks, including those already queued.
+    pub fn set_click_volume(&self, percent: u8) -> Result<(), &'static str> {
+        if percent > 100 {
+            return Err("invalid click volume");
+        }
+        self.port.click.set_volume(percent);
+        Ok(())
+    }
     /// A click at renderer time `at` (seconds), `accent` the bar's first,
     /// `scope` [`CLICK_LOOP`] or [`CLICK_METRONOME`], asked for at renderer
     /// frame `call` (the control side's clock when it decided: the desktop

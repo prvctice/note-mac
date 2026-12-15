@@ -1290,6 +1290,7 @@ mod tests {
         preparing.recv_timeout(Duration::from_secs(1)).unwrap();
         let frame = session.host.now();
         session.host.set_count_in(2).unwrap();
+        session.host.set_click_volume(17).unwrap();
         until(&mut session, |s| s.host.now() > frame + 0.04);
         assert!(receipt.try_recv().is_err());
         assert_eq!(session.host.snapshot().held, 1);
@@ -1308,6 +1309,7 @@ mod tests {
         assert!(after.looper.as_ref().unwrap().can_undo);
         assert_eq!(after.held, 1);
         assert_eq!(after.click.count_in, 2);
+        assert_eq!(after.click.volume, 17);
         let resumed = session.host.now();
         until(&mut session, |s| s.host.now() > resumed + 0.02);
         finish(session);
@@ -1544,7 +1546,7 @@ mod tests {
             .recv_timeout(Duration::from_secs(1))
             .unwrap()
             .unwrap_err()
-            .contains("cancelled"));
+            .contains("canceled"));
         until(&mut session, |s| !s.output_status().changing);
         assert!(session.output_status().available);
         assert!(session.output_status().selected.is_none());

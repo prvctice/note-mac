@@ -1,5 +1,6 @@
 /* Browser effects for shared click/tempo policy. Opaque DOM/settings objects,
    callback receivers and timer IDs stay here; musical decisions live in Rust. */
+import {DEFAULT_METRONOME_VOLUME} from './click.js';
 import type {Click, ClickBackend, ClickHost, ClickSettings, Classy, Button, LoopTiming} from './click.js';
 import type {Metronome} from './metronome.js';
 import type {BeatGrid} from './audio-transport.js';
@@ -198,6 +199,12 @@ export function createRustClickControllerBackend(exports: WebAssembly.Exports): 
       // The website's tempo and count-in are the settings' (one owner each): the drag writes the figure and shows it.
       requestTempo:bpm => { host.settings().bpm = Transport.clampTempo(bpm); run(11); }, tempo:() => host.settings().bpm,
       countIn:{value:() => Number(host.settings().countIn) || 0, set:bars => { host.settings().countIn = bars; host.save(); }},
+      volume:{value:() => host.settings().metronomeVolume ?? DEFAULT_METRONOME_VOLUME, set:percent => {
+        host.settings().metronomeVolume = percent;
+        const ctx = host.ctx(), gain = ctx && host.clickBus()?.gain;
+        if (ctx && gain) gain.setTargetAtTime(0.5 * percent / 100, ctx.currentTime, .003);
+        host.save();
+      }},
       started:() => run(15), loopTiming:() => run<LoopTiming>(16), dispose};
   }};
 }

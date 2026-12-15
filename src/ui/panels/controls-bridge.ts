@@ -19,6 +19,7 @@ import {serveBridge, bridgeClient} from '../panel-bridge.js';
 import {createSoundControls} from '../sound-controls.js';
 import type {TrackLevel, SoundControlsHost, SoundControls, ControlSettings, PlayerControlView, Instrument, Doc$} from '../sound-controls.js';
 import {createSoundPad} from '../sound-pad.js';
+import {DEFAULT_METRONOME_VOLUME} from '../../audio/click.js';
 import {connectPlay} from './play-panel.js';
 import {NoteInstruments} from '../../audio/audio-instruments.js';
 import type {NoteDestination} from '../../core/note-bus.js';
@@ -48,7 +49,7 @@ export interface SoundState {
   square: {position: [number, number] | null; ownRoom: boolean; moved?: boolean} | null;
 }
 export interface PlayState {
-  tempo: number; range: {min: number; max: number}; click: boolean;
+  tempo: number; range: {min: number; max: number}; click: boolean; clickVolume: number;
   scales: string[]; scaleLabels: Record<string, string>; rootNames: string[];
   /** The figure's live half: the click's beat (whole beats; null while silent), the bar's beats, the sounding pitches. */
   beat: number | null; meter: number; sounding: number[];
@@ -57,7 +58,7 @@ export interface PlayState {
 /** The main window's side: the host's state served, a window's asks run on the host's own objects. */
 export function serveControls(o: {
   host: SoundControlsHost; controls: SoundControls;
-  tempo(): number; range: {min: number; max: number}; clickOn(): boolean; setTempo(bpm: number): void;
+  tempo(): number; range: {min: number; max: number}; clickOn(): boolean; clickVolume(): number; setClickVolume(percent: number): void; setTempo(bpm: number): void;
   clickBeat(): number | null; meter(): number;
   bus?: {subscribe(d: NoteDestination): () => void} | null;
   /** A Sound or Play window is open (while one is, the moving parts are published as they move). */
@@ -113,7 +114,7 @@ export function serveControls(o: {
     state: (): PlayState => {
       const beat = o.clickBeat();
       return {
-        tempo: Math.round(o.tempo()), range: o.range, click: o.clickOn(),
+        tempo: Math.round(o.tempo()), range: o.range, click: o.clickOn(), clickVolume: o.clickVolume(),
         scales: host.scales, scaleLabels: host.scaleLabels, rootNames: [...host.rootNames],
         beat: beat == null ? null : Math.floor(beat), meter: Math.round(o.meter() || 4), sounding: [...sounding].sort((a, b) => a - b),
       };
@@ -126,6 +127,7 @@ export function serveControls(o: {
       tapTempo: () => { host.click.tapTempo(); },
       /** The tempo's drag: a request, shown at once (as the docked drag's). */
       tempo: (bpm: number) => { if (Number.isFinite(Number(bpm))) host.click.requestTempo(host.clampTempo(Math.round(Number(bpm)))); },
+      clickVolume: (percent: number) => o.setClickVolume(percent),
       /** A typed tempo, or the window's arrows. */
       setTempo: (bpm: number) => { if (Number.isFinite(Number(bpm))) o.setTempo(host.clampTempo(Math.round(Number(bpm)))); },
       save: () => { host.save(); },
@@ -234,6 +236,10 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
 
   // ===== The tempo and the click: the served ones; the window's drag shows its own value until the main window has it.
   let tempoHeld: {v: number; at: number} | null = null, mutedHeld: {v: boolean; at: number} | null = null;
+  let volumeHeld: {v: number; at: number} | null = null, lastVolume: number | undefined;
+  const volume = () => volumeHeld?.v ?? play()?.clickVolume ?? DEFAULT_METRONOME_VOLUME;
+  const volumeListeners = new Set<() => void>();
+  let settleVolume = 0;
   const tempo = () => tempoHeld?.v ?? play()?.tempo ?? 120;
   function paintTempo(): void {
     const shown = String(Math.round(tempo()));
@@ -307,6 +313,17 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
   const lights = new Set<NoteDestination>();
   connectPlay({tapTempo: () => { ask(pb, 'tapTempo'); }, get tempo() { return tempo(); },
     setTempo: bpm => { tempoHeld = {v: clamp(Math.round(bpm)), at: now()}; paintTempo(); ask(pb, 'setTempo', bpm); },
+    get metronomeVolume() { return volume(); },
+    set metronomeVolume(percent: number) {
+      volumeHeld = {v: percent, at: now()};
+      lastVolume = percent;
+      later(pb, 'clickVolume', 'clickVolume', [percent]);
+      // An immediate edit in the main window can supersede this drag before it echoes.
+      // Identical snapshots are suppressed, so reconcile even if no further state arrives.
+      clearTimeout(settleVolume);
+      settleVolume = window.setTimeout(() => following(), HOLD_MS + 50);
+    },
+    onMetronomeVolume(fn) { volumeListeners.add(fn); return () => { volumeListeners.delete(fn); }; },
     get clickBeat() { return play()?.beat ?? null; }, loopTiming: {meter: () => play()?.meter || 4}},
   // The range as served when the tempo is typed (not as it stood when this window connected).
   {get min() { return range().min; }, get max() { return range().max; }}, doc, {subscribe(d) { lights.add(d); return () => { lights.delete(d); }; }});
@@ -326,6 +343,8 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
     for (const [k, h] of padHeld) { const v = s.padFor === heldFor ? s.pad?.find(c => c.name === k)?.value : undefined; if (v === h.v || t - h.at > HOLD_MS) padHeld.delete(k); }
     if (squareHeld && (t - squareHeld.at > HOLD_MS || (s.square?.position && Math.abs(s.square.position[0] - squareHeld.p[0]) < 1e-6 && Math.abs(s.square.position[1] - squareHeld.p[1]) < 1e-6))) squareHeld = null;
     if (mutedHeld && s.muted === mutedHeld.v) mutedHeld = null;
+    if (volumeHeld && (p.clickVolume === volumeHeld.v || t - volumeHeld.at > HOLD_MS)) volumeHeld = null;
+    if (volume() !== lastVolume) { lastVolume = volume(); for (const fn of volumeListeners) fn(); }
     if (tempoHeld && (p.tempo === Math.round(tempoHeld.v) || t - tempoHeld.at > HOLD_MS)) tempoHeld = null;
     // Everything the controller renders but the pad's values, the square's point and the player's moments.
     // A knob's value renders here unless this window holds one (its own turn shows already).

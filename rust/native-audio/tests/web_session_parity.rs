@@ -332,6 +332,7 @@ impl Web {
         };
         for op in self.control.take_ops() {
             match op {
+                Op::ClickVolume { percent } => self.session.set_click_volume(percent).unwrap(),
                 Op::Click { at, accent, scope: s } => {
                     self.session.click(at, accent, scope(s), call).unwrap()
                 }
@@ -819,6 +820,7 @@ fn desktop_lanes(host: &Host) -> serde_json::Value {
         enabled: s.click.enabled,
         beat: s.click.beat,
         count_in: s.click.count_in,
+        volume: s.click.volume,
         state: match s.click.state {
             ClickState::Off => wire::ClickMode::Off,
             ClickState::Armed => wire::ClickMode::Armed,
@@ -868,6 +870,7 @@ fn desktop_message_at(host: &mut Host, message: &serde_json::Value, mono_ns: Opt
             .map(|_| ()),
         "tempo" => host.change_loop_tempo(message["bpm"].as_f64().unwrap()),
         "countIn" => host.set_count_in(small("bars").unwrap()),
+        "clickVolume" => host.set_click_volume(small("percent").unwrap()),
         "click" => host
             .click_command(
                 rules::click_command(text("action"), message.get("enabled").and_then(|v| v.as_bool()))
@@ -960,6 +963,7 @@ fn the_web_control_shows_the_song_as_the_desktop_delivers_it() {
         json!({"type": "loop", "action": "solo", "track": 0, "value": 1, "ticket": 4}),
         json!({"type": "tempo", "bpm": 132}),
         json!({"type": "countIn", "bars": 1}),
+        json!({"type": "clickVolume", "percent": 37}),
         json!({"type": "click", "action": "set", "enabled": true}),
         json!({"type": "loop", "action": "addTrack", "ticket": 5}),
         json!({"type": "loop", "action": "removeTrack", "track": 1, "ticket": 6}),

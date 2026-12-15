@@ -23,7 +23,7 @@ that). New in the stock suite (branch `inst/suite`), General MIDI program
   It saturates where a ladder does: the input pair (`tanh`, knee at
   `1 / drive`) and every stage (each stage's current is `tanh` of the
   difference between its input and output: a stage asked to move fast
-  slews), linearised per step at the last step's operating point so the
+  slews), linearized per step at the last step's operating point so the
   loop stays solvable in closed form. Its cutoff follows the key at half
   an octave per octave (`(hz / 261.63)^0.5`).
 - **The filter's own envelope** (ADSR in octaves added to the cutoff;
@@ -50,7 +50,7 @@ that). New in the stock suite (branch `inst/suite`), General MIDI program
   knob pushes (16 to 34 dB; the block keeps its loudness), the tape, a
   gentle glue compressor.
 - **The room**: small and close in the new reverb's terms (size 0.25,
-  decay 0.5 s, mix 0.10), lows kept and centred (`low_cut` 20,
+  decay 0.5 s, mix 0.10), lows kept and centered (`low_cut` 20,
   `mono_below` 140, `bass_ratio` 1.0).
 
 ## Engine: the ladder (`dsp::synth`)
@@ -183,7 +183,7 @@ Glide up under a ringing chord changes its level by under 3 dB.
 - No LFO on pitch or cutoff (vibrato, wah); the drift is the only
   movement.
 - Measured against nothing recorded: no clearly licensed analog-synth
-  multisample was used; the ladder's behaviour is the published circuit
+  multisample was used; the ladder's behavior is the published circuit
   model's (DC gain, self-oscillation, saturation), checked by the tests.
 
 ## 1977
@@ -199,7 +199,7 @@ either way (glide acts only between notes). The second does not: at zero
 a chord the songwriter plays on the laptop keyboard rings in full; with
 Glide just above zero the instrument is one note at a time and a chord
 quietly keeps only its last key, which on first contact reads as broken.
-The 1977 mono lead and bass voice is one turn of the labelled knob away,
+The 1977 mono lead and bass voice is one turn of the labeled knob away,
 and a poly analog was in 1977 studios too (four- and eight-voice
 machines), so chords at rest are of the decade as well.
 
@@ -211,7 +211,7 @@ machines), so chords at rest are of the decade as well.
   Pluck to brass 0.35, Glide 0 and Drive 0.25 (the tube stage at 20.5 dB,
   as before) stay.
 - Attitude "Desk and two-inch tape": the desk EQ and the tube stage
-  (unchanged), the console's transformer stage (4 dB), the levelling amp
+  (unchanged), the console's transformer stage (4 dB), the leveling amp
   (now before the tape), the 15 ips tape (wow 0.04 -> 0.03 %, bump +1.5 dB
   at 55 Hz, flat to 18 kHz, age 0.25 -> 0.1, oxide saturating at -5
   dBFS).

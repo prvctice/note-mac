@@ -17,7 +17,7 @@ The sound's reference is `src/audio/metronome.ts`, lines 55–65 at checkpoint `
 | Tail | Hold 0.0001 until source stop at onset + 0.060 s |
 | Stereo | Mono upmixed equally, with no panner attenuation |
 
-The separate engine click bus applies another 0.5 gain. That graph gain is deliberately outside the sample renderer. `audio-engine.ts` connects `metroGain` directly to `masterGain`; it bypasses the master strip, room/output guard, `preMaster` recording tap and `recordingInput`. Monitoring volume/mute still affects it. Hard silence leaves the engine output disconnected from the destination. The staged fixture feeds the candidate PCM through the actual existing `buildGraph()` and checks those paths, including a muted master strip and both take taps.
+The separate engine click bus applies a gain of 0.5 at full click volume. Both hosts scale the monitor click and count-in by the saved percentage (25% by default, 0% for silence). That graph gain is deliberately outside the sample renderer. `audio-engine.ts` connects `metroGain` directly to `masterGain`; it bypasses the master strip, room/output guard, `preMaster` recording tap and `recordingInput`. Monitoring volume/mute still affects it. Hard silence leaves the engine output disconnected from the destination. The staged fixture feeds the candidate PCM through the actual existing `buildGraph()` and checks those paths, including a muted master strip and both take taps.
 
 ## Shared native API
 
@@ -38,7 +38,7 @@ The proof ABI lives inside the click module. No existing Glass ABI is changed. I
 - `note_click_abi_version`, `note_click_new(rate, frame)`, `note_click_free(handle)`.
 - `note_click_start(handle, id, at, accent)`, `note_click_cancel(handle, id)`, `note_click_cancel_all(handle)`.
 - `note_click_process(handle, count)` for up to 2048 frames, plus `note_click_left`, `note_click_right`, `note_click_frame`.
-- `note_click_active`, `note_click_retained`, `note_click_pop_ended`, and `note_click_ended(handle, field)` for completion id/frame/cancelled.
+- `note_click_active`, `note_click_retained`, `note_click_pop_ended`, and `note_click_ended(handle, field)` for the completion fields `id`, `frame`, and `cancelled`.
 
 Handles are live single-owner pointers, freed exactly once. No call may overlap another call on its handle; buffer views expire on free. Return codes are 0 success, 1 invalid sample rate, 2 invalid time, 3 retained duplicate id, 4 capacity, 5 unknown id, 6 unequal channels, and 7 an oversized render block. The portable typed API does not depend on this numeric encoding.
 

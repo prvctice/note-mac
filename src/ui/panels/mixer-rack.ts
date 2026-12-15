@@ -383,7 +383,8 @@ export function connectRack(host: RackHost): RackView {
       if (door) { door(); return; }
       const st = racks(); if (!st || add.disabled) return;
       const target = host.chosen().strip;
-      openMenu(add, st.menu.flatMap(g => [{title: g.name}, ...g.units.map(u => ({label: u.name, hint: EFFECT_HELP[u.type], run: () => void act({kind: 'add', strip: target, type: u.type})}))]),
+      // Keep the catalog's original group name on the wire.
+      openMenu(add, st.menu.flatMap(g => [{title: g.name === 'Colour' ? 'Color' : g.name}, ...g.units.map(u => ({label: u.name, hint: EFFECT_HELP[u.type], run: () => void act({kind: 'add', strip: target, type: u.type})}))]),
         {label: 'Add an effect', columns: 2, keyboard: event.detail === 0});
     });
     const head = h('div', 'rk-head', lab, h('span', 'rk-spacer'), chainPick.el, add);

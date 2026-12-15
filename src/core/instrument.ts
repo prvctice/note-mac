@@ -53,6 +53,9 @@ export interface Instrument {
   readonly tempo: number;
   setMuted(muted: boolean): void;
   outputLevel(): number;
+  get metronomeVolume(): number;
+  set metronomeVolume(percent: number);
+  onMetronomeVolume(fn: () => void): () => void;
   get countIn(): number;
   set countIn(bars: unknown);
   /** The shown count-in changed where settings.countIn does not say so (the desktop's request); unsubscribe. */

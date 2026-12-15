@@ -1,6 +1,7 @@
 //! Dedicated monitor-only click lane. Prepared queues and the shared DSP route
 //! have one callback owner; reports return ownership to the ordinary thread.
 use super::*;
+use note_core::music_settings::DEFAULT_METRONOME_VOLUME;
 use note_dsp::click_route::{self, Command, IngressError, Operation, Report, Route};
 
 pub const CLICK_VOICES: usize = 64;
@@ -17,11 +18,28 @@ pub enum ClickAck {
 pub struct ClickPort {
     pub commands: Producer<Command>,
     pub reports: Consumer<ClickAck>,
+    volume: Arc<AtomicU32>,
+}
+impl ClickPort {
+    /// The current monitor percentage applies to both queued and active ticks.
+    /// This scalar is independent of command order and cannot fill the queue.
+    pub fn set_volume(&self, percent: u8) {
+        if percent <= 100 {
+            self.volume.store(u32::from(percent), Ordering::Relaxed);
+        }
+    }
+    pub fn volume(&self) -> u8 {
+        self.volume.load(Ordering::Relaxed) as u8
+    }
 }
 pub(super) struct ClickRenderer {
     route: Box<Route<CLICK_VOICES, QUEUED, REPORTS>>,
     commands: Consumer<Command>,
     reports: Producer<ClickAck>,
+    volume: Arc<AtomicU32>,
+    gain: f32,
+    max_step: f32,
+    sounding: bool,
 }
 impl ClickRenderer {
     pub(super) fn observe_suspension(
@@ -38,8 +56,13 @@ impl ClickRenderer {
     pub(super) fn new(rate: u32, frame: u64) -> Result<(Self, ClickPort), String> {
         let (commands, incoming) = RingBuffer::new(QUEUED);
         let (reports, outgoing) = RingBuffer::new(REPORTS);
+        let volume = Arc::new(AtomicU32::new(u32::from(DEFAULT_METRONOME_VOLUME)));
         Ok((
             Self {
+                volume: Arc::clone(&volume),
+                gain: f32::from(DEFAULT_METRONOME_VOLUME) / 100.0,
+                max_step: 1.0 / (0.005 * rate as f32),
+                sounding: false,
                 route: Box::new(
                     Route::new(rate as f64, frame).map_err(|e| format!("Click route: {e:?}"))?,
                 ),
@@ -49,8 +72,32 @@ impl ClickRenderer {
             ClickPort {
                 commands,
                 reports: outgoing,
+                volume,
             },
         ))
+    }
+    fn apply_volume(&mut self, left: &mut [f32], right: &mut [f32]) {
+        // Change immediately between clicks so even the first attack honors
+        // mute. During a tick, slew by at most full scale in five milliseconds.
+        let target = self.volume.load(Ordering::Relaxed) as f32 / 100.0;
+        if !self.sounding {
+            self.gain = target;
+        }
+        self.sounding =
+            left.last().is_some_and(|s| *s != 0.0) || right.last().is_some_and(|s| *s != 0.0);
+        if self.gain == target {
+            if target != 1.0 {
+                for sample in left.iter_mut().chain(right.iter_mut()) {
+                    *sample *= target;
+                }
+            }
+            return;
+        }
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
+            self.gain += (target - self.gain).clamp(-self.max_step, self.max_step);
+            *l *= self.gain;
+            *r *= self.gain;
+        }
     }
     pub(super) fn process(
         &mut self,
@@ -80,6 +127,7 @@ impl ClickRenderer {
         if self.route.process(frame, left, right) != click_route::RenderStatus::Running {
             shared.fail(Fault::Click);
         }
+        self.apply_volume(left, right);
         while self.route.pending_reports() != 0 {
             if self.reports.slots() == 0 {
                 shared.fail(Fault::Click);
@@ -92,8 +140,7 @@ impl ClickRenderer {
                 // with the late notes: one missing tick, not the end of the
                 // music. The route has already retired it.
                 Report::Rejected {
-                    error:
-                        click_route::Rejection::Dsp(note_dsp::click::Error::MissedRenderDeadline),
+                    error: click_route::Rejection::Dsp(note_dsp::click::Error::MissedRenderDeadline),
                     ..
                 } => {
                     shared.late_starts.fetch_add(1, Ordering::Relaxed);
@@ -120,6 +167,55 @@ impl Drop for ClickRenderer {
 mod tests {
     use super::*;
     use note_dsp::click::ClickParams;
+    #[test]
+    fn queued_beats_and_accents_use_the_current_gain_from_the_first_sample() {
+        let render = |accent, percent: Option<u8>| {
+            let (mut click, mut port) = ClickRenderer::new(48000, 0).unwrap();
+            let shared = Shared::default();
+            port.commands
+                .push(Command {
+                    sequence: 1,
+                    token: VoiceToken {
+                        slot: 1,
+                        generation: 1,
+                    },
+                    call_frame: 0,
+                    operation: Operation::Start(ClickParams { at: 0.006, accent }),
+                })
+                .unwrap();
+            let (mut left, mut right) = ([0.0; BLOCK], [0.0; BLOCK]);
+            click.process(&shared, 0, &mut left, &mut right);
+            assert!(left.iter().all(|s| *s == 0.0));
+            if let Some(percent) = percent {
+                port.set_volume(percent);
+            }
+            click.process(&shared, BLOCK as u64, &mut left, &mut right);
+            assert_eq!(shared.fault(), None);
+            assert_eq!(left, right);
+            left
+        };
+        for accent in [false, true] {
+            let full = render(accent, Some(100));
+            assert!(full.iter().any(|s| s.abs() > 1.0));
+            assert_eq!(render(accent, None), full.map(|s| s * 0.25));
+            assert_eq!(render(accent, Some(0)), [0.0; BLOCK]);
+            assert_eq!(render(accent, Some(255)), render(accent, None));
+        }
+    }
+    #[test]
+    fn changing_gain_during_a_click_slews_to_exact_silence() {
+        let (mut click, port) = ClickRenderer::new(48000, 0).unwrap();
+        port.set_volume(100);
+        let (mut left, mut right) = ([1.0; BLOCK], [1.0; BLOCK]);
+        click.apply_volume(&mut left, &mut right);
+        assert_eq!(left, [1.0; BLOCK]);
+        port.set_volume(0);
+        click.apply_volume(&mut left, &mut right);
+        assert_eq!(left, right);
+        assert!(left[0] > 0.99 && left[0] < 1.0);
+        assert!(left.windows(2).all(|w| w[0] >= w[1] && w[0] - w[1] < 0.005));
+        assert_eq!(left[BLOCK - 1], 0.0);
+    }
     #[test]
     fn a_missed_click_is_skipped_counted_and_reports_its_original_deadline() {
         let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();

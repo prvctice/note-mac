@@ -30,6 +30,18 @@ assert.equal(mix.drums.peak, -12);
 assert.equal(mix.spectrum.strip, TRACKS);
 assert.equal(mix.spectrum.bands[0], -18);
 const command = message => host.invoke('desktop_command', {version: BRIDGE, message});
+// The browser's saved click level reaches both the page and the processor before a click can sound.
+const click = async () => (await host.invoke('desktop_state', {afterRevision: 0})).changes.find(c => c.type === 'click').value;
+assert.equal((await click()).volume, 25);
+await command({type: 'initialize', settings: {metronomeVolume: 0, metronomeOn: true}});
+assert.equal((await click()).volume, 0);
+assert.equal((await click()).enabled, false);
+await command({type: 'clickVolume', percent: 38});
+assert.equal((await click()).volume, 38);
+await assert.rejects(command({type: 'clickVolume', percent: 101}), /Invalid/);
+assert.equal((await click()).volume, 38);
+const levels = rig.posted.flatMap(m => m.ops || []).filter(op => op.type === 'clickVolume');
+assert.deepEqual(levels.map(op => op.percent), [0, 38]);
 // The click on: the control has a timer due from now on.
 await command({type: 'click'});
 context.currentTime = 1; // the renderer's clock moved past the click's first timer

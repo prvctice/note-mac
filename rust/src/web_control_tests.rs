@@ -48,7 +48,7 @@ fn it_starts_as_the_desktop_host_does() {
     assert_eq!(l["quantize"].as_array().unwrap().len(), TRACK_COUNT);
     assert_eq!(
         c.click_lane(),
-        json!({"enabled": false, "state": "off", "beat": null, "countIn": 0})
+        json!({"enabled": false, "state": "off", "beat": null, "countIn": 0, "volume": 25})
     );
 }
 
@@ -156,6 +156,36 @@ fn tempo_and_count_in_take_what_the_desktop_takes() {
 }
 
 #[test]
+fn click_volume_is_independent_of_transport_and_accepts_only_integer_percentages() {
+    let mut c = control();
+    c.take_ops();
+    for percent in [100, 39, 0] {
+        let message = json!({"type": "clickVolume", "percent": percent});
+        send(&mut c, message.clone()).unwrap();
+        assert_eq!(c.take_ops(), vec![Op::ClickVolume { percent }]);
+        assert_eq!(c.click_lane()["volume"], percent);
+        assert_eq!(c.click_lane()["enabled"], false);
+        send(&mut c, message).unwrap();
+        assert!(c.take_ops().is_empty());
+    }
+    for invalid in [
+        json!(-1),
+        json!(101),
+        json!(256),
+        json!(1.5),
+        json!("1"),
+        json!(null),
+    ] {
+        assert!(send(&mut c, json!({"type": "clickVolume", "percent": invalid})).is_err());
+    }
+    assert!(c.take_ops().is_empty());
+    send(&mut c, json!({"type": "countIn", "bars": 1})).unwrap();
+    send(&mut c, json!({"type": "click"})).unwrap();
+    assert_eq!(c.click_lane()["volume"], 0);
+    assert_eq!(c.click_lane()["enabled"], true);
+}
+
+#[test]
 fn the_metronome_sends_its_clicks_ahead_on_the_renderer_clock() {
     let mut c = control();
     send(&mut c, json!({"type": "tempo", "bpm": 120})).unwrap();
@@ -228,6 +258,29 @@ fn tap_tempo_sets_the_tempo_from_the_taps() {
         send(&mut c, json!({"type": "click", "action": "tapTempo"})).unwrap();
     }
     assert_eq!(transport(&c)["tempo"], 120.0);
+}
+
+#[test]
+fn editing_tempo_while_stopped_preserves_the_first_downbeat() {
+    let mut c = control();
+    assert!(c.load(song()).unwrap());
+    c.at(1.25);
+    c.change_tempo(72.0).unwrap();
+    assert_eq!(transport(&c)["position"], 0.0);
+    send(
+        &mut c,
+        json!({"type": "click", "action": "set", "enabled": true}),
+    )
+    .unwrap();
+    loop_action(&mut c, "play", None, None).unwrap();
+    assert!(c.take_ops().iter().any(|op| matches!(
+        op,
+        Op::Click {
+            accent: true,
+            scope: Scope::Loop,
+            ..
+        }
+    )));
 }
 
 #[test]

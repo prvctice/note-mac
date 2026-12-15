@@ -2194,7 +2194,7 @@ pub fn schema_defs() -> serde_json::Value {
                 props.insert("through_zero".into(), json!({"type": "boolean", "description": "false (default): the swept deck summed with the dry sound. true: the dry sound runs delay behind on a reference deck and the swept deck, in opposite polarity, passes through it: a full null where their times meet. Fixed when the chain is prepared."}));
             }
             "envelope_filter" => {
-                props.insert("shape".into(), json!({"enum": ENVELOPE_SHAPES, "description": "lowpass (default): the resonant peak rises q times above the passband; bandpass: unity gain at the centre."}));
+                props.insert("shape".into(), json!({"enum": ENVELOPE_SHAPES, "description": "lowpass (default): the resonant peak rises q times above the passband; bandpass: unity gain at the center."}));
             }
             "string_resonance" => {
                 let (low, high) = RESONANCE_KEYS;
@@ -2253,7 +2253,7 @@ pub fn schema_defs() -> serde_json::Value {
         defs.insert(format!("{}_section", field.name()), json!({
             "type": "object", "additionalProperties": false, "required": ["chain"],
             "description": match field {
-                Field::Attitude => "How the instrument is treated: dynamics, colour, wear, noise, EQ. Runs after the bus head.",
+                Field::Attitude => "How the instrument is treated: dynamics, color, wear, noise, EQ. Runs after the bus head.",
                 Field::Environment => "Where the instrument lives. When present it replaces the shared song environment for this instrument.",
             },
             "properties": {

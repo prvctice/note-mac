@@ -416,7 +416,7 @@ app's lead at that buffer, as the benchmark does):
 
 ### Tried and dropped
 
-- **Whole-program optimisation (LTO) for the desktop build.** Bit-identical (all 26 hash songs), but not faster:
+- **Whole-program optimization (LTO) for the desktop build.** Bit-identical (all 26 hash songs), but not faster:
   `lto = "fat"`, `codegen-units = 1`: four Pianos -1.6 to -2.1 %, the Electric piano +2.8 %, band and band racks max
   ±0.4 % (three alternations each, quiet machine); `lto = "thin"`: -0.0 to -0.7 % everywhere; `codegen-units = 1`
   without LTO: the same as thin. The web build's LTO is not why it was quick. Build cost: the fat build of

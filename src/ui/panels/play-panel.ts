@@ -19,7 +19,8 @@
    The display reads out the tempo, the meter, the key and the mode (tempo and key in the tempo ink); each control names
    itself to it while touched. */
 import type {SidePanel, PanelContext} from '../side-panel.js';
-import {h, key, iconKey, latch, selector, octave, picker, section, figures, reports} from '../kit.js';
+import {DEFAULT_METRONOME_VOLUME} from '../../audio/click.js';
+import {h, knob, key, iconKey, latch, selector, octave, picker, section, figures, reports} from '../kit.js';
 import type {Option, DisplayPart} from '../kit.js';
 import type {NoteDestination} from '../../core/note-bus.js';
 import {desktopCapabilities} from '../../desktop/capabilities.js';
@@ -57,8 +58,14 @@ const SCALE_STEPS: Record<string, number[]> = {major: [0, 2, 4, 5, 7, 9, 11], na
     the octave), the click's beat (null while it is silent) and the beats in a bar (the beat lamps). */
 const live = {sounding: new Set<number>(), beat: (): number | null => null, meter: (): number => 4, marks: (_pcs: Set<number>) => {}};
 
+interface ClickLevel {
+  metronomeVolume: number;
+  onMetronomeVolume(fn: () => void): () => void;
+}
+
 export interface PlayView {
   readonly el: HTMLElement;
+  connectLevel(level: ClickLevel): void;
   /** The rest readout of a page. */
   rest(page: string): DisplayPart[];
   /** The hint of a page (its status line). */
@@ -190,7 +197,16 @@ export function buildPlayView(doc: Document): PlayView {
   live.marks = (pcs: Set<number>) => { sounding.clear(); for (const p of pcs) sounding.add(p); marks(); };
   // Two zones, side by side past a hairline (stacked in a narrow panel): Tempo (the window the hero, the bar's beats,
   // Tap and Click) and Key (Free | In key, the octave with the scale lit on it, the scale).
-  const time = section('Tempo', tempoGroup, beats, h('div', 'time-keys', tap, clickEl)); time.classList.add('play-time');
+  // The monitor and count-in share a level. Leave it adjustable before the first click.
+  let level: ClickLevel | undefined;
+  const setLevel = (percent: number) => { if (level) level.metronomeVolume = percent; };
+  const volume = knob({label: 'Click volume', setting: 'compact', ink: 'metronome', min: 0, max: 100, step: 1,
+    read() { const value = level?.metronomeVolume ?? DEFAULT_METRONOME_VOLUME; return {value, text: value + '%'}; },
+    input: setLevel, reset: () => setLevel(DEFAULT_METRONOME_VOLUME),
+    parse: text => /^\d{1,3}\s*%?$/.test(text.trim()) ? parseInt(text, 10) : NaN,
+    hint: ['metronome and count-in volume', 'click and count-in']});
+  volume.el.id = 'metronome-volume';
+  const time = section('Tempo', tempoGroup, beats, h('div', 'time-keys', tap, clickEl), volume.el); time.classList.add('play-time');
   const keyZone = section('Key', mode.el, root.el, h('div', 'scale-line', scale.el), keyHelp); keyZone.classList.add('play-key');
   const rule = h('i', 'col-rule');
   const keyPage = h('div', 'pg play-page', h('div', 'play-zones', time, rule, keyZone));
@@ -207,7 +223,9 @@ export function buildPlayView(doc: Document): PlayView {
   };
   new ResizeObserver(fit).observe(keyPage);
   const lower = (t: string) => t.toLowerCase();
-  return {el, fit, beat: showBeat, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  return {el, fit, beat: showBeat,
+    connectLevel(control) { level = control; volume.sync(); control.onMetronomeVolume(volume.sync); },
+    onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     rest: () => [...timed ? [{label: 'tempo', value: (bpmNum.textContent || '') + ' bpm', ink: 'tempo'} as DisplayPart, {label: 'meter', value: live.meter() + '/4'} as DisplayPart] : [],
         {label: 'key', value: (root.label() || 'C') + (free() || String(scale.current || 'chromatic') === 'chromatic' ? '' : ' ' + lower(SCALE_NAMES[String(scale.current)] || scale.label())), ink: 'tempo'},
         {label: 'mode', value: chordMode() ? 'chords' : lower(mode.label() || 'free'), ink: free() ? undefined : 'on'}],
@@ -228,10 +246,11 @@ const pitchClasses = () => new Set([...live.sounding].map(m => ((m % 12) + 12) %
 /** The instrument's half of the view, once main.ts has made it (src/app.ts): Tap taps the tempo, and the tempo window's
     direct entry (sound-controls.ts dispatches note-edit-tempo on a tap or a click; Return or Space on the window): a
     number field over the window (Return sets it, Esc puts it back, leaving it sets it), as the old card had it. */
-export function connectPlay(app: {tapTempo(): void; readonly tempo: number; setTempo(bpm: number): void; readonly clickBeat?: number | null; readonly loopTiming?: {meter?(): number}},
+export function connectPlay(app: ClickLevel & {tapTempo(): void; readonly tempo: number; setTempo(bpm: number): void; readonly clickBeat?: number | null; readonly loopTiming?: {meter?(): number}},
   TEMPO: {min: number; max: number}, doc: Document = document, bus?: {subscribe(d: NoteDestination): () => void}): void {
   // The live half: the click's beat and the bar's length (as the rail's metronome reads them), and the sounding pitches
   // (the note bus's lights, as the on-screen keys learn of them).
+  playView?.connectLevel(app);
   live.beat = () => app.clickBeat ?? null;
   live.meter = () => Math.round(Number(app.loopTiming?.meter?.()) || 4);
   bus?.subscribe({name: 'play-octave',

@@ -452,7 +452,7 @@ fn contour(frames: &[super::pitch::Frame]) -> Option<Contour> {
         .count();
     if std::env::var_os("NOTE_CAPTURE_DEBUG").is_some() {
         eprintln!(
-            "contour {:.2}-{:.2} s: {} of {n} frames, {close} on the model, centre {centre:.2} spread {spread:.1} roughness {roughness:.2} periodic {}",
+            "contour {:.2}-{:.2} s: {} of {n} frames, {close} on the model, center {centre:.2} spread {spread:.1} roughness {roughness:.2} periodic {}",
             t[0],
             t[t.len() - 1],
             t.len(),

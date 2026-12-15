@@ -17,7 +17,7 @@ normalization, capacity and history authority.
 Local website package: `8d0952ce1f83ac51`. Native development bundle:
 `0d12bfd1b989d05e`. These are local validation builds, not a production release.
 
-## Ownership and acknowledgement
+## Ownership and acknowledgment
 
 Copying a region produces a read request. The Looper returns a complete v2 part
 snapshot, including alternate takes, individual spans and original timing. The editor
@@ -41,7 +41,7 @@ Looper ABI 2 and stored song version 2 are unchanged.
 
 The native control host revision-checks each action. Its reply carries the accepted
 destination region or clipboard, separately from note selection. The UI waits for
-that exact published revision before applying the reply. An acknowledgement from an
+that exact published revision before applying the reply. An acknowledgment from an
 older document cannot replace a newer selection or clipboard. Region commands use
 the existing Tracks menu and keyboard path, including Command-T for split.
 

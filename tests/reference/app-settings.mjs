@@ -19,6 +19,7 @@ export const INSTRUMENT_DEFAULTS = {
     keyboardMin: false,
     keyboardLayout: 'standard',
     metronomeOn: false,
+    metronomeVolume: 25,
     countIn: 1, // bars of clicks before a take that starts from a stop (0, 1 or 2), click on or off
     bpm: 100,
     showStats: false,

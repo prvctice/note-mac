@@ -159,7 +159,7 @@ fn main() {
             let all = study::analyze_all(&takes)?;
             study::write_analysis(&out, &takes, &all)?;
             eprintln!(
-                "analysed {} takes in {:.1} s -> {}",
+                "analyzed {} takes in {:.1} s -> {}",
                 takes.len(),
                 started.elapsed().as_secs_f64(),
                 out.display()

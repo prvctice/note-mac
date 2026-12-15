@@ -116,7 +116,7 @@ mono now); the engine change is a multiply per tube mode per sample.
 Not done: the open tube also takes energy from the bar faster, so the
 fundamental's decay should dip slightly while the disc is open. No
 measurement of a vibraphone with the motor running was found to set it
-(the Iowa set is without), so it is not modelled rather than guessed.
+(the Iowa set is without), so it is not modeled rather than guessed.
 
 Test: `stock_bells_motor.rs` (F3 and D6: the fundamental swings 4-8 dB
 peak to peak at the shaft's rate, the 4x overtone under 0.6 dB).
@@ -192,7 +192,7 @@ pad's journey (celesta and glass bars, then the bloom).
 - Attitude "Motor and two-inch tape" in place of "Basement motor": the
   shape EQ and the motor (unchanged), the console's transformer stage (4
   dB) in place of the old tape-curve saturation (5 dB at rest), the
-  levelling amp (now before the tape), the 15 ips tape in place of the
+  leveling amp (now before the tape), the 15 ips tape in place of the
   worn deck (its pad-driven wow 0.06 %, hiss -81, age 0.23 and 110 Hz bump
   at the new rest replaced by wow 0.03 %, hiss -86, age 0.1, bump +1.5 dB
   at 55 Hz, flat to 18 kHz, oxide saturating at -11 dBFS, about 15 dB over

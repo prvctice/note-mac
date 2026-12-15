@@ -410,7 +410,7 @@ pub fn run(
             break None;
         }
         if cancel.load(Ordering::Acquire) {
-            break Some("cancelled by the client");
+            break Some("canceled by the client");
         }
         if started.elapsed() > timeout {
             break Some("timed out");

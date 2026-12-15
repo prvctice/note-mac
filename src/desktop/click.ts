@@ -2,7 +2,7 @@
 //
 // One owner per setting (docs/state-machines/README.md pass 4). The native engine owns the tempo (the song's: the
 // transport's one tempo field), the count-in and whether the click is on, and publishes each once. The page keeps no
-// copy of its own: settings.bpm, settings.countIn and settings.metronomeOn are the saved cache of what the engine
+// copy of its own: settings.bpm, settings.countIn, settings.metronomeVolume and settings.metronomeOn are the saved cache of what the engine
 // published (written here, and only here, and saved when the engine changes them), and every surface renders from one
 // function per value:
 //   - tempo: the Display's readout (and session.readout), the Tempo panel's figure (#bpm-num) and its spinbutton value
@@ -11,6 +11,7 @@
 //   - the click: session.metronomeOn, which the Display, the panel's word and both buttons read.
 // A change the player makes is a request to the engine (engine-value.ts): it shows at once and stands until the
 // engine answers.
+import { DEFAULT_METRONOME_VOLUME } from '../audio/click.js';
 import type { Click, ClickHost } from '../audio/click.js';
 import { snapshot, subscribe, fail, desktopEnsure, desktopSend, canWritePreferences } from './client.js';
 import { createEngineValue } from './engine-value.js';
@@ -45,6 +46,7 @@ export function createDesktopClick(host: ClickHost): Click {
     const requestTempo = (bpm: number) => { tempo.request(host.Transport.clampTempo(bpm)); };
     // ===== Count-in: the click's (the engine adds an audio take's floor itself).
     const countIn = createEngineValue<number>({read: s => known(s) ? s.audio?.click.countIn : undefined, send: bars => send({type: 'countIn', bars}), ready});
+    const volume = createEngineValue<number>({read: s => known(s) ? s.audio?.click.volume : undefined, send: percent => send({type: 'clickVolume', percent}), ready});
     // ===== The click: on or off (the engine's; a tap toggles it there).
     const paintClick = (enabled: boolean) => {
         host.store.setSession({ metronomeOn: enabled });
@@ -63,6 +65,11 @@ export function createDesktopClick(host: ClickHost): Click {
         if (!c) return;
         // The count-in the same way: the engine's value, never a request it has not answered.
         if (!countIn.pending) cache(settings => { if (Number(settings.countIn) === c.countIn) return false; settings.countIn = c.countIn; return true; });
+        if (!volume.pending && c.volume !== undefined) cache(settings => {
+            if (settings.metronomeVolume === c.volume) return false;
+            settings.metronomeVolume = c.volume;
+            return true;
+        });
         if (c.enabled !== clickShown) {
             clickShown = c.enabled;
             cache(settings => { if (!!settings.metronomeOn === c.enabled) return false; settings.metronomeOn = c.enabled; return true; });
@@ -76,6 +83,7 @@ export function createDesktopClick(host: ClickHost): Click {
         tap() { void send({ type: 'click' }).catch(fail); },
         tapTempo: () => control('tapTempo'), setTempo: requestTempo, requestTempo,
         tempo: shownTempo,
+        volume: {value: () => volume.value() ?? host.settings().metronomeVolume ?? DEFAULT_METRONOME_VOLUME, set: percent => volume.request(percent), onChange: fn => volume.onChange(() => fn())},
         countIn: {value: () => countIn.value() ?? (Number(host.settings().countIn) || 0), set: bars => countIn.request(bars), onChange: fn => countIn.onChange(() => fn())},
         loopTiming: () => ({ click: () => { }, countIn: () => countIn.value() ?? (Number(host.settings().countIn) || 0), cancel: () => { }, lookahead: host.Transport.timing.LOOKAHEAD, lead: host.Transport.timing.LEAD, interval: host.Transport.timing.TICK_MS, meter: () => 4 }) };
 }

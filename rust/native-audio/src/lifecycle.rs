@@ -477,7 +477,7 @@ impl Lifecycle {
         if state.phase.plays() && state.epoch == epoch {
             Ok(Commit(state))
         } else {
-            Err("This output change was cancelled. Your output is unchanged.".into())
+            Err("This output change was canceled. Your output is unchanged.".into())
         }
     }
     /// A close request answered with Keep open (tests of cancelled work).

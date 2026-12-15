@@ -27,7 +27,8 @@ pub use export::{
 /// `MusicCapture.backing`, `StateChange::Backing`).
 /// 46: Recall reads the live player's recent phrase on demand.
 /// 47: Health reports outgoing MIDI and Link Audio independently of speaker monitoring.
-pub const VERSION: u32 = 47;
+/// 48: The metronome has a saved, monitor-only volume (percent).
+pub const VERSION: u32 = 48;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [
@@ -183,6 +184,9 @@ pub enum Message {
     },
     CountIn {
         bars: u8,
+    },
+    ClickVolume {
+        percent: u8,
     },
     Click {
         #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -1154,6 +1158,7 @@ pub struct ClickState {
     pub state: ClickMode,
     pub beat: Option<f64>,
     pub count_in: u8,
+    pub volume: u8,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]

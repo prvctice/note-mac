@@ -100,7 +100,7 @@ for that long (a full parallel suite, load 12) loses a stretch mid-take:
 exactly a missing click in the middle, as seen. The branch's changes to
 the native host since d29d0f1d
 (`git log -p d29d0f1d..HEAD -- rust/native-audio/src rust/src/transport.rs rust/src/note_bus.rs`:
-e688a5f9) are behaviour-identical refactors (the owner names through
+e688a5f9) are behavior-identical refactors (the owner names through
 `transport::note_owner`, the prebuilt start through
 `transport::prebuilt_start`, the drum owner's constant) and touch nothing
 in audio input or take writing. To make the test robust (not done here):
@@ -172,7 +172,7 @@ instrument without relief. Dense four-track songs on the expensive
 instruments do not: the Electric piano and Waves run over budget in three
 quanta of four, nearly every quantum with the chord. With relief they run
 at a median of 2.1–2.2 ms with 0–6 % of quanta over (single quanta, which
-the device buffer of two quanta per callback absorbs when its neighbour is
+the device buffer of two quanta per callback absorbs when its neighbor is
 cheap). The price is audible on the dense songs: tails shortened, and on
 most (level 3) song notes on the other tracks cut short; with the Clav,
 Waves and Bells under the chord it reached the player's own tails.
@@ -522,7 +522,7 @@ instead of after its tail plus 4 s. The settling that the `FRESH` comment
 protects is kept, and nothing that ever sounded is shortened.
 
 - **Gain:** the start-up window drops from 8–28 s to about 1–2 s, worth
-  0.5–0.9 ms a quantum during that window and nothing afterwards.
+  0.5–0.9 ms a quantum during that window and nothing afterward.
 - **Audible cost:** an instrument first played between about 2 s and 28 s
   after the engine starts begins with its slow movement (wow, chorus and
   phaser phase) where it stopped settling, not where it would have
@@ -621,7 +621,7 @@ A fifth of the main thread at rest and a third while recording, in 18–38
 ms blocks ten times a second: frames dropped on every poll, and on a
 slower machine (or a longer song) the page fell behind its own timers.
 Where a poll's 18 ms went (stopped, 3,840 notes): the control building
-the lanes as `serde_json::Value`s and serialising them, 14.7 ms (628 KB:
+the lanes as `serde_json::Value`s and serializing them, 14.7 ms (628 KB:
 notes 328 KB, document 250 KB); parsing 1.6 ms; the host's stringify to
 compare 1.3 ms and `structuredClone` 2.9 ms (only when changed); the
 page's stringify again to count bytes. Recording doubled it: the live
@@ -643,13 +643,13 @@ One pump with nothing due 0.004 ms; one state poll with nothing changed
 
 None of it grows with the song unless the song changes. An edit that
 changes the song costs one song part on the next poll (7 ms at 3,840
-notes: serialised once, parsed once), not ten a second.
+notes: serialized once, parsed once), not ten a second.
 
 ### What changed
 
 - **The lanes by revision** (`rust/src/web_control.rs` `lanes_since`,
   call kind 7; `src/web/control.js` `lanesSince`; `src/web/state-lane.js`).
-  The control keeps each part of the lanes serialised with a revision:
+  The control keeps each part of the lanes serialized with a revision:
   the song (notes, takes, document) moves with the loop revision; the
   loop's small part (regions, instruments, quantize) when one of them
   moves; the pass's drafted notes only when they change, and then only
@@ -801,7 +801,7 @@ A freshly made stock chain now rests after:
 Why the four do not: a biased saturation (tube curve, or a tape curve
 with bias) starts by letting the f32 table's rounding of its operating
 point (about 1e-8) through its DC blocker for about 0.1 s. In most
-chains a later bias-0 saturation quantises that to exact zero. In these
+chains a later bias-0 saturation quantizes that to exact zero. In these
 four it reaches the reverb, whose input all-passes (`diffusion` over
 0.69, a loop gain over 0.5) then hold the smallest f32 subnormal (1.4e-45)
 going round for ever. That never plays (the late lines' shelves flush
@@ -943,7 +943,7 @@ WebAssembly costs about 1.5-2x native).
    `render_hashes` and the parity references would need re-approving.
 6. **A larger device buffer** (`latencyHint: 'balanced'` or
    `'playback'`): no CPU saved, but a slow quantum is absorbed by its
-   neighbours (section 2). Costs 5-21 ms of key latency.
+   neighbors (section 2). Costs 5-21 ms of key latency.
 
 ### Only a real browser or real ears can confirm
 
@@ -1013,7 +1013,7 @@ on a window resize).
 | Change | Why the full-quality picture is identical |
 |---|---|
 | Signal copies a video into its texture only when it has a new picture (`scenes/gl/video-frames.ts`, used for the shot and for a loaded video file) | The texture already holds the frame it was last given. A copy is made for a video not copied yet (whatever its state), a seek that has landed, a presented frame where the browser announces them (`requestVideoFrameCallback`), else when its `currentTime` moved; a paused video's picture is the one at its `currentTime`. One caveat, not a pixel change by design: where frames are announced, a frame is copied in the rendering update whose callbacks announced it, which is the update it is presented in. Uploads: 24 a second for a 24 fps shot (was 60), none while paused or seeking (was one per frame). Shimmer keeps its own, stricter rule. |
-| Pool's canvas is not multisampled (`antialias:false`) | Every scene pass draws into its own (not multisampled) target; the canvas receives only the full-screen post quad (tested from the source), so all its pixels are fully covered and the resolve returns the shaded value. Caveat: the quad is two triangles; along their shared diagonal a multisampled pixel averaged both triangles' shading of the same pixel centre, which can differ from one triangle's in the last bits of the interpolated `vUv` (the grain uses `gl_FragCoord`, so it is unaffected). At worst a 1/255 step on a one-pixel diagonal line: listed for a pixel comparison below. three's own multisampled targets do not follow the canvas setting (transmission is always 4 samples; only XR reads it: tested). |
+| Pool's canvas is not multisampled (`antialias:false`) | Every scene pass draws into its own (not multisampled) target; the canvas receives only the full-screen post quad (tested from the source), so all its pixels are fully covered and the resolve returns the shaded value. Caveat: the quad is two triangles; along their shared diagonal a multisampled pixel averaged both triangles' shading of the same pixel center, which can differ from one triangle's in the last bits of the interpolated `vUv` (the grain uses `gl_FragCoord`, so it is unaffected). At worst a 1/255 step on a one-pixel diagonal line: listed for a pixel comparison below. three's own multisampled targets do not follow the canvas setting (transmission is always 4 samples; only XR reads it: tested). |
 | Shimmer skips the treatment's passes (emitters, their blur, gusts, composite, halation: 8 of 16 draws) when `Math.fround(treat) === 0` | The final pass draws `mix(plain, treated, u_treat)`; the uniform is a 32-bit float, so once treat rounds to 0.0 (below 2^-150, about 62 s after the last gust at tau 0.6 s) the result is exactly `plain` (x*1 + y*0, or x + (y-x)*0, with a finite y). The threshold is exact zero, not "below one 8-bit step": a contribution below 1/255 can still move a value across a rounding boundary. The skipped passes keep no state between frames (each reads only this frame's source, analysis and fixed fields: tested from the shaders), and the source, analysis and samples still run every frame. One honest caveat: the sampled analysis is read back asynchronously, and when it lands depends on how busy the GPU is (already so today); a lighter GPU can make it land a frame sooner. |
 | Shimmer's sample reads fill kept buffers; its blur kernels are made once per sigma | Same values, same sort, same order; a new analysis copies them. At rest no Float32Array is made per frame (was 5 per read plus 6 kernels a frame; tested). |
 | The main loop asks for the take's canvas only while a film take records | `captureFrame` copies nothing without a film surface (its gate), and `activeCanvas()` is a read-only query; the recorder now says `filming`. |

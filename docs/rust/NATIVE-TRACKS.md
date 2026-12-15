@@ -30,7 +30,7 @@ flowchart LR
 
 The native adapter captures the player's bus **Press/Release** seam, matching `src/core/main.ts`; playback
 does not feed back into recording. Track voices use the existing bus owners and `loop:<track>` transport
-scopes. Cancelling a loop preserves player/backing voices; stopping backing preserves loop/player voices.
+scopes. Canceling a loop preserves player/backing voices; stopping backing preserves loop/player voices.
 The callback still receives preallocated render commands only. No Looper, UI, JSON or file operations run there.
 
 Committed note arrays are shared by `Arc` and refreshed when the document changes. Recording ticks update a

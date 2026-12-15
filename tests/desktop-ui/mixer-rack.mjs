@@ -81,7 +81,11 @@ function kit(page, fake) {
     ok('slim rack: under the strips, the strip used last (Keys, then Organ, then Keys), a calm empty line');
 
     // ---- Add from the Menu.
-    await page.clickOn('#side-panel .rk-slim .rk-add'); await menuPick('Phaser');
+    await page.clickOn('#side-panel .rk-slim .rk-add');
+    await page.waitFor(`!!document.querySelector('.kit-pop .menu-title')`, {what: 'effect groups'});
+    assert.deepEqual(await read(`[...document.querySelectorAll('.kit-pop .menu-title')].map(t => t.textContent)`),
+      ['Level and tone', 'Color', 'Movement', 'Space']);
+    await menuPick('Phaser');
     await page.waitFor(`!!document.querySelector('#side-panel .rk-slim .rk-unit[data-unit=phaser]')`, {what: 'the phaser on screen'});
     assert.deepEqual((await units()).map(u => u.type), ['phaser']);
     await page.clickOn('#side-panel .rk-slim .rk-add'); await menuPick('Plate');

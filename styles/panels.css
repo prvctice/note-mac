@@ -42,7 +42,7 @@
 
 /* The page: two zones the body's height, Tempo | Key side by side past a hairline (stacked in a narrow panel). Key holds the
    one strong object, the octave with its scale lit, which grows with the room (96 to 300 high); Tempo is one group at the
-   top: the window, the beats, Tap and Click. Too little room for their least: the page overflows
+   top: the window, the beats, Tap, Click and its volume. Too little room for their least: the page overflows
    and the shell goes short (DIRECTION.md, The Play panel). */
 .kit .play-view { height: 100%; }
 .kit .play-page { height: 100%; box-sizing: border-box; align-content: stretch; grid-template-rows: 1fr; }
@@ -50,6 +50,7 @@
 .kit .play-zones > .col-rule { background: var(--note-rule); }
 .kit .play-zones > .kit-section { display: grid; row-gap: 12px; }
 .kit .play-zones > .play-time { align-content: start; }
+.kit .play-time > .kit-knob { justify-self: start; }
 .kit .play-zones > .play-key { grid-template-rows: auto auto minmax(96px, 1fr) auto; }
 .kit .play-zones .time-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .kit .play-zones .time-keys > .kit-key { width: 100%; justify-content: center; }

@@ -125,7 +125,7 @@ fn export(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
         if ctx.cancel.load(Ordering::Acquire) {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,
-                "The export was cancelled.",
+                "The export was canceled.",
             ));
         }
         Ok(())

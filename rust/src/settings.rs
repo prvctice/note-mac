@@ -378,7 +378,17 @@ impl Worker {
             }
             Step::MetronomeOff => {
                 self.set(Target::Merged, "metronomeOn", FieldValue::Bool(false))
-                    .await?
+                    .await?;
+                // Keep the player's monitor level across sessions, including zero.
+                let level = self.get(Target::Merged, "metronomeVolume").await?;
+                if !matches!(level, FieldValue::Number(n) if n.fract() == 0.0 && (0.0..=100.0).contains(&n)) {
+                    self.set(
+                        Target::Merged,
+                        "metronomeVolume",
+                        FieldValue::Number(crate::music_settings::DEFAULT_METRONOME_VOLUME.into()),
+                    )
+                    .await?;
+                }
             }
             Step::CountIn => {
                 let assignment = self.capture(Target::Merged).await?;

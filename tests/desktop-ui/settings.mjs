@@ -96,6 +96,16 @@ await withDesktopPage(async ({page, fake, launched}) => {
   await page.waitFor(`__fakeDesktop.state().click.countIn === 2 && __vizi.store.get().settings.countIn === 2`, {what: 'the engine takes 2 bars, and it is saved'});
   ok('The engine\'s count-in (2) reached the band\'s cap; the cap\'s presses (off, 1 bar, 2 bars) reached the engine, each saved only once the engine took it');
 
+  // A slow snapshot cannot replace a newer dial position. Save only the final acknowledged level.
+  await fake.set({click: {volume: 17}});
+  await page.waitFor(`__vizi.metronomeVolume === 17 && __vizi.store.get().settings.metronomeVolume === 17`, {what: 'click volume from the engine'});
+  await fake.set({commandDelay: 450});
+  await read(`__vizi.metronomeVolume = 36, __vizi.metronomeVolume = 0, true`);
+  assert.deepEqual(await read(`[__vizi.metronomeVolume, __vizi.store.get().settings.metronomeVolume]`), [0, 17]);
+  await fake.set({commandDelay: 0});
+  await page.waitFor(`__fakeDesktop.state().click.volume === 0 && __vizi.store.get().settings.metronomeVolume === 0`, {what: 'silent click saved'});
+  assert.equal(await read(`__vizi.countIn`), 2, 'volume does not change count-in length');
+
   // ---- The click: the engine's on/off on every surface; a press reaches the engine.
   const click = () => read(`({session: __vizi.store.get().session.metronomeOn, toggle: document.getElementById('metro-toggle').getAttribute('aria-pressed'),
     rail: document.getElementById('rail-metronome').getAttribute('aria-pressed'), lit: document.getElementById('metro-toggle').classList.contains('lit'),

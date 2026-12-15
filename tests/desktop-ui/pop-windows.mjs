@@ -106,6 +106,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await fake.set({loop: SONG, exportMs: 600}); await sleep(600);
   await lib.eval(`(() => { const r = document.querySelector('#side-panel .lib-row.lit') || document.querySelector('#side-panel .lib-row'); r.querySelector('[aria-label^="Export "]').click(); return true; })()`); await sleep(300);
   await lib.eval(`[...document.querySelectorAll('.kit-pop [role=menu] [role^=menuitem]')].find(i => i.dataset.label === 'WAV').click(), true`);
+  await lib.waitFor("!!document.querySelector('dialog.export-range[open]')", {what: 'the song range sheet in the Library window'});
+  await lib.clickOn('.export-presets button[value=song]');
+  await lib.clickOn('dialog.export-range button.primary');
   await page.waitFor(`__fakeDesktop.state().dialogs.export?.open === true`, {what: 'the Export window asked for from the Library window'});
   const asked = (await fake.commands()).filter(c => c.name === 'desktop_panel' && c.args.request.kind === 'dialog').length;
   assert.ok(asked >= 1, 'a dialog asked for');
@@ -196,6 +199,14 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   const pl = await popOut('play');
   const tempoNow = () => read(`__vizi.tempo`);
   await pl.waitFor(`document.getElementById('bpm-num')?.textContent === String(${await tempoNow()})`, {what: 'the window shows the tempo'});
+  // The floating knob sends the same command. A change in the main window repaints it.
+  const dial = await wcenter(pl, '#metronome-volume .dial');
+  await pl.mouse('mouseMoved', dial.x, dial.y); await pl.mouse('mousePressed', dial.x, dial.y);
+  await pl.mouse('mouseMoved', dial.x, dial.y + 16, {held: true, button: 'left'});
+  await pl.mouse('mouseReleased', dial.x, dial.y + 16);
+  await page.waitFor(`__vizi.metronomeVolume === 15 && __fakeDesktop.state().click.volume === 15`, {what: 'floating click volume reaches the engine'});
+  await read(`__vizi.metronomeVolume = 0, true`);
+  await pl.waitFor(`document.querySelector('#metronome-volume').getAttribute('aria-valuenow') === '0'`, {what: 'floating click volume follows the main window'});
   // The tempo's drag in the window.
   const t0 = await tempoNow(), bpm = await wcenter(pl, '#side-panel #bpm-display');
   await pl.mouse('mouseMoved', bpm.x, bpm.y); await pl.mouse('mousePressed', bpm.x, bpm.y);

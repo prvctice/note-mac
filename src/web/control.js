@@ -32,7 +32,7 @@ export function createSongControl(exports, {now = 0, selection}) {
     return JSON.parse(decoder.decode(new Uint8Array(x.memory.buffer, x.note_web_control_output_ptr(handle), x.note_web_control_output_len(handle))));
   }
   return {
-    /** A page message (`loop`, `renameTrack`, `tempo`, `countIn`, `click`, `instrument`, `trackInstrument`, the timeline's
+    /** A page message (`loop`, `renameTrack`, `tempo`, `countIn`, `clickVolume`, `click`, `instrument`, `trackInstrument`, the timeline's
         `edit`, the drums', the Mixer's `mixer`, `spectrum`, `metering`) at renderer time `at`: {handled, result, error,
         ops, selection, armed, instruments, tempo, next} (next: when the next timer is due, renderer seconds, or null:
         nothing needs a pump until the next call). */

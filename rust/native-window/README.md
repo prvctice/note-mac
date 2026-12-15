@@ -28,7 +28,7 @@ with `verify-piano-workflow.mjs`. Sound starts off in ordinary launches.
 Use `--interactive --silent --qa mixer --data-dir <isolated-directory>` and then
 `mixer-restore` for the mixer widget/save/reopen workflow, with explicit new capture,
 report and screenshot paths. `verify-mixer-workflow.mjs` reads those artifacts.
-[Live RMS/peak meters](../../docs/rust/METERS.md) now follow the original analyser window.
+[Live RMS/peak meters](../../docs/rust/METERS.md) now follow the original analyzer window.
 The website still uses Web Audio synthesis. The production callback now lives in
 the [shared real-time renderer](../../docs/rust/SHARED-RENDERER.md); native audio
 supplies the device and OS adapters. Its native/WebAssembly verification module
@@ -110,10 +110,12 @@ Earlier: [native musical preferences](../native-audio/src/control/settings_host.
 and supported sound controls beside the existing loop. Both stores use the same Rust admission/order policy and
 ordinary file-worker implementation, with independent record locks and shutdown. `--no-save` disables both.
 
-Earlier: native count-in and monitor click connects shared Rust
-controller/cursor/DSP with Tracks controls. Normal sessions default to one count-in bar; legacy short
-recording QA fixtures explicitly use zero bars. Count-in is persisted by the later preferences checkpoint; click enablement and device monitoring open off.
-The separate callback click lane feeds monitoring after the pre-monitor music capture tap, never a recording or note visuals.
+The native count-in and metronome use the shared Rust controller, cursor, and DSP.
+Sessions default to a one-bar count-in. Short recording fixtures use zero bars.
+[Audio preferences](../native-audio/src/control/settings_host.rs) save the count-in and
+metronome volume. The default level is 25%. At 100%, the click matches its previous level.
+The metronome and device monitoring start off. The click enters the monitor path after
+the recording tap, so it stays out of recordings and note visuals.
 
 Earlier: [native Rhodes](../native-audio/src/control/rhodes_host.rs) extends shared selection to Glass, Wurlitzer,
 Vibraphone, Waves, Ice and Rhodes. Shared authored defaults, per-track assignments and armed-track follow are reused.

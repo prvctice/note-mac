@@ -61,7 +61,7 @@
         {
             id: 'cumulus', name: 'Cumulus', group: 'Worlds', poster: poster('cumulus'), module: 'scenes/clouds/sky-scene.js',
             tagline: 'A sky that fills as you play', accent: '#8fc7e8',
-            howTo: 'Notes build clouds; play on and the sky takes their colour.'
+            howTo: 'Notes build clouds. Keep playing to fill the sky with color.'
         },
         {
           id: 'murmuration', name: 'Murmuration', group: 'Worlds', poster: poster('murmuration'), module: 'scenes/murmuration/app-scene.js',
@@ -106,7 +106,7 @@
                 { value: 'star', label: 'Star' }, { value: 'heart', label: 'Heart' }, { value: 'halo', label: 'Ring' },
                 { value: 'logo', label: 'Logo' }
             ] },
-        constellation: { key: 'constellationCenter', label: 'Centre', options: [
+        constellation: { key: 'constellationCenter', label: 'Center', options: [
                 { value: 'logo', label: 'NOTE logo' }, { value: 'tim', label: 'Tim' }, { value: 'none', label: 'None' }
             ] }
     };

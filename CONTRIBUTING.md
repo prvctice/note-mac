@@ -14,7 +14,7 @@ By sending a contribution (code, text, sounds, pictures or anything else) you ag
 
 1. Your contribution is licensed under the GNU General Public License, version 3 or later, the same as NOTE.
 2. You also give Tim Moore permission to use your contribution in other versions of NOTE under other licenses,
-   including closed-source ones (for example, a paid plugin version). This permission is worldwide, free of charge,
+   including closed-source ones (for example, a paid plug-in version). This permission is worldwide, free of charge,
    can't be withdrawn, and lets him change and sublicense your contribution.
 
 You keep the copyright in your contribution. You confirm that it is your own work, or that you have the right to

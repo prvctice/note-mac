@@ -466,7 +466,7 @@ pub fn fit(
     }
     let _ = writeln!(
         md,
-        "\nChosen: {}; smoothing (key, n) {:.3}, {:.3}; neighbour weight {:.2}.\n\n| level law on the bass | CV RMS dB, fitted bass keys | held-out bass RMS dB, law | law + w neighbours |\n|---|---:|---:|---:|\n| whole keyboard (key, log2 n) | {:.3} | {:.3} | - |\n| bass: + radiation high-pass in frequency | {:.3} | {:.3} | {:.3} |\n",
+        "\nChosen: {}; smoothing (key, n) {:.3}, {:.3}; neighbor weight {:.2}.\n\n| level law on the bass | CV RMS dB, fitted bass keys | held-out bass RMS dB, law | law + w neighbors |\n|---|---:|---:|---:|\n| whole keyboard (key, log2 n) | {:.3} | {:.3} | - |\n| bass: + radiation high-pass in frequency | {:.3} | {:.3} | {:.3} |\n",
         if radiation.slope_db == 0.0 {
             "no high-pass".to_owned()
         } else {

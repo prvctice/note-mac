@@ -41,6 +41,8 @@ pub enum Scope {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Op {
+    /// Monitor level shared by the metronome, loop clicks and count-in.
+    ClickVolume { percent: u8 },
     /// A click at renderer time `at` (seconds), sent ahead of it.
     Click { at: f64, accent: bool, scope: Scope },
     /// The clicks not yet cancelled, of `scope` (all: none) and at or after
@@ -169,6 +171,7 @@ pub struct WebControl {
     tempo: f64,
     enabled: bool,
     count_in: u8,
+    click_volume: u8,
     state: ClickState,
     beat: Option<f64>,
     answered: u32,
@@ -221,6 +224,7 @@ impl WebControl {
             tempo: START_TEMPO,
             enabled: false,
             count_in: 0,
+            click_volume: crate::music_settings::DEFAULT_METRONOME_VOLUME,
             state: ClickState::Off,
             beat: None,
             answered: 0,
@@ -273,7 +277,7 @@ impl WebControl {
     // ===== The page's messages.
 
     /// A page message (`desktop_command`'s `message`) this side answers:
-    /// `loop`, `renameTrack`, `tempo`, `countIn`, `click`, `instrument`,
+    /// `loop`, `renameTrack`, `tempo`, `countIn`, `clickVolume`, `click`, `instrument`,
     /// `trackInstrument`. `Ok(None)`: not one of them. Refused as the
     /// desktop refuses it (the same reasons). A message may carry `heard`
     /// (renderer seconds: when the player was hearing the music as they
@@ -337,6 +341,16 @@ impl WebControl {
                 let bars = small("bars").filter(|b| song_control::admits_count_in(*b));
                 self.set_count_in(bars.ok_or("Invalid desktop command")?)
                     .map(|_| Some(Value::Null))
+            }
+            Some("clickVolume") => {
+                let percent = small("percent")
+                    .filter(|v| *v <= 100)
+                    .ok_or("Invalid desktop command")?;
+                if self.click_volume != percent {
+                    self.click_volume = percent;
+                    self.ops.push(Op::ClickVolume { percent });
+                }
+                Ok(Some(Value::Null))
             }
             Some("click") => {
                 let enabled = message.get("enabled").and_then(Value::as_bool);
@@ -1127,7 +1141,16 @@ impl WebControl {
         if !bpm.is_finite() || !(transport::TEMPO_MIN..=transport::TEMPO_MAX).contains(&bpm) {
             return Err("Invalid loop tempo.".into());
         }
-        self.loop_command(Command::Tick)?;
+        // As on desktop, a paused transport has no elapsed beats to account for.
+        // A synthetic tick here would advance the resume point past the downbeat.
+        if self
+            .view
+            .publication
+            .as_ref()
+            .is_some_and(|p| p.phase == looper::Phase::Playing || p.phase.in_pass())
+        {
+            self.loop_command(Command::Tick)?;
+        }
         self.tempo = bpm;
         self.refresh_loop()
     }
@@ -1367,6 +1390,7 @@ impl WebControl {
             },
             "beat": self.beat,
             "countIn": self.count_in,
+            "volume": self.click_volume,
         })
     }
 

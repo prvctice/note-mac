@@ -108,11 +108,15 @@ impl Sound {
         }
     }
 }
+/// Percentage of the original click level, independent of the song mix.
+pub const DEFAULT_METRONOME_VOLUME: u8 = 25;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct MusicSettings {
     pub instrument: String,
     pub bpm: f64,
     pub count_in: u8,
+    pub metronome_volume: u8,
     pub accompaniment_volume: f64,
     pub sound: Sound,
     pub sounds: BTreeMap<String, Sound>,
@@ -154,6 +158,7 @@ impl MusicSettings {
             && self.bpm.is_finite()
             && (transport::TEMPO_MIN..=transport::TEMPO_MAX).contains(&self.bpm)
             && settings::valid_count_in(self.count_in as f64)
+            && self.metronome_volume <= 100
             && self.accompaniment_volume.is_finite()
             && (0.0..=3.0).contains(&self.accompaniment_volume)
             && self.sound.valid()
@@ -210,6 +215,12 @@ impl MusicSettings {
                 .as_f64()
                 .filter(|n| settings::valid_count_in(*n))
                 .unwrap_or(1.0) as u8;
+        }
+        if let Some(volume) = value.get("metronomeVolume") {
+            match volume.as_f64().filter(|n| n.fract() == 0.0 && (0.0..=100.0).contains(n)) {
+                Some(n) => out.metronome_volume = n as u8,
+                None => defaulted.push("metronome volume"),
+            }
         }
         if let Some(value) = value.get("accompanimentVolume") {
             let volume = value
@@ -272,6 +283,7 @@ impl MusicSettings {
         value["instrument"] = json!(self.instrument);
         value["bpm"] = json!(self.bpm);
         value["countIn"] = json!(self.count_in);
+        value["metronomeVolume"] = json!(self.metronome_volume);
         value["accompanimentVolume"] = json!(self.accompaniment_volume);
         // The shared schema resets the click at session startup. It is never an
         // automatic speaker-enable setting in the native host.
@@ -343,6 +355,7 @@ mod tests {
             instrument: "glass".into(),
             bpm: 100.0,
             count_in: 1,
+            metronome_volume: DEFAULT_METRONOME_VOLUME,
             accompaniment_volume: 1.5,
             sound: Sound {
                 attack: 0.016,
@@ -467,6 +480,22 @@ mod tests {
             base["instrumentSounds"]["future-voice"]
         );
         assert_eq!(MusicSettings::read(&merged, &defaults()).unwrap(), settings);
+    }
+    #[test]
+    fn metronome_volume_accepts_only_whole_percentages_and_roundtrips_mute() {
+        let old = MusicSettings::read(&json!({}), &defaults()).unwrap();
+        assert_eq!(old.metronome_volume, 25);
+        for percent in [0, 1, 37, 100] {
+            let saved = json!({"metronomeVolume":percent,"volume":0.2});
+            let parsed = MusicSettings::read(&saved, &defaults()).unwrap();
+            assert_eq!(parsed.metronome_volume, percent);
+            assert_eq!(parsed.sound.volume, 0.2);
+            assert_eq!(parsed.merge(saved).unwrap()["metronomeVolume"], percent);
+        }
+        for bad in [json!(-1), json!(101), json!(0.5), json!("75"), Value::Null] {
+            let parsed = MusicSettings::read(&json!({"metronomeVolume":bad}), &defaults()).unwrap();
+            assert_eq!(parsed.metronome_volume, DEFAULT_METRONOME_VOLUME);
+        }
     }
     #[test]
     fn room_monitor_and_backing_use_their_existing_independent_keys() {

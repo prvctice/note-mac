@@ -123,6 +123,27 @@ try {
   assert.equal(await taps(), tapsBefore + 3, 'each press of Tap asks the engine to time a tap');
   ok('Tap: three presses, three taps sent to the engine');
 
+  // Adjust before turning it on. The drag, keyboard and number all control the same monitor gain.
+  const dial = '#metronome-volume';
+  const levelIs = n => page.waitFor(`__fakeDesktop.state().click.volume === ${n} && __vizi.metronomeVolume === ${n}
+    && __vizi.store.get().settings.metronomeVolume === ${n} && document.querySelector('#metronome-volume').getAttribute('aria-valuetext') === '${n}%'`,
+    {what: 'saved click volume ' + n});
+  await levelIs(25);
+  const dialPoint = await center(dial + ' .dial');
+  await page.mouse('mouseMoved', dialPoint.x, dialPoint.y); await page.mouse('mousePressed', dialPoint.x, dialPoint.y);
+  await page.mouse('mouseMoved', dialPoint.x, dialPoint.y + 32, {held: true});
+  await page.mouse('mouseReleased', dialPoint.x, dialPoint.y + 32);
+  await levelIs(5);
+  await page.key('ArrowUp'); await levelIs(6);
+  await page.key('Home'); await levelIs(0);
+  await page.key('End'); await levelIs(100);
+  await page.key('Delete'); await levelIs(25);
+  await page.clickOn(dial + ' .val');
+  for (const k of '13') await page.key(k);
+  await enter(); await levelIs(13);
+  assert.equal(await read(`__fakeDesktop.state().click.enabled`), false);
+  ok('Click volume works before the first click, including drag, arrows, mute, full level, reset and typed entry');
+
   // ---- Click.
   const clickState = () => read(`(b => ({pressed: b.getAttribute('aria-pressed'), lit: b.classList.contains('lit'), engine: __fakeDesktop.state().click.enabled, ink: getComputedStyle(b).backgroundColor}))(document.getElementById('metro-toggle'))`);
   const c = await center('#metro-toggle');
@@ -136,6 +157,8 @@ try {
   await page.click(c.x, c.y);
   await page.waitFor(`__fakeDesktop.state().click.enabled === false && !document.getElementById('metro-toggle').classList.contains('lit')`, {what: 'the click off'});
   ok('the Click latch turns the engine\'s click on and off and lights in the metronome ink');
+
+  await levelIs(13);
 
   // ---- Mode, root, scale; the scale offered in Free (choosing one turns In key on); the display follows; kept across a reload.
   const scalePicker = '#side-panel [data-kit=picker][aria-label^="Scale:"]';
@@ -166,6 +189,7 @@ try {
   await page.mouse('mouseMoved', 1300, 200); await sleep(150);
   await fake.boot({query: 'deal=sunny'}); await sleep(1200);
   assert.equal(await shows(), 'docked', 'Play is docked again after the reload');
+  await levelIs(13);
   assert.deepEqual(await read(`[${radio('Mode', 'In key')}.getAttribute('aria-checked'), ${radio('Root note', 'E')}.getAttribute('aria-checked'), document.querySelector(${J(scalePicker)}).getAttribute('aria-label')]`), ['true', 'true', 'Scale: Major'], 'kept across a reload');
 
   // ---- The scale lit on the octave, for every root and every scale (the engine's scales).

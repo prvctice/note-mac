@@ -30,7 +30,11 @@ export const SETTINGS_STEPS = [
             c.merged.ground = 'dark';
         } } },
     // Playback is session-only: a restored flag must not claim silent audio is on.
-    { id: 'metronome-off', run: c => { c.merged.metronomeOn = false; } },
+    { id: 'metronome-off', run: c => {
+      c.merged.metronomeOn = false;
+      const level = c.merged.metronomeVolume;
+      if (!Number.isInteger(level) || level < 0 || level > 100) c.merged.metronomeVolume = 25;
+    } },
     { id: 'count-in', run: c => { c.merged.countIn = [0, 1, 2].indexOf(c.merged.countIn) >= 0 ? c.merged.countIn : 1; } },
     { id: 'backing-volume', run: c => {
             const v = c.merged.accompanimentVolume;

@@ -30,7 +30,7 @@ registrations, each bar interpolated in drawbar steps: flute ballad `00 8400 000
 keys): the voice's bars play at unit level, and the body's `drawbars` block carries the
 nine busbar levels and a master level, which the pad sets live.
 **Key contacts** (new): each drawbar switches on at its own contact time (0–3.5 ms), bounces
-once and switches off within 2.5 ms of the key up. That is the key click, coloured by the
+once and switches off within 2.5 ms of the key up. That is the key click, colored by the
 registration. **Every press differs** (per-note variation, merged from `suite/keys-clav`
 7f8fd27):
 - each wheel is caught at its own phase (`phase` per bar from `rand`, `rand2`, `rand3`: a
@@ -128,7 +128,7 @@ own third harmonic) to within 1 dB of its new level in about 30 ms. The band abo
 not jump while it moves. The built-in Organ, and B-3X, B-3 V and the C2D, all change sounding
 notes as the drawbars move.
 
-| behaviour | references (published behaviour) | old Organ | new Organ |
+| behavior | references (published behavior) | old Organ | new Organ |
 | --- | --- | --- | --- |
 | rotor rates | horn ≈ 0.8 / 6.7 Hz, drum ≈ 0.7 / 5.7 Hz | 0.82 / 6.7, 0.65 / 5.2 | 0.8 / 6.73, 0.67 / 5.68 (fast measured) |
 | wind-up, 90 % | horn under ~1 s, drum several s; separate | horn τ 0.35 s, drum τ 0.7 s (≈ 0.8 / 1.6 s), same up and down | horn 0.8 s, drum 3.9 s (up); 1.2 s, 4.4 s (down) |
@@ -152,7 +152,7 @@ The rotary block's own known answers (`dsp/tests/chain_rotary_motion.rs`, 44.1�
 Those are praised for movement that never repeats (many slow modulators), wide images,
 deep spaces and velocity that changes the timbre.
 
-| behaviour | old Waves | new, rest | new, motion 1 |
+| behavior | old Waves | new, rest | new, motion 1 |
 | --- | --- | --- | --- |
 | upper band (1–6 kHz) movement, held chord | 0.78 dB | 1.09 dB | 1.53 dB |
 | image movement | 0.27 dB | 0.80 dB | 1.19 dB |

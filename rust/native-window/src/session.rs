@@ -270,6 +270,7 @@ pub enum Command {
     LoadLoop(crate::loop_load::Request),
     Tempo(f64),
     CountIn(u8),
+    ClickVolume(u8),
     ClickTap,
     RetrySave,
     DiscardSaving,
@@ -849,7 +850,7 @@ impl Handle {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         if !control.is_current(generation) || !self.lifecycle.phase().plays() {
-            return Err("This arrangement load was cancelled, superseded or closed.".into());
+            return Err("This arrangement load was canceled, superseded or closed.".into());
         }
         self.commands
             .try_send(Command::LoadLoop(crate::loop_load::Request {
@@ -2165,6 +2166,7 @@ fn run(
                 }
                 Command::Tempo(bpm) => device.host.change_loop_tempo(bpm),
                 Command::CountIn(bars) => device.host.set_count_in(bars),
+                Command::ClickVolume(percent) => device.host.set_click_volume(percent),
                 Command::ClickTap => device
                     .host
                     .click_command(note_core::click_controller::Command::Tap)

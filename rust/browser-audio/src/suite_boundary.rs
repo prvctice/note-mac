@@ -564,6 +564,17 @@ pub unsafe extern "C" fn note_suite_relief(h: *const SuiteHandle, kind: u32) -> 
 pub unsafe extern "C" fn note_suite_prepare(h: *mut SuiteHandle) -> i32 {
     (*h).engine.prepare_step().map_or(-1, i32::from)
 }
+/// Set the monitor level for clicks and count-ins (0–100). 0 taken, 1 refused.
+///
+/// # Safety
+/// A live handle.
+#[no_mangle]
+pub unsafe extern "C" fn note_suite_click_volume(h: *const SuiteHandle, percent: u32) -> u32 {
+    let Ok(percent) = u8::try_from(percent) else {
+        return 1;
+    };
+    u32::from((*h).engine.set_click_volume(percent).is_err())
+}
 /// A click at renderer time `at` (seconds) into the renderer's click lane,
 /// `accent` nonzero for the bar's first, `scope` 0 the song's, 1 the
 /// metronome's, asked for at renderer frame `call` (the control side's

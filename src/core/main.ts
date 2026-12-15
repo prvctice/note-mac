@@ -298,6 +298,11 @@ const api: Instrument = {
   outputLevel: () => audio.outputLevel(),
   // Bars of count-in (0, 1 or 2; saved) before a take that starts from a stop; anything else is ignored.
   // Its one owner is the click's (the settings on the website, the engine on the desktop).
+  get metronomeVolume() { return click.volume.value(); },
+  set metronomeVolume(percent) {
+    if (Number.isInteger(percent) && percent >= 0 && percent <= 100 && percent !== click.volume.value()) click.volume.set(percent);
+  },
+  onMetronomeVolume: fn => click.volume.onChange?.(fn) ?? (() => {}),
   get countIn() { return click.countIn.value(); },
   set countIn(bars) { const v = Number(bars); if (!validCountIn(v) || v === click.countIn.value()) return; click.countIn.set(v); },
   onCountIn: fn => click.countIn.onChange?.(fn) ?? (() => {}),
@@ -396,7 +401,7 @@ mixer = createMixer({shape: engine.mixer, engine, settings: () => settings, save
 // (loopTiming.click); a take takes the first take's bar 1 from those beats (the take log).
 click = platform.click({
   Metronome: NoteMetronome, Transport: NoteTransport, transport,
-  ctx: () => audio.ctx, clickBus: () => engine.taps!.click,
+  ctx: () => audio.ctx, clickBus: () => engine.taps?.click,
   looper,
   settings: () => settings, save: saveSettings, ensureAudio, document, store: NoteStore,
   showBpm: bpm => { readout.publish({bpm}); },

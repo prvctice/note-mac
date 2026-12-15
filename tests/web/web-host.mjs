@@ -223,7 +223,14 @@ try {
   await page.clickOn('#hud');
   await sleep(800);
   report.playPanel = await page.eval(`JSON.stringify([...document.querySelectorAll('#side-panel button')].filter(b => b.getClientRects().length).map(b => b.getAttribute('aria-label') || b.textContent.trim()))`);
-  for (const id of ['tap-tempo', 'metro-toggle', 'bpm-display']) assert.equal(await visible(id), true, 'Play shows #' + id);
+  for (const id of ['tap-tempo', 'metro-toggle', 'bpm-display', 'metronome-volume']) assert.equal(await visible(id), true, 'Play shows #' + id);
+  // Set the monitor mute without starting the metronome. Its value must survive the small-window reload below.
+  assert.equal(await page.eval('NoteDesktop.snapshot().audio.click.volume'), 25);
+  await page.clickOn('#metronome-volume .dial');
+  await page.key('Home');
+  await page.waitFor(`__vizi.metronomeVolume === 0 && NoteDesktop.snapshot().audio.click.volume === 0
+    && __vizi.store.get().settings.metronomeVolume === 0 && !NoteDesktop.snapshot().audio.click.enabled`,
+    {what: 'the volume dial mutes the click before the first beat'});
   // MIDI follows the key as on the desktop (its MIDI policy: rust/src/midi_input.rs, note_quantize): free, a note is
   // moved to the root; In key, it bends into the scale; a key-up releases the pitch its note-on sounded.
   const midiRun = async () => {
@@ -312,6 +319,8 @@ try {
   await page.reload();
   await page.waitFor(`!!document.getElementById('web-sound-hint')`, {timeout: 60000, what: 'the sound line again'});
   await sleep(1500);
+  await page.waitFor(`window.__vizi && NoteDesktop.snapshot().audio?.initialized && NoteDesktop.snapshot().audio.click.volume === 0
+    && __vizi.metronomeVolume === 0 && !NoteDesktop.snapshot().audio.click.enabled`, {what: 'the muted click level restored on reload'});
   report.soundHintSmall = JSON.parse(await page.eval(`JSON.stringify(document.getElementById('web-sound-hint').getBoundingClientRect())`));
   assert(report.soundHintSmall.left >= 0 && report.soundHintSmall.right <= 960, 'the sound line fits the small window: ' + JSON.stringify(report.soundHintSmall));
   report.soundHintShot = await shot('web-sound-hint-960.png');

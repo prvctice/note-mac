@@ -63,7 +63,7 @@ and pass the resulting module as `engine`.
 
 ## Shared controls
 
-| Call | Range or behaviour |
+| Call | Range or behavior |
 | --- | --- |
 | `select(id)` | Choose from `instruments`, an array of stock IDs. Selection releases held notes and sustain. |
 | `noteOn(key, velocity = .7)`, `noteOff(key)` | Whole MIDI keys 0–127, velocity 0–1 |

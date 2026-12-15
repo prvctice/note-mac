@@ -180,7 +180,7 @@ function runtime(config) {
     music: {initialized: false, revision: 0, instrument: 'note-piano', preferences: {}, piano: {queued: 0, preparing: 0, cached: 0, pending: 0, loaded: 0, error: null}, scene: null, sceneOpened: 0},
     /** The page's scene reports (Message scene: {scene, chosen}), in order. */
     sceneReports: [],
-    click: {enabled: false, state: 'off', beat: null, countIn: 1},
+    click: {enabled: false, state: 'off', beat: null, countIn: 1, volume: 25},
     audioTracks: {
       tracks: Array.from({length: TRACKS}, () => ({kind: 'midi', source: 'mono1', monitor: false, attitude: null, environment: null, firstChannel: 0, clipped: false, inputClipped: false, gainDb: 0})),
       input: {devices: [{id: 'builtin', name: 'MacBook Pro Microphone', systemDefault: true, channels: 1}, {id: 'usb-2i2', name: 'Scarlett 2i2 USB', systemDefault: false, channels: 2}],
@@ -1064,9 +1064,10 @@ function runtime(config) {
         follow();
         // The tempo, count-in and click have their own fields (transport.tempo, click.countIn and click.enabled), as
         // src-tauri/src/delivery.rs leaves them out of the preferences.
-        const {bpm: _bpm, countIn: _countIn, metronomeOn: _metronomeOn, ...preferences} = settings;
+        const {bpm: _bpm, countIn: _countIn, metronomeOn: _metronomeOn, metronomeVolume: _metronomeVolume, ...preferences} = settings;
         S.music.preferences = {...preferences, instrument: S.music.instrument};
         if (Number.isFinite(settings.bpm)) S.tempo = settings.bpm;
+        if (Number.isInteger(settings.metronomeVolume)) S.click.volume = settings.metronomeVolume;
         if (Number.isFinite(+settings.countIn)) S.click.countIn = +settings.countIn;
         // A session still loading its song: the engine's preferences come later (sessionStorage
         // 'fake-desktop:initialize-delay', ms, once), as the native session holds them until its saved song is read.
@@ -1086,6 +1087,7 @@ function runtime(config) {
         S.spectrumStrip = strip ?? null; return null;
       }
       case 'tempo': S.tempo = message.bpm; return null;
+      case 'clickVolume': S.click.volume = message.percent; return null;
       case 'countIn': S.click.countIn = message.bars; return null;
       case 'click': {
         const a = message.action;

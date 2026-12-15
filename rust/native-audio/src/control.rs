@@ -1931,7 +1931,7 @@ impl Host {
             choice: self.selected_choice(),
             organ: self.organ.clone(),
             looper: self.looping.as_ref().and_then(|l| l.snapshot.clone()),
-            click: self.click.snapshot(),
+            click: self.click.snapshot(self.port.click.volume()),
             settings_restored_at: self.settings_restored_at,
             settings_revision: self.settings_revision,
             preferences: self.music_settings(),

@@ -66,8 +66,8 @@ the owner decides. Each constant of the voice, and what it rests on:
 | third bending mode | 20.25 x f0 | published: same source; NC set 19.4-21.5 |
 | second and third mode levels and decays (0.0022, 0.00015 of the swing; 100 and ~300 dB/s) | fitted | NC recordings alone |
 | component at 2.3-2.55 x f0 | 0.003 of the swing, 40 dB/s | NC recordings alone (source unidentified) |
-| hammer noise level and band | fitted | NC recordings alone (and judgement above 4 kHz, where the set's EQ is unknown) |
-| coil/cable lowpass 5 kHz | judgement | estimate: the fitted recording EQ falls 5-13 dB from 4 to 16 kHz, coil plus the author's EQ, not separable |
+| hammer noise level and band | fitted | NC recordings alone (and judgment above 4 kHz, where the set's EQ is unknown) |
+| coil/cable lowpass 5 kHz | judgment | estimate: the fitted recording EQ falls 5-13 dB from 4 to 16 kHz, coil plus the author's EQ, not separable |
 | key evenness gain | fitted to the voice | the model's own output (no recording) |
 | no chorus in the voice | mix 0 | physics: a suitcase Rhodes has none |
 | key-up damper rate | the Release control, unchanged | no source; see the damper below |
@@ -173,7 +173,7 @@ peaks at 1.3-2.8 s, as the Rhodes's layer 3 does at 0.5-2.4 s).
 ### 4. A 4 kHz ping that lasted half a second
 
 D4 at v 0.7, the 2.8-5.7 kHz band was +31 dB over the Rhodes in 30-150 ms
-and +23 dB in 150-500 ms (bands normalised on each sound's total in
+and +23 dB in 150-500 ms (bands normalized on each sound's total in
 150-500 ms). Cause: an FM modulator at 14.02x the note (the DX7 tine
 recipe), whose sidebands sat at 13-15x and decayed over 0.5 s. The Rhodes
 has no such component. Its strike shows the tine's own bending modes
@@ -318,7 +318,7 @@ tape at 15 ips. That is the definition's description.
   speed 0.6 (3.8 Hz), Amp 0.35.
 - Attitude "Suitcase amp on two-inch tape" in place of "Suitcase amp on
   tape": the suitcase's tone controls, amp, tremolo and speakers as they
-  were, then the console's transformer stage (4 dB), the levelling amp
+  were, then the console's transformer stage (4 dB), the leveling amp
   (now before the tape), the 15 ips tape (wow 0.07 -> 0.03 %, flutter 0.03
   -> 0.02 %, hiss -82 -> -86, age 0.3 -> 0.1, bump +1.5 dB at 55 Hz, flat
   to 18 kHz, oxide saturating at -6 dBFS, about 15 dB over its loudest
@@ -337,12 +337,12 @@ tape at 15 ips. That is the definition's description.
 | phrase, after | -25.4 | -13.6 | 14.4 | 292 | -7 -3 -6 -17 -35 |
 
 Each new stage on the phrase: the tape's saturation 0.4 dB off the peaks,
-the console stage 0.3 dB; the rest of the 1 dB is the levelling amp now
+the console stage 0.3 dB; the rest of the 1 dB is the leveling amp now
 ahead of the tape. The balance does not move.
 
 **In plain words.** The same suitcase, gently swinging; what is gone is
 the cassette's wobble and hiss. Played up and down the keys, some notes
-bark a little more than their neighbours, as a real one does.
+bark a little more than their neighbors, as a real one does.
 
 ## The Pedal
 

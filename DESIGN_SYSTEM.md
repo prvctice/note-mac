@@ -9,13 +9,13 @@ For standalone controls, see [NOTE UI](packages/ui/README.md). For palettes and 
 
 The panels are the instrument's faceplate: printed labels, keys you press, lamps that
 light and windows that show numbers. It is the rail's language carried into every panel.
-Type is set plainly in sentence case, and the casing is one solid dark colour.
+Type is set plainly in sentence case, and the casing is one solid dark color.
 
 It is against:
 
 - text links, floating words, a dot as the only sign of state, and cards over the scene;
 - sentences of instructions on a panel (a hint goes on the panel's display);
-- gloss, glow, bevels, gradients and shadows: state shows as a flat colour swap;
+- gloss, glow, bevels, gradients and shadows: state shows as a flat color swap;
 - knobs or sliders for scene visuals, and any fine-tuning drawer;
 - translucent or blurred panels;
 - decorative icons (the glyphs are the NOTE mark, ☆/★ and the kit's few dot-matrix icons).
@@ -55,26 +55,26 @@ source of every scene setting's range and options.
 
 ## Material and tokens
 
-All values live in `instrument-tokens.css`, colour, type, space, motion and layout alike. Read that
+All values live in `instrument-tokens.css`, color, type, space, motion and layout alike. Read that
 file, not copies of it, and never add a fallback (`var(--note-text, #fff)`): every token is always
 defined, so a fallback can only go stale. There are no alias names.
 
-- **Casing:** `--note-casing` `#0d0d0c`. Panels, popovers and the tray are that solid colour, the
+- **Casing:** `--note-casing` `#0d0d0c`. Panels, popovers and the tray are that solid color, the
   same as the frame. There is no translucency, backdrop filter or scene tint. The only edge is a
   hairline, `--note-edge` (8% white). There are no drop shadows.
 - **Keys and windows:** `--note-key` `#1c1c1b` is every key face (the rail caps' face), with
   `--note-key-hover`, `--note-key-press` (plus a 1px drop) and `--note-key-off` (disabled).
-  `--note-window` `#141414` is anything that shows a value (the Display's screen colour).
+  `--note-window` `#141414` is anything that shows a value (the Display's screen color).
   `--note-lamp` `#3b3a37` is an unlit lamp and every track (a knob's ring, a fader's slot).
 - **Corners:** panels use `--note-radius-panel`, which equals `--note-radius-frame` (28px).
   Posters use 6px, and the focus ring uses 2px.
 - **Text:** `--note-text` `#f2efe8`; `--note-text-muted` `#bdbab3` (labels, secondary);
   `--note-text-faint` `#a19e98` (unselected options, ≥4.5:1); `--note-text-disabled` `#5e5c58`;
   `--note-danger` `#ff6b5e` (destructive words, recording).
-- **Colour:** no ink is written into the kit. Every ink comes from the page's live deal
+- **Color:** no ink is written into the kit. Every ink comes from the page's live deal
   (`NoteDeal.current`, `src/ui/note-deal.ts`) by role: selections and the primary key take the `on`
   ink, Play's figures the `tempo` ink, a mixer strip its track's pair, Drums its pattern ink, Master and
-  machine readings white. Labels stay muted paper, never coloured. Lit is solid: a block of the ink with its
+  machine readings white. Labels stay muted paper, never colored. Lit is solid: a block of the ink with its
   pair ink for the letters. `--scene-accent` is set per scene from the catalog `accent`, at runtime by
   `scene-shell.js`; with `--note-dot` (6px) and `--note-glow` it is only the scene's point of light (the
   tray, the rail words), and never reaches a panel.
@@ -119,7 +119,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   and rail move together over `--note-dur-frame` (400ms). Under
   `prefers-reduced-motion`, every duration token is 0.
 - **Keyboard:** physical keys. A pressed key is lit a cool white from beneath. Its brightness
-  follows velocity through `--pressed-level` (0–1, set per key by `main.js`), never the note's colour.
+  follows velocity through `--pressed-level` (0–1, set per key by `main.js`), never the note's color.
 
 ## Components
 
@@ -135,14 +135,14 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (`display.natural()`: everything shown, parts 9 dots apart; transport-ui.js sets it as max-width), so it hugs
   its parts and narrows with the rail. It shows information, and each part of it opens the place where that information changes
   . Left to right, with a faint dot column between parts:
-  - **Colour deal** (`note-deal.js`, `window.NoteDeal`, shared with the Tracks): as La Duelle deals a poster
+  - **Color deal** (`note-deal.js`, `window.NoteDeal`, shared with the Tracks): as La Duelle deals a poster
     pairing, each page load deals the instrument one of eight hand-curated combinations, an ink per role: labels, visual, sound, time, tempo (bpm and
     key), metronome, loop (↻ on) and flip (the mark's sparkle and breath, the metronome's reduced-motion beat).
     Inks are the poster inks that read on the #141414 panel at 4.5:1 or more: sunny, white, skyblue, pink, gold,
-    hotpink, grass; vermilion stays record's alone. A ninth role, on, lights what is selected (below). Neighbouring parts never share an ink. Labels print as a
+    hotpink, grass; vermilion stays record's alone. A ninth role, on, lights what is selected (below). Neighboring parts never share an ink. Labels print as a
     tint of their ink just strong enough to read at 3:1 (an ink that needs more than 62% cannot be a label ink).
     The mark, ▶ and the rail icons stay white. A load never repeats the last load's deal (sessionStorage
-    `note.display-deal.v1`); `?deal=<id or index>` pins one. The scene's colour no longer touches the face.
+    `note.display-deal.v1`); `?deal=<id or index>` pins one. The scene's color no longer touches the face.
     Each palette provides six background and text pairs (`NoteDeal.current.tracks`). Text has
     at least 4.5:1 contrast against its block. Each block has at least 3:1 contrast against the band.
     [Palette rules](src/ui/palette.ts) keep the colors distinct and reserve vermilion for recording.
@@ -155,7 +155,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   | `sound` | "sound" (label) over the instrument's name | Sound (`#audio-toggle`, `panel-doors.ts`) |
   | `time` | the time code, m:ss.t, the one big figure, in the deal's time ink: the looper's position, or a recording take's elapsed time (on the narrowest phones "time" over it in the small figures) | nothing |
   | `tempo` | "bpm" over the tempo, then "key" (or "note", the sounding note) over its value, in the deal's tempo ink: one group, so the key shows whenever the tempo does | Play at Key & tempo (`#hud`, `panel-doors.ts`; `#play-toggle` stands behind it) |
-  | `click` | a dot-matrix metronome (15×17 dots at the small face's pitch: a tapered body, a pendulum from a pivot near the foot with a 3×2 weight). Off: dim (white at label strength) and still, the arm upright. On: lit (body white, arm and weight in the deal's metronome ink), the arm swinging ±25° with the click's own beat clock (`__vizi.clickBeat`), at its extreme on each beat, eased as a pendulum (cos) and re-rasterised on the grid each frame; reduced motion keeps it upright and flips the weight's ink on each beat | toggles the metronome (`#rail-metronome`, design-system.js; main.js writes its aria-pressed, the same setting as Play → Key & tempo → Click) |
+  | `click` | a dot-matrix metronome (15×17 dots at the small face's pitch: a tapered body, a pendulum from a pivot near the foot with a 3×2 weight). Off: dim (white at label strength) and still, the arm upright. On: lit (body white, arm and weight in the deal's metronome ink), the arm swinging ±25° with the click's own beat clock (`__vizi.clickBeat`), at its extreme on each beat, eased as a pendulum (cos) and re-rasterized on the grid each frame; reduced motion keeps it upright and flips the weight's ink on each beat | toggles the metronome (`#rail-metronome`, design-system.js; main.js writes its aria-pressed, the same setting as Play → Key & tempo → Click) |
   | `rec` `play` `loop` | three flat key caps (#1c1c1b, radius 6, no bevel), each its own zone: ○ (● solid vermilion while a take records, a vermilion ring while it starts), ▶ (■ while the tracks run; quiet with nothing to play), ↻ (the deal's loop ink when on, white 50% when off) | the record menu, or stop and save the take while one records; play or stop the tracks (■ twice: back to the start; ■ while a take records ends it); the loop toggle (`#display-record` with aria-expanded and aria-pressed, `#display-play`, `#display-loop` with aria-pressed; transport-ui.js) |
 
   - **The mark** is never drawn by hand: the SVG's rectangle and ring are sampled onto the matrix (a dot is
@@ -186,12 +186,12 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     state and the output level that returns a dot frame on the part's grid, so modes can be added later:
     ● recording (solid, a darker dot round its edge once a bar), ■ running (a soft band of darker dots sweeping it
     once a beat), ↻ on and running (the bitmap turned once per loop cycle, head leading), the NOTE mark (at rest
-    a sparkle of the deal's flip ink along its outline every 8s; while the output sounds its centre takes that ink
+    a sparkle of the deal's flip ink along its outline every 8s; while the output sounds its center takes that ink
     with the level), the metronome (above), and the rail icons. A cap whose glyph changes presses in (its dots
-    fill from the centre over 200ms). One frame loop (the Display's) runs the fades, the animators, the icons and
+    fill from the center over 200ms). One frame loop (the Display's) runs the fades, the animators, the icons and
     the host's per-frame work, only while something moves; the host passes its clocks (`opts.clock`: the
     metronome's and the tracks' beats) and the output level through main.js's one seam, `__vizi.outputLevel()`
-    (an analyser tapped off the pre-master bus). Reduced motion keeps every part static. Flat inks, no glow.
+    (an analyzer tapped off the pre-master bus). Reduced motion keeps every part static. Flat inks, no glow.
   - **Labels** ("visual", "sound", "bpm", "key", "note") print in their own micro face (`MICRO`: lowercase, a
     4-dot x-height against the values' 5, three dots wide, m five) at the values' pitch, on the same baseline, a
     step smaller; values are unchanged.
@@ -207,9 +207,9 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     regroup into ♫), shapes (circle, square, triangle), rain (the dots fall column by column and re-stack), pulse
     (four beats at the tempo, each a small swell and a flash to full white over a dimmer rest), sparkle (a run of
     brighter white along the outline). Dots move between grid positions, eased and rounded. The mark stays in its
-    own white throughout (owner: motion, not colour). One at random on hover; one every 20–40s at rest (never
+    own white throughout (owner: motion, not color). One at random on hover; one every 20–40s at rest (never
     while recording; timers only between them, no frames); while the music plays the mark rests a little dimmer
-    and its centre brightens with the level, and now and then it pulses on a downbeat. `display.playLogo(name)`
+    and its center brightens with the level, and now and then it pulses on a downbeat. `display.playLogo(name)`
     plays one.
   - **Selected** (the deal's `on` ink, NoteDeal): a lit cap's glyph prints in its ink on a face of that ink at 20%
     over the cap (`NoteDeal.face`, flat): the rail icons when their panel or band is open or the keys show (on
@@ -250,13 +250,13 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (312px at 701–960, 284px on phones), tall enough to letter the notes.
   - Two columns: the track headers, then the lanes to the band's edge. The band has no words of its own: the
     Display's caps are the transport (● ▶ ↻), and the looper's messages go to a visually hidden live region.
-  - Colour: the load's deal (`NoteDeal.current.tracks`, note-deal.js): each track is a curated La Duelle pair,
+  - Color: the load's deal (`NoteDeal.current.tracks`, note-deal.js): each track is a curated La Duelle pair,
     a block ink and its letter ink, which ink the notes, the regions, the take badges and the header's swatch
     (`view.trackInks()`). The cycle bar wears the deal's loop ink, as the Display's ↻ does. `?deal=<id>` pins one.
   - Left, one header per lane (224px; 132px on phones), a tile aligned to it (`NoteTimeline.RULER`/`GAP`). The
     identity on the left: a 10px swatch of the track's block ink and the name (14/500 Helvetica), and under the
     name, in line with its text, the instrument (12, muted; `__vizi.trackInstrument(t)`: the track's own, else
-    the selection's). The caps flush right in two rows, M S over Q ⋯, each row centred on the text beside it.
+    the selection's). The caps flush right in two rows, M S over Q ⋯, each row centered on the text beside it.
     Clicking the header (or its name) selects the track, the record target (`looper.arm`): the swatch fills, the
     name goes to full strength and the tile lifts to the selected lane's shade (white 5% on the casing, radius
     10), so header and lane read as one row. The swatch is a ring at rest, breathes a vermilion ring while that
@@ -339,7 +339,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
       a note's right edge to resize (the end snaps). Double-click an empty lane to add a grid-long note on
       that row. Delete/Backspace deletes, arrows nudge (←/→ a grid step, ↑/↓ a semitone, shift an octave),
       cmd/ctrl+Z and shift+cmd/ctrl+Z undo and redo. Cursors: move over a note, resize at its right edge.
-      Every gesture is one looper call (one undo step) on release; Esc, a cancelled pointer, lost capture or
+      Every gesture is one looper call (one undo step) on release; Esc, a canceled pointer, lost capture or
       the window losing focus drops it with nothing changed. Playback keeps running. Touch: tap selects,
       drag moves, a drag on an empty lane scrolls, two fingers zoom.
   - It is a mode toggled by **Tracks** (like Hide keys), remembered in `note.tracks-open.v1`. It is not a

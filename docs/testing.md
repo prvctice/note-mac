@@ -8,20 +8,19 @@
 > `__vizi` (and no other app globals: see docs/architecture.md). Always keep `?mute=1` too. `__vizi` keeps its old
 > name on purpose: it is the one legacy name in the code.
 
-## Which check when
+## Choosing a test suite
 
-Three commands, none of which makes a sound (Node 22; the browser one needs Google Chrome). The app has no runtime
-dependencies; the one dev dependency is TypeScript, so run `npm install` once per checkout.
+Use Node.js 22 or later and run `npm ci` once per checkout to install TypeScript.
+The browser tests also require Google Chrome.
 
-| command | what | when | time |
-|---|---|---|---|
-| `npm run test:quick` | the page's side (pure Node), the sound against its baseline, the engine's goldens and audio-thread safety, record / overdub / bounce / export / MIDI export, notes on time, songs saved and reopened | before every build that goes to the owner, and after any change to sound, recording, saving or timing | minutes when warm |
-| `npm run test:full` | every kept test that needs no browser, each once: all node tests (Cumulus's two-hour run too), the bridge's and the web host's node tests, `cargo test` of every crate | before merging a branch, or overnight | long (the audio crates) |
-| `npm run test:browser` | the browser suites: `test:ui` (the desktop interface on the fake host), `test:dsp`, `test:browser-audio` | only when the owner is away from the Mac (it starts Chrome many times) | long |
+| Command | Coverage | When to run |
+|---|---|---|
+| `npm run test:quick` | Interface logic, audio baselines, engine tests, recording, exports, timing, and song files | Before a release and after changing sound, recording, saving, or timing |
+| `npm run test:full` | Node.js and Rust tests that run without a browser, including the two-hour Cumulus test | Before merging a branch or overnight |
+| `npm run test:browser` | `test:ui` on the simulated desktop host, `test:dsp`, and `test:browser-audio` | When the Mac is idle. Repeated headless Chrome launches may trigger keychain prompts. |
 
-`npm test` is the node part alone (`scripts/test.mjs`, seconds), and `npm run test:sound` the sound part alone.
-No command opens a window: the real-app workflows (`test:desktop-*`) launch the packaged app and are run by hand, only
-with nobody at the Mac.
+Run `npm test` for the Node.js tests or `npm run test:sound` for the audio baseline alone.
+The separate `test:desktop-*` workflows launch the packaged app and should run on an idle Mac.
 
 **The quick check** (`scripts/test-quick.mjs`) proves, in order: the page's side (desktop and web note timing, the
 session phases, the export and song-list state machines, song and settings formats and their migrations, the looper's
@@ -35,13 +34,13 @@ end to end, bounce and export, MIDI export, notes arriving on time, the piano ca
 **A sound change you meant**: run `node scripts/sound-hashes.mjs --update` and commit the new baseline with the change,
 saying in the commit which sounds changed and why. Any other change must leave it alone.
 
-**Rust test builds are optimised.** Each audio crate's `Cargo.toml` sets `[profile.test] opt-level = 2` (and for its
+**Rust test builds are optimized.** Each audio crate's `Cargo.toml` sets `[profile.test] opt-level = 2` (and for its
 dependencies): `cargo test` renders at speed with debug assertions and overflow checks still on. Release builds are
 untouched.
 
-**Adding tests.** Do not add a new test file for every fix: extend the behaviour test that already covers that part,
+**Adding tests.** Do not add a new test file for every fix: extend the behavior test that already covers that part,
 or rely on a broader one (the quick check's). Never test code structure (source text, call counts of internals, file
-layout): test what a player can see, hear or keep. A new file is right only for behaviour no test reaches yet, and then
+layout): test what a player can see, hear or keep. A new file is right only for behavior no test reaches yet, and then
 it goes in the quick check if it guards sound, recording, saving, timing or the audio thread.
 
 ## Layout and TypeScript
@@ -91,11 +90,11 @@ facades (`tests/lib/rust-test-backend.cjs`), and passes on exit 0. Options: `--j
 timeout. `tests/*.js` and `tests/*.html` are browser harness pages and helpers; this command does not run them. No node
 test starts Chrome.
 
-The tests are behaviour tests on stand-ins, never main.js text: `tests/lib/fake-dom.cjs` (a small DOM),
+The tests are behavior tests on stand-ins, never main.js text: `tests/lib/fake-dom.cjs` (a small DOM),
 `tests/lib/scene-table.cjs` (the app's real scene table on the real host), `tests/lib/galaxy.cjs`,
 `tests/lib/web-host-rig.mjs` (the web host on stand-ins), `tests/lib/node-desktop.mjs`. Settings and song formats have
 goldens and migration corpora (`settings-golden.cjs`, `settings-migrations.cjs`, `rust-settings.mjs`,
-`rust-loop-format.mjs`, `native-loop-files.mjs`); the looper's behaviour is `note-looper.cjs`,
+`rust-loop-format.mjs`, `native-loop-files.mjs`); the looper's behavior is `note-looper.cjs`,
 `rust-looper-workflow.mjs`, `rust-looper-cycle.mjs` and the `rust-timeline-*` / `rust-region-*` files; the state
 machines (docs/state-machines) have one file each (`desktop-lifecycle.mjs`, `export-voice.mjs`, `songs-watch.mjs`,
 `message-line.mjs`, ...).
@@ -208,8 +207,8 @@ Contexts created inside workers are not counted.
 Output goes to `artifacts/smoke/<label>/` (gitignored): `report.json`, `gallery.html` and
 `<scene>-<look>-{idle,stress}.png`. `--compare A B` writes `artifacts/smoke/compare-A-vs-B/index.html`
 and `compare.json`. Frames never match exactly because the scenes animate, so the metric (mean absolute
-luma difference on 96 px thumbnails, plus mean colour shift) flags rows to look at; it is not a gate.
-Defaults flag a diff over 0.06 or a colour shift over 0.04 (`--flag-mad`, `--flag-shift`). Two runs of
+luma difference on 96 px thumbnails, plus mean color shift) flags rows to look at; it is not a gate.
+Defaults flag a diff over 0.06 or a color shift over 0.04 (`--flag-mad`, `--flag-shift`). Two runs of
 the same code (`system-baseline` vs `system-baseline-repeat`) stay at or below 0.03 everywhere except Signal,
 whose footage, shot cuts and glitch strobes vary by up to 0.4; Signal rows are marked "volatile" and
 not counted as flags, so check them by eye.

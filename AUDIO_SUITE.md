@@ -46,7 +46,7 @@ certified true-peak limiter. The metronome remains outside the recorded bus.
 
 **The click** (`metronome.js`) works like a DAW's: the metronome control enables it, and it sounds only
 while a transport runs, phase-locked to that transport's grid. The tracks hand every whole beat they run
-through to it (note-looper.js's `click` option, on the same look-ahead as their notes and cancelled with
+through to it (note-looper.js's `click` option, on the same look-ahead as their notes and canceled with
 them), with the accent on the loop's bar lines (position 0 is bar 1), across wraps, resumes, locates and
 tempo changes; with the tracks stopped, it is
 silent. Recording a first take with the click enabled starts at once with a one-bar count-in (clicks only;
@@ -75,7 +75,7 @@ voiceBus .6 → lowpass 8.5 kHz              per suite instrument: bus .8
         └───────────────┬───────────────────┘   (trims: NoteAudioSuite.trims, in dB)
                         ├→ dryGain (1 − reverb) ──────────────────┐
                         └→ convolver 2.4 s room → wetGain (reverb) ┤
-sampler pads / song → level → analyser → externalBus ──────────────┤
+sampler pads / song → level → analyzer → externalBus ──────────────┤
                                                                     ▼
               MASTER STRIP: stereo in → the same 3 bands → level      ▼  "pre-limiter"
               outputGuard: unity to −3.1 dBFS, tanh knee, ceiling −1.17 dBFS, 4× oversampled
@@ -114,7 +114,7 @@ a fader move is partly taken up by that compressor, and two tracks on one
 instrument meet there (their EQ, pan and level stay their own). The backing
 reaches the room and the master strip only; the click bypasses the master strip
 (monitoring only, never recorded). Each strip's meter (`mixer.meter(channel)`,
-peak/RMS dBFS, post-fader) makes its analyser on the first read. Loop mute and
+peak/RMS dBFS, post-fader) makes its analyzer on the first read. Loop mute and
 solo still silence notes in the looper; the mixer level is separate. See [docs/gain-staging.md](docs/gain-staging.md) for the
 measurements and the silent harness.
 
@@ -176,7 +176,7 @@ MIDI input still play the selected instrument alongside samples and songs.
 Files are session-only and are released on clear/reload; microphone tracks stop
 on completion, cancellation, page hiding, or capture failure. No upload occurs.
 
-`sound-playground.js` routes both sources through per-source level/analyser nodes
+`sound-playground.js` routes both sources through per-source level/analyzer nodes
 into the existing output guard, before the recording and volume/mute taps. Song
 playback uses a media element and object URL; only short samples are fully decoded.
 Sample edges use short fades. RMS and spectral energy drive the existing scene

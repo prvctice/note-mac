@@ -37,6 +37,8 @@ See the [plug-in guide](plugins/instrument/README.md) for installation, controls
 2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
 3. Export WAV, MP3, MIDI or a [universal folder](#move-a-song-to-ableton-live-logic-pro-or-reason), or [play into a DAW](#connect-to-a-daw-on-a-mac).
 
+**In the source preview** — Click the tempo display to open **Key & tempo**. Set **Click volume** before turning on **Click**. It controls the metronome and count-in together. The default is 25% of the level in 0.9.21. Set it to 0% for a silent count-in with the beat lights still visible. NOTE remembers the level across songs and restarts.
+
 ## Privacy and connections
 
 NOTE keeps songs on your Mac. The app contains no usage analytics or automatic crash reporter.
@@ -142,10 +144,10 @@ Recorded audio keeps its original speed when the tempo changes.
 
 ## Build from source
 
-You need a Mac with the Xcode command line tools, CMake 3.14 or later, Rust (with its WebAssembly target) and Node 22 or
-later. `scripts/setup.sh` checks for each and prints the command that installs anything missing; it installs nothing
-itself. Start in the folder containing this README after extracting the source archive or cloning the repository.
-Use Rust 1.95 or later. The source builds without an Apple developer account or access to any publisher credentials. For a prebuilt copy, use the DMG above.
+Start at the root of a clone or extracted source archive. You’ll need a Mac with the Xcode Command Line Tools,
+CMake 3.14 or later, Rust 1.95 or later with its WebAssembly target, and Node.js 22 or later.
+`scripts/setup.sh` checks the prerequisites and prints installation commands for anything missing.
+You can build locally without an Apple developer account or publisher credentials.
 
 ```sh
 npm ci
@@ -156,16 +158,17 @@ npm run check            # type-check the interface
 npm run release:mac -- --universal  # add --without-media if you skipped fetch:media
 ```
 
-The universal command builds the app, MCP helper and MP3 library for Intel and Apple silicon, signs locally and writes `dist/release-universal/NOTE-mac-universal.zip`. Unzip it and
-open `NOTE.app`. Without the footage, the Signal and Shimmer scenes show stills. Rust build output goes to `$CARGO_TARGET_DIR` if you set it, else to your temporary folder.
+The universal build includes the app, MCP helper, and MP3 library for Intel and Apple silicon.
+It signs the app locally and writes `dist/release-universal/NOTE-mac-universal.zip`. Unzip it and open `NOTE.app`.
+If you built with `--without-media`, Signal and Shimmer use stills for missing footage.
+Rust build output goes to `$CARGO_TARGET_DIR` if set or to your temporary folder otherwise.
+See the [build and test guide](docs/release/BUILD.md) for verification steps.
 
-For a build without the optional footage, skip the media download and run `npm run release:mac -- --universal --without-media`. See the [build and test guide](docs/release/BUILD.md) for verification steps.
-
-| command | what it does |
+| Command | Purpose |
 |---|---|
-| `npm run dev` | builds the web version and serves it at http://127.0.0.1:8882 |
-| `npm run test:quick` | the quick check: interface logic, the sound against its baseline, the engine's tests (a few minutes) |
-| `npm run notices` | regenerates THIRD_PARTY_NOTICES.md from the Cargo lockfiles |
+| `npm run dev` | Build the web version and serve it at http://127.0.0.1:8882 |
+| `npm run test:quick` | Check interface logic, compare rendered audio with the baseline, and run engine tests |
+| `npm run notices` | Regenerate `THIRD_PARTY_NOTICES.md` from the Cargo lockfiles |
 
 ## Repository structure
 

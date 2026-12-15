@@ -104,6 +104,7 @@ fn preferences_save_reopen_and_track_restore_share_existing_settings_without_cha
     let mut prefs = Persistence::start_settings(temp.0.clone(), &host);
     until(&mut prefs, &mut host, 0.0, |p| !p.reading());
     host.set_count_in(2).unwrap();
+    host.set_click_volume(0).unwrap();
     host.set_organ(note_native_audio::control::OrganSettings {
         registration: "gospel".into(),
         chorus: "wide".into(),
@@ -143,6 +144,7 @@ fn preferences_save_reopen_and_track_restore_share_existing_settings_without_cha
     let bytes = fs::read(temp.0.join(SETTINGS_FILE_NAME)).unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["countIn"], 2);
+    assert_eq!(value["metronomeVolume"], 0);
     assert_eq!(value["organRegistration"], "gospel");
     assert_eq!(value["organChorus"], "wide");
     assert_eq!(value["rotary"], "fast");

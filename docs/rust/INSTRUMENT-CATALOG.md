@@ -1,4 +1,7 @@
-# One instrument catalog for both hosts
+# Original instrument catalog
+
+This document describes the nine original built-ins. The current Sound panel uses
+[eleven stock definitions](../../rust/instrument/suite/) in [suite order](../../rust/instrument/src/suite.rs).
 
 `note_core::instrument_catalog` now owns NOTE's nine authored instrument records, menu order, names/descriptions,
 General MIDI programs, engine/bus choices, sample requirements, first-selection defaults, minimum attacks,

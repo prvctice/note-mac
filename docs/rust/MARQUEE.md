@@ -21,7 +21,7 @@ flowchart LR
 ```
 
 The host supplies rectangles in its pointer coordinate space; it does not decide which
-notes join the selection. Rust owns the start/end points, three-pixel threshold, travelled
+notes join the selection. Rust owns the start/end points, three-pixel threshold, traveled
 state, base IDs, inclusive rectangle intersection, ordered union, completion and cancellation.
 Hit order follows the renderer's existing lane/paint order, with Shift base IDs first.
 Inactive alternative takes, open/draft notes and missing IDs cannot join the selection.

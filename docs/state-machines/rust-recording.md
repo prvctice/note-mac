@@ -44,7 +44,7 @@ Two things to know about the whole area:
 | 16 | Looper timer + dispose lifecycle | looper.rs 846, 2430-2453, 5208 | LOW-MEDIUM |
 | 17 | Take-log Journal open/closed + bend/note-owner state | take_log.rs 690-720, 804-830 | LOW |
 
-Explicit machines (done right or close to it, not analysed): see the end of this file.
+Explicit machines (done right or close to it, not analyzed): see the end of this file.
 
 ---
 
@@ -138,7 +138,7 @@ legal phases, and each re-derives them from different subsets of the flags.
 
 **Fix:** replace `Mode + waiting + count_to + looping + rec_audio` with one `enum Transport { Empty, Paused, Playing,
 Recording(RecPhase), Overdubbing(RecPhase) }` and `enum RecPhase { WaitingFirstNote, CountIn{until}, Running }`, with
-`looping` kept as a separate *setting* but `Tape` modelled as a variant of Overdub. Put every transition in one
+`looping` kept as a separate *setting* but `Tape` modeled as a variant of Overdub. Put every transition in one
 `fn transition(&mut self, ev)` and have `wipe/load/undo/stop/finish` call a single `end_recording()` that owns the
 reset list.
 
@@ -189,7 +189,7 @@ effects, 440-455) and the TS transport also keeps `take.active / take.starting` 
 **Risk:** HIGH. Unrecoverable stuck state on a user-visible record button; two real bugs by reading.
 
 **Fix:** store `enum Phase { Idle, Starting, Recording, Stopping }` as the only field, make `stop` while Starting set
-`stop_requested` that `begin_inner` honours after each await, and wrap `ended` in the same catch -> `cleanup` as `begin`.
+`stop_requested` that `begin_inner` honors after each await, and wrap `ended` in the same catch -> `cleanup` as `begin`.
 
 ---
 
@@ -227,9 +227,9 @@ revision (clears pending/drag/marquee) -> Idle. `cancel()` clears every drag slo
    and `preview()` keeps drawing the dragged notes at the dragged position. Notes cannot be edited until some other
    change bumps the revision. **Confirmed by reading that no settle is called; the trigger (no-op commit) is suspected.**
 2. `cancel()` leaves `pending` alone, so Escape during a pending commit does nothing. Intended, but means a stuck
-   pending (bug 1) cannot be cancelled.
+   pending (bug 1) cannot be canceled.
 3. `synchronize` is only called from `press`, `begin_marquee` and host `observe_view`. A gesture whose revision went
-   stale is cancelled only at the next call, so `interacting()` can report true for a gesture the next frame drops.
+   stale is canceled only at the next call, so `interacting()` can report true for a gesture the next frame drops.
 
 **Duplicated ownership:** the same machine exists in TS (`src/ui/note-timeline.ts`, `rust-timeline-notes.ts`: `state.dragging`,
 `state.marquee`, `regions.dragging`, `ranges.dragging`) via the ABI at timeline_notes/abi.rs; the native window
@@ -437,7 +437,7 @@ Click-enabled has the same shape: `Settings.enabled`, DOM toggle (`Toggle`), `Ra
 
 **Bugs:**
 1. `Tap` (the click button) has a side effect on persisted settings: tapping while not Sounding sets
-   `enabled = true` and **saves it** (`SetEnabled`+`Save`, 648-650) even when the user only wanted to tap tempo/preview. Confirmed by reading; behaviour may be intended.
+   `enabled = true` and **saves it** (`SetEnabled`+`Save`, 648-650) even when the user only wanted to tap tempo/preview. Confirmed by reading; behavior may be intended.
 2. `State` is queried in `Tap` before `Set`; between the query and the writes the loop can start/stop (async host
    effects), so Sounding vs Armed can flip mid-command. Suspected, low.
 3. `taps` is cleared on `dispose` and on timeout only; `Set(false)` doesn't clear it, so a pause longer than
@@ -652,7 +652,7 @@ the transport can never tick again until dispose. Low (needs a host failure).
 **Representation:** `events.is_some()` is the "recording open" bit; `session` is an independent Option. `Command::Begin`
 unconditionally resets (`events = Some(vec![])`, 826-830) so a second Begin without End/Abort silently drops the
 earlier journal. `host_failed` (804) clears `session` and `op.catching` only inside the capture scope.
-Bug: nothing prevents notes being journalled when `events == None`? `Step::Push` uses `events` via `if let Some`; I did not trace it further, so I leave this as an assumption.
+Bug: nothing prevents notes being journaled when `events == None`? `Step::Push` uses `events` via `if let Some`; I did not trace it further, so I leave this as an assumption.
 
 **Risk:** LOW. Per-op Step enum is explicit; the Journal-level open/closed bit is the only implicit piece.
 

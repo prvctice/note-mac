@@ -37,6 +37,7 @@ impl Host {
         Ok(())
     }
     pub fn music_settings(&self) -> MusicSettings {
+        let click = self.click.snapshot(self.port.click.volume());
         MusicSettings {
             instrument: self.instruments.builtin().id().into(),
             bpm: self
@@ -44,7 +45,8 @@ impl Host {
                 .as_ref()
                 .and_then(|s| s.snapshot.as_ref())
                 .map_or(100.0, |s| s.tempo),
-            count_in: self.click.snapshot().count_in,
+            count_in: click.count_in,
+            metronome_volume: click.volume,
             accompaniment_volume: self.accompaniment_volume,
             sound: self.sound.into(),
             sounds: AVAILABLE_INSTRUMENTS
@@ -102,6 +104,7 @@ impl Host {
         self.set_sound(saved.sound.into())?;
         self.set_organ(saved.organ)?;
         self.set_count_in(saved.count_in)?;
+        self.set_click_volume(saved.metronome_volume)?;
         self.set_loop_tempo(saved.bpm)?;
         if self.loop_playback() != saved.loop_playback {
             self.loop_command(note_core::looper::Command::SetLoop(saved.loop_playback))?;
@@ -168,6 +171,26 @@ mod tests {
         assert_eq!(host.settings_revision(), revision);
         host.select_instrument(Instrument::Rhodes).unwrap();
         assert!(host.settings_revision() > revision);
+    }
+    #[test]
+    fn click_volume_is_independent_and_restores_zero() {
+        let (_renderer, port) = Renderer::new(48000).unwrap();
+        let mut host = Host::interactive(port, 48000, None).unwrap();
+        let start = host.settings_revision();
+        let mut expected = host.music_settings();
+        assert_eq!(expected.metronome_volume, 25);
+        assert!(host.set_click_volume(101).is_err());
+        host.set_click_volume(25).unwrap();
+        assert_eq!(start, host.settings_revision());
+        host.set_click_volume(0).unwrap();
+        assert!(host.settings_revision() > start);
+        expected.metronome_volume = 0;
+        assert_eq!(host.music_settings(), expected);
+        host.set_click_volume(100).unwrap();
+        assert_eq!(host.snapshot().click.volume, 100);
+        host.restore_music_settings(expected).unwrap();
+        assert_eq!(host.snapshot().click.volume, 0);
+        assert_eq!(host.port.click.volume(), 0);
     }
     #[test]
     fn unsupported_or_late_restore_cannot_mutate_preferences_or_release_a_player_note() {

@@ -1,5 +1,8 @@
 # The Mixer on the web
 
+The [current web player](WEB-SAVE.md) can save and reopen song files.
+The implementation notes below describe the first browser mixer, before file support.
+
 The web build has the Mixer as the desktop app has it: the rail's Mixer
 key, the panel docked, a strip for each track the song uses, the Drums
 strip (while the song has drums) and Master, with level, pan, the three
@@ -25,7 +28,7 @@ the Mixer panel (mixer-panel.ts, the desktop's)   rust-mixer.ts -> desktop/audio
                                   (song_control::TrackPlaces, the desktop host's follow_track_moves)
        ops: Strip {strip, key, value}      one control (key: its place in mixer::KEYS)
             Strips {strips}                every strip at once (tracks moved)
-            Spectrum {strip}               the strip the display analyses (spectrum_message)
+            Spectrum {strip}               the strip the display analyzes (spectrum_message)
        lanes: mixer                        the strips as the desktop's preferences carry them
   src/web/engine-session.js       note_suite_strip / _stage_strip + _strips / _spectrum
   rust/web-session                WebSession::set_strip (note_audio_render::strip_control), send_strips (strip_values),
@@ -62,7 +65,7 @@ Stage (a), commit 84710913: moves, not rewrites; the desktop calls them.
 | The spectrum strip request | `Host::set_spectrum` | `note_audio_render::spectrum_request` |
 | A spectrum band as the page is told it (none at or under the floor) | `src-tauri` `delivery.rs` | `note_audio_render::spectrum_band` |
 
-Stayed in the hosts: the desktop's acknowledgement handling of a whole
+Stayed in the hosts: the desktop's acknowledgment handling of a whole
 configuration (`strips_answered`: a refused before-start preparation
 glides; refused values put back with a notice; on the web the strips only
 ever come from clamped state and never as a preparation), its event log,
@@ -183,7 +186,7 @@ No browser was opened. On the play build
    change a track's instrument: the strip's second line follows.
 3. Play a song (sound): the meters move; move Track 1's fader down and
    off, its pan, its High/Mid/Low: heard at once; Master's fader and EQ:
-   the whole mix; double-click a knob: back to centre; Reset.
+   the whole mix; double-click a knob: back to center; Reset.
 4. Mute and Solo on a strip (sound): the Tracks band's headers follow and
    back again; the Drums strip's fader, pan, Mute and Solo (sound).
 5. Touch a strip: the display shows its EQ curve, the live spectrum under

@@ -184,15 +184,18 @@ const quota = () => Object.assign(new Error('The quota has been exceeded.'), {na
     assert.doesNotThrow(() => k.fallback(), id);
   }
   for (const [id, r] of Object.entries(STORAGE_RECORDS)) assert.ok(r.where && r.key && r.holds && r.writer, id);
-  // The app's sources use no Web Storage outside the layer, except the loading line in index.html (it runs before any
+  // The app's sources use no Web Storage outside the layer, except the loading line in loading-scene.ts (it runs before any
   // module, read only). Signal imports the layer too (its harness pages included).
   const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..');
   const walk = d => fs.readdirSync(path.join(root, d), {withFileTypes: true}).flatMap(e => e.name.startsWith('.') || e.name === 'assets' ? [] : e.isDirectory() ? walk(d + '/' + e.name) : /\.(js|ts)$/.test(e.name) ? [d + '/' + e.name] : []);
   const emitted = new Set([...walk('src'), ...walk('scenes')].filter(f => f.endsWith('.ts')).map(f => f.replace(/\.ts$/, '.js')));
   const users = [...walk('src'), ...walk('scenes')].filter(f => !emitted.has(f) && /\b(localStorage|sessionStorage)\b/.test(fs.readFileSync(path.join(root, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
-  assert.deepEqual(users.sort(), ['scenes/aquarium/study.js', 'src/core/storage.ts'],
-    'Web Storage only through storage.ts (study.js is the Aquarium study page, not the app)');
+  assert.deepEqual(users.sort(), ['scenes/aquarium/study.js', 'src/core/loading-scene.ts', 'src/core/storage.ts'],
+    'Only the loading label and Aquarium study page may read Web Storage directly');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.ok(html.includes("localStorage.getItem('" + STORAGE_KEYS.settings.key + "')") && html.includes("localStorage.getItem('" + STORAGE_KEYS.settings.legacy[0] + "')"), 'the loading line reads the registry\'s settings key, then its legacy name');
-  console.log('PASS registry: ' + Object.keys(STORAGE_KEYS).length + ' keys and ' + Object.keys(STORAGE_RECORDS).length + ' records, each documented; no Web Storage outside storage.ts');
+  assert.ok(html.includes('src/core/loading-scene.js'), 'the loading line runs before modules');
+  const loader = fs.readFileSync(path.join(root, 'src/core/loading-scene.ts'), 'utf8');
+  assert.equal((loader.match(/\b(?:localStorage|sessionStorage)\b/g) || []).length, 2, 'the loader only reads two keys');
+  assert.ok(loader.includes("localStorage.getItem('" + STORAGE_KEYS.settings.key + "') ?? localStorage.getItem('" + STORAGE_KEYS.settings.legacy[0] + "')"), 'the loading line reads the registry\'s settings key, then its legacy name');
+  console.log('PASS registry: ' + Object.keys(STORAGE_KEYS).length + ' keys and ' + Object.keys(STORAGE_RECORDS).length + ' records, each documented; the loading label reads the two settings keys');
 }

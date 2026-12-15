@@ -1,5 +1,13 @@
 # The web host (stages 5 to 10)
 
+The current browser player shares [eleven stock instruments](../../rust/instrument/suite/)
+with NOTE for Mac, including [Star Saw](../instruments/star-saw.md). It supports six tracks
+plus drums, [song files](WEB-SAVE.md), and [MIDI export](WEB-EXPORT.md). The notes below
+describe earlier stages of development. Protocol versions, track limits, and play-only
+restrictions reflect those stages.
+
+## Initial design
+
 The website is to be the app's own interface in a browser, play-only, on
 the desktop engine. The desktop interface talks to its native side through
 one seam, `invoke(command, args)` (`src/desktop/client.ts`, the shapes in
@@ -80,7 +88,7 @@ Display's parts, the transport's keys), `src/ui/panels/play-panel.ts`
 (Tempo, Backing), `src/ui/first-run-guide.ts`. Everything is true in the
 app, so the app is unchanged: the desktop's and the website's Display
 were compared before and after (fake desktop host at 1440×868 and
-960×640, the website at 1440 and 700, one colour deal): the canvas bytes
+960×640, the website at 1440 and 700, one color deal): the canvas bytes
 and every rail button's box are identical.
 
 ### What a person can see and use on the web (the audit, stage 7)
@@ -435,7 +443,7 @@ then open `http://127.0.0.1:8080/play/` (`--port=`, `--base=` to change).
 | Test | What | Result |
 |---|---|---|
 | `tests/web/engine-worklet.mjs` (in `scripts/test-browser-audio.mjs`) | every stock instrument plays a scripted phrase of page messages (keys, the pedal, pad and knobs, the square, its reset, the volume, release all) through the production processor in an `OfflineAudioContext` in the private test Chrome, against Node rendering the same messages through the same session code at 128-frame quanta | **10 of 10 byte-identical** (the Phase 77 refuses its 3 control moves in both) |
-| `tests/web/web-host.mjs` (in `scripts/test-browser-audio.mjs`) | the page boots on the web host, all ten bind; nothing the web lacks is shown (15 ids) and only the controls in the audit table are; the Display's parts are mark, visual, sound, key and the sound key, and its label says no tempo or time; the transport's, undo, drums, Settings and Home shortcuts reach nothing; a key plays the Piano; the Electric piano chosen in Sound plays and its pad changes it; the Phase 77's Sound square chooses its fields, moves to the top right and changes its sound (centroid, level and tail together), another instrument and back gives the fields back as on the desktop; its Release knob reaches the engine; Play shows only Key; MIDI notes free and In key (Major) as the desktop's policy, every key-up released; the NOTE mark opens "NOTE on the web" (not the app's About) with its words, the key inert without an address, the plate whole at 1440 × 868 and at 960 × 640, Escape puts it away; the first-visit line shown at boot and gone at the first key, and again at 960 × 640 on a first visit; the host's "not available" list stays empty; no console error and no failed load | pass |
+| `tests/web/web-host.mjs` (in `scripts/test-browser-audio.mjs`) | the page boots on the web host, all eleven instruments bind; nothing the web lacks is shown (15 ids) and only the controls in the audit table are; the Display's parts are mark, visual, sound, key and the sound key, and its label says no tempo or time; the transport's, undo, drums, Settings and Home shortcuts reach nothing; a key plays the Piano; the Electric piano chosen in Sound plays and its pad changes it; the Phase 77's Sound square chooses its fields, moves to the top right and changes its sound (centroid, level and tail together), another instrument and back gives the fields back as on the desktop; its Release knob reaches the engine; Play shows only Key; MIDI notes free and In key (Major) as the desktop's policy, every key-up released; the NOTE mark opens "NOTE on the web" (not the app's About) with its words, the key inert without an address, the plate whole at 1440 × 868 and at 960 × 640, Escape puts it away; the first-visit line shown at boot and gone at the first key, and again at 960 × 640 on a first visit; the host's "not available" list stays empty; no console error and no failed load | pass |
 | the same, `--play=<play build>/site --download=https://example.invalid/note.dmg` (in `scripts/test-browser-audio.mjs`, after `build-release.mjs --play --download=…`) | the play build served by a throwaway loopback server under `/play/`, the web engine by default, the bundled data; Signal not listed; Get the app a link to the address, in a new tab | pass |
 | `rust/native-audio/tests/web_session_parity.rs` | the session against the desktop host (SOUND-CORE.md), now on the prepared-fields path; plus the Sound panel's attack, release and Tone on every instrument; plus an instrument change in mid-phrase (each instrument to the next and back: a release tail ringing, plain and with the square moved before, during and after it); plus an instrument chosen while keys are down and the pedal holds others | the three earlier tests 30 of 30 bit-identical; the panel's sound **10 of 10**; the instrument change **10 of 10 pairs plain and 10 of 10 with the square, bit-identical**; chosen while notes sound **10 of 10 bit-identical** |
 | `rust/web-session/tests/session.rs` | fields made ahead sound as fields built when chosen (every instrument); a track keeps its fields across an instrument change; the panel's release and Tone change only the instrument playing; relief stops the oldest tails, never a held key | pass (12 tests; `allocations.rs` 1) |
@@ -467,7 +475,7 @@ and by bisecting the script:
    desktop from the sound playing now (`starting_sound(current, …)`: the
    outgoing instrument's attack, release and room send); the session gave
    it a fixed start. The session now does as the desktop the first time an
-   instrument is chosen (afterwards each keeps the sound it was left at, as
+   instrument is chosen (afterward each keeps the sound it was left at, as
    the desktop's stash).
 3. **The room send**: the session sent it to the mixer on every change; the
    desktop writes it only when it changes, and a resend restarts the mixer's
@@ -483,7 +491,7 @@ in the desktop changed; the only desktop-side file touched is the test.
 On the web the NOTE mark opens a plate that says how close the page is to
 the app, and how to get the app (`src/ui/web-about.ts`; the app's About is
 unchanged and still opens on the desktop: `tests/desktop-ui/side-panel.mjs`).
-It is the Home plate's build: the kit casing floating centred over the scene
+It is the Home plate's build: the kit casing floating centered over the scene
 (over the scene alone when it fits above the rail, else the page), its head
 the title and the close key, the NOTE mark alive on its own screen, the rest
 of what it says on dot-matrix screens in the deal's inks (the labels' tint,

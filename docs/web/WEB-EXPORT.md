@@ -1,17 +1,14 @@
 # Exporting on the web
 
-Export MIDI works on the web. Export audio, stems and video do not yet:
-they still open "NOTE on the web". Branch `web/engine`, 2026-11-19,
-commits `1f33ef19`, `f482f692`, `33183e51` (and this document).
-
-The owner's rule: the web leaves a feature out only when a browser would
-do it worse or cannot do it. Exporting what you made is not one of those,
-so audio export is next; the analysis for it is below.
+Use **Export MIDI…** in Tracks to move notes to another music app. To keep editing
+in NOTE, [save a song file](WEB-SAVE.md). Audio, stem, and video exports require
+the Mac app. The engineering notes below describe the November 2026 MIDI export
+implementation and options for browser audio export.
 
 ## Export MIDI: what the web does
 
 - **Where**: Tracks band → Song Menu → Export MIDI…, and ⌥⇧⌘E
-  (Ctrl+Alt+Shift+E off the Mac). Greyed in the menu, as in the app, while
+  (Ctrl+Alt+Shift+E off the Mac). Grayed in the menu, as in the app, while
   the song has nothing to play.
 - **What comes out**: a Standard MIDI File, the same bytes the desktop's
   Export MIDI… writes for the same song: one track per track the song uses,
@@ -75,7 +72,7 @@ replaced by the new core; the old one is kept at
 - Not seen in a browser (no browser was opened): the Song Menu's
   Export MIDI… and ⌥⇧⌘E on the play build (Chrome, Edge, Safari: a
   browser may ask where to save, or keep the key), the voice line, the
-  greyed state with an empty song.
+  grayed state with an empty song.
 - A song whose drums name a kit the page does not know: the desktop names
   the default kit, the web writes "Drums". The web cannot open such a song
   today (no song files on the web).
@@ -122,16 +119,16 @@ the export host.
 
 ### Blocker 2: bit-identity needs the export host's setup in `WebSession`
 
-The parity tests start both sides from the same live state: all ten stock
-instruments installed and pinned. The desktop export starts differently,
+The parity tests start both hosts with all eleven stock instruments
+installed and pinned. The desktop export starts differently,
 and each difference changes bits:
 
 - **Host noise**: each instrument install draws noise from one seeded
   stream (`render::host_entropy`, `SeededEntropy::enter(SEED)`, the bounce's
   seed `0x4e4f_5445_626f_756e` "NOTEboun"). The export installs only the
   song's instruments, in the live set's order (`republish_instruments`).
-  `WebSession::install_suite` installs all ten in `SUITE` order: different
-  draws.
+  `WebSession::install_suite` installs the entire suite in `SUITE` order, so it
+  draws different noise samples.
 - **Settings**: the export restores the song's mix before the pre-roll:
   the built-in, per-built-in sounds, `MixerControl::Warm(selected)`, the
   mixer, the volume and Sound settings, the organ, `warm_piano`.

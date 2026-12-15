@@ -428,7 +428,7 @@ fn tables(takes: &[Take], all: &[TakeAnalysis]) -> String {
         s.push('\n');
     }
 
-    s.push_str("\n## Strike-position dips (partials 10 dB or more under their neighbours), per key over all layers\n\n| key | dips (count over layers) |\n|---|---|\n");
+    s.push_str("\n## Strike-position dips (partials 10 dB or more under their neighbors), per key over all layers\n\n| key | dips (count over layers) |\n|---|---|\n");
     for &k in &keys {
         let mut counts: std::collections::BTreeMap<usize, usize> = Default::default();
         for (_, a) in of(k) {

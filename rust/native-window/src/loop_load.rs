@@ -93,7 +93,7 @@ impl Control {
                 .as_ref()
                 .is_some_and(|(_, current)| *current == request)
         {
-            return Err("This arrangement load was cancelled or already submitted.".into());
+            return Err("This arrangement load was canceled or already submitted.".into());
         }
         let sequence = self
             .sequence
@@ -160,7 +160,7 @@ impl Loader {
     ) -> Result<(), String> {
         if !current {
             let _ = request.reply.try_send(Err(
-                "This arrangement load was cancelled or superseded.".into(),
+                "This arrangement load was canceled or superseded.".into(),
             ));
             return Ok(());
         }
@@ -199,7 +199,7 @@ impl Loader {
             return Ok(());
         };
         let state = if !current(active.request.generation) {
-            Err("This arrangement load was cancelled or superseded.".into())
+            Err("This arrangement load was canceled or superseded.".into())
         } else if wall - active.started >= crate::waits::LOADER_SECONDS as f64 {
             Err(
                 "Preparing this arrangement timed out. Your previous arrangement is unchanged."
@@ -542,7 +542,7 @@ mod tests {
         let before = current(&host);
         let cancelled = begin(&mut loader, &mut host, document(72, "piano"), 1);
         loader.poll(&mut host, 0.0, |_| false).unwrap();
-        assert!(cancelled.recv().unwrap().unwrap_err().contains("cancelled"));
+        assert!(cancelled.recv().unwrap().unwrap_err().contains("canceled"));
         assert_eq!(current(&host), before);
         let old = begin(&mut loader, &mut host, document(72, "piano"), 2);
         let replacement = begin(&mut loader, &mut host, document(76, "piano"), 3);

@@ -1,6 +1,6 @@
 # Shared audio meters and native display
 
-The mixer now supplies the original analyser readings from Rust: the latest
+The mixer now supplies the original analyzer readings from Rust: the latest
 2,048 samples, mixed to mono, with peak and RMS in dBFS. Each track is measured
 after all of its per-instrument strips have been summed, before instrument bus
 compression. Master is measured after its EQ/fader and before the output guard.
@@ -12,7 +12,7 @@ on these mono meters as it does in the original website.
 track/master taps. Window storage is reserved at preparation; first connection
 is lazy and allocation-free. An unconnected window ignores incoming samples.
 After connection it keeps its history while the host stops reading, matching the
-original persistent analyser nodes. Reading never changes the audio graph's
+original persistent analyzer nodes. Reading never changes the audio graph's
 output or source lifetime. Native destruction remains on the ordinary owner
 after the device stream stops.
 
@@ -42,7 +42,7 @@ run after the final native build to verify that transition without another clean
 ## Verification and scope
 
 `npm run test:meter` compares native Rust and WebAssembly with the frozen original
-engine meter, including its original lazy analyser wiring. It checks every
+engine meter, including its original lazy analyzer wiring. It checks every
 sample's window alignment, both track/master connection paths, six rates,
 silence, constants, stereo cancellation, noise, sine signals, window expiry and
 late first connection. Invalid bridge batches cannot partially update history;
@@ -72,7 +72,7 @@ Internal free space increased by 327,644 KiB (about 320 MiB) as measured by `df`
 Eight raw GPU frames were compressed and hash-verified before removal; PNGs,
 WAVs, previews, source and preferences remain.
 
-The website still uses its original Web Audio analyser and gesture adapter.
+The website still uses its original Web Audio analyzer and gesture adapter.
 Shared meter exports are ready for the complete website DSP adapter; this
 checkpoint does not activate that backend or retire the website implementation.
 The broader compressor edge, remaining visuals/UI, full Tracks workflow

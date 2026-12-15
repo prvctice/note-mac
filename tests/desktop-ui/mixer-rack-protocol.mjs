@@ -8,6 +8,7 @@
 //   A tiny scripted example for the UI builder: the steps below are the calls a Mixer page makes.
 //   node tests/desktop-ui/mixer-rack-protocol.mjs     (needs a build: npm run build)
 import assert from 'node:assert/strict';
+import {ENGINE_TRACK_COUNT} from '../../src/platform/protocol.generated.js';
 import {sleep} from '../lib/browser.mjs';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 
@@ -26,9 +27,9 @@ await withDesktopPage(async ({page, fake}) => {
   assert.deepEqual(s.menu.map(g => g.name), ['Level and tone', 'Colour', 'Movement', 'Space']);
   assert.deepEqual(s.menu[3].units.map(u => u.name), ['Delay', 'Plate', 'Spring', 'Room reverb', 'Width']);
   assert.ok(s.chains.some(c => c.name === 'Phased seventies' && c.builtin));
-  assert.equal(s.strips.length, 6, 'four tracks, the drums, the master');
+  assert.equal(s.strips.length, ENGINE_TRACK_COUNT + 2, 'one strip per track, the drums, the master');
   assert.equal(s.maxUnits, 8);
-  ok('racks: the Add menu in its four groups, the shipped chains, six empty strips');
+  ok('racks: the Add menu in its four groups, the shipped chains and empty strips');
 
   // ---- Add a phaser and a plate; the phaser's fronts.
   await rack({kind: 'add', strip: T0, type: 'phaser'});

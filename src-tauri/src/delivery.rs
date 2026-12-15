@@ -522,6 +522,7 @@ impl StateDelivery {
                     enabled: a.click.enabled,
                     beat: a.click.beat,
                     count_in: a.click.count_in,
+                    volume: a.click.volume,
                     state: match a.click.state {
                         ClickState::Off => wire::ClickMode::Off,
                         ClickState::Armed => wire::ClickMode::Armed,
@@ -650,14 +651,14 @@ impl StateDelivery {
 /// The musical preferences as the page projects them into its settings
 /// cache. The tempo, the count-in and the click each have one field of their
 /// own on the wire (the transport's `tempo` and `loop`, the click's
-/// `countIn` and `enabled`), so they are not repeated here: one owner,
+/// `countIn`, `volume` and `enabled`), so they are not repeated here: one owner,
 /// published once (docs/state-machines/README.md pass 4).
 fn wire_preferences(preferences: &note_core::music_settings::MusicSettings) -> Value {
     let mut value = preferences
         .merge(serde_json::json!({}))
         .unwrap_or(Value::Null);
     if let Some(map) = value.as_object_mut() {
-        for key in ["bpm", "countIn", "metronomeOn", "loopPlayback"] {
+        for key in ["bpm", "countIn", "metronomeOn", "metronomeVolume", "loopPlayback"] {
             map.remove(key);
         }
     }

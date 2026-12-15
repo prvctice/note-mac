@@ -270,7 +270,7 @@ and dry DSP checks remain historical evidence.
   commit-before-payload-release, delete/rollback, batch-export decisions and PCM statistics. The browser keeps the
   **one mutable `Take[]`**, original media/PCM references and IndexedDB transactions (`note-library.ts`: save is
   confirmed only after commit). Its rows and players are `src/ui/takes-shelf.ts`. Terminal disposal releases owned
-  operations/listeners and blocks late UI callbacks without deleting take payloads or cancelling storage work.
+  operations/listeners and blocks late UI callbacks without deleting take payloads or canceling storage work.
 - **The take model** (`rust/src/take.rs`, through `note-take.ts` and `rust-take.ts`): schema-2 stored fields, legacy
   row defaults, title/file names and rate/frame precedence. Browser adapters preserve metadata identity, supply
   local date components and read PCM chunk lengths; media and PCM samples stay in their host stores.
@@ -319,7 +319,7 @@ and dry DSP checks remain historical evidence.
   `mixer-ui.ts`; `scene-shell.ts`; `session-ui.ts` (Setups); `sound-playground.ts` (Sampler, Song); `takes-shelf.ts`;
   `keyboard.ts` and `readout.ts` (made in main.ts); `release-ui.ts` (focus rings, About, the player's layer, Enter on a
   key); `note-intro.ts` (the cover's reveal). Shared: `note-ui.ts` (lights, roving focus, layers, selection, search),
-  `note-knob.ts` (dials and value entry), `note-deal.ts` (the colour deal of the page load).
+  `note-knob.ts` (dials and value entry), `note-deal.ts` (the color deal of the page load).
 
 ## The globals that remain
 

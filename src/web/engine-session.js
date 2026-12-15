@@ -18,6 +18,7 @@
 //   {type:'volume', value}                 the app's volume (0..1)
 //   {type:'sound', track, attack, release, brightness}   the Sound panel's attack and release (s) and Tone (0..1) for the
 //                                          instrument the track plays
+//   {type:'clickVolume', percent}         monitor volume for all clicks and count-ins (0..100)
 //   {type:'click', at, accent, scope, call} a click at renderer time `at` (s) into the renderer's click lane; scope 'loop'
 //                                          (the song's) or 'metronome'; `call`: the renderer frame the control decided at
 //   {type:'cancelClicks', scope, from}     the clicks of `scope` (null: all) at or after `from` (s; null: all) stop
@@ -126,6 +127,7 @@ export class EngineSession {
       case 'squareReset': refused = x.note_suite_square_reset(h, t) !== 0; break;
       case 'volume': refused = x.note_suite_volume(h, m.value) !== 0; break;
       case 'sound': refused = x.note_suite_sound(h, t, m.attack, m.release, m.brightness) !== 0; break;
+      case 'clickVolume': refused = !Number.isInteger(m.percent) || m.percent < 0 || m.percent > 100 || x.note_suite_click_volume(h, m.percent) !== 0; break;
       case 'click': refused = !(m.scope in SCOPES) || x.note_suite_click(h, m.at, m.accent ? 1 : 0, SCOPES[m.scope], m.call ?? -1) !== 0; break;
       case 'cancelClicks': refused = x.note_suite_cancel_clicks(h, m.scope == null ? -1 : SCOPES[m.scope] ?? -1, m.from ?? NaN) !== 0; break;
       case 'batch': {

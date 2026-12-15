@@ -77,7 +77,7 @@ processor empties its queue and keeps nothing sent to it. `src/web/host.js` list
 `process()`, a panic under `panic=abort`) and sets health failed; a posted engine error now also clears `ready`.
 
 Not verified: `tests/web/engine-worklet.mjs` (byte parity, Chrome and the web engine build) was not run. The gate's
-behaviour is unchanged when every instrument binds, which is the parity script's case.
+behavior is unchanged when every instrument binds, which is the parity script's case.
 
 Needs Rust: a plan waiting for a free bus (`PlanStatus::Pending`) reads -2, the same as refused, so its keys are now
 refused by the engine instead of waiting. The change, in `rust/web-session/src/lib.rs` `WebSession::bound`:
@@ -165,7 +165,7 @@ main.ts's version reads the raw save before the loader.
   that looks healthy and is silent.
 - Desktop and web: a lost graphics context after Pool was visited no longer ends the session on "Graphics were
   interrupted"; Pool reloads when it next shows.
-- Desktop: after a cancelled or refused video export the scenes no longer draw twice a refresh.
+- Desktop: after a canceled or refused video export the scenes no longer draw twice a refresh.
 - Shimmer (desktop and web) and Signal (desktop): one clip that will not load is skipped instead of the picture stopping
   on a still.
 

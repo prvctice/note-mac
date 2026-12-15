@@ -1,5 +1,5 @@
-// The colour deal (note-deal.js): eight hand-curated deals, each readable on the Display's panel with its
-// neighbours apart, and six track pairs (one per track a desktop song can use) that read as solid blocks on the band
+// The color deal (note-deal.js): eight hand-curated deals, each readable on the Display's panel with its
+// neighbors apart, and six track pairs (one per track a desktop song can use) that read as solid blocks on the band
 // with readable letters, every two apart; the first two exactly as approved.
 const assert=require('node:assert/strict');
 const warnings=[],store=new Map();
@@ -23,7 +23,7 @@ for(const d of DEALS){
   assert.deepEqual([...holds(d)],[],d.id+' holds');
   for(const r of ROLES){assert(d[r]!=='vermilion',d.id+': vermilion is record\'s');assert(contrast(INK[d[r]],PANEL)>=4.5,d.id+': '+r+' below 4.5:1');}
   assert(labelTint(INK[d.labels])<=.62,d.id+': labels need too strong a tint to read at 3:1');
-  NEIGHBOURS.forEach((r,i)=>{if(i)assert.notEqual(d[r],d[NEIGHBOURS[i-1]],d.id+': '+r+' shares its neighbour\'s ink');});
+  NEIGHBOURS.forEach((r,i)=>{if(i)assert.notEqual(d[r],d[NEIGHBOURS[i-1]],d.id+': '+r+' shares its neighbor\'s ink');});
   for(const r of ['on','loop','metronome'])assert(contrast(INK[d[r]],D.face(INK[d[r]]))>=3,d.id+': '+r+' reads on its lit face');
   assert.equal(d.tracks.length,6,d.id+': six track pairs');
   assert.deepEqual(d.tracks.slice(0,2),APPROVED[d.id],d.id+': Tracks 1 and 2 keep their approved pairs');
@@ -41,10 +41,10 @@ for(const d of DEALS){
   assert(!d.tracks.slice(2).some(([bg])=>bg==='grass'),d.id+': a later block is never the Drums lane\'s first pattern ink (grass)');
   assert(d.tracks.some(([bg])=>ROLES.some(r=>d[r]===bg)),d.id+': a track echoes the Display');
 }
-// Rules catch a bad deal: a clashing neighbour, an unreadable label ink, a muddy block, an uncurated pair.
+// Rules catch a bad deal: a clashing neighbor, an unreadable label ink, a muddy block, an uncurated pair.
 const bad=Object.assign({},DEALS[0],{sound:DEALS[0].visual,labels:'grass',tracks:[['skyblue','navy'],['royal','sunny'],['pink','royal'],['grass','offblack']]});
 const broken=holds(bad).join('; ');
-for(const rule of ['shares its neighbour','labels need','royal does not read'])assert(broken.includes(rule),'holds() must report: '+rule+' ('+broken+')');
+for(const rule of ['shares its neighbor','labels need','royal does not read'])assert(broken.includes(rule),'holds() must report: '+rule+' ('+broken+')');
 assert(holds(Object.assign({},DEALS[0],{tracks:[['sunny','pink'],['skyblue','navy'],['pink','royal'],['grass','offblack']]})).some(b=>b.includes('not a curated pair')),'uncurated pairs are refused');
 // Four pairs, every two apart, no cream or white block, no later sunny taking the ring.
 assert(holds(Object.assign({},DEALS[0],{tracks:DEALS[0].tracks.slice(0,2)})).some(b=>b.includes('6 track pairs')),'two pairs are too few');
@@ -63,4 +63,4 @@ for(let i=0;i<20;i++){
   const id=fresh.current.id;if(i)assert.ok(last,'the last deal is remembered');assert.notEqual(id,last,'a load never repeats the last deal');assert.equal(fresh.current.id,id,'one deal per load');
 }
 {const fresh=load({location:{search:'?deal=night'},NoteStorage:context.NoteStorage});assert.equal(fresh.current.id,'night','?deal= pins the page\'s deal');}
-console.log('PASS note deal: '+DEALS.length+' curated deals; Display inks readable, labels a quiet 3:1 tint, neighbours apart; six track pairs (the first two as approved) curated, letters 4.5:1, blocks 3:1 on the band, every two apart, echoing the Display; per-load choice never repeats, ?deal pins');
+console.log('PASS note deal: '+DEALS.length+' curated deals; Display inks readable, labels a quiet 3:1 tint, neighbors apart; six track pairs (the first two as approved) curated, letters 4.5:1, blocks 3:1 on the band, every two apart, echoing the Display; per-load choice never repeats, ?deal pins');

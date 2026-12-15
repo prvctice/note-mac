@@ -1,4 +1,5 @@
 // IPC, bounded receipts and native snapshots. This module schedules no audio.
+import {DEFAULT_METRONOME_VOLUME} from '../audio/click.js';
 import { statusLine, PRIORITY } from '../ui/message-line.js';
 import { DESKTOP_BRIDGE_VERSION, ENGINE_TRACK_COUNT } from './protocol.js';
 import type { DesktopSnapshot, DesktopCommand, AudioView } from './protocol.js';
@@ -122,6 +123,7 @@ function coalescingKey(message: DesktopCommand): string | undefined {
         case 'organ':
         case 'tempo':
         case 'countIn':
+        case 'clickVolume':
         case 'bend':
         case 'monitor':
         case 'metering': case 'spectrum': return message.type;
@@ -334,7 +336,7 @@ export async function desktopLoadLoop(document: unknown, tempo: number, guard: L
     signal?.addEventListener('abort', operation.cancel, {once:true});
     try {
         await chain;
-        if (cancelled || signal?.aborted) throw new DOMException('Arrangement loading was cancelled.', 'AbortError');
+        if (cancelled || signal?.aborted) throw new DOMException('Arrangement loading was canceled.', 'AbortError');
         if (!desktopCanPlay()) throw Error('The native session is not ready to open an arrangement.');
         const receipt = await platform.core.invoke<LoopLoadReceipt>('desktop_command', {version: DESKTOP_BRIDGE_VERSION,
             message: {type:'loadLoop', requestId, document, tempo, guard}});
@@ -459,7 +461,7 @@ const laneMetrics = {events: {calls: 0, bytes: 0}, state: {calls: 0, bytes: 0, f
 const countLaneBytes = typeof location !== 'undefined' && new URLSearchParams(location.search).has('laneBytes');
 function audio(): AudioView {
     return snapshot.audio ||= {initialized: false, revision: 0, preferences: {}, instrument: '', scene: null, sceneOpened: 0, time: 0, sampleRate: 0, held: 0, leases: 0, peak: 0, rms: 0, meters: null, inputs: null, inputHolds: null,
-        piano: {queued: 0, preparing: 0, pending: 0, cached: 0, loaded: 0, error: null}, click: {enabled: false, state: 'off', beat: null, countIn: 0}, loop: null};
+        piano: {queued: 0, preparing: 0, pending: 0, cached: 0, loaded: 0, error: null}, click: {enabled: false, state: 'off', beat: null, countIn: 0, volume: DEFAULT_METRONOME_VOLUME}, loop: null};
 }
 function notify(list: Set<(s: DesktopSnapshot) => void>): void {
     for (const fn of [...list]) {try {fn(snapshot);} catch (error) {fail(error);} }

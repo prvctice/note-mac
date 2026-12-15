@@ -120,7 +120,7 @@ WebAssembly (simd128 on, and off as a second build):
 
 | Cases | What moves | Bit-identical | Otherwise |
 |---|---|---|---|
-| `phrase` (10), `pedal` (1), `phrase/128` (10) | nothing (stage 2's cases, now at each instrument's own starting sound) | 20 of 21 | the pedalled Piano -160.6 dBFS, as at stage 2 (within `BOUND_DBFS`, -130) |
+| `phrase` (10), `pedal` (1), `phrase/128` (10) | nothing (stage 2's cases, now at each instrument's own starting sound) | 20 of 21 | the pedaled Piano -160.6 dBFS, as at stage 2 (within `BOUND_DBFS`, -130) |
 | `moved` (10) | the pad and knobs while the phrase plays (11 moves), the volume | 8 (Phase 77 has no pad or knobs: only the volume moves) | Piano -184.7 dBFS; Strings **-127.3 dBFS** (RMS -152.9) |
 | `moved+square` (10), `moved+square/128` (10) | the same and the Sound square (4 moves) | 8 + 8 | Piano -144.5 / -141.0; Strings **-128.0 / -128.0** dBFS (RMS -153) |
 

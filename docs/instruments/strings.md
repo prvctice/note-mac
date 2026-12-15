@@ -9,7 +9,7 @@ with an envelope; every player's string is set going by a bow.
 
 ## The decision: simulate the stick-slip
 
-The behaviours a listener hears in a real section were measured first on
+The behaviors a listener hears in a real section were measured first on
 recordings (VSCO-2 Community Edition violin, viola and cello section
 sustains, CC0 1.0 by the repository's LICENSE, recorded by Versilian
 Studios; 75 files, in `artifacts/strings-reference/`, never committed,
@@ -79,7 +79,7 @@ friction (`dsp::bowed`, engine new in this phase).
   and register stays in tune).
 - **The bow's width** (built and measured, not used): the format's
   `width` spreads the bow over three contact points, each with its share
-  of the force and the string between them. A centimetre of hair on a
+  of the force and the string between them. A centimeter of hair on a
   violin string spans about five samples at G3, so it rounds only the
   harmonics above the thirtieth; and three junctions made firm held notes
   5 dB noisier than the recordings. The stock Strings play with the hair's
@@ -195,7 +195,7 @@ Organ -16.8 sustained). 40-120 Hz at C2 -29.5 dB, under the kicks and
 the Bass. Velocity 0.2 to 1.0: -34.0
 to -21.5 dB (C4), 12.5 dB of dynamics, with the attack's speed and grit.
 Room: a moderate hall (size 0.6, decay 1.6 s, predelay 20 ms, mix 0.2),
-lows kept and centred (`low_cut` 20, `mono_below` 120, `bass_ratio`
+lows kept and centered (`low_cut` 20, `mono_below` 120, `bass_ratio`
 1.1). House character: room microphones onto the basement tape (30 Hz
 high-pass, -2 dB above 8 kHz, tape, gentle glue).
 
@@ -222,7 +222,7 @@ against 1-3 over G3, C4, G4, at least 1.5 dB; 2.2 now). `no_alloc_partials.rs`, 
 - **Double-slip pockets.** 1.1 % of the 528 test cases (with the hair's
   give; 2.3 % with the corner following the force alone, 4.9 % before) settle into double slipping
   (surface sound) instead of Helmholtz motion; a real string has fewer.
-  A player's "lean in when it whistles" loop was tried and destabilised
+  A player's "lean in when it whistles" loop was tried and destabilized
   the pitch; not kept.
 - Every note settles a little sooner than recorded (80-160 ms).
 - The partial bank's older `bow` excitation (`partials`, Bowed) is no
@@ -245,7 +245,7 @@ is the definition's description.
   attack). Light to heavy bow 0.45, Vibrato 0.5 (12.5 cents x 0.9 at 0.7)
   and Section 0.67 (three players) stay.
 - Attitude "Room mics and two-inch tape": the desk EQ (unchanged), the
-  console's transformer stage (4 dB), the levelling amp (now before the
+  console's transformer stage (4 dB), the leveling amp (now before the
   tape), the 15 ips tape (wow 0.04 -> 0.03 %, bump +1.5 dB at 55 Hz, flat
   to 18 kHz, hiss -86, age 0.25 -> 0.1, oxide saturating at -3 dBFS),
   the trim +0.5 dB.

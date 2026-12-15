@@ -54,7 +54,7 @@ import {exportKit, importKit, libraryFilesHere} from '../desktop/library-files.j
 /** The identity line's words while the shown pattern holds no step. */
 export const EMPTY_PATTERN = 'Click steps to write a beat, then press Play';
 /** The display's hint while the pointer or focus is on the pattern numbers. */
-const PATTERNS_HINT = ['Coloured numbers hold patterns', 'Coloured: a pattern'];
+const PATTERNS_HINT = ['Colored numbers hold patterns', 'Color = pattern'];
 /** The empty pattern's hint, in the lengths the display may choose from. */
 const EMPTY_FORMS = [EMPTY_PATTERN, 'Click steps, then press Play', 'Click steps to write'];
 const MINUS = '−';
@@ -89,7 +89,7 @@ export function formatParam(param: DrumLockParam, v: number): string {
     case 'tune': return signed(Math.round(v), ' st');
     case 'decay': { const ms = 40 * Math.pow(50, v); return (ms < 100 ? Math.round(ms) : Math.round(ms / 10) * 10) + ' ms'; }
     case 'level': return v <= 0.001 ? 'Off' : signed(Math.round(20 * Math.log10(v)), ' dB');
-    case 'pan': { const p = Math.round(v * 100); return p === 0 ? 'Centre' : (p < 0 ? 'L ' : 'R ') + Math.abs(p); }
+    case 'pan': { const p = Math.round(v * 100); return p === 0 ? 'Center' : (p < 0 ? 'L ' : 'R ') + Math.abs(p); }
     default: return pct(v);
   }
 }

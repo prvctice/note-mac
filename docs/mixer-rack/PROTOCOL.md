@@ -18,7 +18,7 @@ The engine half is built (desktop protocol **version 33**, which also carries th
 
 ## Messages (page → engine)
 
-`{type: 'rack', action: RackAction, gesture?: number | null}` → reply `RackState` (every strip afterwards).
+`{type: 'rack', action: RackAction, gesture?: number | null}` → reply `RackState` (every strip afterward).
 Client helper: `desktopRack(action, gesture)` in `src/desktop/client.ts` (also `NoteDesktop.rack`).
 
 `strip` is `{kind: 'track', track: 0..3}`, `{kind: 'drums'}` or `{kind: 'master'}`. Units are named by `id`
@@ -87,7 +87,7 @@ RackMenuGroup {name, units: [{type, name, cost}]};  RackChainInfo {id, name, des
 | Level and tone | `eq` EQ | Low · Mid · High: the gains of its first low shelf, peak and high shelf (an EQ without one gets it at 0 dB; the menu's: 100 Hz, 1 kHz, 5 kHz; its 12 kHz Air shelf is behind ⋯) |
 | | `compressor` Compressor | Squeeze: ratio · Attack · Release · Gain: make-up |
 | | `limiter` Limiter | Ceiling · Push: gain into it · Release |
-| Colour | `saturation` Saturation | Drive · Tone · Output · Mix |
+| Color | `saturation` Saturation | Drive · Tone · Output · Mix |
 | | `tape` Tape | Drive (0–100) · Wow · Flutter · Tone: high loss (hiss is behind ⋯, off) |
 | | `amp` Amp | Drive · Bass · Middle · Treble |
 | | `crush` Crush | Rate · Bits · Jitter · Mix |

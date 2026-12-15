@@ -616,7 +616,7 @@ pub fn scorecard(tables: &Tables, keys: &[u8]) -> String {
         ))
     });
     let mut out = String::from(
-        "| key | register | T60 n=1, render / law (s) | n=2 | n=4 | n=8 | mean error | fall 250-350 ms (dB), modelled | plain | thump peak vs note (dB) | buzz |\n|---|---|---|---|---|---|---:|---:|---:|---:|---:|\n",
+        "| key | register | T60 n=1, render / law (s) | n=2 | n=4 | n=8 | mean error | fall 250-350 ms (dB), modeled | plain | thump peak vs note (dB) | buzz |\n|---|---|---|---|---|---|---:|---:|---:|---:|---:|\n",
     );
     for r in rows.into_iter().flatten() {
         let _ = writeln!(out, "{r}");

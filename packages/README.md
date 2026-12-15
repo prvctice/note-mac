@@ -6,7 +6,7 @@ Each built folder works on its own. The web modules use standard JavaScript impo
 | I want to… | Copy from the build | Start here |
 | --- | --- | --- |
 | Make a panel with NOTE controls | `ui/` | [Component library](ui/README.md) |
-| Pick readable colours or generate a palette | `color/` | [Colour system](color/README.md) |
+| Pick readable colors or generate a palette | `color/` | [Color system](color/README.md) |
 | Play the instruments or render stereo samples | `audio/` (optional build) | [Audio engine](audio/README.md) |
 
 ## Using a built copy
@@ -34,7 +34,7 @@ npm run build:parts
 npm run test:parts
 ```
 
-This replaces `dist/parts/` with the gallery, UI and colour folders. For the full toolkit, install Rust and run
+This replaces `dist/parts/` with the gallery, UI and color folders. For the full toolkit, install Rust and run
 
 ```sh
 rustup target add wasm32-unknown-unknown

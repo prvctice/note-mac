@@ -40,11 +40,11 @@ one channel.
 | --- | --- |
 | Spectrasonics Keyscape (Rhodes Mark I/II, suitcase, Wurlitzer 200A, Clavinet C and D6) | deep multisampling with many velocity layers, so the bark comes in smoothly as you dig in; recorded release and mechanical noises; the suitcase's own preamp and stereo vibrato; a Clavinet with its pickup switches and real key-off |
 | Arturia Stage-73 V | a physical model of tine, tonebar, hammer and pickup that you can voice (pickup distance and position, hammer hardness); suitcase vibrato; playability |
-| Arturia Clavinet V | a modelled string, pickup selection and position, the mute slider, the key-off, the classic amp and wah chain |
+| Arturia Clavinet V | a modeled string, pickup selection and position, the mute slider, the key-off, the classic amp and wah chain |
 | Native Instruments Scarbee Mark I | the warm, round Mark I tone and its release noises |
 | Logic Vintage Electric Piano / Vintage Clav | dependable stock models with bell, damper and tremolo controls (Clav: pickup modes, damper, click) |
 
-Turned into behaviours to measure: the bark grows with velocity and depends on key; harmonic
+Turned into behaviors to measure: the bark grows with velocity and depends on key; harmonic
 character along the pickup (mellow, growl, reed); level range across velocity; loudness even
 across the keyboard; a damper you hear at the key up without a click; tremolo channels in
 antiphase with a steady mono sum, at the knob's rate; sustain motion (beating); for the Clav, the
@@ -183,7 +183,7 @@ cargo run --release --manifest-path rust/instrument-lab/Cargo.toml --example sui
 - `instrument/tests/format_tine.rs`: the options compile, are priced, reach the profile, and
   refuse misuse by path. `no_alloc_tine_strings.rs`: an Electric piano note start allocates
   nothing.
-- `instrument-lab/tests/suite_keys.rs`: the behaviours above through the app's render path:
+- `instrument-lab/tests/suite_keys.rs`: the behaviors above through the app's render path:
   bark by velocity and pad (averaged over four keys), damper without click, tremolo rate and
   antiphase, the Clav's second partial and notch, thump to quack, key-off and Mute; both at
   pitch and alias-free (< −60 dB) at rest and at bite.

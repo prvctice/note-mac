@@ -844,10 +844,10 @@ fn a_refused_load_after_the_swap_puts_the_previous_song_back() {
     let (temp, mut songs, mut session, a, b) = two_songs();
     let error = {
         let mut engine = Live::new(&mut session);
-        engine.refuse = Some("This arrangement load was cancelled or superseded.");
+        engine.refuse = Some("This arrangement load was canceled or superseded.");
         songs.open_song(&b, &mut engine).unwrap_err()
     };
-    assert!(error.contains("cancelled"), "{error}");
+    assert!(error.contains("canceled"), "{error}");
     assert_eq!((songs.current(), songs.phase()), (a.as_str(), Phase::Idle));
     assert_eq!(songs.published().get(), Phase::Idle);
     assert_eq!(session.midi(), Some(60.0), "the looper still holds A");

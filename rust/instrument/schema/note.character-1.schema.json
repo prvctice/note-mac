@@ -89,7 +89,7 @@
     },
     "attitude_section": {
       "additionalProperties": false,
-      "description": "How the instrument is treated: dynamics, colour, wear, noise, EQ. Runs after the bus head.",
+      "description": "How the instrument is treated: dynamics, color, wear, noise, EQ. Runs after the bus head.",
       "properties": {
         "axes": {
           "additionalProperties": false,
@@ -1255,7 +1255,7 @@
           ]
         },
         "shape": {
-          "description": "lowpass (default): the resonant peak rises q times above the passband; bandpass: unity gain at the centre.",
+          "description": "lowpass (default): the resonant peak rises q times above the passband; bandpass: unity gain at the center.",
           "enum": [
             "lowpass",
             "bandpass"

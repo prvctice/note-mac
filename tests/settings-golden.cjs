@@ -12,10 +12,10 @@ require('./lib/app-settings.cjs')(ctx);
 const plain=v=>JSON.parse(JSON.stringify(v));
 // Keep the original fixtures intact. These were the old opening values in
 // saves without a sound or a valid scene. Explicit choices still take priority.
-const opening = {instrument:'piano', world:'murmuration', ground:'murmuration'};
+const opening = {metronomeVolume:25, instrument:'piano', world:'murmuration', ground:'murmuration'};
 assert.deepEqual(plain(ctx.DEFAULTS), {...golden.defaults,...opening},'DEFAULTS');
 function expected({name,saved,loaded}) {
-  const result = {...loaded, instrument:saved.instrument ?? opening.instrument};
+  const result = {metronomeVolume:opening.metronomeVolume, ...loaded, instrument:saved.instrument ?? opening.instrument};
   for (const key of ['world','ground']) {
     if (loaded[key] === golden.defaults[key] && ![saved.world,saved.ground].includes(loaded[key])) result[key]=opening[key];
   }
@@ -29,7 +29,13 @@ function expected({name,saved,loaded}) {
 assert.deepEqual(plain(ctx.VISUAL_KEYS).slice().sort(),golden.visualKeys.slice().sort(),'VISUAL_KEYS');
 for(const f of golden.fixtures)assert.deepEqual(plain(ctx.loadSettings(f.saved)),expected(f),'fixture "'+f.name+'"');
 // Loading is stable: a loaded save loads to itself.
-for(const f of golden.fixtures)assert.deepEqual(plain(ctx.loadSettings(f.loaded)),f.loaded,'reloading "'+f.name+'"');
+for(const f of golden.fixtures)assert.deepEqual(plain(ctx.loadSettings(f.loaded)),{metronomeVolume:opening.metronomeVolume,...f.loaded},'reloading "'+f.name+'"');
+// Zero is an intentional mute. Invalid persisted levels fall back to the quiet default.
+for (const level of [0,1,25,39,100,-1,101,NaN,1.5,'100',null]) {
+  const loaded = ctx.loadSettings({metronomeVolume:level,metronomeOn:true});
+  assert.equal(loaded.metronomeVolume, Number.isInteger(level) && level >= 0 && level <= 100 ? level : 25);
+  assert.equal(loaded.metronomeOn,false);
+}
 // The scenes applySceneSettings accepts: every catalog scene, nothing retired.
 const accepted=plain(ctx.NoteScenes.list.map(s=>s.id)).sort();
 assert.deepEqual(accepted,golden.whitelist.slice().sort(),'applySceneSettings scenes');

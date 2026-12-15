@@ -19,7 +19,7 @@ import type {WalkSettings} from '../../scenes/walk/skate-scene.js';
  * module main.ts creates reads from it is that module's own settings type; this is all of them at once. */
 export type AppSettings = Settings & PitchSettings & ClickSettings & InstrumentSettings & SetupSettings & TakeLogSettings &
   ControlSettings & GalaxySettings & EngineSettings & PrismSettings & WalkSettings & {
-    bpm: number; root: number; octaveBase: number; countIn: number; showStats: boolean; keyboardMin: boolean;
+    bpm: number; root: number; octaveBase: number; metronomeVolume: number; countIn: number; showStats: boolean; keyboardMin: boolean;
     ground: string; world: string; walkMode?: string;
     worlds?: Record<string, SceneSettingsBag | undefined>;
   };
@@ -77,7 +77,7 @@ export interface SceneSwitch {
 export interface InstrumentDefaults {
   reverb:number; volume:number; accompanimentVolume:number; attackMs:number; releaseMs:number; brightness:number;
   rotary:string; organRegistration:string; organChorus:string; instrument:string; scale:string; root:number;
-  scaleMode:string; octaveBase:number; keyboardMin:boolean; keyboardLayout:string; metronomeOn:boolean;
+  scaleMode:string; octaveBase:number; keyboardMin:boolean; keyboardLayout:string; metronomeOn:boolean; metronomeVolume:number;
   countIn:number; bpm:number; showStats:boolean; world:string; ground:string;
 }
 export interface AppSettingsBackend {

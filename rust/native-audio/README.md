@@ -1,12 +1,13 @@
-# Native audio device slice
+# Native audio devices and playback
 
 The production callback now lives in [note-audio-render](../audio-render/README.md),
 shared by native and WebAssembly builds. This crate supplies CPAL conversion,
 platform entropy and native OS/control services. See the
 [shared renderer verification](../../docs/rust/SHARED-RENDERER.md).
 
-The interactive library now hosts nine instruments and the shared Rust track/instrument/room/master graph.
-See [native mixer integration](../../docs/rust/NATIVE-MIXER.md) for the current checkpoint; older dry-device evidence below is historical.
+The desktop app plays the [eleven stock instruments](../instrument/suite/) through the
+shared Rust audio graph. See [native mixer integration](../../docs/rust/NATIVE-MIXER.md)
+for the signal flow. The single-instrument device tests below cover earlier development milestones.
 [Native Rhodes](src/control/rhodes_host.rs) reuses the shared Rhodes lifecycle, prepares OS entropy
 before device startup and reads actual generation-stamped gain feedback. Its callback allocation test
 joins the existing ownership and clock checks. The finite CLI history below keeps its original scope.
@@ -20,7 +21,7 @@ This isolated executable takes a real NOTE score through the shared Rust music s
 
 The default device signal is silence. Rendering and capture continue independently, so verification exercises an actual stream without playing speakers. `--audible` is the explicit playback opt-in; it uses the shared global monitor gain. Capture retains float samples after room/master processing and before monitor volume/click. The finite CLI has no window or live-input controls.
 
-The crate has compiled and passed nine unit fixtures and strict Clippy. The device boundary is now a reusable library shared with the native audition window. After that extraction, two fresh real-device runs on the MacBook Pro Speakers output at 48 kHz passed with silence sent to the device: a complete Aquarium score and an explicit stop after 0.3 seconds. The separately captured PCM contains the rendered music. This proves the native device boundary and cleanup; it is not an audible listening review or a hardware loopback recording. The window validation record records these post-extraction checks separately from the original device milestone below.
+The crate has compiled and passed nine unit fixtures and strict Clippy. The device boundary is now a reusable library shared with the native audition window. After that extraction, two fresh real-device runs on the MacBook Pro Speakers output at 48 kHz passed with silence sent to the device: a complete Aquarium score and an explicit stop after 0.3 seconds. The separately captured PCM contains the rendered music. This proves the native device boundary and cleanup; it is not an audible listening review or a hardware loopback recording. The window validation log lists these post-extraction checks separately from the original device milestone below.
 
 ```mermaid
 flowchart LR
@@ -50,7 +51,7 @@ The control thread reads the renderer's frame counter. Future onsets retain thei
 
 ## Verification and execution
 
-Run the portable verification from the repository root. It checks formatting, runs the nine unit fixtures, runs strict Clippy, and builds the release executable. It does not open an audio device.
+Run the portable verification from the repository root. It checks formatting, runs the tests and strict Clippy, and builds the release executable. It does not open an audio device.
 
 ```sh
 npm run test:native-audio

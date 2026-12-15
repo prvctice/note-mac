@@ -126,5 +126,5 @@ fn the_analyser_is_a_tap_the_sound_is_bit_identical_with_it() {
     let plain = render(false);
     let tapped = render(true);
     assert!(plain.iter().any(|v| v.abs() > 1e-4), "the notes sound");
-    assert!(plain.iter().zip(&tapped).all(|(a, b)| a.to_bits() == b.to_bits()), "the analyser changed the sound");
+    assert!(plain.iter().zip(&tapped).all(|(a, b)| a.to_bits() == b.to_bits()), "the analyzer changed the sound");
 }

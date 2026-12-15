@@ -285,7 +285,7 @@ impl Host {
             .as_ref()
             .and_then(|state| state.preparation.as_ref())
             .filter(|preparation| preparation.id == id)
-            .ok_or("This Piano preparation was cancelled or superseded.".to_owned())?;
+            .ok_or("This Piano preparation was canceled or superseded.".to_owned())?;
         if let Some(error) = &preparation.error {
             return Err(error.clone());
         }

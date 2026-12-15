@@ -23,7 +23,7 @@ export interface Settings {
   [key: string]: unknown;
   instrument?: unknown; attackMs?: unknown; releaseMs?: unknown; brightness?: unknown; reverb?: unknown;
   root?: unknown; scale?: unknown; scaleMode?: unknown; countIn?: unknown; accompanimentVolume?: unknown;
-  organRegistration?: unknown; organChorus?: unknown; mixer?: unknown; metronomeOn?: unknown;
+  organRegistration?: unknown; organChorus?: unknown; mixer?: unknown; metronomeOn?: unknown; metronomeVolume?: unknown;
   world?: unknown; ground?: unknown; worlds?: unknown; instrumentSounds?: unknown;
 }
 /** What JSON.parse made of a stored blob: an object (arrays included, as before) or {} for anything else. */

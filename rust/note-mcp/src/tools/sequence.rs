@@ -289,7 +289,7 @@ fn export(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     let data = super::song::support_dir()?;
     let check = || {
         if ctx.cancel.load(Ordering::Acquire) {
-            Err(io::Error::new(io::ErrorKind::Interrupted, "Cancelled."))
+            Err(io::Error::new(io::ErrorKind::Interrupted, "Canceled."))
         } else {
             Ok(())
         }

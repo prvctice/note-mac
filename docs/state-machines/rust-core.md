@@ -122,7 +122,7 @@ Common shape. Nearly every module here is a Command/Effect/Reply/Advance driver 
 - `running` and `free` booleans plus cursor. `select_mode` sets `free` before the timer exists, so `free && !running` is representable and masked by `free()`. Low.
 
 ### 16. Settings schema migrations (LOW) - settings.rs:14-90, 270-420; scene_catalog.rs:330-515
-- Two mechanisms: a numeric `schemaVersion` and per-step flags (`poolOpeningV1`, `roomLightV2`, `flowColorV1`, ...). `pending(step)` reads the flag from Saved for some steps and Merged for FeltTape/IceVoice. Flags are set inside the step. The scene_catalog pool-opening block (476-485) reads `poolOpeningV1` from the saved record but never sets it. settings.rs:515 sets it afterwards. This is correct only while the two always run in that order (suspected fragility).
+- Two mechanisms: a numeric `schemaVersion` and per-step flags (`poolOpeningV1`, `roomLightV2`, `flowColorV1`, ...). `pending(step)` reads the flag from Saved for some steps and Merged for FeltTape/IceVoice. Flags are set inside the step. The scene_catalog pool-opening block (476-485) reads `poolOpeningV1` from the saved record but never sets it. settings.rs:515 sets it afterward. This is correct only while the two always run in that order (suspected fragility).
 - `MetronomeOff` forces metronomeOn false on every load (normalization, not migration).
 
 ## Explicit state machines (done right, no deep analysis)

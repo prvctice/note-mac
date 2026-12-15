@@ -147,7 +147,7 @@ compressor (`NoteAudioSuite.trims` in `audio-suite.js`):
 - `rhodesHeadroom` (after the Rhodes compressor) is now `.6 × trim(rhodes)`.
 - Each suite instrument has its own bus, compressor and fixed trim gain before
   dry/reverb (`audio-engine.js`, those in use built ahead of their first note), so
-  loop tracks and live play in different instruments are each levelled on their own.
+  loop tracks and live play in different instruments are each leveled on their own.
   (Originally one shared `suiteTrim` followed the selected instrument; one
   instrument alone renders identically either way — the golden render checks it.)
 - The channel mixer (2026-10-23) adds a strip per track in front of the instrument

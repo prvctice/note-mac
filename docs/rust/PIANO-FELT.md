@@ -37,7 +37,7 @@ must deliver `Clean`/disconnect. Stale IDs cannot disconnect a reused slot.
 Positive skipped-pull clock jumps with active sampled voices remain rejected.
 
 The additive scalar `note_piano_sample_*` WASM functions copy planar upload
-scratch into immutable bank PCM before rendering. Mutating or cancelling scratch
+scratch into immutable bank PCM before rendering. Mutating or canceling scratch
 cannot mutate a prepared recording. Calls are exclusive to the owning host
 thread; scratch allocation and cancellation are preparation operations outside
 the audio callback. The proof driver accepts `--sample root layer rate channels

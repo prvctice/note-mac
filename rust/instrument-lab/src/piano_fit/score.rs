@@ -283,8 +283,8 @@ pub fn image_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
 /// BASS's table (after M4's): the longitudinal motion's phantoms and the
 /// low end, per (role, register).
 pub fn bass_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
-    let mut md = String::from("\n## BASS: the phantoms and the low end\n\nOver 50-550 ms from the onset (a Blackman-Harris window, the transverse partials masked): the peaks off the partials above 300 Hz (the longitudinal motion's phantoms), their power re the window's total (floored at -80 dB), mean |render - rec| dB, and their power-weighted centre; the steady level of the partials under 100 Hz, render (level-matched) minus recording, mean and mean |error|; the energy off the partials in the 31.5 and 63 Hz octave bands, the same. Loud is layer 15, soft layer 3.\n\n");
-    md.push_str("| keys | register | takes | phantom err dB | phantoms dB re note, render / rec | loud: render / rec | soft: render / rec | phantom centre Hz, render / rec | low partials dB, mean (abs) | low ring dB, mean (abs) |\n|---|---|---:|---:|---|---|---|---|---|---|\n");
+    let mut md = String::from("\n## BASS: the phantoms and the low end\n\nOver 50-550 ms from the onset (a Blackman-Harris window, the transverse partials masked): the peaks off the partials above 300 Hz (the longitudinal motion's phantoms), their power re the window's total (floored at -80 dB), mean |render - rec| dB, and their power-weighted center; the steady level of the partials under 100 Hz, render (level-matched) minus recording, mean and mean |error|; the energy off the partials in the 31.5 and 63 Hz octave bands, the same. Loud is layer 15, soft layer 3.\n\n");
+    md.push_str("| keys | register | takes | phantom err dB | phantoms dB re note, render / rec | loud: render / rec | soft: render / rec | phantom center Hz, render / rec | low partials dB, mean (abs) | low ring dB, mean (abs) |\n|---|---|---:|---:|---|---|---|---|---|---|\n");
     let mean_of = |v: Vec<f64>| -> f64 {
         let v: Vec<f64> = v.into_iter().filter(|x| x.is_finite()).collect();
         if v.is_empty() {

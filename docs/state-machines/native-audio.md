@@ -6,7 +6,7 @@ because the control thread lives there and the request/reply protocols cross int
 `recording-main`, branch `recording/main`, read-only. Line numbers are against the tree as read.
 
 "Confirmed" means I traced it in the code. "Suspected" means the code allows it but I could not
-show a reachable path, or it depends on runtime behaviour (WebKit throttling, OS, timing).
+show a reachable path, or it depends on runtime behavior (WebKit throttling, OS, timing).
 
 Root `W` = ``.
 `NA` = `rust/native-audio/src`, `NW` = `rust/native-window/src`, `ST` = `src-tauri/src`.
@@ -97,7 +97,7 @@ boundary the atomics in `InputShared` (`audio_input/capture.rs` 81-124): `record
   `AudioRecord` returned a take number, nothing ever sends `StopAt`. The take records forever, `busy()`
   stays true (input cannot be changed or disarmed: "Finish recording..."), disk fills at about 11 MB
   per minute mono. Cleared only by session stop (`finish_takes` gives up after 1.5 s, then the
-  recorder's `Drop` finalises it). Suspected: needs a Looper error after the effect succeeded;
+  recorder's `Drop` finalizes it). Suspected: needs a Looper error after the effect succeeded;
   `drive_loop` (loop_host.rs 740-770) does convert later effect errors into an aborted operation, so
   it is representable.
 - `select_device` (990-1007): sets `self.device = id`, closes the stream, calls `open()?` which
@@ -204,7 +204,7 @@ device finish -> storage closing loop -> process exit. Also a "keep open" return
   "resource drain exceeded". Confirmed by reading; the trigger is a saturated command ring at shutdown.
 - Hidden window: the close request is delivered to the page by polling `desktop_events` every 25 ms
   with `setTimeout` (client.ts 329). The real app keeps WebKit's default background suspension
-  (main.rs 767-770 comment). A hidden or minimised window may not poll, so Cmd-Q waits 5 s and shows
+  (main.rs 767-770 comment). A hidden or minimized window may not poll, so Cmd-Q waits 5 s and shows
   "The interface did not finish its pending actions" although nothing is wrong. Suspected; needs a
   hidden-window test.
 
@@ -452,7 +452,7 @@ finish -> closed-device storage loop -> done.
 - `Command::Save{closing:true}` (1106-1127) runs `midi.reset` + `prepare_close` (Looper `Stop`,
   which sends `AudioStop`) and then saves the document immediately, while the audio take is still a
   `.wav.partial` until the recorder's `Finished` arrives. The saved document names a take whose file
-  does not exist yet. The later `host.stop` -> `finish_takes` (1.5 s) finalises it before exit, and
+  does not exist yet. The later `host.stop` -> `finish_takes` (1.5 s) finalizes it before exit, and
   recovery covers a crash in between (`recover_partials` + `place_recovered_takes`). Confirmed; this is
   why the recovery path exists, but the ordering is implicit.
 
@@ -631,7 +631,7 @@ in `music_settings().instrument`. Low risk; the core is explicit and tested.
 `NA/control/piano_host.rs` 55-80: `closing`, `warmed`, `preparation: Option<Preparation>` +
 `preparation_id` (a stale caller cannot cancel a newer preparation: good), worker pool with
 `Worker.active: Option<Active>`. `Host.piano: Option<PianoHost>` is `take()`n during `collect_piano`
-(420-428) and restored afterwards, so `None` doubles as "busy, re-entrant"; `warm_piano` returns Ok
+(420-428) and restored afterward, so `None` doubles as "busy, re-entrant"; `warm_piano` returns Ok
 silently and `request_piano_plan` returns "Piano loader is busy" in that window. Not reachable today
 because `service_piano` does not call back into those paths; an unguarded invariant. **Fix:** pass the
 host pieces by `&mut` instead of take/restore.
@@ -664,9 +664,9 @@ from the hint line.
 ## 19. Test tone  -- LOW
 
 `NA/device/test_sound.rs` 11-143. `Signal` (sequence/route/gate/until_frame atomics) and `Diagnostic`
-(`seen`, `active`, `frame`, `route`, `gate`): Idle -> Playing (0.42 s) -> Idle, cancelled by route
+(`seen`, `active`, `frame`, `route`, `gate`): Idle -> Playing (0.42 s) -> Idle, canceled by route
 change (`cancel`), close (gate epoch) or fault. `request()` returns `Ok(())` while a tone is still
-inside its window (44-46) even if the tone was just cancelled, so a Test pressed within 0.42 s after a
+inside its window (44-46) even if the tone was just canceled, so a Test pressed within 0.42 s after a
 route change is accepted and silent. Confirmed by reading; harmless.
 
 ---------------------------------------------------------------------------------------------------
@@ -690,7 +690,7 @@ timers (control.rs 1608) without clearing either. Cached `state` and `beat` are 
 - `audio_input::RecorderCommand` / `RecorderEvent` enums (writer.rs 412-441): the message protocol between control and recorder threads.
 - `TakeState`, `Stream`, `CustomNote`, `PlanOutcome`, `LibraryOutcome`, `PutError`, `Status` (library entries), `Presence` (background.rs), `Format` (bounce): enums with exhaustive matches.
 - `renderer_owner::lend/Returned` and `audio_input::lend/InputReturned`: ownership handoff by ring buffer, single-use, tested.
-- `loop_load::Control` + `Loader` (NW/loop_load.rs 55-190): admission by sequence number and request id, a cancelled-id list for cancel-before-reserve, a lock shared by cancel and commit. Sound; states are `Option`s but the invariants are tight.
+- `loop_load::Control` + `Loader` (NW/loop_load.rs 55-190): admission by sequence number and request id, a canceled-id list for cancel-before-reserve, a lock shared by cancel and commit. Sound; states are `Option`s but the invariants are tight.
 - `export::Busy` RAII guard (export.rs 14-30).
 
 ---------------------------------------------------------------------------------------------------

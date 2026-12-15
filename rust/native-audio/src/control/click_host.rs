@@ -11,6 +11,7 @@ pub struct ClickSnapshot {
     pub enabled: bool,
     pub state: click::ClickState,
     pub count_in: u8,
+    pub volume: u8,
     pub beat: Option<f64>,
     pub pending: usize,
 }
@@ -61,11 +62,12 @@ impl ClickHost {
             forced: 0,
         }
     }
-    pub(super) fn snapshot(&self) -> ClickSnapshot {
+    pub(super) fn snapshot(&self, volume: u8) -> ClickSnapshot {
         ClickSnapshot {
             enabled: self.enabled,
             state: self.state,
             count_in: self.count_in,
+            volume,
             beat: self.beat,
             pending: self.leases.active(),
         }
@@ -97,6 +99,19 @@ impl ClickHost {
     }
 }
 impl Host {
+    pub fn set_click_volume(&mut self, percent: u8) -> Result<()> {
+        if self.stopped() {
+            return Err("Native click is closed.".into());
+        }
+        if percent > 100 {
+            return Err("Metronome volume must be between 0 and 100 percent.".into());
+        }
+        if self.port.click.volume() != percent {
+            self.port.click.set_volume(percent);
+            self.settings_changed()?;
+        }
+        Ok(())
+    }
     pub fn set_count_in(&mut self, bars: u8) -> Result<()> {
         if self.stopped() {
             return Err("Native click is closed.".into());

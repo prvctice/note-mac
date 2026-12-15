@@ -68,7 +68,7 @@ let l = lanes();
 assert.equal(l.transport.tempo, 100);
 assert.equal(l.transport.state.phase, 'empty');
 assert.equal(l.transport.state.tracksInUse, 1);
-assert.deepEqual(l.click, {enabled: false, state: 'off', beat: null, countIn: 0});
+assert.deepEqual(l.click, {enabled: false, state: 'off', beat: null, countIn: 0, volume: 25});
 assert.equal(l.loop.revision, 1);
 report.push('lanes at the start: tempo 100, empty, one track, click off');
 
@@ -110,7 +110,25 @@ for (const c of clicks) {
 assert(onsets.length >= 6 && Math.max(...onsets) - Math.min(...onsets) <= 8, 'every click sounds the same distance after its moment: ' + onsets);
 assert.equal(session.clicks().late, 0, 'no click arrived late');
 report.push(`metronome: ${clicks.length} clicks in 4 s at 120 bpm, each sent ${(Math.min(...clicks.map(c => c.at - c.sent / RATE)) * 1000).toFixed(1)}–${(Math.max(...clicks.map(c => c.at - c.sent / RATE)) * 1000).toFixed(1)} ms ahead, each sounding ${Math.min(...onsets)}–${Math.max(...onsets)} frames after its moment (the output stage's delay, the same for every bus); none late`);
-run(0.3); // into the bar
+// Change the level between ticks, even after the next downbeat has reached the worklet.
+function peakFrom(start, seconds) {
+  let peak = 0;
+  for (let f = start; f < start + seconds * RATE; f++) peak = Math.max(peak, Math.abs(sample(f)));
+  return peak;
+}
+const quiet = peakFrom(tapAt, 0.25);
+const downbeat = frame;
+message({type: 'clickVolume', percent: 100});
+run(0.3);
+const full = peakFrom(downbeat, 0.25);
+assert(Math.abs(quiet / full - 0.25) < 0.001, 'the default is a quarter of full-scale click gain');
+message({type: 'clickVolume', percent: 0});
+const muted = frame;
+run(0.5);
+assert.equal(lanes().click.volume, 0);
+assert.equal(lanes().click.state, 'sounding', 'mute does not stop the clock');
+assert(peakFrom(muted, 0.5) < 1e-6, 'mute silences the next tick');
+report.push(`click level: default peak ${quiet.toFixed(5)}, full ${full.toFixed(5)}, mute silent`);
 const offAt = frame;
 const off = message({type: 'click'});
 assert.equal(lanes().click.state, 'off');
@@ -130,6 +148,21 @@ report.push('tap tempo: 120 from four taps');
 // Tracks.
 let t = 1;
 const loop = (action, track = null, value = null) => message({type: 'loop', action, track, value, ticket: t++});
+// A muted count-in still advances. Raising its level while recording is armed restores the next click.
+message({type: 'click', action: 'set', enabled: true});
+const startCount = frame;
+loop('record');
+run(0.9);
+assert.equal(lanes().transport.state.phase, 'countIn');
+assert(batches.some(b => b.frame >= startCount && b.ops.some(op => op.type === 'click' && op.scope === 'loop')));
+assert(peakFrom(startCount, 0.9) < 1e-6, 'mute applies to the count-in');
+message({type: 'clickVolume', percent: 25});
+const resume = frame;
+run(0.6);
+assert(peakFrom(resume, 0.6) > 1e-3, 'the count-in responds to live volume changes');
+loop('stop');
+message({type: 'click', action: 'set', enabled: false});
+report.push('muted count-in keeps time and responds to volume changes');
 loop('addTrack');
 l = lanes();
 assert.equal(l.transport.state.tracksInUse, 2);

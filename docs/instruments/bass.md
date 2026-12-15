@@ -92,7 +92,7 @@ piano C2 -26.2 / -25.2, G2 -24.1 / -23.2; the Basement kit's kick -24.3
 left-hand loudness (within 1-2 LU), and its 40-120 Hz band never exceeds
 the kicks' or the Piano's G2: it fills the bottom without booming.
 Room: the new reverb's terms, small and close (size 0.22, decay 0.45 s,
-mix 0.08), lows kept and centred (`low_cut` 20, `mono_below` 150).
+mix 0.08), lows kept and centered (`low_cut` 20, `mono_below` 150).
 
 ## Engine: the partial bank
 
@@ -135,7 +135,7 @@ Three causes, separated:
    (bank cost 3.6 → 6.2 % of a core for sixteen voices).
 2. **The finger's width**: it was 0.025-0.04 of the string (2-3.4 cm on
    86 cm), whose `sinc` rolled off harmonics 10-30 that a fingertip
-   about a centimetre wide cannot touch. Now 0.035 at the softest to
+   about a centimeter wide cannot touch. Now 0.035 at the softest to
    0.006 at the firmest (a hard pluck leaves the finger faster than its
    contact width; this is the soft-to-firm brightening the recordings
    show: rounds' 2-4 kHz octave 8 dB and 4-8 kHz 17 dB up from p to f).
@@ -145,7 +145,7 @@ Three causes, separated:
    fair comparison.
 The fret and fingerboard: the recordings' first 5 ms are darker than
 5-30 ms (the finger still on the string before it lets go), with no
-broadband burst at f; no slap to model on these. The pickup: modelled
+broadband burst at f; no slap to model on these. The pickup: modeled
 as before (velocity, comb at its position); not the cause.
 
 After (dB re total; 1k, 2k, 4k, 8k octaves):
@@ -235,7 +235,7 @@ least 20 dB lower against the 125-250 Hz octave; the recordings: 28).
   octave than the voice's (both at the neck): the pickup's and pluck's
   combs and the instrument's own fundamental are not separated.
 - Stiffness B is an estimate (2.5e-4 low to 8e-5 high), not fitted.
-- Fret buzz, slides and string-to-string bleed are not modelled.
+- Fret buzz, slides and string-to-string bleed are not modeled.
 - Balance against the suite: after the merge (above).
 
 ## 1977
@@ -264,7 +264,7 @@ block built for the Organ, docs/instruments/organ.md, "1977"):
   reading +7.2), and the mute is back at rest.
 - Attitude "Tube amp and two-inch tape" in place of "Bass amp and tape",
   in signal order: the cabinet (unchanged), the amp (unchanged), the
-  console's transformer stage (4 dB), the levelling amp (now before the
+  console's transformer stage (4 dB), the leveling amp (now before the
   tape), the 15 ips tape (wow 0.04 -> 0.03 %, bump +1.0 dB at 70 Hz ->
   +1.5 dB at 55 Hz, flat to 18 kHz (was 11), hiss -86, age 0.25 -> 0.1,
   oxide saturating at -2 dBFS, about 15 dB over the bass's loudest level

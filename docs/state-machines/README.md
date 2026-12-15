@@ -85,7 +85,7 @@ Instances:
 
 What you see: the sound toggle says on while notes are refused, the narration line and the record button disagree, and some engine states have no display at all.
 
-Shared fix: the engine publishes `phase` as an enum (Idle, Paused, Playing, Opening, CountIn, WaitingFirstNote, Recording, Overdubbing). The UI deletes its derivations and maps the enum to words and colours.
+Shared fix: the engine publishes `phase` as an enum (Idle, Paused, Playing, Opening, CountIn, WaitingFirstNote, Recording, Overdubbing). The UI deletes its derivations and maps the enum to words and colors.
 
 ### 5. Multi-step async operations that are not atomic
 
@@ -214,7 +214,7 @@ These are worth a line in the arrangement pass, since it is already changing reg
 
 ## Suggested order of work
 
-Each pass is organised around one seam. Passes 1 and 2 protect data and stop wedges. Pass 3 depends on nothing else and makes passes 4 and 6 simpler.
+Each pass is organized around one seam. Passes 1 and 2 protect data and stop wedges. Pass 3 depends on nothing else and makes passes 4 and 6 simpler.
 
 ### Pass 1: songs and storage as explicit transactions
 
@@ -379,4 +379,4 @@ C = bugs confirmed by reading; S = suspected. Counts follow each area file.
 | [native-window-dsp](native-window-dsp.md) | 17 Note command pending | `NW/app/instrument/tracks.rs:10, 139-195` | low | 1 | 0 |
 | [native-window-dsp](native-window-dsp.md) | 18 Piano samples and click voices | `rust/dsp/src/piano.rs`, `dsp/src/click.rs` | low | 0 | 0 |
 
-Risk in this index is rounded to three levels. Split levels in the area files (such as "medium-high") are rounded by judgement, mainly on whether a confirmed bug is visible to the user. The area file has the exact level. Some bugs appear in two area files; they are counted in each.
+Risk in this index is rounded to three levels. Split levels in the area files (such as "medium-high") are rounded by judgment, mainly on whether a confirmed bug is visible to the user. The area file has the exact level. Some bugs appear in two area files; they are counted in each.

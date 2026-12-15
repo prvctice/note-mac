@@ -161,6 +161,7 @@ mod tests {
             instrument: "glass".into(),
             bpm: 100.0,
             count_in: 1,
+            metronome_volume: crate::music_settings::DEFAULT_METRONOME_VOLUME,
             accompaniment_volume: 1.5,
             sound: Sound {
                 attack: 0.016,
