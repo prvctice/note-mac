@@ -1,0 +1,343 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-star-saw",
+  "version": 1,
+  "name": "Star Saw",
+  "author": "NOTE",
+  "gm_program": 81,
+  "tags": [
+    "synth",
+    "analog",
+    "saw",
+    "phased",
+    "funk",
+    "seventies"
+  ],
+  "license": "GPL-3.0-or-later",
+  "description": "Three detuned saws and a soft sub through a resonant filter, a four-stage phaser and tape. Play lightly for rounded chords, dig in for a bright snap, or hold a chord to hear the sweep.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Dark to bright",
+      "poles": [
+        "dark",
+        "bright"
+      ],
+      "default": 0.42
+    },
+    {
+      "name": "pad_y",
+      "label": "Stab to swell",
+      "poles": [
+        "stab",
+        "swell"
+      ],
+      "default": 0.22
+    },
+    {
+      "name": "k1",
+      "label": "Resonance",
+      "default": 0.45,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Phase speed",
+      "default": 0.3,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Drive",
+      "default": 0.3,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "modal",
+        "drift": {
+          "cents": 3.1,
+          "rate": 0.29
+        },
+        "modes": [
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": 0.5,
+            "detune": "-6.2 + 1.2 * rand2",
+            "phase": "0.05 + 0.54 * rand"
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": 0.4,
+            "detune": "4.4 + 1.6 * rand3",
+            "phase": "0.05 + 0.54 * rand + 0.14 * rand2"
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "level": -0.3,
+            "detune": "0.6 + 1.4 * rand",
+            "phase": "0.28 + 0.54 * rand + 0.12 * rand3"
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 0.5,
+            "level": 0.1,
+            "detune": -1.4,
+            "phase": "0.025 + 0.27 * rand"
+          },
+          {
+            "waveform": "sine_table",
+            "ratio": 0.5,
+            "level": "lerp(0.12, 0.06, v)",
+            "phase": "0.025 + 0.27 * rand"
+          }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "ladder",
+        "cutoff": "clamp((1.5 * hz + 100 * pow(110, pad_x) * pow(hz / 261.63, 0.5)) * (0.96 + 0.08 * rand3), 20, 20000)",
+        "env_octaves": "lerp(3.2, 2.2, pad_y) * (0.22 + 1.09 * pow(v, 1.32))",
+        "resonance": "4.2 * k1",
+        "drive": "0.7 * pow(8, k3) * (0.84 + 0.24 * v)",
+        "output": "2.1 * pow(8, 0.25 * k3) * pow(10, 0.35 * k1 * (2 - k1))",
+        "filter_env": {
+          "attack": "(lerp(0.0005, 0.12, pow(pad_y, 3)) + 0.001 + 0.012 * (1 - v) * (1 - v)) * (0.9 + 0.2 * rand2)",
+          "decay": "lerp(0.16, 0.88, pad_y) * (1.08 - 0.16 * v) * (0.94 + 0.12 * rand3)",
+          "sustain": "lerp(0.18, 0.5, pad_y)",
+          "release": "max(0.05, release)"
+        },
+        "amp_env": {
+          "attack": "(lerp(0.0005, 0.08, pow(pad_y, 3)) + 0.001 + 0.006 * (1 - v) * (1 - v)) * (0.94 + 0.12 * rand2)",
+          "decay": "lerp(0.6, 0.5, pad_y)",
+          "sustain": "lerp(0.55, 0.92, pad_y)",
+          "release": "max(0.03, release) * (0.94 + 0.12 * rand)"
+        },
+        "live": [
+          "cutoff",
+          "env_octaves",
+          "resonance",
+          "drive",
+          "output"
+        ]
+      },
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp(16000 * b, 400, 0.45 * sr)"
+      },
+      {
+        "type": "pan",
+        "position": 0
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "0.5 * (0.21 + 0.87 * v)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.001
+    },
+    "release": {
+      "seconds": "max(0.03, release) * 1.6 + 0.02",
+      "inverse": "(heard - 0.02) / 1.6"
+    },
+    "defaults": {
+      "attack_ms": 1,
+      "release_ms": 180,
+      "brightness": 16000,
+      "reverb": 0.1
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 0
+    }
+  ],
+  "attitude": {
+    "name": "Phaser through a worn desk",
+    "description": "A four-stage phaser through a tube channel and tape. Worn adds drift and warmth. Pushed deepens the sweep and brings out the drive.",
+    "words": [
+      "phased",
+      "warm",
+      "funky",
+      "swirling",
+      "tube",
+      "tape",
+      "seventies"
+    ],
+    "axes": {
+      "x": 0.54,
+      "y": 0.45
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "input",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 40
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 90,
+            "gain_db": -1.5
+          }
+        ]
+      },
+      {
+        "type": "phaser",
+        "id": "phaser",
+        "stages": 4,
+        "rate": "lerp(0.095, 1.58, k2 * k2)",
+        "depth": "3 + 2 * y",
+        "centre": 700,
+        "feedback": "0.32 + 0.37 * y",
+        "spread": 0.3,
+        "mix": 0.675
+      },
+      {
+        "type": "saturation",
+        "id": "tube",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "lerp(9, 26, k3) + 4 * y",
+        "bias": 0.08,
+        "tone": 12000,
+        "output_db": "-2 - 2 * y"
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": "3 + 4 * x"
+      },
+      {
+        "type": "compressor",
+        "id": "glue",
+        "detector": "rms",
+        "threshold_db": "-20 - 4 * y",
+        "ratio": "2 + y",
+        "attack": 0.026,
+        "release": 0.215,
+        "knee_db": 8,
+        "makeup_db": "1 + 1.5 * y"
+      },
+      {
+        "type": "tape",
+        "id": "deck",
+        "wow": "0.045 + 0.13 * x",
+        "wow_rate": 0.43,
+        "flutter": "0.012 + 0.025 * x",
+        "drift": 0.3,
+        "bump_db": 1.5,
+        "bump_hz": 100,
+        "hf_loss": "lerp(17000, 10000, x)",
+        "hiss_db": -120,
+        "age": "0.38 * x",
+        "saturation_db": -3
+      },
+      {
+        "type": "eq",
+        "id": "tone",
+        "bands": [
+          {
+            "shape": "peak",
+            "frequency": 350,
+            "q": 0.8,
+            "gain_db": 1.5
+          },
+          {
+            "shape": "peak",
+            "frequency": 2600,
+            "q": 1.2,
+            "gain_db": -1.5
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 7000,
+            "gain_db": "-1.5 - 3 * x"
+          }
+        ]
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": -0.5
+      }
+    ]
+  },
+  "environment": {
+    "name": "Back room plate",
+    "description": "A short, dark studio plate. Far brings up the reflections and Vast lengthens the tail.",
+    "words": [
+      "close",
+      "plate",
+      "studio",
+      "warm"
+    ],
+    "axes": {
+      "x": 0.3,
+      "y": 0.29
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "plate",
+        "algorithm": "fdn",
+        "size": 0.36,
+        "decay": "lerp(0.65, 2.15, y)",
+        "predelay": "lerp(0.022, 0.006, x)",
+        "damping": 0.45,
+        "damping_hz": 4500,
+        "diffusion": 0.9,
+        "modulation": 0.2,
+        "width": 0.64,
+        "early": 0.27,
+        "low_cut": 165,
+        "high_cut": 6500,
+        "mono_below": 140,
+        "mix": "lerp(0.09, 0.3, x)"
+      }
+    ]
+  }
+}

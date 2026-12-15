@@ -9,7 +9,7 @@ pub struct Patch {
     pub defaults: [f32; 5],
 }
 
-pub static PATCHES: [Patch; 10] = [
+pub static PATCHES: [Patch; 11] = [
     Patch {
         id: "note-piano",
         name: c"Piano",
@@ -111,5 +111,17 @@ pub static PATCHES: [Patch; 10] = [
             c"Attack",
         ],
         defaults: [0.3, 0.45, 0.5, 0.67, 0.3],
+    },
+    Patch {
+        id: "note-star-saw",
+        name: c"Star Saw",
+        labels: [
+            c"Dark to bright",
+            c"Stab to swell",
+            c"Resonance",
+            c"Phase speed",
+            c"Drive",
+        ],
+        defaults: [0.42, 0.22, 0.45, 0.3, 0.3],
     },
 ];

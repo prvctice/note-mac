@@ -13,7 +13,7 @@ Freesound CC0 (24 "hammond" sounds: loops, effects, emulations; the one
 single note, an M100 "flute C", turned out to be a three-drawbar
 registration starting mid-sound, and only a lossy preview is downloadable
 without an account), and web searches for CC0 / CC BY B3 multisamples (none
-with a clear licence). So the organ is judged against the physics of the
+with a clear license). So the organ is judged against the physics of the
 instrument and published figures:
 
 - tonewheels at equal-tempered pitch (91 wheels, the top near 5.9 kHz), the
@@ -98,7 +98,7 @@ wheels). Now the same fold-back limit as the drawbars.
    the click 35 dB under the note above 2 kHz on C2 at the rest
    registration. A real contact closes in microseconds; whether the 0.4 ms
    ramp makes the click too polite needs a recording of a B3 key going
-   down. None with a usable licence was found.
+   down. None with a usable license was found.
 2. **No tonewheel leakage.** The real generator's crosstalk (other wheels
    faintly under every note, roughly 40-60 dB down) is not modelled. It is
    part of the instrument's "air"; adding it is an engine feature

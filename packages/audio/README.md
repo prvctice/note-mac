@@ -1,6 +1,6 @@
 # NOTE audio
 
-Copy the built `audio/` directory intact. This package exposes one playable track with ten stock instruments,
+Copy the built `audio/` directory intact. This package exposes one playable track with eleven stock instruments,
 sustain, volume, pan and three-band EQ. The same Rust engine runs live in an AudioWorklet or offline in WebAssembly.
 The piano is synthesized. You don't need separate samples, a NOTE project, external hardware or microphone access.
 

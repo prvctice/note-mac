@@ -1,1 +1,1 @@
-Move a song to another DAW with File → Export universal folder. The folder includes aligned WAV tracks, editable MIDI where available, a reference mix and import instructions. In MIDI Only mode, record in your DAW. NOTE disables its local Record button and shortcut until you switch back to NOTE + MIDI. You can still stop an active take.
+Star Saw joins Sound → System. Play short chords for a bright snap or hold them to hear the slow phaser sweep through three detuned saws. Move the pad toward Swell for a gentler attack. Use Resonance, Phase speed and Drive to shape the sound.

@@ -11,11 +11,11 @@ Play an instrument, record a take and build a song on your Mac. Use the computer
 | To… | Start here |
 | --- | --- |
 | Record and arrange a song | [NOTE for Mac](#install-on-mac) supports up to six tracks plus drums. |
-| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md) brings ten instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
+| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md) brings eleven instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
 | Build a control panel | [NOTE UI](packages/ui/README.md) includes knobs, faders, switches, meters and dot-matrix displays. |
 | Generate a readable palette | [NOTE Color](packages/color/README.md) offers eight presets, seeded variations and contrast checks. |
 | Play or render sound from JavaScript | [NOTE Audio](packages/audio/README.md) runs the Rust instruments in WebAssembly, live or offline. |
-| Work on NOTE itself | Read the [architecture guide](docs/architecture.md), [repository structure](#repository-structure) and [contribution terms](CONTRIBUTING.md#licence-of-contributions). |
+| Work on NOTE itself | Read the [architecture guide](docs/architecture.md), [repository structure](#repository-structure) and [contribution terms](CONTRIBUTING.md#license-of-contributions). |
 
 [Build the offline toolkit gallery](packages/README.md#building-from-the-note-source-tree) and open `dist/parts/index.html` in Chrome. Try a control, change the palette or play a note, then choose **Code** to copy the example into your own page.
 
@@ -23,11 +23,11 @@ Play an instrument, record a take and build a song on your Mac. Use the computer
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.20 includes universal folder export and revised MIDI Only recording controls. NOTE Instruments is a separate 0.1.0 preview.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.21 adds [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
 
 ## Install the plug-in
 
-Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. The [plug-in source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.1.0-source.zip) includes the license and third-party notices for 0.1.0. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
+Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. The [plug-in source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.1.1-source.zip) includes the license and third-party notices for 0.1.1. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
 
 See the [plug-in guide](plugins/instrument/README.md) for installation, controls, source builds and verification.
 
@@ -186,9 +186,9 @@ For a build without the optional footage, skip the media download and run `npm r
 
 ## Contributing and security
 
-Small, focused pull requests are welcome. Read the [contribution terms](CONTRIBUTING.md#licence-of-contributions) first. They include permission for Tim Moore to reuse contributions under other licenses. Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
+Small, focused pull requests are welcome. Read the [contribution terms](CONTRIBUTING.md#license-of-contributions) first. They include permission for Tim Moore to reuse contributions under other licenses. Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
 
-## Licence
+## License
 
 Copyright (C) 2026 Tim Moore.
 

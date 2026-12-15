@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import {ENGINE_TRACK_COUNT} from '../../src/platform/protocol.generated.js';
 import {createSongControl} from '../../src/web/control.js';
 import {EngineSession} from '../../src/web/engine-session.js';
 
@@ -11,7 +12,7 @@ const wasm = name => new WebAssembly.Instance(new WebAssembly.Module(readFileSyn
 const engine = new EngineSession(wasm('note_engine'), 48000);
 const core = wasm('note_core').exports;
 assert.equal(engine.instruments[1].id, 'note-phase-77');
-assert.equal(engine.instruments.length, 10);
+assert.equal(engine.instruments.length, 11);
 assert.equal(engine.kits.length, 4);
 const control = createSongControl(core, {selection: 'note-piano'});
 const now = () => engine.frame() / 48000;
@@ -123,7 +124,7 @@ play('off', 67);
 const stale = recall('open');
 send({type: 'tempo', bpm: 120});
 assert.match(refusal('keep', stale.token), /changed/);
-for (let t = 0; t < 4; t++) {
+for (let t = 0; t < ENGINE_TRACK_COUNT; t++) {
   const v = recall('open');
   assert.equal(v.track, t);
   recall('keep', v.token);
@@ -134,7 +135,7 @@ assert.match(refusal('keep', full.token), /empty MIDI track/);
 assert(recall('midi', full.token).bytes.length > 45);
 recall('forget');
 assert.match(refusal('open'), /Play a few notes/);
-assert.equal(lanes().transport.state.layers, 4);
+assert.equal(lanes().transport.state.layers, ENGINE_TRACK_COUNT);
 assert.equal(engine.refused, 0);
 control.free();
 console.log('PASS web Recall · Phase 77, pedal, selection, audible playback, independent keys, MIDI, Keep, undo/redo, reload, recording, stale edits, full tracks and Forget');

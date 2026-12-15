@@ -123,7 +123,7 @@ try {
   await page.waitFor(`!document.getElementById('web-sound-hint')`, {timeout: 5000, what: 'sound started and the sound line went'});
 
   // ===== Playing: the Piano, then the Electric piano chosen in the Sound panel, then its pad.
-  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 10)', {timeout: 30000, what: 'the ten instruments bound'});
+  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 11)', {timeout: 30000, what: 'the eleven instruments bound'});
   report.piano = await hold();
   assert(report.piano.peak > 1e-3, 'the Piano sounds: ' + JSON.stringify(report.piano));
   await page.clickOn('#rail-recall');

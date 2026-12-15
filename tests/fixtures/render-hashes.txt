@@ -21,6 +21,7 @@ suite note-waves                                 5811fa51994897a1 74400
 suite note-bass                                  00e3ae71a3a97cd5 74400
 suite note-synth                                 28f1458667eb06f1 74400
 suite note-strings                               14043396dd70abea 74400
+suite note-star-saw                        cec2e7f3d868a424 74400
 kit note-kit-basement                            9e1f92b3b05f1d8d 74400
 kit note-kit-boom                                42bdf95e50a66c94 74400
 kit note-kit-tight                               30109ee99342fcbb 74400

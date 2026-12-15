@@ -12,7 +12,7 @@
 //! Each definition lives at `rust/instrument/suite/<id>.json`.
 
 /// The suite, in the Sound panel's order: id and JSON source.
-pub const SUITE: [(&str, &str); 10] = [
+pub const SUITE: [(&str, &str); 11] = [
     ("note-piano", include_str!("../suite/note-piano.json")),
     // Phase 77 Touch Study under the stable stock id. Its Sound square
     // moves the fields directly, without a separate pad or knobs.
@@ -28,6 +28,10 @@ pub const SUITE: [(&str, &str); 10] = [
     ("note-bass", include_str!("../suite/note-bass.json")),
     ("note-synth", include_str!("../suite/note-synth.json")),
     ("note-strings", include_str!("../suite/note-strings.json")),
+    (
+        "note-star-saw",
+        include_str!("../suite/note-star-saw.json"),
+    ),
 ];
 
 /// Where suite instrument `id` sits in [`SUITE`], the one order every list

@@ -22,6 +22,7 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
             "note-bass",
             "note-synth",
             "note-strings",
+            "note-star-saw",
         ]
     );
     for (id, json) in SUITE {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(NoteInstruments VERSION 0.1.0 LANGUAGES C CXX)
+project(NoteInstruments VERSION 0.1.1 LANGUAGES C CXX)
 if(APPLE)
     set(note_formats VST3 AU)
 elseif(WIN32)

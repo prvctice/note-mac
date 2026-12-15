@@ -26,11 +26,11 @@ design and were left as they were, except where noted.
 
 jRhodes3d (Jeff Learman's 1977 Rhodes Mark I Stage 73), mono, full length,
 five velocity layers, every fourth white key F1 to C7:
-<https://github.com/sfzinstruments/jlearman.jRhodes3d>. Licence: the
-samples are CC BY-NC 4.0 (the author offers commercial licences on
+<https://github.com/sfzinstruments/jlearman.jRhodes3d>. License: the
+samples are CC BY-NC 4.0 (the author offers commercial licenses on
 request); control files CC0. Used here only as a measurement on the local
 disk (`artifacts/electric-piano-reference/`, git-ignored, fetched by a
-script); nothing from it is in the repository or any build. **This licence
+script); nothing from it is in the repository or any build. **This license
 is not on the brief's list (CC0, CC BY, public domain); it was the only
 dry multi-layer Rhodes found. Only measured numbers (rates, ratios, level
 differences between layers of the same key) come from it.** If that is not
@@ -78,7 +78,7 @@ set. What rests on it alone is the pickup's voicing and how far the tine
 swings per key and velocity (how much bark, where), the levels of the
 strike's modes, the 2.5x component and the hammer noise. Without the set
 those would have to come from another recording (a Rhodes with a clear
-licence) or from a measured pickup field (Shear's Figure 2.5 shows the
+license) or from a measured pickup field (Shear's Figure 2.5 shows the
 harmonics against the tine's offset at 196 Hz, as a figure only).
 
 The decay changed in this pass from the NC fit (D4 3.4 dB/s) to Shear's
@@ -276,7 +276,7 @@ bite raises the bark at every step (>10 dB end to end).
 3. The damper's rate. No release recordings; the felt rate is still the
    Release control's (about 200-300 dB/s on the tine).
 4. The 2.2-2.6x component's source is not identified.
-5. The reference licence (above).
+5. The reference license (above).
 
 ## Second pass: the rest voicing
 

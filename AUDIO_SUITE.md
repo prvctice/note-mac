@@ -1,11 +1,11 @@
 # NOTE audio
 
-The [stock suite](rust/instrument/suite/) contains ten instruments. The Mac app, web player, [NOTE Instruments](plugins/instrument/README.md) and [NOTE Audio](packages/audio/README.md) draw on the same instrument definitions.
+The [stock suite](rust/instrument/suite/) contains eleven instruments. The Mac app, web player, [NOTE Instruments](plugins/instrument/README.md) and [NOTE Audio](packages/audio/README.md) draw on the same instrument definitions.
 
 | Family | Instruments |
 | --- | --- |
 | Keys | Piano, Phase 77, Electric piano, Organ, Clav |
-| Melodic and sustained voices | Bells, Waves, Bass, Analog synth, Strings |
+| Melodic and sustained voices | Bells, Waves, Bass, Analog synth, Strings, [Star Saw](docs/instruments/star-saw.md) |
 
 ## Rendering
 

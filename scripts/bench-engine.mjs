@@ -39,7 +39,8 @@ const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 const OUT = path.resolve(opt('out', SCRATCH ? path.join(SCRATCH, 'tmp-perf', 'bench-' + stamp) : path.join(root, 'artifacts/bench', stamp)));
 
 const SUITE = [['note-piano', 'Piano'], ['note-phase-77', 'Phase 77'], ['note-electric-piano', 'Electric piano'], ['note-organ', 'Organ'], ['note-clav', 'Clav'],
-  ['note-bells', 'Bells'], ['note-waves', 'Waves'], ['note-bass', 'Bass'], ['note-synth', 'Analog synth'], ['note-strings', 'Strings']];
+  ['note-bells', 'Bells'], ['note-waves', 'Waves'], ['note-bass', 'Bass'], ['note-synth', 'Analog synth'], ['note-strings', 'Strings'],
+  ['note-star-saw', 'Star Saw']];
 const NAME = Object.fromEntries(SUITE);
 const RATE = 48000;
 const ms = frames => (frames * 1000 / RATE);

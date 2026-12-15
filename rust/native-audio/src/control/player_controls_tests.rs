@@ -165,6 +165,7 @@ fn every_pad_axis_and_knob_of_the_suite_changes_the_render() {
         "note-bass",
         "note-synth",
         "note-strings",
+        "note-star-saw",
     ] {
         let base = render(id, &[]);
         assert!(base.iter().any(|v| v.abs() > 1e-3), "{id} sounds");

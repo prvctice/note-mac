@@ -1,4 +1,4 @@
-# NOTE Instruments · 0.1.0 preview
+# NOTE Instruments · 0.1.1 preview
 
 Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The instrument receives notes and
 returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your
@@ -24,7 +24,7 @@ folder, move the old preview out of the scan path before installing system-wide.
 2. Load it on a MIDI or software instrument track. Use VST3 in Live or AU in Logic. Play a MIDI clip
    or arm the track and play a keyboard. The on-screen keys audition the sound inside the plug-in.
 3. Select **Piano**, **Phase 77**, **Electric piano**, **Organ**, **Clav**, **Bells**, **Waves**,
-   **Bass**, **Analog synth** or **Strings**. Each instance has its own sound and settings.
+   **Bass**, **Analog synth**, **Strings** or **Star Saw**. Each instance has its own settings.
 4. Drag the pad and the three sound knobs. **Reset** restores these five controls to the
    selected instrument's defaults and leaves **Output** alone. Double-click a knob to reset it.
    Output starts at −6 dB and mutes at its minimum.
@@ -121,7 +121,7 @@ auval -v aumu Ntin Prvc
 "$host" AU
 ```
 
-The probe loads the plug-in, tests all ten sounds, opens and closes its editor, exercises
+The probe loads the plug-in, tests every bundled sound, opens and closes its editor, exercises
 automation and project recall, and checks MIDI timing, instance isolation and sustain.
 The snapshot tool also supports `NoteSnapshot --demo /path/to/prefix` for a 25 fps BGRA
 capture and matching 48 kHz stereo float audio. The raw capture uses about 1.5 GB.

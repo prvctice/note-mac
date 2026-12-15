@@ -1,4 +1,4 @@
-// The Sound panel with the stock suite (desktop): on a fake DOM, src/ui/sound-controls.ts lists exactly the ten suite
+// The Sound panel with the stock suite (desktop): on a fake DOM, src/ui/sound-controls.ts lists exactly the stock
 // instruments (the library's bundled entries, from the real definitions in rust/instrument/suite/) then the player's own
 // in their column, with no old built-in; the chosen one's pad and three knobs replace Release, Tone and Reverb, its knobs
 // carry its own labels and readouts and a turn reaches the pad model; a capture with no controls keeps the old knobs.
@@ -8,7 +8,7 @@ const NoteInstruments = require('../src/audio/audio-instruments.js');
 const {ROOT_NAMES, SCALE_LABELS} = require('../src/core/music.js');
 const {createSoundControls, levelFromText, readoutText, readoutValue} = require('../src/ui/sound-controls.js');
 
-const SUITE = ['note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass', 'note-synth', 'note-strings'];
+const SUITE = ['note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass', 'note-synth', 'note-strings', 'note-star-saw'];
 const definition = id => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'rust', 'instrument', 'suite', id + '.json'), 'utf8'));
 const controlsOf = def => !def.macros?.length ? [] : ['pad_x', 'pad_y', 'k1', 'k2', 'k3'].map(name => def.macros.find(m => m.name === name))
   .map(m => ({name: m.name, label: m.label, default: m.default, poles: m.poles || null,
@@ -95,7 +95,7 @@ assert.deepEqual(buttons().map(b => b.textContent || b.getAttribute('aria-label'
 assert.ok(buttons().every(b => !NoteInstruments.list.some(i => i.id === b.dataset.value)), 'no old built-in is offered');
 assert.ok(buttons().at(-1).classList.contains('is-library') && !buttons()[0].classList.contains('is-library'));
 assert.ok(el('instrument-buttons').classList.contains('is-suite'));
-console.log('PASS the panel lists exactly the ten suite instruments, then the library\'s own in their column');
+console.log('PASS the panel lists exactly the stock instruments, then the library\'s own in their column');
 
 const shown = id => !el(id).closest('.panel-row').hidden;
 for (const id of SUITE) {

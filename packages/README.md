@@ -53,5 +53,5 @@ For fast local iteration, add `--wasm=/path/to/engine.wasm` after `--audio` to r
 - `packages/audio/index.js` wraps `src/web/engine-session.js`. The stock instruments live in `rust/instrument/suite/`, with the browser target in `rust/browser-audio/`.
 - `packages/gallery/` contains the examples. The build uses the same modules it writes to the output.
 
-NOTE is GPL-3.0-or-later. Keep the licence, notices and matching source with redistributions.
+NOTE is GPL-3.0-or-later. Keep the license, notices and matching source with redistributions.
 The notices cover the wider project. The gallery bundles the modules for offline use.

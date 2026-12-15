@@ -18,7 +18,7 @@ void check (bool ok, const String& message)
 }
 
 constexpr int maxBlock = 512;
-constexpr int choices = 10;
+constexpr int choices = 11;
 constexpr float silence = 1.0e-6f;
 using Event = std::pair<int, MidiMessage>;
 

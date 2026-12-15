@@ -6,7 +6,7 @@ pickups from a muted thump to a bright quack (pad x), clean to amp grit
 
 ## Reference
 
-No recording with a usable licence was found (searched: sfzinstruments,
+No recording with a usable license was found (searched: sfzinstruments,
 Freesound CC0, web; every D6 set found is commercial or unlicensed). The
 voice is judged against the published measurement study of a D6:
 Gabrielli, Välimäki, Penttinen, Squartini, Bilbao, "A digital
