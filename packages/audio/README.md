@@ -1,6 +1,6 @@
 # NOTE Audio
 
-NOTE Audio is the JavaScript module for Glimmer, NOTE’s audio engine. It gives you one playable track with eleven stock instruments, sustain, volume, pan and three-band EQ. Glimmer runs live in an AudioWorklet or offline in WebAssembly.
+The NOTE Audio JavaScript module lets you use NOTE’s audio engine in your own projects. It gives you one playable track with eleven stock instruments, sustain, volume, pan and three-band EQ. The engine runs in WebAssembly for both live playback through an AudioWorklet and offline rendering.
 
 The piano is synthesized. You don't need separate samples, a NOTE project, external hardware or microphone access.
 

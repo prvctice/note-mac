@@ -1,6 +1,6 @@
 # Shared audio renderer
 
-This crate mixes voices and tracks for Glimmer, NOTE’s audio engine.
+This crate mixes voices and tracks for NOTE Audio, the engine behind the Mac app and web player.
 
 `note-audio-render` owns the real-time clock, ordered bounded commands,
 generation-stamped voice acknowledgments, sample publication/return credits,

@@ -2,7 +2,7 @@
 
 ![Desktop interface, Tauri bridge and native Rust audio paths](NOTE-ARCHITECTURE.svg)
 
-The desktop app separates the interface, the [Glimmer audio engine](../AUDIO_SUITE.md) and storage. The interface sends commands through Tauri and receives events, state changes and meters. [The browser host](../src/web/host.js) implements the same command interface in the page. [NOTE Instruments](../plugins/instrument/README.md) connects to a DAW instead.
+The desktop app separates the interface, [NOTE Audio](../AUDIO_SUITE.md) and storage. The interface sends commands through Tauri and receives events, state changes and meters. [The browser host](../src/web/host.js) implements the same command interface in the page. [NOTE Instruments](../plugins/instrument/README.md) connects to a DAW instead.
 
 ## Where a change belongs
 
