@@ -67,7 +67,7 @@ step('build the page (TypeScript) and the interface core (note_core.wasm)', proc
 if (process.argv.includes('--node')) { console.log('\nPASS the page\'s side · ' + since(started)); process.exit(0); }
 
 // ===== 2. The sound.
-step('sound unchanged (152 renders against tests/fixtures/render-hashes.txt)', process.execPath, ['scripts/sound-hashes.mjs']);
+step('sound unchanged (153 renders against tests/fixtures/render-hashes.txt)', process.execPath, ['scripts/sound-hashes.mjs']);
 
 const cargo = (manifest, ...args) => ['test', '--locked', '--manifest-path', manifest, ...args];
 // ===== Songs: the format, the looper and the timeline (seconds; before the long engine steps).
