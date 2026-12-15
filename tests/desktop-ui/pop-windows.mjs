@@ -235,7 +235,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
 
   // ---- Visual: the scenes are the main window's scene shell's (the visual bridge).
   const vi = await popOut('visual');
-  await vi.waitFor(`document.querySelectorAll('#side-panel .vis-row').length === 10`, {what: 'the scenes in the window'});
+  const scenes = await read(`window.NoteScenes.list.map(s => s.id)`);
+  await vi.waitFor(`document.querySelectorAll('#side-panel .vis-row').length === ${scenes.length}`, {what: 'the scenes in the window'});
+  assert.deepEqual(await vi.eval(`[...document.querySelectorAll('#side-panel .vis-row')].map(r => r.dataset.sceneId)`), scenes);
   const vlit = () => vi.eval(`document.querySelector('#side-panel .vis-row.lit')?.dataset.sceneId`);
   assert.equal(await vlit(), await read(`__vizi.sceneWorld`), 'the window lights the main window\'s scene');
   await vi.clickOn(`#side-panel .vis-row[data-scene-id=aquarium] > button.main`);
