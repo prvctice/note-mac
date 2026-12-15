@@ -37,7 +37,7 @@ updates:
     schedule:
       interval: monthly
   - package-ecosystem: github-actions
-    directories: ["/", "/packages"]
+    directory: /
     open-pull-requests-limit: 1
     groups:
       monthly:
