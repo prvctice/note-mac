@@ -92,7 +92,7 @@ it): every visible control and what it does.
 |---|---|
 | The Display: NOTE mark (`#about-toggle`) | opens "NOTE on the web" (`src/ui/web-about.ts`: what the page is, what the desktop app adds, what to expect, Get the app); the app's About is not used |
 | The Display: visual (`#scene-browse`) | opens the Visual panel: every scene (the play build: all but Signal), its looks and subject |
-| The Display: sound (`#audio-toggle`) | opens Sound: the ten instruments, each one's pad and knobs (Level is the volume); the Phase 77 (no pad) shows the Sound square, its Reset, Release and Tone; Mute in the head |
+| The Display: sound (`#audio-toggle`) | opens Sound: the eleven instruments, each one's pad and knobs (Level is the volume); the Phase 77 (no pad) shows the Sound square, its Reset, Release and Tone; Mute in the head |
 | The Display: key (`#hud`; prints "note" and the sounding note or chord while one plays) | opens Play, now only Key: Free / In key, the root on the octave, the scale (the interface's own: "In key" snaps the computer keys and the on-screen keys) |
 | The Display: sound key (`#sound-toggle`) | sound on / off (the host's monitor gain); off, the sound part says so in red |
 | Hide keys / Show keys (`#kb-collapse`, `#kb-restore`) | hides and shows the on-screen keys |

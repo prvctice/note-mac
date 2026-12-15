@@ -49,7 +49,7 @@
     {"type": "drum", "edit": {"kind": "setKit", "kit": "note-kit-tight"}, "gesture": null}
   ],
   "instruments": {"note-piano": "Piano", "note-electric-piano": "Electric piano", "note-organ": "Organ", "note-clav": "Clav",
-    "note-bells": "Bells", "note-waves": "Waves", "note-bass": "Bass", "note-synth": "Analog synth", "note-strings": "Strings",
+    "note-bells": "Bells", "note-waves": "Waves", "note-bass": "Bass", "note-synth": "Analog synth", "note-strings": "Strings", "note-star-saw": "Star Saw",
     "note-phase-77": "Phase 77"},
   "kits": {"note-kit-basement": "Basement", "note-kit-boom": "Boom", "note-kit-tight": "Tight", "note-kit-dust": "Dust"}
 }
