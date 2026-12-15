@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // The production WebView app uses the music host, never the retired renderer.
 import {spawnSync} from 'node:child_process';
-import {homedir} from 'node:os';
+import {cargo} from './rust-target.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const cargo=path.join(process.env.CARGO_HOME||path.join(homedir(),'.cargo'),'bin','cargo');
 const result=spawnSync(cargo,['tree','--manifest-path','src-tauri/Cargo.toml','--locked','--offline','--edges','normal,build','--prefix','none'],{cwd:root,encoding:'utf8'});
 if(result.status!==0)throw Error(result.stderr||result.error?.message||'Cannot inspect desktop dependencies');
 const packages=new Set(result.stdout.split('\n').map(line=>line.split(' ')[0]));

@@ -1,0 +1,71 @@
+name: Check repository access
+on:
+  public:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'prvctice/note-mac'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_PROMPT_DISABLED: '1'
+      GIT_TERMINAL_PROMPT: '0'
+      TOOLKIT_TAG: toolkit-2026-12
+    steps:
+      - name: Check private copy before opening
+        if: github.event.repository.private
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: source
+
+      - name: Clone without credentials and verify public links
+        if: github.event.repository.private == false
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY"
+          for attempt in {1..6}; do
+            if git -c credential.helper= clone --depth=1 "$url.git" source; then break; fi
+            sleep 10
+          done
+          test -s source/README.md
+          curl -fsSL --retry 5 --retry-all-errors "$url/releases/tag/$TOOLKIT_TAG" -o /dev/null
+          for file in NOTE.Toolkit.zip NOTE.Source.zip SHA256SUMS.txt; do
+            curl -fsSL --retry 5 --retry-all-errors "$url/releases/download/$TOOLKIT_TAG/$file" -o "$file"
+          done
+          sha256sum --check SHA256SUMS.txt
+
+      - name: Verify guides, licensing and official downloads
+        run: |
+          cd source
+          for file in README.md LICENSE THIRD_PARTY_NOTICES.md SECURITY.md CONTRIBUTING.md \
+            plugins/instrument/README.md packages/{,audio/,color/,ui/}README.md; do
+            test -s "$file"
+          done
+          curl -fsSL --retry 3 https://prvctice.com/note/download/ -o "$RUNNER_TEMP/downloads.html"
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import os, subprocess
+          from urllib.parse import urljoin, urlparse
+          class Downloads(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.links = set()
+              def handle_starttag(self, tag, attrs):
+                  href = dict(attrs).get('href') or ''
+                  if tag == 'a' and href.endswith(('.zip', '.pkg', '.msi', '.dmg')):
+                      url = urljoin('https://prvctice.com/note/download/', href)
+                      if url.startswith('https://prvctice.com/note/download/'):
+                          self.links.add(url)
+          page = Downloads()
+          page.feed(Path(os.environ['RUNNER_TEMP'], 'downloads.html').read_text())
+          suffixes = [Path(urlparse(url).path).suffix for url in page.links]
+          assert {'.dmg', '.pkg', '.msi'} <= set(suffixes) and suffixes.count('.zip') >= 2
+          for url in sorted(page.links):
+              print(url)
+              subprocess.run(['curl', '-fsSIL', '--retry', '3', '-o', '/dev/null', url], check=True)
+          PY

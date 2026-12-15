@@ -31,10 +31,9 @@ import {createServer} from 'node:http';
 import {createReadStream, mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {extname, join, normalize, sep, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {homedir} from 'node:os';
 import {chromeProfile} from '../tests/lib/chrome-profile.mjs';
 import {testChrome} from '../tests/lib/test-chrome.mjs';
-import {rustTarget} from './rust-target.mjs';
+import {cargo, rustTarget} from './rust-target.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (name, fallback) => { const i = process.argv.indexOf('--' + name); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -50,7 +49,6 @@ const MIME = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/java
   '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json'};
 
 // ---------- The dev sound bridge (the real engine), one JSON line per request ----------
-const cargo = join(process.env.CARGO_HOME || join(homedir(), '.cargo'), 'bin', 'cargo');
 const env = {...process.env, CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR || rustTarget, CARGO_INCREMENTAL: '0'};
 // Release, the profile the tests build (one profile in the shared target folder).
 const built = spawnSync(cargo, ['build', '--release', '--manifest-path', 'rust/native-audio/Cargo.toml', '--example', 'sound_bridge'], {cwd: ROOT, env, stdio: 'inherit'});

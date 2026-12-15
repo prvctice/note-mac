@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import './check-desktop-dependencies.mjs';
 import {cleanStagedFiles} from './build-release.mjs';
 import {checkReleaseContent} from './verify-release.mjs';
-import {nativeWindowExecutable,rustTarget} from './rust-target.mjs';
+import {cargo, nativeWindowExecutable,rustTarget} from './rust-target.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const universal=process.argv.includes('--universal');
 if(universal&&!process.argv.includes('--release'))throw Error('--universal requires a staged release.');
@@ -62,7 +62,6 @@ const tool=(command,args)=>{
   return r.stdout;
 };
 const mp3Crate=path.join(root,'rust/note-mp3');
-const cargo=path.join(process.env.CARGO_HOME||path.join(homedir(),'.cargo'),'bin','cargo');
 if(!universal){
   const mp3Build=spawnSync(cargo,['build','--release','--locked','--manifest-path',path.join(mp3Crate,'Cargo.toml')],
     {cwd:root,env:{...process.env,CARGO_TARGET_DIR:rustTarget,CARGO_INCREMENTAL:'0'},stdio:'inherit'});
