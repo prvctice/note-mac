@@ -2,6 +2,8 @@
 
 Start with the [source setup](../../README.md#build-from-source) on Intel or Apple silicon. Use a clean checkout and keep the build and staging folders on APFS. The optional Signal and Shimmer clips live outside Git. For a full build run `npm run fetch:media` and verify with `node scripts/fetch-signal-media.mjs --check`.
 
+When bumping the Mac version in `src-tauri/Cargo.toml`, prepend its version, a short title and up to 650 characters of notes to [releases.js](../../src/ui/home/releases.js). Home → What’s new shows the history offline. The updater uses the newest entry.
+
 ## Check the source
 
 ```sh
