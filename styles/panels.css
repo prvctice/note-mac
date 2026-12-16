@@ -283,6 +283,16 @@
 .kit .sound-view[data-layout=beside] .sound-dials .kit-knob > .lab { grid-area: lab; align-self: end; }
 .kit .sound-view[data-layout=beside] .sound-dials .kit-knob > :is(.val, .kit-readout) { grid-area: val; align-self: start; }
 /* Mute, in the head beside close (the host gives a panel's keys the head's free room: Mute keeps to its right). */
+/* Keep the full preset menu when the three shortcuts no longer fit. */
+.kit .sound-presets { display: flex; gap: 3px; flex: 1; min-width: 0; container-type: inline-size; margin-right: 8px; }
+.kit .sound-presets[hidden] { display: none; }
+.kit .sound-presets .kit-key[aria-haspopup] { gap: 6px; padding: 0 9px; }
+.kit .sound-presets [aria-haspopup]::after { content: ''; border: 4px solid transparent; border-top-color: currentColor; margin-top: 5px; }
+.kit .sound-presets .kit-key[data-slot] { padding: 0; width: 30px; }
+.kit .sound-presets .kit-key.empty { color: var(--note-text-muted); background: transparent; border: 1px dashed var(--note-rule); }
+.kit .sound-presets .kit-key.empty:hover { background: var(--note-key-hover); color: var(--note-text); }
+@container (width < 185px) { .kit .sound-presets [data-slot] { display: none; } }
+@container (width < 80px) { .kit .sound-presets [aria-haspopup] .kit-label { display: none; } }
 .kit .sound-mute { display: flex; margin-left: auto; gap: 6px; }
 
 /* ---------- Mixer (src/ui/panels/mixer-panel.ts; docs/ui-pass/mock/mixer-screens.png) ---------- */

@@ -1090,3 +1090,44 @@ fn recall_keeps_one_valid_track_through_save_and_refuses_conflicts_without_an_ed
     assert!(matches!(h.run(&l, keep(3, 15.75)), Response::Indexes(None)));
     assert_eq!(h.in_use(), 3);
 }
+
+#[test]
+fn duplicate_track_keeps_independent_midi_audio_takes_and_history() {
+    let l = desktop();
+    let mut h = Host::new();
+    let copy = |track, content| Command::DuplicateTrack { track, content };
+    assert!(h.ok(&l, Command::Load(read(&every_track_its_own(3, true)), String::new())));
+    assert!(!h.ok(&l, copy(3, true)));
+    let before = stored(&h.document(&l).unwrap());
+    assert!(h.ok(&l, copy(1, true)));
+    let doc = h.document(&l).unwrap();
+    let a = &doc.layers;
+    assert_eq!(a.len(), 6);
+    assert_ne!(a[1].group, a[4].group);
+    assert_eq!(a[4].group, a[5].group);
+    for i in 1..=2 {
+        assert_eq!(a[i].audio, a[i + 3].audio);
+        assert_eq!(a[i].active, a[i + 3].active);
+        assert_ne!(a[i].key, a[i + 3].key);
+    }
+    let after = stored(&doc);
+    assert_eq!(after["names"][3], "Part 2 copy");
+    assert_eq!(after["kinds"][3], "audio");
+    assert_eq!(after["sound"]["tracks"][3], after["sound"]["tracks"][1]);
+    assert_eq!(stored(&read(&after)), after);
+    h.run(&l, Command::Undo);
+    assert_eq!(stored(&h.document(&l).unwrap()), before);
+    h.run(&l, Command::Redo);
+    assert_eq!(stored(&h.document(&l).unwrap()), after);
+    assert!(h.ok(&l, copy(2, true)));
+    let doc = h.document(&l).unwrap();
+    assert_ne!(doc.layers[3].notes[0].id, doc.layers[6].notes[0].id);
+    assert_eq!(doc.layers[3].notes[0].midi, doc.layers[6].notes[0].midi);
+    assert!(doc.muted[4]);
+    assert_eq!(doc.quantize[2], doc.quantize[4]);
+    assert!(h.ok(&l, copy(2, false)));
+    let doc = h.document(&l).unwrap();
+    assert_eq!(doc.instruments[2], doc.instruments[5]);
+    assert_eq!(doc.layers.len(), 7);
+    assert!(!h.ok(&l, copy(0, false)));
+}

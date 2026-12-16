@@ -175,7 +175,7 @@ const helpers = page => {
     // A desktop song chooses its tracks: Add track (on every track's ⋯) before the destructive items, Clear and Remove
     // (any track of two or more: tests/desktop-ui/tracks-count.mjs covers Remove). Rename… first of the track's own
     // (tests/desktop-ui/track-names.mjs covers it).
-    assert.deepEqual(more, ['Take 1', 'Take 2', 'Take 3', 'Rename…', 'Volume automation…', 'Save sound as instrument…', 'Add track', 'Clear Track 1', 'Remove Track 1', 'Copy', 'Paste', 'Duplicate', 'Split', 'Cycle to selection']);
+    assert.deepEqual(more, ['Take 1', 'Take 2', 'Take 3', 'Rename…', 'Volume automation…', 'Save sound as instrument…', 'Add track', 'Duplicate track', 'Duplicate track without content', 'Clear Track 1', 'Remove Track 1', 'Copy', 'Paste', 'Duplicate', 'Split', 'Cycle to selection']);
     assert.deepEqual(m.rows.filter(r => r.title).map(r => r.title), ['Takes']);
     const sc = Object.fromEntries(m.rows.filter(r => r.sc).map(r => [r.label, r.sc]));
     assert.deepEqual(sc, {Copy: '⌘C', Paste: '⌘V', Duplicate: '⌘D', Split: '⌘E'});
@@ -187,6 +187,19 @@ const helpers = page => {
     await shot('menu-more', `document.querySelector('.kit-pop').getBoundingClientRect()`, 60);
     await page.key('Escape'); await closed();
     ok('⋯: ' + more.join(' · ') + ' (greyed last)');
+
+    for (const content of [true, false]) {
+      await page.clickOn(head(0) + ' .tracks-more'); await opened('Options · Track 1');
+      const label = content ? 'Duplicate track' : 'Duplicate track without content';
+      await page.clickOn(`.kit-pop [role=menu] [data-label=${J(label)}]`); await closed();
+      await page.waitFor('__vizi.looper.tracksInUse === 3 && __vizi.looper.armed === 2', {what: label});
+      assert.equal(await word(2), await word(0));
+      assert.equal(await read('__vizi.looper.takes(2)[0]?.takes.length ?? 0'), content ? 3 : 0);
+      assert.equal(await read('__vizi.looper.takes(0)[0].takes.length'), 3);
+      await read('__vizi.looper.undo(), true');
+      await page.waitFor('__vizi.looper.tracksInUse === 2 && __vizi.looper.armed === 0', {what: 'one Undo restores the original tracks'});
+    }
+    ok('Duplicate track with or without takes, arm the copy, then undo');
 
     // ---- The band's Song Menu: the song's actions (the website reaches them here: it has no menu bar).
     await page.clickOn('#tracks-band .tracks-song'); await opened('Song');

@@ -38,7 +38,7 @@ export function askTrack(ask: TrackAsk, kind: 'adding' | 'removing', from: numbe
 /** The ticket the looper host gave the request (its newest unanswered intent of that action). */
 export function ticketed(ask: TrackAsk, pending: readonly TransportIntent[]): TrackAsk {
   if (ask.kind === 'none' || ask.ticket != null) return ask;
-  const action = ask.kind === 'adding' ? 'addTrack' : 'removeTrack';
+  const action = ask.kind === 'adding' ? ask.word || 'addTrack' : 'removeTrack';
   for (let i = pending.length - 1; i >= 0; i--) if (pending[i].action === action) return {...ask, ticket: pending[i].ticket};
   return ask;
 }

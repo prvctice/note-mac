@@ -378,6 +378,7 @@ impl Host {
                     return Err("The pad and knobs belong to a track's instrument.".into());
                 };
                 self.set_track_controls(track, &values)?;
+                self.remember_empty_position(track)?;
             }
             SoundAction::Choose {
                 target,

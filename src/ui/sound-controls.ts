@@ -29,6 +29,7 @@ export interface Node$ {
   append(...nodes: Node$[]): void;
   replaceChildren(...nodes: Node$[]): void;
   closest(selector: string): Node$ | null;
+  kitPresets?(pad: SoundPadModel): void;
   /** A container that draws its own choice (the Play and Sound panels' kit controls, src/ui/panels/): segmented()
       hands it the options, the current value and what a pick does, instead of building words. */
   kitChoice?(options: ChoiceOption<unknown>[], current: unknown, pick: (value: unknown) => void): void;
@@ -326,6 +327,7 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
   function renderPad(): boolean {
     const controls = pad?.controls() || null;
     if (padEl) padEl.hidden = !controls;
+    if (pad) padEl?.kitPresets?.(pad);
     for (const k of padKnobs) {
       const row = k.input?.closest('.panel-row'), c = controls?.find(c => c.name === k.name);
       if (!row || !k.input) continue;

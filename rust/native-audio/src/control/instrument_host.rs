@@ -106,6 +106,9 @@ pub(super) struct InstrumentHost {
     pub(super) sounds: [Option<SoundSettings>; AVAILABLE.len()],
     /// Sound settings per suite or personal instrument. Songs keep the ids they use.
     pub(super) custom_sounds: BTreeMap<String, SoundSettings>,
+    /// Only explicit pad/knob moves made before a song exists.
+    pub(super) positions: BTreeMap<String, note_core::loop_format::TrackControls>,
+    pub(super) opening_instrument: Option<String>,
 }
 impl InstrumentHost {
     pub fn new() -> Self {
@@ -132,6 +135,8 @@ impl InstrumentHost {
             saved_selection: false,
             sounds: [None; AVAILABLE.len()],
             custom_sounds: BTreeMap::new(),
+            positions: BTreeMap::new(),
+            opening_instrument: None,
         }
     }
     /// The one transition of the selection.
@@ -193,8 +198,8 @@ impl Host {
             return Err("The native music session is closed.".into());
         }
         let choice = instrument.into();
-        self.instrument_command(selection::Command::Select(choice.id().into()))
-            .map(|_| ())
+        self.instrument_command(selection::Command::Select(choice.id().into()))?;
+        self.recall_empty_position()
     }
     pub fn set_track_instrument(
         &mut self,

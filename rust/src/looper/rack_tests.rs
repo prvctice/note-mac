@@ -206,3 +206,22 @@ fn volume_lanes_round_trip_as_one_undo_step_and_reject_bad_points() {
     assert!(host.ok(&looper, edit(vec![])));
     assert_eq!(stored(&host.document(&looper).unwrap()), plain);
 }
+
+#[test]
+fn duplicate_track_keeps_effects_and_only_copies_automation_with_content() {
+    let l = desktop();
+    let mut h = Host::new();
+    h.pass(&l, 0, 60.0);
+    let strip = RackStrip::Track(0);
+    assert!(set(&mut h, &l, strip, rack(vec![unit("chorus", "a", 0.5)]), None));
+    let points = vec![[0., 0.1], [2., 0.5]];
+    assert!(h.ok(&l, Command::Volume { strip, points: points.clone() }));
+    for content in [true, false] {
+        assert!(h.ok(&l, Command::DuplicateTrack { track: 0, content }));
+    }
+    let r = racks(&mut h, &l);
+    assert_eq!(r.tracks[0], r.tracks[1]);
+    assert_eq!(r.tracks[0], r.tracks[2]);
+    assert_eq!(r.volume["track1"], points);
+    assert!(!r.volume.contains_key("track2"));
+}

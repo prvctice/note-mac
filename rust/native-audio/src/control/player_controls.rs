@@ -5,7 +5,9 @@
 //! - **Where they live:** each track's [`TrackControls`] in the song's sound
 //!   (`SongSound::tracks[t].controls`), for the instrument they were set on,
 //!   so they save and reopen with the song. A track whose instrument has
-//!   changed plays the new one at its resting position (its defaults).
+//!   changed starts at the new one's defaults. Before the first take or
+//!   drums, explicit moves also go to preferences, by instrument. An empty
+//!   launch or instrument selection recalls them onto the armed track.
 //! - **The voice** reads them at note start ([`Host::custom_controls`]): a
 //!   note keeps the sound it started with, so a move never clicks a held
 //!   note; the next note plays the new position.
@@ -194,6 +196,13 @@ impl Host {
         }
         if let Some(m) = selection {
             self.place_armed(m, saved);
+        }
+        // The library and song have loaded. Only an empty session should
+        // switch back to the last instrument tuned outside a song.
+        if let Some(id) = self.instruments.opening_instrument.take() {
+            if self.empty_for_positions() && self.installed(&id) && self.selected_choice().id() != id {
+                self.select_instrument(Choice::Custom(id))?;
+            }
         }
         // The tracks the song does not use were given the old selection too
         // (the selection's keep): they move onto the suite as well, so a
@@ -474,6 +483,76 @@ impl Host {
             })
             .collect())
     }
+    fn empty_for_positions(&self) -> bool {
+        self.loop_snapshot()
+            .is_some_and(|s| s.document.is_none() && !s.state.phase.in_pass())
+    }
+
+    /// The settings file keeps these separately from the song's track sound.
+    pub fn empty_positions(&self) -> impl Iterator<Item = &TrackControls> {
+        self.instruments.positions.values()
+    }
+
+    pub fn restore_empty_positions(
+        &mut self,
+        positions: impl Iterator<Item = TrackControls>,
+        selected: Option<&str>,
+    ) {
+        self.instruments.positions = positions
+            .filter(|c| c.valid() && note_instrument::set::valid_id(&c.instrument)
+                && !note_instrument::set::is_builtin(&c.instrument))
+            .map(|c| (c.instrument.clone(), c))
+            .collect();
+        self.instruments.opening_instrument = selected
+            .filter(|id| self.instruments.positions.contains_key(*id))
+            .map(str::to_owned);
+    }
+
+    // Called only for a player gesture. Loading a song, recalling a position
+    // and migrating a legacy instrument must never teach NOTE new defaults.
+    pub(super) fn remember_empty_position(&mut self, track: usize) -> Result<()> {
+        if !self.empty_for_positions() {
+            return Ok(());
+        }
+        let Some(c) = self.sound_fields.track_controls(track) else {
+            return Ok(());
+        };
+        if self.instruments.positions.get(&c.instrument) != Some(c) {
+            self.instruments.positions.insert(c.instrument.clone(), c.clone());
+            self.settings_changed()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn recall_empty_position(&mut self) -> Result<()> {
+        if !self.empty_for_positions() || self.instruments.positions.is_empty() {
+            return Ok(());
+        }
+        let track = self.armed_track();
+        let Some(id) = self.instruments.custom() else {
+            return Ok(());
+        };
+        let Some(saved) = self.instruments.positions.get(id) else {
+            return Ok(());
+        };
+        // A second track on the same instrument can have its own position.
+        if self.sound_fields.track_controls(track).is_some_and(|c| c.instrument == saved.instrument) {
+            return Ok(());
+        }
+        // A personal instrument may have dropped or renamed a control.
+        let values = self.custom.set.read(|set| {
+            let instrument = set.custom(id)?;
+            Some(player_controls(instrument.compiled()).into_iter()
+                .filter_map(|c| saved.values.get(&c.name).map(|v| (c.name, *v)))
+                .collect::<Vec<_>>())
+        }).unwrap_or_default();
+        if !values.is_empty() {
+            self.set_track_controls(track, &values)?;
+            self.flush_sound_document()?;
+        }
+        Ok(())
+    }
+
     /// Move track `track`'s player controls (names from `CONTROL_NAMES`,
     /// values clamped to 0..1). The next notes play there; the instrument's
     /// own chain glides there now; the song keeps it.

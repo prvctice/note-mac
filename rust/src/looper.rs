@@ -807,6 +807,7 @@ pub enum Command {
     /// Answers `Bool`: false when refused (all tracks in use, recording, or
     /// a host whose songs all use every track).
     AddTrack,
+    DuplicateTrack { track: usize, content: bool },
     /// The song uses one track fewer: the last track goes, and with it its
     /// parts (MIDI and audio), its kind, mute, solo, quantize, instrument
     /// and sound fields; when it was armed the new last track is armed. One
@@ -5625,6 +5626,85 @@ impl Worker {
         }
         Ok(true)
     }
+    async fn duplicate_track(&self, track: usize, content: bool) -> Result<bool> {
+        {
+            let mut s = self.state.borrow_mut();
+            let n = s.tracks_in_use();
+            let tracks = s.config.tracks;
+            if !s.config.variable_tracks || s.recording() || n >= tracks || track >= n {
+                return Ok(false);
+            }
+            if content {
+                let total: usize = s.layers.iter().map(|l| {
+                    loop_format::expanded_len(l) * if l.track as usize == track { 2 } else { 1 }
+                }).sum();
+                if total > MAX_NOTES {
+                    return Ok(false);
+                }
+            }
+            // Give the new place its own identity so undo/redo can follow its
+            // mixer and input settings separately from the source.
+            let mut before = s.save();
+            before.shifted = Some(n);
+            s.remember("duplicateTrack", Some(before));
+            s.reset_track(n);
+            s.ids[n] = s.next_track_id;
+            s.next_track_id += 1;
+            s.kinds[n] = s.kinds[track];
+            s.inst[n] = s.inst[track].clone();
+            s.quant[n] = s.quant[track];
+            s.muted[n] = s.muted[track];
+            s.soloed[n] = s.soloed[track];
+            let name = s.names[track].clone().unwrap_or_else(|| format!("Track {}", track + 1));
+            s.names[n] = loop_format::track_name(&format!("{} copy", name.chars().take(19).collect::<String>()));
+            if let Some(sound) = &mut s.sound {
+                if let Some(source) = sound.tracks.get(track).cloned() {
+                    sound.tracks.resize(tracks, loop_format::TrackSound::default());
+                    sound.tracks[n] = source;
+                }
+            }
+            let src = loop_format::RackStrip::Track(track);
+            let dst = loop_format::RackStrip::Track(n);
+            if let Some(rack) = s.racks.get(src).cloned() {
+                s.racks.set(dst, Some(rack), tracks);
+            }
+            if content {
+                if let Some(points) = s.racks.volume.get(&src.volume_key()).cloned() {
+                    s.racks.volume.insert(dst.volume_key(), points);
+                }
+                // Keep takes grouped together within the copy. Audio regions
+                // reference the same immutable take files, with their own trims.
+                let mut groups = std::collections::BTreeMap::new();
+                for i in 0..s.layers.len() {
+                    if s.layers[i].track as usize != track {
+                        continue;
+                    }
+                    let mut layer = s.layers[i].clone();
+                    layer.track = n as f64;
+                    layer.key = 0;
+                    if let Some(group) = layer.group {
+                        layer.group = Some(*groups.entry(group.to_bits()).or_insert_with(|| {
+                            let id = s.next_group;
+                            s.next_group += 1.0;
+                            id
+                        }));
+                    }
+                    for note in &mut layer.notes {
+                        note.id = s.next_id;
+                        s.next_id += 1.0;
+                    }
+                    s.layers.push(layer);
+                }
+            }
+            s.use_tracks(n + 1);
+        }
+        if self.state.borrow().has_content() {
+            self.changed().await?;
+        } else {
+            self.publish(String::new()).await?;
+        }
+        Ok(true)
+    }
     async fn rename_track(&self, track: f64, name: Option<String>) -> Result<bool> {
         {
             let mut s = self.state.borrow_mut();
@@ -7750,6 +7830,7 @@ impl Worker {
                 Response::Unit
             }
             Command::AddTrack => Response::Bool(self.add_track().await?),
+            Command::DuplicateTrack { track, content } => Response::Bool(self.duplicate_track(track, content).await?),
             Command::RemoveTrack => Response::Bool(self.remove_track().await?),
             Command::RemoveTrackAt(track) => Response::Bool(self.remove_track_at(track).await?),
             Command::RenameTrack(track, name) => Response::Bool(self.rename_track(track, name).await?),
@@ -8283,6 +8364,7 @@ fn command(kind: u32, a: f64, b: f64, c: f64, flags: u32, payload: &[u8]) -> Opt
         55 => Command::RemoveTrack,
         56 => Command::RenameTrack(a, value.as_str().map(str::to_owned)),
         57 => Command::RemoveTrackAt(a),
+        58 if a >= 0.0 && a.fract() == 0.0 => Command::DuplicateTrack { track: a as usize, content: b != 0.0 },
         _ => return None,
     })
 }

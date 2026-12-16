@@ -101,12 +101,18 @@ struct Key {
     /// preferences record.
     mix: u64,
 }
+struct Preferences {
+    music: note_core::music_settings::MusicSettings,
+    positions: Vec<note_core::loop_format::TrackControls>,
+    selected: Option<String>,
+}
+
 #[derive(Clone)]
 struct Latest {
     key: Key,
     tempo: f64,
     document: Arc<Option<looper::Document>>,
-    preferences: Option<Arc<note_core::music_settings::MusicSettings>>,
+    preferences: Option<Arc<Preferences>>,
     /// The song's mix as it is stored (`mix`, beside `bpm`), and the host's
     /// mix revision it was read at: it is read again only when that moves.
     mix: Option<(Arc<Value>, (u64, u64))>,
@@ -156,7 +162,11 @@ impl Latest {
             },
             tempo: 0.0,
             document: Arc::new(None),
-            preferences: Some(Arc::new(host.music_settings())),
+            preferences: Some(Arc::new(Preferences {
+                music: host.music_settings(),
+                positions: host.empty_positions().cloned().collect(),
+                selected: Persistence::looper_free(host).then(|| host.selected_choice().id().to_owned()),
+            })),
             mix: None,
         }
     }
@@ -168,7 +178,7 @@ struct Capture {
     tempo: f64,
     saved_at: u64,
     document: Arc<Option<looper::Document>>,
-    preferences: Option<Arc<note_core::music_settings::MusicSettings>>,
+    preferences: Option<Arc<Preferences>>,
     /// The song's mix, stored beside `bpm` (None: the preferences record).
     mix: Option<Arc<Value>>,
 }
@@ -634,7 +644,11 @@ impl Persistence {
             Stored::Preferences(value) => {
                 let (settings, notice) = read_preferences(&value, &host.music_settings())?;
                 self.notice = notice;
-                host.restore_music_settings(settings)
+                host.restore_music_settings(settings)?;
+                let positions = value["instrumentPositions"].as_array().into_iter().flatten()
+                    .filter_map(|v| serde_json::from_value(v.clone()).ok());
+                host.restore_empty_positions(positions, value["positionInstrument"].as_str());
+                Ok(())
             }
             Stored::Loop(record) => {
                 // The song's scene, as it was saved with it: the page's
@@ -901,7 +915,7 @@ fn file_worker(
     requests: Receiver<Work>,
     replies: mpsc::Sender<Reply>,
     kind: RecordKind,
-    defaults: Option<Arc<note_core::music_settings::MusicSettings>>,
+    defaults: Option<Arc<Preferences>>,
 ) {
     let backend = files::Files::open_record(dir.clone(), kind);
     if kind == RecordKind::Loop && backend.is_ok() && crate::songs::history::interrupted(&dir) {
@@ -916,7 +930,7 @@ fn file_worker(
                 if let Some(value) = &record {
                     // Only a document that cannot be preferences is refused; a
                     // field that cannot be used goes back to its default.
-                    read_preferences(value, defaults.as_deref().expect("preference defaults"))?;
+                    read_preferences(value, &defaults.as_ref().expect("preference defaults").music)?;
                 }
                 Ok(record.map(Stored::Preferences))
             }),

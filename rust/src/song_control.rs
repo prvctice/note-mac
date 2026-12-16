@@ -51,6 +51,10 @@ pub fn loop_command(
         // One track more or fewer in the song (1 up to TRACK_COUNT; the
         // looper refuses past either end, and while recording).
         "addTrack" => Command::AddTrack,
+        "duplicateTrack" | "duplicateTrackEmpty" => Command::DuplicateTrack {
+            track: track.map(usize::from).filter(|&t| t < TRACK_COUNT).ok_or("Invalid track")?,
+            content: action == "duplicateTrack",
+        },
         // Any track (`track`: one the engine has; the looper refuses one
         // the song does not use), else the last; later tracks move up.
         "removeTrack" => match track {

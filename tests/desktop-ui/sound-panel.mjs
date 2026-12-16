@@ -179,6 +179,7 @@ try {
   assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel .sound-dials > .panel-row:not([hidden]) [role=slider]')].map(k => k.getAttribute('aria-label'))`), ['Release', 'Tone', 'Reverb', 'Level'], 'and Release, Tone, Reverb');
   await fake.set({library: {revision: 3, instruments: suiteLibrary()}});
   await settle();
+  assert.equal(await read(`document.getElementById('sound-presets').hidden`), true, 'a capture without player controls has no preset slots');
   assert.equal(await read(`document.querySelector('.sound-folder-group[data-folder=custom] .sound-folder-empty')?.textContent`), 'Drop a NOTE instrument or recording here', 'Custom\'s empty line');
   await choose('Electric piano');
   ok('each instrument shows its own knobs by name and its pad; a library instrument the square and Release, Tone, Reverb; one loading is not offered');
@@ -312,7 +313,8 @@ try {
       [1440, 900, true, 'the 1440 x 900 window\'s page, band open'],
       [1280, 800, true, 'the 1280 x 800 window\'s page, band open'],
       [1728, 1117, false, 'the 1728 x 1117 window\'s page, band closed'],
-      [1440, 1300, false, 'a 1440-wide page 1300 high, band closed']]) {
+      [1440, 1300, false, 'a 1440-wide page 1300 high, band closed'],
+      [1440, 1400, false, 'room for all eleven instruments and the level graphic']]) {
       await page.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false}); await sleep(900);
       await bandOpen(band); await sleep(900);
       const r = await read(MEASURE); seen.push({why, fits: r.fits, graphic: !!r.graphic});

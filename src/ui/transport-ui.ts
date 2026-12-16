@@ -390,7 +390,14 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
         {label: 'Louder', shortcut: '⌥↑', disabled: !timeline.can('velocity:up'), run: () => runEdit('velocity:up')},
         {label: 'Velocity…', disabled: !timeline.can('velocity:set'), run: () => { closeMenu(false); openSheet(t, 'velocity', null, true); }});
     }
-    if (add) { if (can(add)) { rule(); items.push(add); } else later.push(add); }
+    if (add) {
+      const create = [add];
+      if (opener && looper.duplicateTrack) {
+        create.push({label: 'Duplicate track', disabled: add.disabled, run: () => addTrack(t)},
+          {label: 'Duplicate track without content', disabled: add.disabled, run: () => addTrack(t, false)});
+      }
+      if (can(add)) { rule(); items.push(...create); } else later.push(...create);
+    }
     const dangers = [clear, ...(remove ? [remove] : [])];
     if (dangers.some(can)) { rule(); items.push(...dangers.filter(can)); }
     later.push(...dangers.filter(i => !can(i)));
@@ -1475,10 +1482,13 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   }
   function passRuns() { return inPass(phaseOf(last)) || trackRecording(); }
   function canAddTrack() { return VARY && shownCount < ROOM && !passRuns(); }
-  function addTrack() {
-    if (!canAddTrack() || !looper.addTrack) return;
-    const next = askTrack(trackAsk, 'adding', shownCount); if (!next) return;
-    trackAsk = next; closeMenu(false); looper.addTrack();
+  function addTrack(source?: number, content = true) {
+    if (!canAddTrack() || !looper.addTrack || (source != null && !looper.duplicateTrack)) return;
+    const action = source == null ? 'addTrack' : content ? 'duplicateTrack' : 'duplicateTrackEmpty';
+    const next = askTrack(trackAsk, 'adding', shownCount, action); if (!next) return;
+    trackAsk = next; closeMenu(false);
+    if (source == null) looper.addTrack();
+    else looper.duplicateTrack?.(source, content);
   }
   function removeTrack(t = shownCount - 1) {
     if (!VARY || shownCount <= 1 || t < 0 || t >= shownCount || passRuns() || !looper.removeTrack) return;

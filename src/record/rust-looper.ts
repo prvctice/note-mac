@@ -188,6 +188,7 @@ export function createRustLooperBackend(exports: WebAssembly.Exports): (options:
       },
       arm:track=>run(11,numeric(track)), mute:(track,on=true)=>run(12,numeric(track),+!!on), solo:(track,on=true)=>run(13,numeric(track),+!!on), clearTrack:track=>run(14,numeric(track)),
       // A test desktop host (variableTracks): one track more or fewer; refused (false) elsewhere and past either end.
+      duplicateTrack:(track,content)=>run<boolean>(58,numeric(track),+content),
       addTrack:()=>run<boolean>(54), removeTrack:track=>track == null ? run<boolean>(55) : run<boolean>(57,numeric(track)),
       // A track's own name (a test desktop host; the website offers no rename): null gives back "Track N".
       renameTrack:(track,name)=>{run<boolean>(56,numeric(track),0,0,0,typeof name === 'string' ? name : null);},

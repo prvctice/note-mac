@@ -2,7 +2,7 @@
 name = "note-desktop"
 # NOTE's version: the one source of truth. Tauri reads it (tauri.conf.json has no version), and
 # scripts/package-desktop.mjs writes it into Info.plist and the release's version.json.
-version = "0.9.22"
+version = "0.9.23"
 edition = "2021"
 publish = false
 license = "GPL-3.0-or-later"

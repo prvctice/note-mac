@@ -165,6 +165,7 @@ export interface Looper {
       with its parts and settings; at least one). Each is one undo step; the engine refuses either while recording.
       tracksInUse says how many the song uses. */
   /** One track more; one fewer: `track` (any of the song's, its later tracks moving up one place), else the last. */
+  duplicateTrack?(track: number, content: boolean): void;
   addTrack?(): void; removeTrack?(track?: number): void; readonly tracksInUse?: number;
   /** Give a track its own name (the desktop; one undo step); null or '' gives back "Track N". */
   renameTrack?(track: number, name: string | null): void;

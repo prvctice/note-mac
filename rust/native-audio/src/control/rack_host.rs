@@ -204,6 +204,19 @@ impl Host {
         self.looping.as_ref()?.publication.as_ref()?.racks.as_ref()?
             .get(strip).filter(|rack| !rack.units.is_empty())
     }
+    // Check the document, including edits the renderer has yet to receive.
+    pub(super) fn duplicate_rack_fits(&self, track: usize) -> Result<bool> {
+        let mut cost = 0;
+        for i in 0..STRIPS {
+            let strip = strip_of(i);
+            if let Some(rack) = self.wanted_rack(strip) {
+                let units: Vec<_> = rack.units.iter().map(to_format).collect();
+                let compiled = format::compile_rack(&units).map_err(|e| e.to_string())?;
+                cost += compiled.cost * if strip == RackStrip::Track(track) { 2 } else { 1 };
+            }
+        }
+        Ok(cost <= format::SESSION_BUDGET)
+    }
     pub(super) fn track_racked(&self, track: usize) -> bool {
         self.wanted_rack(RackStrip::Track(track)).is_some()
     }

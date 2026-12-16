@@ -1924,6 +1924,79 @@ fn a_save_failure_is_said_in_the_players_words() {
 }
 
 #[test]
+fn empty_project_remembers_instrument_positions_without_creating_music() {
+    use note_native_audio::control::{sound::{SoundAction, SoundTarget}, Choice};
+    let temp = Temp::new();
+    fs::write(temp.0.join(SETTINGS_FILE_NAME), include_bytes!("fixtures/drums-piano-settings.json")).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    let move_controls = |s: &mut SessionStart, values: &[(&str, f64)]| {
+        s.host.sound(SoundAction::Controls {
+            target: SoundTarget::Track(0),
+            values: values.iter().map(|&(k, v)| (k.into(), v)).collect(),
+        }).unwrap();
+    };
+    let piano = Choice::Custom("note-piano".into());
+    let bells = Choice::Custom("note-bells".into());
+    assert_eq!(s.host.selected_choice(), piano);
+    move_controls(&mut s, &[("pad_x", 0.13), ("pad_y", 0.81)]);
+    move_controls(&mut s, &[("k1", 0.22), ("k2", 0.37), ("k3", 0.64)]);
+    let tuned = s.host.track_player_controls(0).unwrap();
+    s.close(false);
+    assert!(!temp.0.join(FILE_NAME).exists());
+
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    s.host.select_instrument(bells.clone()).unwrap();
+    assert!(s.host.track_player_controls(0).unwrap().iter().all(|c| c.value == c.default));
+    move_controls(&mut s, &[("pad_x", 0.91)]);
+    let struck = s.host.track_player_controls(0).unwrap();
+    s.close(false);
+
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    assert_eq!(s.host.selected_choice(), bells);
+    assert_eq!(s.host.track_player_controls(0).unwrap(), struck);
+    s.host.select_instrument(piano).unwrap();
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    s.close(false);
+    assert!(!temp.0.join(FILE_NAME).exists());
+
+    // The same instrument on a recorded track has its own sound, even
+    // when the song leaves a knob at the factory setting.
+    let mut song = data(60.0);
+    song["version"] = json!(3);
+    song["instruments"] = json!(["note-piano", "note-piano"]);
+    song["sound"] = json!({"tracks":[{"controls":{"instrument":"note-piano","values":{"pad_x":0.44}}},{}]});
+    fs::write(temp.0.join(FILE_NAME), song.to_string()).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    let own = s.host.track_player_controls(0).unwrap();
+    assert_eq!(own[0].value, 0.44);
+    assert!(own[1..].iter().all(|c| c.value == c.default));
+    move_controls(&mut s, &[("k1", 0.97)]);
+    s.host.set_count_in(2).unwrap(); // also write preferences while in this song
+    s.close(false);
+
+    // Reopening without that song still gets the original tuning. A reset
+    // (the UI sends the knob's default) must stick just like any other move.
+    fs::rename(temp.0.join(FILE_NAME), temp.0.join("recorded.json")).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    move_controls(&mut s, &[("k1", tuned[2].default)]);
+    s.close(false);
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    let reset = s.host.track_player_controls(0).unwrap();
+    assert_eq!(reset[2].value, tuned[2].default);
+    assert_eq!(reset[0].value, tuned[0].value);
+    assert_eq!(reset[4].value, tuned[4].value);
+    s.close(false);
+}
+
+#[test]
 fn blank_launch_starts_on_piano_without_revoicing_a_restored_song() {
     use note_native_audio::control::Choice;
     for (saved, song, expected) in [
@@ -2007,4 +2080,81 @@ fn history_folder_failure_does_not_prevent_primary_save_or_follow_links() {
     assert!(notice.contains("Version history"));
     assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes);
     assert_eq!(fs::read_dir(unrelated).unwrap().count(), 0);
+}
+
+#[test]
+fn duplicate_track_captures_pending_sound_and_separate_mixer_settings() {
+    use looper::{Command, Response};
+    use note_native_audio::control::sound::{SoundAction, SoundTarget};
+    use note_core::mixer::Key;
+    let temp = Temp::new();
+    fs::write(temp.0.join(SETTINGS_FILE_NAME), include_bytes!("fixtures/drums-piano-settings.json")).unwrap();
+    let mut song = data(60.0);
+    song["instruments"] = json!(["note-piano", "note-piano"]);
+    fs::write(temp.0.join(FILE_NAME), song.to_string()).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    s.turn(0.1);
+    let tune = |s: &mut SessionStart, t, v| {
+        s.host.sound(SoundAction::Controls {
+            target: SoundTarget::Track(t),
+            values: vec![("pad_x".into(), v)],
+        }).unwrap();
+    };
+    s.host.set_mixer(0, Key::Pan, 0.35).unwrap();
+    tune(&mut s, 0, 0.13);
+    let copy = Command::DuplicateTrack { track: 0, content: true };
+    assert!(matches!(s.host.loop_command(copy).unwrap(), Response::Bool(true)));
+    s.turn(0.2);
+    let tuned = s.host.track_player_controls(0).unwrap();
+    assert_eq!(tuned[0].value, 0.13);
+    assert_eq!(s.host.track_player_controls(2).unwrap(), tuned);
+    let mixer = s.host.music_settings().mixer;
+    assert_eq!(mixer.strips()[0], mixer.strips()[2]);
+    s.host.loop_command(Command::Undo).unwrap();
+    s.turn(0.3);
+    assert_eq!(s.host.snapshot().looper.unwrap().state.tracks_in_use, Some(2));
+    s.host.loop_command(Command::Redo).unwrap();
+    s.turn(0.4);
+    assert_eq!(s.host.music_settings().mixer, mixer);
+    assert_eq!(s.host.track_player_controls(2).unwrap(), tuned);
+    tune(&mut s, 2, 0.84);
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    assert_eq!(s.host.track_player_controls(2).unwrap()[0].value, 0.84);
+    // The desktop releases the player before flushing persistence on quit.
+    s.host.release_player().unwrap();
+    s.close(false);
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    s.turn(0.1);
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    assert_eq!(s.host.track_player_controls(2).unwrap()[0].value, 0.84);
+    s.close(false);
+}
+
+#[test]
+fn empty_track_copy_keeps_the_pad_position_and_can_be_undone() {
+    use looper::{Command, Response};
+    use note_native_audio::control::sound::{SoundAction, SoundTarget};
+    let temp = Temp::new();
+    fs::write(temp.0.join(SETTINGS_FILE_NAME), include_bytes!("fixtures/drums-piano-settings.json")).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    s.host.sound(SoundAction::Controls {
+        target: SoundTarget::Track(0),
+        values: vec![("pad_x".into(), 0.16), ("k1".into(), 0.46)],
+    }).unwrap();
+    let tuned = s.host.track_player_controls(0).unwrap();
+    let copy = Command::DuplicateTrack { track: 0, content: false };
+    assert!(matches!(s.host.loop_command(copy).unwrap(), Response::Bool(true)));
+    s.turn(0.1);
+    s.host.loop_command(Command::Arm(1.0)).unwrap();
+    s.turn(0.2);
+    assert_eq!(s.host.track_player_controls(1).unwrap(), tuned);
+    s.host.loop_command(Command::Undo).unwrap();
+    s.turn(0.3);
+    assert_eq!(s.host.snapshot().looper.unwrap().state.tracks_in_use, Some(1));
+    assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
+    s.close(false);
+    assert!(!temp.0.join(FILE_NAME).exists());
 }

@@ -524,6 +524,7 @@ impl Host {
                 | Command::Undo
                 | Command::Redo
                 | Command::AddTrack
+                | Command::DuplicateTrack { .. }
                 | Command::RemoveTrack
                 | Command::RemoveTrackAt(_)
         ) {
@@ -549,6 +550,15 @@ impl Host {
             _ => false,
         };
         let adds = matches!(command, Command::AddTrack);
+        let duplicate = if let Command::DuplicateTrack { track, .. } = &command {
+            self.flush_sound_document()?;
+            if !self.duplicate_rack_fits(*track)? {
+                return Err("Duplicating this track would exceed the song’s effects limit.".into());
+            }
+            Some(*track)
+        } else {
+            None
+        };
         // Undo and redo can bring back a track with its own instrument.
         let restores = matches!(command, Command::Undo | Command::Redo);
         let replaces = matches!(command, Command::Load(..) | Command::Clear);
@@ -607,14 +617,14 @@ impl Host {
         // Tracks that moved (a track removed from the middle, or its undo)
         // take their strip and input settings with them.
         if matches!(response, Ok(_)) {
-            self.follow_track_moves()?;
+            self.follow_track_moves(duplicate.filter(|_| matches!(response, Ok(Response::Bool(true)))))?;
         }
         let reconciled = self.follow_loop_take();
         let response = response?;
         reconciled?;
         let playback = self.loop_playback();
         self.refresh_loop()?;
-        if strip_change || replaces || restores {
+        if strip_change || replaces || restores || duplicate.is_some() {
             self.sync_volume_lanes()?;
         }
         // A song with drums plays its kit (drum_host.rs) and its samples.
@@ -646,16 +656,17 @@ impl Host {
     /// input settings go where its track went, so every track sounds as it
     /// did; a track that left keeps its own aside for its undo; a place left
     /// empty (any removed track's, the last's too) takes a new track's.
-    pub(super) fn follow_track_moves(&mut self) -> Result<()> {
-        let Some(ids) = self
+    fn follow_track_moves(&mut self, duplicate: Option<usize>) -> Result<()> {
+        let Some(publication) = self
             .looping
             .as_ref()
             .and_then(|l| l.publication.as_ref())
-            .map(|p| p.track_ids.clone())
-            .filter(|ids| !ids.is_empty())
+            .filter(|p| !p.track_ids.is_empty())
         else {
             return Ok(());
         };
+        let ids = publication.track_ids.clone();
+        let added = publication.tracks_in_use.and_then(|n| n.checked_sub(1));
         let old: Vec<PlaceSettings> = (0..ids.len()).map(|t| self.place_settings(t)).collect();
         let moves = self
             .looping
@@ -663,9 +674,18 @@ impl Host {
             .unwrap()
             .places
             .follow(&ids, |t| old[t]);
-        let song_control::PlaceMoves::Changed { next } = moves else {
-            return Ok(());
+        let mut next = match moves {
+            song_control::PlaceMoves::Changed { next } => next,
+            song_control::PlaceMoves::Kept if duplicate.is_some() => old.clone(),
+            song_control::PlaceMoves::Kept => return Ok(()),
         };
+        if let (Some(source), Some(target)) = (duplicate, added) {
+            let dest = &mut next[target];
+            *dest = old[source];
+            if let Some(input) = &mut dest.input {
+                input.monitor = false;
+            }
+        }
         let mut mixer = self.mixer.clone();
         for (t, place) in next.iter().enumerate() {
             mixer.set_strip(t, place.strip);

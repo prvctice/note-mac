@@ -396,7 +396,7 @@ async fn desktop_command(
     }
     // The songs' one rule: while a song opens, the looper is not the page's
     // to record into, empty or replace (songs::admit).
-    if matches!(&message, Message::Loop {action,..} if matches!(action.as_str(), "record" | "clear" | "addTrack" | "removeTrack")) {
+    if matches!(&message, Message::Loop {action,..} if matches!(action.as_str(), "record" | "clear" | "addTrack" | "duplicateTrack" | "duplicateTrackEmpty" | "removeTrack")) {
         songs.admit(note_native_window::songs::Act::Record, &state.handle.snapshot())?;
     }
     if matches!(&message, Message::LoadLoop { .. }) {

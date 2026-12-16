@@ -1112,7 +1112,7 @@ function runtime(config) {
         if (S.holdLoop) { heldLoop.push(message); return null; }
         const {action, track, value} = message;
         // The songs' one rule (src-tauri/src/main.rs): while an open holds the looper, no record or clear.
-        if ((action === 'record' || action === 'clear' || action === 'addTrack' || action === 'removeTrack') && S.songsState.opening && S.songsState.opening.step !== 'loaded') throw Error('One moment: a song is opening.');
+        if ((action === 'record' || action === 'clear' || action === 'addTrack' || action === 'duplicateTrack' || action === 'duplicateTrackEmpty' || action === 'removeTrack') && S.songsState.opening && S.songsState.opening.step !== 'loaded') throw Error('One moment: a song is opening.');
         switch (action) {
           case 'undo': case 'redo': if (!rackHistory(action)) looper[action](); break;
           case 'record': case 'finish': case 'play': case 'stop': case 'clear': looper[action](); break;
@@ -1124,6 +1124,9 @@ function runtime(config) {
           // One track more or fewer in the song (main.rs "addTrack"/"removeTrack"): the looper refuses past either end.
           // The track comes in empty (looper.rs add_track) on the stock Piano (loop_host.rs NEW_TRACK_INSTRUMENT).
           case 'addTrack': if (looper.addTrack()) { looper.setInstrument(looper.tracksInUse - 1, 'note-piano'); follow(); } break;
+          case 'duplicateTrack': case 'duplicateTrackEmpty':
+            if (looper.duplicateTrack(track, action === 'duplicateTrack')) follow();
+            break;
           case 'removeTrack': {
             // The track that went takes its input settings with it (audio_tracks.rs forget_track).
             // Any track (`track`; none: the last); the tracks after it move up, their strip and input settings with them

@@ -181,6 +181,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         // The song's own number of tracks (1 up to snapshot.configuration.tracks): the engine's answer, and one more or
         // one fewer (the last). The engine refuses past either end and while recording.
         get tracksInUse() { return state().tracksInUse ?? Math.min(snapshot.configuration.tracks, o.tracks || 2); },
+        duplicateTrack: desktopCapabilities.desktopApp ? (t, content) => command(content ? 'duplicateTrack' : 'duplicateTrackEmpty', t) : undefined,
         addTrack: () => command('addTrack'), removeTrack: t => command('removeTrack', t),
         renameTrack: (track, name) => { desktopEnsure(); void desktopSend({type: 'renameTrack', track, name: name ?? null}).catch(fail); },
         get editGate() { return editGate(view()?.state); },

@@ -30,10 +30,10 @@ import {instrumentItems} from '../../desktop/instrument-files.js';
 import {chooseRecording} from '../../desktop/make.js';
 import {settingsBridge} from '../../desktop/settings.js';
 import {NoteStorage} from '../../core/storage.js';
-import {desktop} from '../../desktop/client.js';
+import {desktop, desktopStatus} from '../../desktop/client.js';
 import {desktopCapabilities} from '../../desktop/capabilities.js';
-import type {DisplayPart, Option} from '../kit.js';
-import type {ChoiceOption} from '../sound-controls.js';
+import type {DisplayPart, MenuItem, Option} from '../kit.js';
+import type {ChoiceOption, SoundPadModel, PlayerControlView} from '../sound-controls.js';
 import {readoutValue, levelFromText, LEVEL_FLOOR_DB, LEVEL_TOP_DB} from '../sound-controls.js';
 import {NoteInstruments} from '../../audio/audio-instruments.js';
 import type {GraphicPainter} from '../kit.js';
@@ -92,6 +92,7 @@ export interface SoundView {
   readonly el: HTMLElement;
   /** The Mute latch's host (#mute-buttons): the panel puts it in its head. */
   readonly mute: HTMLElement;
+  readonly presets: HTMLElement | null;
   /** The square's Reset key (#sound-square-reset, desktop): in the head beside Mute, shown while the armed track's
       sound was moved from the instrument as made; it gives the instrument's own sound back (sound-controls.ts). */
   readonly reset: HTMLElement | null;
@@ -178,6 +179,107 @@ let openGetApp: (() => void) | null = null;
 export function soundPanelGetApp(open: (() => void) | null): void { openGetApp = open; }
 const getKey = web ? key('Download', {compact: true, hint: ['get the desktop app', 'get the app'], run: () => openGetApp?.()}) : null;
 if (getKey) { getKey.classList.add('sound-get'); getKey.setAttribute('aria-label', 'Download the app'); }
+// A preset is a copy of the instrument controls, independent of the track level
+// and of the last position the native session remembers automatically.
+type Position = Record<string, number>;
+type Slots = (Position | null)[];
+function readPresets(): Record<string, Slots> {
+  try {
+    const data = JSON.parse(NoteStorage.readText('soundPresets') || '{}');
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch { /* unreadable preferences */ }
+  return {};
+}
+
+function presetKeys(surface: HTMLElement & {kitPresets?: (p: SoundPadModel) => void}): HTMLElement {
+  const bar = h('div', 'sound-presets');
+  bar.id = 'sound-presets';
+  bar.hidden = true;
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Instrument presets');
+  const notice = h('span', 'kit-sr');
+  notice.setAttribute('role', 'status');
+  let model: SoundPadModel | null = null, instrument = '', bank = readPresets(), last = -1;
+  const indices = [0, 1, 2];
+  const position = (i: number, controls: PlayerControlView[]): Position | null => {
+    const slot = bank[instrument]?.[i];
+    if (!slot || !controls.every(c => Number.isFinite(slot[c.name]) && slot[c.name] >= 0 && slot[c.name] <= 1)) return null;
+    return Object.fromEntries(controls.map(c => [c.name, slot[c.name]]));
+  };
+  const recall = (i: number) => {
+    const controls = model?.controls();
+    if (!controls || model?.instrument?.() !== instrument) return;
+    const values = position(i, controls);
+    if (values) { last = i; model.set(values, instrument); sync(); }
+    else store(i);
+  };
+  const store = (i: number, clear = false) => {
+    const controls = model?.controls();
+    if (!controls || !instrument || model?.instrument?.() !== instrument) return;
+    const fresh = readPresets();
+    // Don't replace a slot changed in another window while the menu was open.
+    if (JSON.stringify(fresh[instrument]?.[i]) !== JSON.stringify(bank[instrument]?.[i])) {
+      bank = fresh; sync(); return;
+    }
+    const slots: Slots = indices.map(n => fresh[instrument]?.[n] ?? null);
+    slots[i] = clear ? null : Object.fromEntries(controls.map(c => [c.name, c.value]));
+    const next = {...fresh, [instrument]: slots};
+    if (!NoteStorage.write('soundPresets', JSON.stringify(next))) {
+      notice.textContent = 'Could not save presets.'; desktopStatus(notice.textContent); return;
+    }
+    bank = next; last = clear ? -1 : i;
+    notice.textContent = 'Preset ' + (i + 1) + (clear ? ' cleared' : ' saved');
+    sync();
+  };
+  const buttons = indices.map(i => {
+    const b = key(String(i + 1), {compact: true, run: () => recall(i), hint: () => b.title});
+    b.dataset.slot = String(i + 1);
+    return b;
+  });
+  const menu = key('Presets', {compact: true, hint: 'save, recall or clear a preset', run: () => {
+    const controls = model?.controls(), id = instrument;
+    if (!controls || !id) return;
+    const saved = indices.filter(i => position(i, controls));
+    const items: MenuItem[] = [];
+    for (const i of saved) items.push({label: 'Recall ' + (i + 1), run: () => recall(i)});
+    items.push({label: 'Factory sound', run: () => model?.set(Object.fromEntries(controls.map(c => [c.name, c.default])), id)}, '-');
+    for (const i of indices) items.push({label: (saved.includes(i) ? 'Replace ' : 'Save to ') + (i + 1), run: () => store(i)});
+    if (saved.length) items.push('-');
+    for (const i of saved) items.push({label: 'Clear ' + (i + 1), danger: true, run: () => store(i, true)});
+    pop = openMenu(menu, items, {label: 'Instrument presets'});
+  }});
+  menu.setAttribute('aria-haspopup', 'menu');
+  menu.setAttribute('aria-label', 'Presets');
+  let pop: ReturnType<typeof openMenu> | undefined;
+  const sync = () => {
+    const id = model?.instrument?.() || '', controls = model?.controls();
+    if (instrument !== id || !controls) { last = -1; pop?.close(false); }
+    instrument = id;
+    bar.hidden = !id || !controls?.length;
+    if (!controls || bar.hidden) return;
+    // If two slots sound identical, light the one the player just used.
+    const positions = indices.map(i => position(i, controls));
+    const matches = positions.map(v => !!v && controls.every(c => Math.abs(c.value - v[c.name]) < 1e-6));
+    const selected = matches[last] ? last : matches.indexOf(true);
+    buttons.forEach((b, i) => {
+      const values = positions[i], active = selected === i;
+      b.classList.toggle('lit', active);
+      b.classList.toggle('empty', !values);
+      b.title = (values ? 'Recall preset ' : 'Save to empty preset ') + (i + 1);
+      b.setAttribute('aria-label', b.title);
+      b.setAttribute('aria-pressed', String(active));
+    });
+  };
+  surface.kitPresets = p => { model = p; sync(); };
+  window.addEventListener('storage', e => {
+    if (e.key === NoteStorage.keys.soundPresets.key || e.key === null) {
+      pop?.close(false); bank = readPresets(); sync();
+    }
+  });
+  bar.append(menu, ...buttons, notice);
+  return bar;
+}
+
 export function buildSoundView(_doc: Document): SoundView {
   const listeners = new Set<() => void>(), changed = () => { for (const fn of [...listeners]) fn(); };
   const hidden = <K extends keyof HTMLElementTagNameMap>(tag: K, id: string, text = ''): HTMLElementTagNameMap[K] => { const e = h(tag, 'kit-sr'); e.id = id; e.textContent = text; return e; };
@@ -507,7 +609,8 @@ export function buildSoundView(_doc: Document): SoundView {
   new ResizeObserver(() => requestAnimationFrame(fit)).observe(instruments);
   // The knobs an instrument shows (sound-controls hides the rest) change what the layout needs.
   for (const e of [...dials.map(d => d.row), pad, square, ...switches.children]) new MutationObserver(() => requestAnimationFrame(fit)).observe(e, {attributes: true, attributeFilter: ['hidden']});
-  return {el, mute, reset: squareReset, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  const presets = desktop && desktopCapabilities.desktopApp ? presetKeys(pad) : null;
+  return {el, mute, presets, reset: squareReset, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     reveal() { rows.querySelector<HTMLElement>('.kit-row.lit')?.scrollIntoView({block: 'nearest'}); list.thumbs(); },
     rest: () => [{label: 'sound', value: name()},
       ...dials.filter(d => !d.row.hidden && d.value.textContent).map(d => ({label: d.name(), value: d.value.textContent || ''})),
@@ -522,7 +625,7 @@ const park = typeof document !== 'undefined' ? (() => {
   return p;
 })() : null;
 export const soundView: SoundView | null = park ? buildSoundView(document) : null;
-if (park && soundView) park.append(soundView.el, soundView.mute, ...(soundView.reset ? [soundView.reset] : []));
+if (park && soundView) park.append(soundView.el, soundView.mute, ...(soundView.presets ? [soundView.presets] : []), ...(soundView.reset ? [soundView.reset] : []));
 
 /** The Sound panel: the parked view moved in on mount (its Mute latch into the head) and back on unmount. devices: the
     website's Audio & MIDI (the browser's input and keyboard permissions), whose door is a key in this panel's head. */
@@ -544,7 +647,7 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
       if (!soundView) return;
       ctx = context || null;
       root.append(soundView.el);
-      ctx?.tools.prepend(...(devices ? [devices] : []), ...(soundView.reset ? [soundView.reset] : []), soundView.mute);
+      ctx?.tools.prepend(...(soundView.presets ? [soundView.presets] : []), ...(devices ? [devices] : []), ...(soundView.reset ? [soundView.reset] : []), soundView.mute);
       offChange = soundView.onChange(show);
       show();
       heard.length = 0; soundRedraw = () => ctx?.display?.redraw(); listen.start();
@@ -554,7 +657,7 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
       listen.stop(); soundRedraw = () => {}; ctx?.display?.graphic(null);
       offChange?.(); offChange = null; ctx = null;
       devices?.remove();
-      if (soundView && park) park.append(soundView.el, soundView.mute, ...(soundView.reset ? [soundView.reset] : []));
+      if (soundView && park) park.append(soundView.el, soundView.mute, ...(soundView.presets ? [soundView.presets] : []), ...(soundView.reset ? [soundView.reset] : []));
     },
   };
 }

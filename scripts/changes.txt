@@ -1,1 +1,1 @@
-Adjust the metronome and count-in together with Click volume. Click the tempo display to open Play. The new default is 25% of the previous level. Set it to 0% for silent beat lights. NOTE remembers your setting.
+NOTE remembers your instrument settings even before you record. Save three presets per instrument in Sound. Open a track’s ⋯ menu to duplicate it with or without its content.

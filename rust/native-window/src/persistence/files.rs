@@ -220,10 +220,17 @@ pub(super) fn prepare(capture: &Capture) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(bytes))
 }
 pub(super) fn prepare_preferences(
-    settings: &note_core::music_settings::MusicSettings,
+    settings: &Preferences,
     base: &Value,
 ) -> Result<Option<Vec<u8>>, String> {
-    let bytes = serde_json::to_vec(&settings.merge(base.clone())?).map_err(|e| e.to_string())?;
+    let mut value = settings.music.merge(base.clone())?;
+    if !settings.positions.is_empty() {
+        value["instrumentPositions"] = json!(settings.positions);
+        if let Some(selected) = &settings.selected {
+            value["positionInstrument"] = json!(selected);
+        }
+    }
+    let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("Preferences exceed the native file size limit.".into());
     }
