@@ -1,7 +1,7 @@
 import {normalResponse, responses, responseAt, velocityTable} from '../../desktop/velocity.js';
-import {bridgeClient, type BridgeClient} from '../panel-bridge.js';
-import {h, key, picker, selector, setting, section, reading, latch} from '../kit.js';
-import {labels, targetLabel, continuous, type Target, type Mode, type ControllerView} from '../../desktop/controller-map.js';
+import {bridgeClient} from '../panel-bridge.js';
+import {h, key, openMenu, picker, selector, setting, section, reading, latch} from '../kit.js';
+import {browserKeys, labels, targetLabel, continuous, type Target, type Mode, type ControllerView} from '../../desktop/controller-map.js';
 
 export function controllerSettings() {
   const bridge = bridgeClient<ControllerView>('controllers');
@@ -73,7 +73,11 @@ export function controllerSettings() {
 
 // The three presets stay one click away. The optional editor remembers its
 // own value even when a preset is selected again.
-function customResponse(bridge: BridgeClient<ControllerView>) {
+type TouchView = Pick<ControllerView, 'device' | 'touch' | 'port' | 'custom' | 'usingCustom' | 'strike' | 'touchError'>;
+function customResponse(bridge: {
+  state(): TouchView | null;
+  ask(action: 'measure' | 'custom', value: boolean | number, port?: string): void;
+}) {
   const button = key('Custom…', {run: open, hint: 'Adjust your own keyboard response'});
   button.id = 'settings-custom-response';
   button.setAttribute('aria-haspopup', 'dialog');
@@ -144,7 +148,7 @@ function customResponse(bridge: BridgeClient<ControllerView>) {
     dot('M'+px+' '+py+'h.01');
     readout.textContent = 'Keyboard ' + raw + ' → Played ' + v;
   }
-  return {button, dialog, sync() {
+  return {button, dialog, open, sync() {
     const s = bridge.state();
     button.disabled = !s?.device;
     button.classList.toggle('lit', !!s?.usingCustom);
@@ -159,4 +163,36 @@ function customResponse(bridge: BridgeClient<ControllerView>) {
     input.value = String(100 - value);
     render(value, s.strike);
   }, dispose() { if (dialog.open) { dialog.close(); stop(); } }};
+}
+
+// Play has no desktop Settings window. Keep the graph in the same
+// optional dialog and put just one compact key in the Sound header.
+export function webKeyResponse() {
+  const editor = customResponse({
+    state: browserKeys.state,
+    ask(action, value, port) {
+      if (action === 'measure') browserKeys.measure(!!value);
+      else browserKeys.set(Number(value), true, port);
+    }
+  });
+  const button = key('MIDI', {compact: true, hint: 'Key response', run: () => {
+    const s = browserKeys.state();
+    if (!s) return;
+    openMenu(button, [
+      {title: 'Key response · ' + s.device},
+      ...responses.map(({label, value}) => ({
+        label, checked: !s.usingCustom && s.touch === value,
+        run: () => browserKeys.set(value)
+      })),
+      {label: 'Custom…', checked: !!s.usingCustom, run: editor.open}
+    ], {label: 'Key response'});
+  }});
+  button.id = 'sound-midi-response';
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-label', 'MIDI key response');
+  browserKeys.subscribe(() => {
+    button.hidden = !browserKeys.state();
+    editor.sync();
+  });
+  return {button, dialog: editor.dialog, close: editor.dispose};
 }

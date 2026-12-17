@@ -15,6 +15,7 @@
    A gesture in the window (the pad, a knob, the tempo's drag) shows at once in the window (the pad draws its own dot;
    a knob or the tempo keeps the value it was given until the main window has it, or for a moment), and reaches the main
    window as an ask at most once a frame (the latest value), so the engine follows as directly as it does docked. */
+import {soundView} from './sound-panel.js';
 import {serveBridge, bridgeClient} from '../panel-bridge.js';
 import {createSoundControls} from '../sound-controls.js';
 import type {TrackLevel, SoundControlsHost, SoundControls, ControlSettings, PlayerControlView, Instrument, Doc$} from '../sound-controls.js';
@@ -83,7 +84,11 @@ export function serveControls(o: {
       };
     },
     actions: acts({
-      select: (id: string) => { if (typeof id === 'string') host.selectInstrument(id); },
+      select: (id: string) => {
+        if (typeof id !== 'string') return;
+        window.dispatchEvent(new Event('note-manual-instrument'));
+        host.selectInstrument(id);
+      },
       trackLevel: (channel: string, db: number) => { host.setTrackLevel(channel, db); },
       muted: (on: boolean) => { host.setMuted(!!on); host.refresh(); },
       // A gesture's moves carry the instrument they were made on (sound-controls.ts): the pad model drops one made on
@@ -154,6 +159,9 @@ function acts<T extends Record<string, (...args: never[]) => void>>(t: T): Recor
 
 /** A panel window's side: the Sound and Play panels' controller over a remote host. Call once, in a Sound or Play window. */
 export function remoteControls(doc: Document = document): {controls: SoundControls} {
+  const browse = bridgeClient<string>('instrumentBrowse');
+  soundView?.browse(browse.state() || '');
+  browse.subscribe(id => soundView?.browse(id || ''));
   const sb = bridgeClient<SoundState>('sound'), pb = bridgeClient<PlayState>('play');
   const sound = () => sb.state(), play = () => pb.state();
   const now = () => performance.now();

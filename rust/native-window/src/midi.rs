@@ -12,6 +12,30 @@ use std::sync::{
 
 const PACKET_BYTES: usize = 256;
 const PACKETS: usize = 1024;
+// MiniLab 37 ARTURIA program, not the DAW-program screen (04 02).
+// Field 1 is the instrument name below the smaller field 2 label.
+// Only printable seven-bit text may
+// enter the packet, including when a library instrument has a custom name.
+fn display_text(browsing: bool, name: &str) -> Vec<u8> {
+    let mut bytes = vec![0xf0, 0, 0x20, 0x6b, 0x7f, 0x42, 4, 1, 0x60, 1];
+    bytes.extend(name.chars().take(20).map(|c| {
+        if c.is_ascii_graphic() || c == ' ' { c as u8 } else { b'?' }
+    }));
+    bytes.extend([0, 2]);
+    bytes.extend_from_slice(if browsing { b"Browsing" } else { b"Playing" });
+    bytes.extend([0, 0xf7]);
+    bytes
+}
+
+#[test]
+fn minilab_display_bounds_untrusted_text() {
+    let screen = display_text(true, "Clav\0\u{f7}0123456789abcdefghijklmnop");
+    assert_eq!(&screen[..10], &[0xf0, 0, 0x20, 0x6b, 0x7f, 0x42, 4, 1, 0x60, 1]);
+    assert_eq!(&screen[10..], b"Clav??0123456789abcd\0\x02Browsing\0\xf7");
+    assert!(screen[1..screen.len()-1].iter().all(|b| *b < 128));
+    assert_eq!(&display_text(false, "Organ")[10..], b"Organ\0\x02Playing\0\xf7");
+}
+
 fn mini_port(name: &str, suffix: &str) -> bool {
     let name = name.to_ascii_lowercase().replace(' ', "");
     name.strip_suffix(suffix)
@@ -128,6 +152,7 @@ pub struct Midi {
     state: NativeState,
     link: Link,
     daw: Option<(String, MidiInputConnection<()>)>,
+    display: Option<midir::MidiOutputConnection>,
     daw_generation: u64,
     daw_down: std::collections::BTreeSet<u8>,
     daw_status: f64,
@@ -154,6 +179,7 @@ impl Default for Midi {
             },
             link: Link::Disabled,
             daw: None,
+            display: None,
             daw_generation: 0,
             daw_down: Default::default(),
             daw_status: 0.0,
@@ -192,6 +218,33 @@ impl Midi {
     }
     pub fn configure(&mut self, host: &mut Host, c: NativeConfiguration) -> Result<(), String> {
         self.player.configure(host, c)
+    }
+    // Best-effort screen feedback on the paired DAW port only. No program
+    // change or controller configuration. Never send from the audio callback.
+    pub fn display(&mut self, input: &NativeDevice, browsing: bool, name: &str) {
+        if self.daw.is_none() || !matches!(&self.link, Link::Connected {device, ..}
+            if device == input && mini_port(&device.name, "midi")) {
+            return;
+        }
+        if self.display.is_none() {
+            let Ok(out) = midir::MidiOutput::new("NOTE MiniLab display") else { return };
+            let mut matches = out.ports().into_iter().filter(|p| {
+                out.port_name(p).is_ok_and(|name| mini_port(&name, "daw"))
+            });
+            let Some(port) = matches.next() else { return };
+            if matches.next().is_some() { return; }
+            self.display = out.connect(&port, "NOTE instrument name").ok();
+        }
+        if let Some(display) = &mut self.display {
+            if display.send(&display_text(browsing, name)).is_err() {
+                self.display = None;
+            }
+        }
+    }
+    pub fn modulation(&mut self, input: &NativeDevice, channels: u16) {
+        if matches!(&self.link, Link::Connected { device, .. } if device == input) {
+            self.player.modulation_channels = channels;
+        }
     }
     pub fn velocity(&mut self, input: &NativeDevice, curve: &[u8]) -> Result<(), String> {
         // A late panel edit must never retune a different keyboard.
@@ -263,6 +316,15 @@ impl Midi {
         if matches!(self.link, Link::Disabled) {
             self.state.chosen = chosen;
             self.link = Link::Searching;
+        }
+        self.rescan(host)
+    }
+    /// An explicit Look again must retry now, even after an open error.
+    /// Replace the discovery client independently of the live note/DAW ports.
+    pub fn rescan(&mut self, host: &mut Host) -> Result<(), String> {
+        self.enumerator = None;
+        if let Link::Waiting { retry_at, .. } = &mut self.link {
+            *retry_at = host.wall;
         }
         self.refresh(host)
     }
@@ -340,6 +402,7 @@ impl Midi {
             .map_err(|e| e.to_string())
     }
     fn drop_daw(&mut self, host: &mut Host) {
+        self.display = None;
         self.daw = None;
         self.daw_generation = self.daw_generation.wrapping_add(1);
         self.daw_status = 0.0;
@@ -445,6 +508,11 @@ impl Midi {
                     failures: 0,
                 },
             )?;
+        }
+        // A failed or empty enumeration (e.g. after sleep) must not
+        // leave the next automatic scan bound to a stale system client.
+        if self.state.devices.is_empty() {
+            self.enumerator = None;
         }
         if let Link::Waiting { retry_at, .. } = self.link {
             if host.wall < retry_at {
@@ -1089,6 +1157,28 @@ mod tests {
         assert_eq!(retry_delay(2), 1.0);
         assert_eq!(retry_delay(3), 2.0);
         assert_eq!(retry_delay(40), MAX_RETRY_SECONDS);
+    }
+    #[test]
+    #[ignore = "requires the native OS MIDI service and virtual ports"]
+    #[cfg(unix)]
+    fn look_again_retries_now_without_dropping_a_held_key() {
+        use midir::os::unix::VirtualOutput;
+        let name = format!("NOTE QA rescan {}", std::process::id());
+        let mut port = midir::MidiOutput::new("NOTE QA rescan").unwrap().create_virtual(&name).unwrap();
+        let (mut r, mut h, mut m) = fixture();
+        m.connect(&mut h, Some(NativeDevice {id: String::new(), name: name.clone()})).unwrap();
+        m.close_port(&mut h, Link::Waiting {retry_at: 10000., failures: 6}).unwrap();
+        m.refresh(&mut h).unwrap();
+        assert!(m.snapshot().input.is_none());
+        m.rescan(&mut h).unwrap();
+        assert_eq!(m.snapshot().input.unwrap().name, name);
+        port.send(&[0x90, 60, 90]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        advance(&mut r, &mut h, &mut m, 0.03, false);
+        assert!(!m.snapshot().held.is_empty());
+        m.rescan(&mut h).unwrap();
+        assert!(!m.snapshot().held.is_empty());
+        close(&mut r, &mut h, &mut m);
     }
     #[test]
     #[ignore = "requires the native OS MIDI service and virtual ports"]

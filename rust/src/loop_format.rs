@@ -597,10 +597,25 @@ pub fn all_midi(kinds: &[TrackKind]) -> bool {
     kinds.iter().all(|k| !k.is_audio())
 }
 
+/// A sample of both wheels on the part's beat clock. Keep the original
+/// 14-bit MIDI value. pad_y is CC1 routed to Sound Y, never a saved knob edit.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct WheelPoint {
+    pub beat: f64,
+    pub bend: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub pad_y: Option<u8>,
+}
+pub const MAX_WHEEL_POINTS: usize = 65536;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Layer {
     pub track: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wheels: Vec<WheelPoint>,
     pub notes: Vec<LoopNote>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
@@ -643,6 +658,7 @@ impl PartialEq for Layer {
     fn eq(&self, other: &Self) -> bool {
         self.track == other.track
             && self.notes == other.notes
+            && self.wheels == other.wheels
             && self.group == other.group
             && self.take == other.take
             && self.active == other.active
@@ -654,6 +670,19 @@ impl PartialEq for Layer {
 }
 
 impl Layer {
+    pub fn shifted_wheels(&self, delta: f64) -> Vec<WheelPoint> {
+        self.wheels.iter().map(|p| WheelPoint {
+            beat: (p.beat + delta).clamp(0., MAX_BEATS), ..*p
+        }).collect()
+    }
+    pub fn wheel_at(&self, beat: f64) -> Option<WheelPoint> {
+        let [start, end] = self.span?;
+        if beat < start || beat >= self.loop_end.unwrap_or(end) { return None; }
+        let at = if beat < end { beat } else { start + (beat - start) % (end - start) };
+        let next = self.wheels.partition_point(|p| p.beat <= at + 1e-9);
+        next.checked_sub(1).map(|i| self.wheels[i])
+    }
+
     /// The one way to change a part's span or its live loop. The loop end
     /// is kept only while it is a loop end for the new span
     /// ([`valid_loop`]); otherwise the part plays once, exactly as
@@ -1299,8 +1328,25 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
             (false, _) | (_, None) => None,
             (true, Some(value)) => Some(number(value)?),
         };
+        let wheels = match source_layer.get("wheels") {
+            None => Vec::new(),
+            Some(data) => {
+                let values = data.as_array()?;
+                if values.len() > MAX_WHEEL_POINTS || audio.is_some() || span.is_none() {
+                    return None;
+                }
+                let points: Vec<WheelPoint> = serde_json::from_value(data.clone()).ok()?;
+                if points.iter().any(|p| !(0.0..=MAX_BEATS).contains(&p.beat)
+                    || p.bend > 16383 || p.pad_y.is_some_and(|v| v > 127))
+                    || points.windows(2).any(|pair| pair[1].beat < pair[0].beat) {
+                    return None;
+                }
+                points
+            }
+        };
         let mut layer = Layer {
             track,
+            wheels,
             notes: clean,
             group,
             take,

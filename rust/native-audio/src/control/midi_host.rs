@@ -10,6 +10,7 @@ pub struct MidiPlayer {
     pub configuration: midi::NativeConfiguration,
     running: f64,
     minilab: bool,
+    pub modulation_channels: u16,
     velocity_curve: Option<[u8; 127]>,
     release_revision: u64,
     pub messages: u64,
@@ -58,6 +59,7 @@ impl MidiPlayer {
     }
     pub fn set_minilab(&mut self, enabled: bool) {
         self.minilab = enabled;
+        self.modulation_channels = if enabled { u16::MAX } else { 0 };
     }
     // Only the dedicated DAW port can supply Mackie buttons. Never pass its
     // note-on messages to the synth, including unrecognized ones.
@@ -138,6 +140,23 @@ impl MidiPlayer {
                 continue;
             }
             self.messages = self.messages.saturating_add(1);
+            if host.loop_in_pass() {
+                let status = message.status as u8;
+                let raw = self.wheel();
+                let bend = (8192. + raw * if raw < 0. { 4096. } else { 4095.5 }).round() as u16;
+                match status & 0xf0 {
+                    0xe0 => host.record_wheel(bend, message.data1 as u16 | ((message.data2 as u16) << 7), None),
+                    0x90 if bend != 8192 && message.data2 > 0. => host.record_wheel(bend, bend, None),
+                    0xb0 if message.data1 == 121. => host.record_wheel(bend, 8192, None),
+                    0xb0 if message.data1 == 1. && self.modulation_channels & (1 << (status & 15)) != 0 => {
+                        if let Some(base) = host.track_player_controls(host.armed_track()).ok()
+                            .and_then(|v| v.into_iter().find(|c| c.name == "pad_y")) {
+                            host.record_wheel(bend, bend, Some(((base.value * 127.).round() as u8, message.data2 as u8)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
             struck |= self.execute(host, midi::Command::HandleNative(message))?;
         }
         Ok(struck && !host.stopped())

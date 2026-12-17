@@ -128,7 +128,7 @@ function coalescingKey(message: DesktopCommand): string | undefined {
         case 'monitor':
         case 'metering': case 'spectrum': return message.type;
         case 'audioOffset': return message.type;
-        case 'midiVelocity': case 'midiConfigure': case 'chords': return message.type;
+        case 'midiModulation': case 'midiDisplay': case 'midiVelocity': case 'midiConfigure': case 'chords': return message.type;
         // A drag on a sound field or a knob: the latest position wins.
         case 'soundFields': {
             const a = message.action;

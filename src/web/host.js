@@ -21,6 +21,7 @@
 // browser interrupted it: audioUnlockStep), and the instruments bind in its first quanta (notes sent before then wait
 // in the processor). Health publishes the phase (`audioUnlock`). MIDI: Web MIDI where the browser has it, opened on the
 // first gesture.
+import {browserKeys} from '../desktop/controller-map.js';
 import {ENGINE_TRACK_COUNT as TRACKS} from '../platform/protocol.generated.js';
 import {playbackContext, performanceMonitor} from './performance.js';
 import {CONTROL_NAMES} from './engine-session.js';
@@ -31,7 +32,7 @@ import {readSongFile, writeSongFile} from './song-file.js';
 import {createSongFileSession} from './song-file-session.js';
 import {compileWasm} from '../core/wasm-module.js';
 
-const VERSION = 50; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
+const VERSION = 51; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
 // The engine's state poll (rust/web-session STATE_*): the strips' meters, the drums' strip's, the display's spectrum.
 const STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
 /** 1 while the song's drum kit could not install (rust/web-session STATE_DRUM_KIT_FAILED, B8). */
@@ -329,7 +330,7 @@ export async function createWebHost({query, bundled = false}) {
     midiHeld.clear();
     for (const midi of [...voices.keys()]) { const voice = voices.get(midi); voices.delete(midi); edge('voiceOff', {midi, owner: 'player', voice}); edge('lightOff', {light: voice, midi}); }
   }
-  // Web MIDI: notes, the sustain pedal, as the desktop host's MIDI policy (rust/src/midi_input.rs): velocity v/127; a
+  // Web MIDI: notes, the sustain pedal, as the desktop host's MIDI policy (rust/src/midi_input.rs): the keyboard response applies once before the note sounds or records; a
   // note sounds where the key's root and "In key" put it (rust/src/pitch.rs note_quantize, with the configuration the
   // interface sends as `midiConfigure`: src/desktop/midi.ts), and its key-up releases the pitch it sounded.
   let midiRoot = 0, midiScale = 0, midiInKey = false, pitchMask;
@@ -344,10 +345,17 @@ export async function createWebHost({query, bundled = false}) {
     }
     return core.note_quantize(note, midiRoot, pitchMask >>> 0, midiInKey ? 1 : 0);
   }
-  function midiMessage(data, eventMs) {
+  function midiMessage(data, eventMs, port = '') {
     const kind = data[0] & 0xf0, a = data[1], b = data[2];
     if (kind === 0x90 || kind === 0x80) metrics.midi(eventMs);
-    if (kind === 0x90 && b > 0) { start(); const midi = midiPitch(a); midiHeld.set(a, midi); noteOn(midi, b / 127, undefined, undefined, eventMs); }
+    if (kind === 0x90 && b > 0 && b <= 127) {
+      start();
+      const midi = midiPitch(a);
+      midiHeld.set(a, midi);
+      // General MIDI percussion (channel 10) keeps its pad dynamics.
+      const velocity = (data[0] & 15) === 9 ? b : browserKeys.play(port, b);
+      noteOn(midi, velocity / 127, undefined, undefined, eventMs);
+    }
     else if (kind === 0x80 || (kind === 0x90 && b === 0)) { if (midiHeld.has(a)) { const midi = midiHeld.get(a); midiHeld.delete(a); noteOff(midi, eventMs); } }
     else if (kind === 0xb0 && a === 64) send({type: 'pedal', track: playTrack, down: b >= 64, heard: heard(eventMs)});
     else if (kind === 0xb0 && (a === 120 || a === 123)) releaseAll();
@@ -355,9 +363,20 @@ export async function createWebHost({query, bundled = false}) {
   function listenMidi(access) {
     if (!access) return;
     // A MIDI message's own timestamp (performance.now()'s clock) is when it was played.
-    const attach = input => { input.onmidimessage = ({data, timeStamp}) => midiMessage(data, timeStamp > 0 ? timeStamp : undefined); };
+    const attach = input => {
+      const name = input.name || 'MIDI keyboard';
+      if (/^(arturia)?minilab37daw$/i.test(name.replace(/\s/g, ''))) return;
+      const id = JSON.stringify([input.id || '', name]);
+      if (input.state === 'disconnected') {
+        input.onmidimessage = null;
+        browserKeys.disconnect(id);
+        return;
+      }
+      browserKeys.connect(id, name);
+      input.onmidimessage = ({data, timeStamp}) => midiMessage(data, timeStamp > 0 ? timeStamp : undefined, id);
+    };
     access.inputs.forEach(attach);
-    access.onstatechange = e => { if (e.port.type === 'input' && e.port.state === 'connected') attach(e.port); };
+    access.onstatechange = e => { if (e.port.type === 'input') attach(e.port); };
   }
 
   // ===== The state lane: full on the first poll, deltas after (client.ts acceptState). The song's lanes as the desktop

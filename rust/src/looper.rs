@@ -3,7 +3,7 @@
 //! operations share state, but no state borrow is held across a host callback.
 use crate::drum_machine::{self, DrumEdit, DrumMachine, DrumView, HitSound, Playback};
 use crate::loop_format::{
-    self, AudioClip, Layer, LoopData, LoopNote, TrackKind, MAX_BEATS, MAX_NOTES,
+    self, AudioClip, Layer, LoopData, LoopNote, TrackKind, WheelPoint, MAX_BEATS, MAX_NOTES,
 };
 use crate::transport::TIMING;
 use serde::{Deserialize, Serialize};
@@ -152,6 +152,8 @@ impl Serialize for Document {
             #[serde(skip_serializing_if = "Option::is_none")]
             active: Option<bool>,
             notes: &'a [LoopNote],
+            #[serde(skip_serializing_if = "<[WheelPoint]>::is_empty")]
+            wheels: &'a [WheelPoint],
             #[serde(skip_serializing_if = "Option::is_none")]
             span: Option<[f64; 2]>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,6 +210,7 @@ impl Serialize for Document {
                         take: group.and(l.take),
                         active: group.map(|_| l.active == Some(true)),
                         notes: &l.notes,
+                        wheels: &l.wheels,
                         span: l.span,
                         trimmed: l.trimmed,
                         audio: l.audio.as_ref(),
@@ -1444,6 +1447,7 @@ enum Cue {
 /// once (the one reset list).
 #[derive(Clone, Debug)]
 struct Pass {
+    wheels: Vec<WheelPoint>,
     cue: Cue,
     /// The audio take this recording writes, once the host started it.
     audio: Option<RecAudio>,
@@ -1470,6 +1474,7 @@ impl Pass {
     fn new(tracks: usize, cue: Cue, bar: f64) -> Self {
         Self {
             cue,
+            wheels: vec![],
             audio: None,
             runs: vec![Run::default(); tracks],
             merge: 0.0,
@@ -1576,6 +1581,7 @@ struct State {
     draft: Vec<LoopNote>,
     input: Ordered<Input>,
     sched: Schedule,
+    wheel_layers: Vec<usize>,
     events: Vec<Event>,
     length: f64,
     /// The song's end was set by hand ([`Document::end_set`]): by
@@ -1667,6 +1673,7 @@ impl State {
             draft: vec![],
             input: Ordered::default(),
             sched: Schedule::default(),
+            wheel_layers: vec![],
             events: vec![],
             length: 0.0,
             end_set: false,
@@ -2203,6 +2210,7 @@ impl State {
                 }
                 made.push(Layer {
                     track: source.track,
+                    wheels: source.shifted_wheels(offset),
                     notes,
                     group,
                     take: group.and(source.take),
@@ -2495,6 +2503,8 @@ impl State {
         let recording = self.run_groups();
         loop_format::tidy_except(&mut self.layers, &recording);
         self.adopt_keys();
+        self.wheel_layers = self.layers.iter().enumerate()
+            .filter_map(|(i, l)| (!l.wheels.is_empty()).then_some(i)).collect();
         self.events.clear();
         self.invalidate();
         let lo = self.loop_lo();
@@ -2590,6 +2600,11 @@ impl State {
     /// A recorded pass becomes a part (a take of the recording group when
     /// `take`): one that ran to the cycle's wrap keeps the cycle's span to
     /// `cycle`, else it ends at its last note (see `recorded_span`).
+    fn take_wheels(&mut self) -> Vec<WheelPoint> {
+        let Some(pass) = self.transport.pass_mut() else { return vec![] };
+        let points = std::mem::take(&mut pass.wheels);
+        if points.iter().all(|p| p.bend == 8192 && p.pad_y.is_none()) { vec![] } else { points }
+    }
     fn add_layer(&mut self, mut notes: Vec<LoopNote>, take: bool, cycle: Option<f64>) {
         for n in &mut notes {
             n.id = self.next_id;
@@ -2597,6 +2612,7 @@ impl State {
         }
         let mut l = Layer {
             track: self.armed as f64,
+            wheels: self.take_wheels(),
             notes,
             ..Layer::default()
         };
@@ -2644,7 +2660,9 @@ impl State {
                 if grid != 0.0 {
                     Self::snap_list(&mut notes, grid, self.length, self.looping);
                 }
+                let wheels = self.take_wheels();
                 let layer = &mut self.layers[index];
+                if !wheels.is_empty() { layer.wheels = wheels; }
                 for n in notes {
                     layer.notes.push(n);
                     let at = layer.notes.len() - 1;
@@ -2986,6 +3004,55 @@ impl Looper {
             offset: s.loop_lo(),
             repeat: if s.looping { s.loop_len() } else { 0. },
         })
+    }
+    /// The same timestamp and beat origin as a played key, even when no
+    /// keys are down. Use the starting position before the first movement.
+    pub fn capture_wheel(&self, seconds: f64, tempo: f64, before: u16, bend: u16, pad: Option<(u8, u8)>) {
+        let mut s = self.state.borrow_mut();
+        if !s.recording() || s.midi_target().is_none() || !seconds.is_finite() { return; }
+        let start = s.pass().unwrap().start.max(0.);
+        let (origin, time) = s.launch.map_or((s.beat, s.last_time), |l| (l.resume, l.when));
+        let at = origin + (seconds - time) * tempo / 60.;
+        let mut beat = if s.waiting() || s.counting() || at < 0. { start } else { s.real(at) };
+        if let Some([lo, hi]) = s.punch_window() {
+            if beat >= hi { return; }
+            beat = beat.max(lo);
+        }
+        let points = &mut s.transport.pass_mut().unwrap().wheels;
+        if points.is_empty() {
+            points.push(WheelPoint { beat: start, bend: before, pad_y: None });
+        }
+        if let Some((initial, _)) = pad {
+            if points[0].pad_y.is_none() {
+                for p in points.iter_mut() { p.pad_y = Some(initial); }
+            }
+        }
+        let last = *points.last().unwrap();
+        let pad_y = pad.map(|(_, v)| v).or(last.pad_y);
+        if last.bend == bend && last.pad_y == pad_y { return; }
+        let beat = beat.clamp(last.beat, MAX_BEATS);
+        let point = WheelPoint {beat, bend, pad_y};
+        if beat == last.beat || points.len() >= loop_format::MAX_WHEEL_POINTS {
+            *points.last_mut().unwrap() = point;
+        } else { points.push(point); }
+    }
+    /// Resolve once per control pump. Index only expressive parts and
+    /// chase their state on seeks, cycle wraps and changes of active take.
+    pub fn wheels_at(&self, seconds: f64, tempo: f64, tracks: &mut [Option<WheelPoint>]) {
+        tracks.fill(None);
+        let s = self.state.borrow();
+        if s.wheel_layers.is_empty() || s.timer.is_none() || s.waiting() { return; }
+        let (origin, time) = s.launch.map_or((s.beat, s.last_time), |l| (l.resume, l.when));
+        let at = origin + (seconds - time) * (tempo + s.rate_trim) / 60.;
+        if at < 0. || s.launch.is_some_and(|l| seconds < l.when) { return; }
+        let beat = s.real(at);
+        for &i in &s.wheel_layers {
+            let Some(layer) = s.layers.get(i) else { continue };
+            if !s.audible(layer) { continue; }
+            if let Some(point) = layer.wheel_at(beat) {
+                if let Some(track) = tracks.get_mut(layer.track as usize) { *track = Some(point); }
+            }
+        }
     }
     /// Where the player heard a key against the running song. A read at
     /// input frequency must not create an Operation or flush audio clips.
@@ -4847,6 +4914,7 @@ impl Worker {
             let boundary = (ended + 1.0) * length;
             pass.cycled = true;
             pass.cycle = next;
+            let last_wheel = pass.wheels.last().copied();
             s.close_input_at(boundary);
             let before = s.save();
             let end = s.loop_lo() + length;
@@ -4861,6 +4929,11 @@ impl Worker {
                 } else {
                     s.add_layer(draft, true, Some(end));
                 }
+            }
+            let lo = s.loop_lo();
+            if let Some(pass) = s.transport.pass_mut() {
+                pass.wheels.clear();
+                if let Some(p) = last_wheel { pass.wheels.push(WheelPoint {beat: lo, ..p}); }
             }
             if audio || notes {
                 if s.steps_per_pass() {
@@ -6814,6 +6887,7 @@ impl Worker {
                 let layer = &mut s.layers[i];
                 layer.track = track as f64;
                 // Takes share their part's envelope.
+                layer.wheels = layer.shifted_wheels(delta);
                 let loop_end = layer.loop_end.map(|end| end + delta);
                 layer.set_span_and_loop(Some([bounds.start + delta, bounds.end + delta]), loop_end);
                 if let Some(audio) = &mut layer.audio {
@@ -6950,6 +7024,7 @@ impl Worker {
         self.state.borrow_mut().layers.push(Layer {
             track: track as f64,
             notes: notes.clone(),
+            wheels: source.shifted_wheels(delta),
             span: Some([at, at + bounds.end - bounds.start]),
             trimmed: source.trimmed,
             audio,
@@ -7059,6 +7134,7 @@ impl Worker {
                 let new = Layer {
                     track: original.track,
                     notes: right,
+                    wheels: original.wheels.clone(),
                     group,
                     take: if group.is_some() { original.take } else { None },
                     active: if group.is_some() {

@@ -61,6 +61,10 @@ const MAX_RELEASING: usize = 32;
 use note_audio_control::{session::Session as VoiceSession, timers::Timers, Voice as LogicalVoice};
 pub use note_core::music_settings::Organ as OrganSettings;
 use note_core::{demo, expression, note_bus as bus, pitch, transport};
+
+fn wheel_pitch(raw: u16) -> f64 {
+    note_core::midi_input::bend_semitones(f64::from(raw & 127), f64::from(raw >> 7))
+}
 pub use note_dsp::instrument::Instrument;
 use note_dsp::{live_timing::VoiceToken, voice_control as voice, GlassParams, RenderCommand};
 use serde::Deserialize;
@@ -489,6 +493,7 @@ pub struct Host {
     queue: transport::TransportQueue,
     bus: bus::NoteBus,
     player_release_revision: u64,
+    wheels: [Option<note_core::loop_format::WheelPoint>; crate::render::TRACKS as usize],
     pending: BTreeMap<u32, Pending>,
     timers: Timers<TimerKind>,
     /// Cleanup timer IDs by logical voice, independent of renderer slot reuse.
@@ -686,6 +691,7 @@ impl Host {
             queue: transport::TransportQueue::default(),
             bus,
             player_release_revision: 0,
+            wheels: [None; crate::render::TRACKS as usize],
             pending: BTreeMap::new(),
             timers: Timers::default(),
             voice_timers: BTreeMap::new(),
@@ -1184,11 +1190,19 @@ impl Host {
                             self.capture_loop(false, midi, 0.0)?;
                         }
                         bus::Event::VoiceOn {
+                            owner,
                             midi,
                             velocity,
                             voice,
                             ..
                         } => {
+                            if let bus::Owner::Loop(Some(track)) = owner {
+                                if let Some(p) = self.wheels.get(track as usize).copied().flatten() {
+                                    if p.bend != 8192 {
+                                        self.voice_command(voice, voice::Command::PitchBend(wheel_pitch(p.bend)))?;
+                                    }
+                                }
+                            }
                             self.expression.press(f64::from(voice), velocity);
                             self.event(json!({"kind":"voice-on", "midi":midi,"velocity":velocity,"voice":voice,"audioTime":self.now()}));
                         }
@@ -1620,6 +1634,33 @@ impl Host {
         self.flush_library_retirements();
         Ok(())
     }
+    fn record_wheel(&self, before: u16, bend: u16, pad: Option<(u8, u8)>) {
+        if let Some(l) = &self.looping {
+            l.core().capture_wheel(self.strike_at().unwrap_or_else(|| self.now()), l.tempo, before, bend, pad);
+        }
+    }
+    fn sync_wheels(&mut self) -> Result<()> {
+        let Some(l) = &self.looping else { return Ok(()) };
+        let mut next = [None; crate::render::TRACKS as usize];
+        l.core().wheels_at(self.now(), l.tempo, &mut next);
+        for (track, point) in next.into_iter().enumerate() {
+            let old = std::mem::replace(&mut self.wheels[track], point);
+            let bend = point.map_or(8192, |p| p.bend);
+            if old.map_or(8192, |p| p.bend) != bend {
+                // The player and another track can be holding the same key.
+                let owner = bus::Owner::Loop(Some(track as u32));
+                for key in 0..128 {
+                    if let Some(id) = self.bus.voice_at(f64::from(key), owner) {
+                        self.voice_command(id, voice::Command::PitchBend(wheel_pitch(bend)))?;
+                    }
+                }
+            }
+            if old.and_then(|p| p.pad_y) != point.and_then(|p| p.pad_y) {
+                self.refresh_wheel_pad(track)?;
+            }
+        }
+        Ok(())
+    }
     pub fn pump(&mut self, wall: f64) -> Result<()> {
         if !self.stopped() {
             if let Some(error) = self.visual_failure() {
@@ -1661,6 +1702,7 @@ impl Host {
         self.flush_instrument_follow()?;
         self.refresh_click()?;
         if self.interactive {
+            self.sync_wheels()?;
             self.sync_racks()?;
             self.sync_volume_lanes()?;
             self.sync_sound()?;

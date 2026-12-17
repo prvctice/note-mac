@@ -96,9 +96,13 @@ console.log('PASS a web boot that works is ready once');
     assert.equal(rig.context().state, 'running');
     rig.gesture();
     assert.equal(midiRequests, 1, 'no second permission request after boot');
-    input.onmidimessage({data: [0x90, 60, 96]});
+    input.onmidimessage({data: [0x90, 60, 98]});
     input.onmidimessage({data: [0x80, 60, 0]});
     assert.deepEqual(rig.posted.filter(m => m.key === 60).map(m => m.type), ['on', 'off']);
+    assert.equal(rig.posted.find(m => m.type === 'on' && m.key === 60).velocity, 75 / 127);
+    input.onmidimessage({data: [0x99, 42, 98]});
+    input.onmidimessage({data: [0x99, 42, 0]});
+    assert.equal(rig.posted.find(m => m.type === 'on' && m.key === 42).velocity, 98 / 127);
   } finally {
     globalThis.fetch = rigFetch;
     if (originalMidi) Object.defineProperty(navigator, 'requestMIDIAccess', originalMidi);

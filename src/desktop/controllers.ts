@@ -7,7 +7,7 @@ import type {SoundControlsHost} from '../ui/sound-controls.js';
 import type {NativeEvent} from '../platform/protocol.generated.js';
 import {inPass, phaseOf, runs} from '../record/transport-phase.js';
 import {serveBridge} from '../ui/panel-bridge.js';
-import {savedPositions} from '../ui/panels/sound-panel.js';
+import {savedPositions, soundView} from '../ui/panels/sound-panel.js';
 import {responses, velocityTable} from './velocity.js';
 import {desktopSend, snapshot, subscribe, subscribeEvents} from './client.js';
 import {FADER} from '../ui/kit.js';
@@ -40,14 +40,46 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
   const pickup = new Pickup();
   let lastHint = '', hintAt = -Infinity;
   let choice = '', slot = -1, context = '';
+  const browseBridge = serveBridge('instrumentBrowse', {state: () => choice, actions: {}});
+  function browse(id: string) {
+    if (choice === id) return;
+    choice = id;
+    soundView?.browse(id);
+    browseBridge.changed();
+  }
+  let playing = '';
+  function display(browsing: boolean, label: string) {
+    const input = snapshot.midi.input;
+    if (!mini || !input) return;
+    const name = label.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').slice(0, 20);
+    void desktopSend({type: 'midiDisplay', device: {id: input.id, name: input.name}, browsing, name}).catch(() => {});
+  }
+  function clearBrowse() { browse(''); playing = ''; }
+  window.addEventListener('note-manual-instrument', clearBrowse);
   const down = new Set<string>();
   function cancel() {
+    const wasLearning = learning;
     learning = null;
+    if (wasLearning) routeModulation();
     window.clearTimeout(timeout);
+  }
+  // Timestamp CC1 alongside keys in the native recorder, but only on
+  // channels where it actually drives the Sound pad's vertical axis.
+  function routeModulation() {
+    const input = snapshot.midi.input;
+    if (!input) return;
+    let channels = 0;
+    for (let i = 0; i < 16; i++) {
+      const route = binding(profile, mini, i, 1);
+      if (!learning && route?.target === 'pad_y' && route.mode === 'absolute') channels |= 1 << i;
+    }
+    void desktopSend({type: 'midiModulation', device: {id: input.id, name: input.name}, channels}).catch(() => {});
   }
   function commit(next: Profile) {
     if (!device || !saveMap(device, next)) { result = 'Could not save mapping'; return; }
+    clearBrowse();
     profile = next;
+    routeModulation();
     down.clear();
     pickup.clear();
     result = 'Mapping saved';
@@ -58,6 +90,7 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
     if (!isTarget(target)) return;
     mode = kind === 'relative' ? kind : 'absolute';
     learning = target;
+    routeModulation();
     result = 'Move a control';
     say('Move a MIDI control · ' + targetLabel(target));
     timeout = window.setTimeout(() => { cancel(); result = 'Learn timed out'; bridge.changed(); }, 20000);
@@ -90,15 +123,25 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
   function syncDevice() {
     const input = snapshot.midi.input;
     const id = input ? JSON.stringify([input.id, input.name]) : '';
-    if (device === id) return;
+    if (device === id) {
+      const active = snapshot.audio?.instrument;
+      if (choice && (context !== looper.armed + '/' + active || inPass(phaseOf(snapshot.audio?.loop?.state)))) browse('');
+      if (playing && active === playing) {
+        const sound = (host.library?.list() || []).find(s => s.id === active) || host.instruments.list.find(s => s.id === active);
+        playing = '';
+        if (sound) display(false, sound.name);
+      }
+      return;
+    }
     device = id; name = input?.name || ''; mini = isMini(name);
     const sameName = snapshot.midi.devices.filter(d => d.name === name);
     const unique = sameName.length === 1 && sameName[0].id === input?.id;
     profile = loadMap(device, unique ? name : '');
     revision++; touchError = ''; strike = null;
+    routeModulation();
     if (input) applyTouch(profile.touch, false, profile.usingCustom);
     down.clear(); pickup.clear(); cancel();
-    choice = monitor = result = context = ''; slot = -1;
+    clearBrowse(); monitor = result = context = ''; slot = -1;
     bridge.changed();
   }
   subscribe(syncDevice);
@@ -161,7 +204,7 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
     const phase = phaseOf(snapshot.audio?.loop?.state);
     const locked = inPass(phase) || transport.preparing();
     const key = looper.armed + '/' + id;
-    if (key !== context) { context = key; choice = ''; slot = -1; }
+    if (key !== context) { context = key; browse(''); slot = -1; }
     const step = direction(value);
     if (dial && !step) return result;
     if (target === 'browse' || target === 'select') {
@@ -173,12 +216,17 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
       if (dial) {
         const index = Math.max(0, sounds.findIndex(s => s.id === (choice || id)));
         const sound = sounds[(index + step + sounds.length) % sounds.length];
-        choice = sound.id; say(sound.name + ' · click to select'); return sound.name;
+        playing = ''; browse(sound.id); display(true, sound.name); say(sound.name + ' · click to select'); return sound.name;
       }
       const sound = sounds.find(s => s.id === choice);
       if (!sound) return 'Turn to browse';
-      if (id !== choice) { host.square?.release(); host.selectInstrument(choice); }
-      choice = ''; say(sound.name); return sound.name;
+      browse('');
+      if (id !== sound.id) {
+        playing = sound.id;
+        host.square?.release();
+        host.selectInstrument(sound.id);
+      } else display(false, sound.name);
+      say(sound.name); return sound.name;
     }
     if (target === 'presets' || target === 'recall') {
       const saved = savedPositions(id, host.pad?.controls() || []);

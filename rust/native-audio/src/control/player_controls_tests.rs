@@ -8,6 +8,70 @@ use note_core::looper;
 
 const RATE: u32 = 48000;
 
+#[test]
+fn wheel_take_records_both_wheels_and_replays_without_the_device() {
+    use looper::Command;
+    let mut r = Rig::new(&["note-synth"]);
+    r.host.select_instrument(Choice::Custom("note-synth".into())).unwrap();
+    r.host.set_loop_tempo(120.).unwrap();
+    let mut midi = crate::control::MidiPlayer::default();
+    midi.set_minilab(true);
+    r.until(0.25);
+    r.host.loop_command(Command::Record).unwrap();
+    midi.packet(&mut r.host, &[0x90, 48, 98, 55, 88, 60, 79]).unwrap();
+    r.until(0.5);
+    midi.packet(&mut r.host, &[0xe0, 127, 127, 0xb0, 1, 127]).unwrap();
+    r.until(0.75);
+    midi.packet(&mut r.host, &[0xe0, 0, 0, 0xb0, 1, 40]).unwrap();
+    r.until(1.);
+    midi.packet(&mut r.host, &[0xe0, 0, 64, 0xb0, 1, 0]).unwrap();
+    r.until(1.25);
+    midi.packet(&mut r.host, &[0x80, 48, 0, 55, 0, 60, 0]).unwrap();
+    r.host.loop_command(Command::Stop(String::new())).unwrap();
+    midi.release(&mut r.host).unwrap();
+    let view = r.host.snapshot().looper.unwrap();
+    let smf = crate::bounce::song_midi(&view, r.host.instruments(), "Both wheels").unwrap();
+    for packet in [[0xe0, 127, 127], [0xe0, 0, 0], [0xe0, 0, 64], [0xb0, 1, 127], [0xb0, 1, 40], [0xb0, 1, 0]] {
+        assert!(smf.windows(3).any(|w| w == packet), "Missing {packet:?}");
+    }
+    let doc = view.document.as_ref().as_ref().unwrap();
+    let bytes = serde_json::to_vec(doc).unwrap();
+    let take: looper::Document = serde_json::from_slice(&bytes).unwrap();
+    let points = &take.layers[0].wheels;
+    assert_eq!(take.layers[0].notes.len(), 3);
+    assert_eq!(points.iter().map(|p| p.bend).collect::<Vec<_>>(), [8192, 16383, 0, 8192]);
+    assert_eq!(points[1].pad_y, Some(127));
+    assert_eq!(points[2].pad_y, Some(40));
+    assert_eq!(points[3].pad_y, Some(0));
+    assert!((points[1].beat - 0.5).abs() < 0.02, "{points:?}");
+    r.host.loop_command(Command::Undo).unwrap();
+    assert!(r.host.snapshot().looper.unwrap().notes.is_empty());
+    r.host.loop_command(Command::Redo).unwrap();
+    let again = r.host.snapshot().looper.unwrap();
+    assert_eq!(&again.document.as_ref().as_ref().unwrap().layers[0].wheels, points);
+    let mut fresh = Rig::new(&["note-synth"]);
+    fresh.host.set_loop_tempo(120.).unwrap();
+    fresh.host.loop_command(Command::Load(take, String::new())).unwrap();
+    fresh.host.loop_command(Command::Play).unwrap();
+    let start = fresh.host.now() + note_core::transport::TIMING[2];
+    fresh.until(start + 0.35);
+    assert_eq!(fresh.host.wheels[0].unwrap().bend, 16383);
+    assert_eq!(fresh.host.wheels[0].unwrap().pad_y, Some(127));
+    assert!(fresh.host.wheels[1].is_none());
+    fresh.until(start + 0.6);
+    assert_eq!(fresh.host.wheels[0].unwrap().bend, 0);
+    fresh.until(start + 0.85);
+    assert_eq!(fresh.host.wheels[0].unwrap().bend, 8192);
+    fresh.host.loop_command(Command::Stop(String::new())).unwrap();
+    fresh.until(start + 0.95);
+    assert!(fresh.host.wheels[0].is_none());
+    fresh.host.loop_command(Command::Locate(1.1)).unwrap();
+    fresh.host.loop_command(Command::Play).unwrap();
+    fresh.until(fresh.host.now() + note_core::transport::TIMING[2] + 0.03);
+    assert_eq!(fresh.host.wheels[0].unwrap().bend, 0);
+    fresh.host.loop_command(Command::Stop(String::new())).unwrap();
+}
+
 struct Rig {
     host: Host,
     renderer: Renderer,

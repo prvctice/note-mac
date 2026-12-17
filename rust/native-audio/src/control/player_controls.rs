@@ -357,7 +357,20 @@ impl Host {
         compiled: &note_instrument::CompiledInstrument,
         track: usize,
     ) -> ControlValues {
-        note_sound_core::controls_on_track(id, compiled, self.sound_fields.track_controls(track))
+        let mut controls = note_sound_core::controls_on_track(id, compiled, self.sound_fields.track_controls(track));
+        if let Some(y) = self.wheels.get(track).copied().flatten().and_then(|p| p.pad_y) {
+            let _ = compiled.set_macro(&mut controls, "pad_y", f64::from(y) / 127.);
+        }
+        controls
+    }
+    // Replay into live voice controls without writing back into the saved
+    // instrument or recording a new edit on every playback pump.
+    pub(super) fn refresh_wheel_pad(&mut self, track: usize) -> Result<()> {
+        let (choice, compiled) = self.track_definition(track)?;
+        if let Some(compiled) = compiled {
+            self.send_live_controls(track, choice.id(), &compiled)?;
+        }
+        Ok(())
     }
     /// The controls a custom note of `owner` starts with.
     pub(super) fn custom_controls(

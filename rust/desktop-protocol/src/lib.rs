@@ -30,7 +30,7 @@ pub use export::{
 /// 48: The metronome has a saved, monitor-only volume (percent).
 /// 49: MIDI controller and transport events.
 /// 50: Per-input velocity table and the original strike alongside the played velocity.
-pub const VERSION: u32 = 50;
+pub const VERSION: u32 = 51;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [
@@ -74,6 +74,15 @@ pub enum Message {
     MidiRefresh,
     MidiSelect {
         id: String,
+    },
+    MidiModulation {
+        device: note_core::midi_input::NativeDevice,
+        channels: u16,
+    },
+    MidiDisplay {
+        device: note_core::midi_input::NativeDevice,
+        browsing: bool,
+        name: String,
     },
     MidiVelocity {
         device: note_core::midi_input::NativeDevice,
@@ -1354,6 +1363,7 @@ pub fn typescript() -> String {
         note_core::loop_format::TrackKind,
         note_core::loop_format::AudioClip,
         note_core::loop_format::LoopNote,
+        note_core::loop_format::WheelPoint,
         note_core::loop_format::FieldSound,
         note_core::loop_format::TrackControls,
         note_core::loop_format::TrackSound,

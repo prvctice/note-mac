@@ -184,12 +184,43 @@ try {
   await cc(112,64); await cc(112,65); await cc(113,127); await cc(113,0);
   await page.waitFor("Math.abs(" + k1 + " - " + saved + ") < .006", {what:'recall saved sound'});
   const sound = await page.eval('NoteDesktop.snapshot().audio.instrument');
+  const candidate = '#instrument-buttons .kit-row.browsing';
+  const lit = '#instrument-buttons .kit-row.lit .main';
+  const floating = await openPanelWindow(browser, 'sound', {width:660,height:540}, {}, "!!document.querySelector('#instrument-buttons .kit-row.lit')");
+  const selectedId = await page.eval("document.querySelector('" + lit + "').dataset.value");
+  await page.clickOn('#instrument-buttons [data-folder=system] .sound-folder');
   await cc(114,64); await cc(114,65); await sleep(160);
+  await page.waitFor("document.querySelector('" + candidate + ":not(.lit)')?.offsetHeight > 0");
+  assert.equal(await page.eval("document.querySelector('" + lit + "').dataset.value"),selectedId);
+  const pending = await page.eval("document.querySelector('" + candidate + " .main').dataset.value");
+  const rowValue = selector => "document.querySelector('" + selector + " .main')?.dataset.value";
+  await floating.waitFor(rowValue(candidate) + ' === ' + JSON.stringify(pending));
+  const preview = (await fake.messages('midiDisplay')).at(-1);
+  assert.equal(preview.browsing, true);
+  assert.equal(preview.name, await page.eval("document.querySelector('" + candidate + " .name').textContent"));
+  assert.equal((await fake.messages('midiModulation')).at(-1).channels, 65535);
+  if (process.env.NOTE_BROWSE_IMAGE) {
+    const shot = await page.send('Page.captureScreenshot', {format:'png'});
+    (await import('node:fs')).writeFileSync(process.env.NOTE_BROWSE_IMAGE, Buffer.from(shot.data,'base64'));
+  }
   assert.equal(await page.eval('NoteDesktop.snapshot().audio.instrument'),sound);
   await cc(115,127); await cc(115,0);
   await page.waitFor("NoteDesktop.snapshot().audio.instrument !== " + JSON.stringify(sound), {what:'click to select instrument'});
+  await page.waitFor("!document.querySelector('" + candidate + "') && document.querySelector('" + lit + "').dataset.value === " + JSON.stringify(pending));
+  await floating.waitFor("!document.querySelector('" + candidate + "') && document.querySelector('" + lit + "').dataset.value === " + JSON.stringify(pending));
+  assert.deepEqual((await fake.messages('midiDisplay')).at(-1), {...preview, browsing:false});
   await cc(114,64); await cc(114,62); await cc(115,127); await cc(115,0);
   await page.waitFor("NoteDesktop.snapshot().audio.instrument === " + JSON.stringify(sound), {what:'reverse direction'});
+  // Wrap from the first row to the last and make it visible in both layouts.
+  await cc(114,62);
+  for (const view of [page, floating]) {
+    await view.waitFor("(() => { const el=document.querySelector('" + candidate + "'); if(!el) return false; const rect=el.getBoundingClientRect(), box=el.closest('.scroll').getBoundingClientRect(); return rect.top>=box.top-1 && rect.bottom<=box.bottom+1 })()", {what:'browse reveals last row'});
+  }
+  await cc(114,65);
+  await page.waitFor("!!document.querySelector('" + candidate + ".lit')");
+  await cc(115,127); await cc(115,0);
+  await page.waitFor("!document.querySelector('" + candidate + "')");
+  console.log('ok docked and floating browser, display names, wrap and click');
   const toggle = () => page.eval("__fakeDesktop.emit('midi', {event:{type:'dawButton',number:46,pressed:true}})");
   const initialLoop = await page.eval('__vizi.looper.loop');
   await toggle(); await toggle();

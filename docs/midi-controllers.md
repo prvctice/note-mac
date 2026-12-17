@@ -16,7 +16,7 @@ Select **Minilab37 MIDI**. NOTE listens for Shift + pad transport controls and M
 
 | Control | Assignment |
 | --- | --- |
-| Large dial | Browse instruments, then click the dial to select |
+| Large dial | Turn to move the blue outline and diamond in Sound. The selected instrument keeps playing until you click the dial. |
 | Shift + dial | Browse occupied preset slots for the current instrument. Shift-click recalls one. Save slots in Sound first. |
 | Knobs 1–2 | X and Y on the current instrument’s Sound pad |
 | Knobs 3–5 | The three named Sound knobs, such as Hammer, Pedal and Tape on Piano |
@@ -30,10 +30,24 @@ Select **Minilab37 MIDI**. NOTE listens for Shift + pad transport controls and M
 
 The four track faders respond immediately, even when their physical positions differ from the mix. A learned fader for a specific track works the same way. The bottom is off, about three quarters is 0 dB, and the top is +6 dB. Master, the shared armed-track knob, pan and EQ wait until you move through the current setting to avoid a sudden jump. The on-screen hint gives the target on the 0–127 MIDI scale. The factory switch controls the default knobs, sliders, modulation and transport. Channel 10 drum routing is separate. Selecting Channel 10 explicitly plays those notes as keys instead.
 
+NOTE sends the candidate name to the MiniLab 37 display while you browse and the playing name after selection. It uses the paired DAW output and leaves the keyboard program alone. The keyboard may show its own controls instead, depending on its current program.
+
+## Record the wheels
+
+Record some notes on a MIDI track and move the pitch or modulation strip. For a clear first test, choose Analog synth and move the Sound pad up toward Brass so the chord sustains. Bend the pitch, let it return to center and sweep modulation. Stop, then play the take with the keyboard disconnected.
+
+Pitch bend and CC1 mapped to Sound Y travel with the recorded part. The MiniLab uses this mapping by default. On another keyboard, use MIDI Learn to assign CC1 to Sound Y in Absolute mode. The sound of a sweep depends on the instrument. A pluck can fade before you finish the gesture.
+
+The desktop player and audio export follow the movements. Song MIDI export writes pitch bend and CC1. A receiving synth decides how to interpret CC1. Keep a separate copy before editing the song in an older version, which can drop the wheel data when saving.
+
 ## MIDI Learn
 
 Option-click an instrument knob or Level in Sound, or a track or Master fader, pan or EQ in Mixer, then move a hardware control. Sound follows the armed instrument. Mixer stays with the strip you clicked.
 
 For other targets open Settings → MIDI → Controllers. Select an action, choose Absolute for ordinary knobs and faders or Relative for incremental encoders, press Learn and move a control within 20 seconds. Each learned binding uses the selected device ID and name, MIDI channel and CC number. If a USB port ID changes, NOTE restores the mapping by name only when exactly one connected input and one saved mapping match that name. The first message during Learn assigns the control. Forget removes learned controls for that action and restores factory behavior. Assign Unassigned to silence a factory control. Sustain, emergency reset messages and MiniLab Shift remain reserved.
 
-MIDI input shows the most recent note, pad or controller and its action. Watch it while testing an unfamiliar keyboard. Buttons should send a nonzero press and zero release. Browse actions expect a relative dial. Other keyboards can use General MIDI drum notes on channel 10. Arbitrary pad-note learning, hardware screen and LED feedback, and HUI transport are not implemented in this preview.
+MIDI input shows the most recent note, pad or controller and its action. Watch it while testing an unfamiliar keyboard. Buttons should send a nonzero press and zero release. Browse actions expect a relative dial. Other keyboards can use General MIDI drum notes on channel 10. Arbitrary pad-note learning, LED feedback and HUI transport are not implemented in this preview.
+
+## Playing on the web
+
+In a browser with Web MIDI, allow MIDI access and play a key. Open Sound and choose MIDI for Soft, Normal or Hard. Normal matches the Mac app. Choose Custom to see what your keyboard sends and adjust how it plays. The browser saves the response for each keyboard on this device. With multiple keyboards, play the one you want to adjust first. Channel 10 keeps its original pad velocities.

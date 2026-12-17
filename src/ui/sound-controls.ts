@@ -394,7 +394,7 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
       disabled: !!library && !library.playable(ins.id) && ins.id !== settings.instrument, note: (library?.note ? library.note(ins.id) : library?.word(ins.id)) || undefined,
       title: library?.word(ins.id) && library.problem?.(ins.id) ? library.word(ins.id) + ': ' + library.problem(ins.id) : undefined}))];
     segmented($('instrument-buttons'), choices, settings.instrument,
-      v => { if (v !== host.settings().instrument) square?.release(); host.selectInstrument(v); }, (b, label) => {
+      v => { window.dispatchEvent(new Event('note-manual-instrument')); if (v !== host.settings().instrument) square?.release(); host.selectInstrument(v); }, (b, label) => {
         nameWord(b, label);
         const id = b.dataset.value!;
         if (!library || !own.some(r => r.id === id)) return;

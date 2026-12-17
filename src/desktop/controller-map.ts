@@ -1,4 +1,4 @@
-import {savedResponse} from './velocity.js';
+import {savedResponse, velocityTable, normalResponse} from './velocity.js';
 // Controller maps are scoped to the selected MIDI input. CC numbers are not
 // control names: a user assignment on one channel wins over a factory binding.
 import {NoteStorage} from '../core/storage.js';
@@ -95,6 +95,58 @@ export function loadMap(device: string, uniqueName = ''): Profile {
 export function saveMap(device: string, profile: Profile): boolean {
   return NoteStorage.write('midiMappings', JSON.stringify({...profiles(), [device]: profile}));
 }
+
+// Web MIDI listens on every connected input. The Sound menu follows
+// the last keyboard played. Cache the lookup table outside the note path.
+export function webKeyboard() {
+  const ports = new Map<string, {device: string; profile: Profile; table: number[]}>();
+  let port = '', strike: number | null = null, touchError = '', measuring = false;
+  let changed = () => {};
+  const normal = velocityTable(normalResponse);
+  function select(id: string) {
+    if (port === id) return;
+    port = id;
+    strike = null; touchError = '';
+    changed();
+  }
+  return {
+    connect(id: string, device: string) {
+      if (!ports.has(id)) {
+        const profile = loadMap(id);
+        ports.set(id, {device, profile, table: velocityTable(profile.touch)});
+      }
+      if (!port) select(id);
+    },
+    disconnect(id: string) {
+      ports.delete(id);
+      if (id === port) select(ports.keys().next().value || '');
+    },
+    play(id: string, raw: number) {
+      const input = ports.get(id);
+      if (input) select(id);
+      if (measuring) { strike = raw; changed(); }
+      return (input?.table ?? normal)[raw-1];
+    },
+    state() {
+      const input = ports.get(port);
+      return input ? {...input.profile, device: input.device, port, strike, touchError} : null;
+    },
+    subscribe(fn: () => void) { changed = fn; fn(); },
+    measure(on: boolean) { measuring = on; strike = null; },
+    set(touch: number, custom = false, target = port) {
+      const input = ports.get(target);
+      if (!input || port !== target || !Number.isInteger(touch) || touch < 0 || touch > 100) return;
+      const profile = input.profile;
+      profile.touch = touch;
+      profile.usingCustom = custom;
+      if (custom) profile.custom = touch;
+      input.table = velocityTable(touch);
+      touchError = saveMap(port, profile) ? '' : 'Applied for this tab only. Could not save.';
+      changed();
+    }
+  };
+}
+export const browserKeys = webKeyboard();
 
 // Physical sliders do not move when the software does. Catch the current
 // value from either direction and re-arm if another editor changes it.

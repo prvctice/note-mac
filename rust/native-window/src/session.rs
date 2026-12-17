@@ -168,6 +168,8 @@ pub enum Command {
     MidiDisconnect,
     MidiRefresh,
     MidiSelect(String),
+    MidiModulation(note_core::midi_input::NativeDevice, u16),
+    MidiDisplay(note_core::midi_input::NativeDevice, bool, String),
     MidiVelocity(note_core::midi_input::NativeDevice, Vec<u8>),
     MidiConfigure(note_core::midi_input::NativeConfiguration),
     MidiPanic,
@@ -1949,10 +1951,18 @@ fn run(
                 }
                 Command::MidiConnect(chosen) => midi.connect(&mut device.host, chosen),
                 Command::MidiDisconnect => midi.disconnect(&mut device.host),
-                Command::MidiRefresh => midi.refresh(&mut device.host),
+                Command::MidiRefresh => midi.rescan(&mut device.host),
                 Command::MidiSelect(id) => midi.select(&mut device.host, &id),
                 Command::MidiConfigure(configuration) => {
                     midi.configure(&mut device.host, configuration)
+                }
+                Command::MidiModulation(input, channels) => {
+                    midi.modulation(&input, channels);
+                    Ok(())
+                }
+                Command::MidiDisplay(input, browsing, name) => {
+                    midi.display(&input, browsing, &name);
+                    Ok(())
                 }
                 Command::MidiVelocity(input, curve) => midi.velocity(&input, &curve),
                 Command::MidiPanic => midi.panic(&mut device.host),

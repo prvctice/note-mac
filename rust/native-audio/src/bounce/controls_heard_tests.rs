@@ -66,6 +66,33 @@ fn residue_db(a: &[[f32; 2]], b: &[[f32; 2]]) -> f64 {
     }
     10.0 * (d / e.max(1e-30) + 1e-30).log10()
 }
+#[test]
+fn wheel_take_moves_the_rendered_synth_during_a_held_chord() {
+    let render = |bend: u16, y: u8| {
+        // Sound Y at zero is a pluck with zero sustain. Start with
+        // sustained brass so the note is still sounding at the sweep.
+        let mut song = song("note-synth", &json!({"pad_y":1.0}));
+        song["layers"][0]["wheels"] = json!([
+            {"beat":0.0,"bend":8192,"pad_y":127},
+            {"beat":3.0,"bend":bend,"pad_y":y},
+            {"beat":5.0,"bend":8192,"pad_y":127}
+        ]);
+        let dir = scratch("wheel-audio");
+        let live = live_session(&dir, &owner_preferences(), &song, 0);
+        let (out, _) = render_all(live.bounce);
+        drop(live.library);
+        let _ = fs::remove_dir_all(dir);
+        out
+    };
+    let still = render(8192, 127);
+    for (name, moved) in [("pitch", render(16383, 127)), ("modulation", render(8192, 0))] {
+        let before = residue_db(&still[..66000], &moved[..66000]);
+        let during = residue_db(&still[84000..120000], &moved[84000..120000]);
+        eprintln!("wheel audio {name}: before {before:.1} dB, during {during:.1} dB");
+        assert!(before < -60. && during > -50., "{name} did not follow its recorded beat");
+    }
+}
+
 fn whole(song: &[[f32; 2]], tail: &[[f32; 2]]) -> Vec<[f32; 2]> {
     song.iter().chain(tail).copied().collect()
 }

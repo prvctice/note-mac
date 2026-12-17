@@ -25,6 +25,7 @@
    The display reads out `sound` and the instrument, then each of its knobs by name; a touched control names itself
    (the pad reads both axes). */
 import type {SidePanel, PanelContext} from '../side-panel.js';
+import {webKeyResponse} from './controller-settings.js';
 import {h, key, iconKey, latch, selector, knobForRange, section, row, scroller, reports, icon, openMenu} from '../kit.js';
 import {instrumentItems} from '../../desktop/instrument-files.js';
 import {chooseRecording} from '../../desktop/make.js';
@@ -89,6 +90,7 @@ interface ChoiceHost extends HTMLElement { kitChoice?(options: ChoiceOption<unkn
 const LIST_W = 208, LIST_LEAST = 132, TWO_FROM = 440, PAD_MIN = 150, POLE = 24, WORDS = 22, HEAD = 41, KNOB_H = 78;
 
 export interface SoundView {
+  browse(id: string): void;
   readonly el: HTMLElement;
   /** The Mute latch's host (#mute-buttons): the panel puts it in its head. */
   readonly mute: HTMLElement;
@@ -296,6 +298,30 @@ export function buildSoundView(_doc: Document): SoundView {
   list.body.append(instruments);
   let options: ChoiceOption<unknown>[] = [], current: unknown = null, pick: Pick = () => {};
   let drawn: {el: HTMLElement; sync(): void}[] = [];
+  let candidate = '', marked: HTMLElement | undefined;
+  function browse(id: string) {
+    candidate = id;
+    const row = id ? drawn[options.findIndex(o => o.value === id)]?.el : undefined;
+    if (marked === row) return;
+    marked?.classList.remove('browsing');
+    marked = row;
+    if (!row) return;
+    row.classList.add('browsing');
+    const folder = row.closest<HTMLElement>('.sound-folder-group')?.dataset.folder as FolderId | undefined;
+    if (folder && row.parentElement?.hidden) toggle(folder, true);
+    requestAnimationFrame(reveal);
+  }
+  // Keep focus and the page position still. The compact layout scrolls
+  // the whole Sound column instead of just the instrument list.
+  function reveal() {
+    if (!marked?.offsetHeight) return;
+    let box: HTMLElement | null = list.body;
+    while (box && box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box || box === document.body) return;
+    const view = box.getBoundingClientRect(), row = marked.getBoundingClientRect();
+    if (row.top < view.top) box.scrollTop += row.top - view.top;
+    else if (row.bottom > view.bottom) box.scrollTop += row.bottom - view.bottom;
+  }
   instruments.kitChoice = (given, now, next) => {
     const same = given.length === options.length && given.every((o, i) => o.value === options[i].value && o.label === options[i].label && o.group === options[i].group && o.origin === options[i].origin
       && !!o.disabled === !!options[i].disabled && (o.note || '') === (options[i].note || '') && (o.title || '') === (options[i].title || ''));
@@ -328,6 +354,7 @@ export function buildSoundView(_doc: Document): SoundView {
         return r;
       });
       rows.replaceChildren(...folderRows(given));
+      browse(candidate);
       requestAnimationFrame(() => list.fit());
     }
     for (const r of drawn) r.sync();
@@ -611,11 +638,11 @@ export function buildSoundView(_doc: Document): SoundView {
   };
   const ro = new ResizeObserver(() => fit()); ro.observe(el);
   // The list's rows (a folder opened or closed, an instrument added) change what it needs.
-  new ResizeObserver(() => requestAnimationFrame(fit)).observe(instruments);
+  new ResizeObserver(() => { requestAnimationFrame(fit); if (marked) requestAnimationFrame(reveal); }).observe(instruments);
   // The knobs an instrument shows (sound-controls hides the rest) change what the layout needs.
   for (const e of [...dials.map(d => d.row), pad, square, ...switches.children]) new MutationObserver(() => requestAnimationFrame(fit)).observe(e, {attributes: true, attributeFilter: ['hidden']});
   const presets = desktop && desktopCapabilities.desktopApp ? presetKeys(pad) : null;
-  return {el, mute, presets, reset: squareReset, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  return {el, mute, presets, reset: squareReset, browse, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     reveal() { rows.querySelector<HTMLElement>('.kit-row.lit')?.scrollIntoView({block: 'nearest'}); list.thumbs(); },
     rest: () => [{label: 'sound', value: name()},
       ...dials.filter(d => !d.row.hidden && d.value.textContent).map(d => ({label: d.name(), value: d.value.textContent || ''})),
@@ -638,6 +665,7 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
   openSetup = o.setup || null;
   let ctx: PanelContext | null = null, offChange: (() => void) | null = null;
   const devices = o.devices ? key('Audio & MIDI', {compact: true, hint: 'your microphone and MIDI keyboard', run: () => o.devices!()}) : null;
+  const response = web ? webKeyResponse() : null;
   if (devices) devices.id = 'sound-devices';
   const show = (): void => {
     if (!ctx || !soundView) return;
@@ -653,6 +681,10 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
       ctx = context || null;
       root.append(soundView.el);
       ctx?.tools.prepend(...(soundView.presets ? [soundView.presets] : []), ...(devices ? [devices] : []), ...(soundView.reset ? [soundView.reset] : []), soundView.mute);
+      if (response) {
+        ctx?.tools.prepend(response.button);
+        root.append(response.dialog);
+      }
       offChange = soundView.onChange(show);
       show();
       heard.length = 0; soundRedraw = () => ctx?.display?.redraw(); listen.start();
@@ -661,6 +693,7 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
     unmount() {
       listen.stop(); soundRedraw = () => {}; ctx?.display?.graphic(null);
       offChange?.(); offChange = null; ctx = null;
+      response?.close(); response?.button.remove(); response?.dialog.remove();
       devices?.remove();
       if (soundView && park) park.append(soundView.el, soundView.mute, ...(soundView.presets ? [soundView.presets] : []), ...(soundView.reset ? [soundView.reset] : []));
     },

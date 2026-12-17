@@ -116,14 +116,48 @@ pub fn song_midi_options(
             drum_part(machine, beats, kit_name(&machine.kit))
         },
     );
-    parts_and_drums_options(
+    let mut score = parts_and_drums_options(
         tempo,
         midi_end(publication.beats, document, drums.as_ref()),
         &notes,
         &parts,
         drums.as_ref(),
         title,
-    )
+    )?;
+    if let Some(doc) = document {
+        use super::TrackEvent;
+        let frames = score.rate * 60. / tempo;
+        for layer in &doc.layers {
+            if layer.wheels.is_empty() || (layer.group.is_some() && layer.active != Some(true)) { continue; }
+            let source = format!("loop-{}", layer.track as usize);
+            let Some(track) = score.tracks.iter_mut().find(|t| t.src == source) else { continue };
+            for (offset, [start, end]) in loop_format::instances(layer) {
+                if start * frames >= score.end { break; }
+                // Chase the value at a trim boundary, then emit changes only.
+                let initial = layer.wheel_at(start).map(|mut p| { p.beat = start - offset; p });
+                let mut prior = (8192, None);
+                for p in initial.into_iter().chain(layer.wheels.iter().copied().filter(|p| {
+                    p.beat + offset > start && p.beat + offset < end
+                })) {
+                    let f = (p.beat + offset) * frames;
+                    if f >= score.end { break; }
+                    if p.bend != prior.0 {
+                        // Inverse of session's SMF encoder, including raw zero.
+                        let bend = (f64::from(p.bend) - 8192.) * 2. / 8191.;
+                        track.events.push(TrackEvent::Bend { f, bend });
+                    }
+                    if let Some(y) = p.pad_y.filter(|_| p.pad_y != prior.1) {
+                        track.events.push(TrackEvent::Cc { f, cc: 1., value: f64::from(y) });
+                    }
+                    prior = (p.bend, p.pad_y);
+                }
+                if prior.0 != 8192 {
+                    track.events.push(TrackEvent::Bend { f: (end * frames).min(score.end), bend: 0. });
+                }
+            }
+        }
+    }
+    Ok(score)
 }
 /// Where a MIDI export of a song `length` beats long ends: the bar line
 /// after its last part, note or drum bar ([`Document::midi_end`], every

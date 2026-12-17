@@ -123,6 +123,14 @@ try {
   if(suite==='midi')assert(!native.midi.enabled && !native.midi.input && !native.midi.held.length && !native.midi.pedalled.length && !native.midi.sustain && native.midi.wheel===0,`${phase}: native MIDI ownership did not close`);
   if(suite==='midi')assert(result.outputDevice.name===native.device.name && result.outputDevice.sampleRate===native.device.sampleRate && result.outputDevice.channels===native.device.channels,'Devices card metadata must match the actual native stream');
   if(suite==='midi')assert(!result.diagnostics.errors.length,'MIDI/device workflow must have no bridge or presentation errors');
+  if(suite==='midi') {
+   const saved=read(path.join(data,'current-loop.json'));
+   const part=saved.layers.find(l=>l.track===0);
+   const sweep=part.wheels.find(p=>p.bend===101*128+35&&p.pad_y===105);
+   assert(sweep&&sweep.beat>0&&part.wheels.some(p=>p.beat>sweep.beat&&p.bend===8192&&p.pad_y===0),'Both wheels and their return persist');
+   assert(!saved.layers.some(l=>l.track===1&&l.wheels?.length),'No bleed onto the overdub');
+   result.stages.push('14-bit pitch and CC1 retained on their own track after save');
+  }
   if(suite==='midi'&&phase===runPhase) {
    const intents=native.window.inputEvents.filter(e=>e.kind==='input').map(e=>e.command);
    assert(intents.filter(c=>c==='MidiDisconnect').length===1,'One native disconnect per request');

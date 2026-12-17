@@ -214,6 +214,15 @@
 .kit .sound-view[data-layout=stack] .sound-list-col > .kit-scroller > .scroll { position: static; overflow: visible; }
 .kit .sound-view[data-layout=stack] .sound-list-col > .kit-scroller > :is(.thumb, .track, .kit-more) { display: none; }
 .kit .sound-view .sound-list { row-gap: 2px; }
+.kit .sound-view .sound-list .kit-row.browsing:not(.lit) {
+  box-shadow: inset 0 0 0 2px #83bdea;
+  background: rgba(131, 189, 234, .10);
+}
+.kit .sound-view .sound-list .kit-row.browsing > .main > .lamp {
+  background: #83bdea;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
 /* The folders (desktop): a header (the chevron, down open and right closed; the name; a quiet count; the lamp lit when
    it is closed over the chosen instrument), its rows under it; an empty folder's one quiet line. */
 .kit .sound-view .sound-folder-group { display: grid; row-gap: 2px; }
