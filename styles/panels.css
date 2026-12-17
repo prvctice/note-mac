@@ -134,6 +134,8 @@
 .kit .kit-setting.asst-row[hidden] { display: none; }
 /* Its key stays at its right in a narrow window too (the words wrap beside the tile); only a key that cannot fit there
    stacks, under the words rather than the tile. */
+.kit.kit-shell.short .kit-setting > .txt > .controller-status.help { display: block; overflow-wrap: anywhere; }
+.controller-keys { display: flex; gap: 8px; flex-wrap: wrap; }
 .kit.kit-shell .kit-setting.asst-row { grid-template-columns: minmax(0, 1fr) auto; }
 .kit.kit-shell .kit-setting.asst-row > .ctl { justify-self: end; justify-content: flex-end; }
 @container kit-body (max-width: 559px) {

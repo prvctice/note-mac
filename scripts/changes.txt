@@ -1,1 +1,1 @@
-NOTE remembers your instrument settings even before you record. Save three presets per instrument in Sound. Open a track’s ⋯ menu to duplicate it with or without its content.
+NOTE remembers your MIDI keyboard, channel and custom mappings. In Settings → MIDI → Controllers, use Learn to assign knobs, faders and buttons. Arturia MiniLab 37 controls include instrument browsing, mixer faders, drum pads and Shift transport. Piano has a smoother response on hard strikes, especially C♯4.

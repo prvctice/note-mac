@@ -427,3 +427,18 @@ fn at_rest_it_is_the_tested_voice_in_the_websites_rooms() {
     assert_eq!(at(id, &[]), 0.0);
     assert!(at(id, &[(0, 1.0)]) > 1.0);
 }
+
+#[test]
+fn felt_strip_has_no_extreme_gain_on_the_top_keys_or_c_sharp_four() {
+    let tables = note_instrument::piano_tables::prepare("note-grand").unwrap();
+    let width = note_dsp::resonator_piano::STRIP_NODES;
+    for key in tables.keys() {
+        let index = match key.midi {
+            61 => 13,
+            96..=108 => 0,
+            _ => continue,
+        };
+        let row = &key.strip[index * width..(index + 1) * width];
+        assert!(row.iter().all(|&v| v <= 9.0), "key {}: {row:?}", key.midi);
+    }
+}

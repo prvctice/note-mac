@@ -42,7 +42,7 @@ try {
   assert.equal(await asked(), null, 'nothing asked before the Mixer shows');
   await page.eval(`__vizi.sidePanel.show('mixer'), true`); await page.waitFor(`__vizi.sidePanel.shows('mixer') === 'docked'`, {what: 'the Mixer docked'}); await sleep(1200);
   await page.clickOn('#side-panel [data-channel=master] .mx-title');
-  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 4`, {what: 'Master spectrum after selecting the channel header'});
+  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 6`, {what: 'Master spectrum after selecting the channel header'});
   await quiet(page);
   const silent = await display();
   assert.ok(/^strip Master /.test(silent.g) && !/ live /.test(silent.g), 'the curve alone: ' + J(silent));
@@ -114,7 +114,7 @@ try {
   await page.waitFor(`__fakeDesktop.state().spectrumStrip === 1`, {what: 'Track 2 asked for'});
   await page.waitFor(`/^strip Track 2 .* live /.test(document.querySelector(${J(D)}).dataset.graphic || '')`, {what: 'Track 2 drawn live'});
   await page.clickOn('#mixer-master-high'); await quiet(page);
-  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 4`, {what: 'Master asked for'});
+  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 6`, {what: 'Master asked for'});
   await page.waitFor(`/^strip Master .* live /.test(document.querySelector(${J(D)}).dataset.graphic || '')`, {what: 'Master drawn live'});
   ok('4. the strip chosen is the one asked for and drawn (Track 2, Master)');
 
@@ -135,7 +135,7 @@ try {
     await w.clickOn('#side-panel-put-back');
     await page.waitFor(`__vizi.sidePanel.shows('mixer') === 'docked'`, {what: 'put back'});
   } finally { w.close(); }
-  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 4 || __fakeDesktop.state().spectrumStrip === 0`, {what: 'the docked Mixer asks again', timeout: 4000});
+  await page.waitFor(`__fakeDesktop.state().spectrumStrip === 6 || __fakeDesktop.state().spectrumStrip === 0`, {what: 'the docked Mixer asks again', timeout: 4000});
   await fake.set({signal: null});
   assert.deepEqual(errors, [], 'no page errors');
   console.log('PASS mixer live: the shown strip\'s spectrum under its curve and its level, from the engine\'s analyser, only while the Mixer shows');

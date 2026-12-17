@@ -324,3 +324,37 @@ fn four_library_pianos_play_together_park_and_load_again() {
     rig.step(blocks(1.0));
     rig.drain();
 }
+
+/// Hard C#4 previously had a fourteenth partial about 10 dB below its
+/// fundamental, loud enough to sound like a second, sustained whistle.
+#[test]
+fn felt_piano_hard_c_sharp_keeps_the_four_khz_partial_under_the_note() {
+    let mut rig = Rig::new("piano-hard-c-sharp");
+    choose(&mut rig, "note-piano");
+    controls(&mut rig, &[("pad_x", 0.31), ("pad_y", 0.22), ("k1", 0.45), ("k2", 0.525), ("k3", 0.885)]);
+    quiet(&mut rig);
+    let note = strike(&mut rig, 61, 1.0, 0.7, 0.5);
+    // Tape and the three strings move the peak a few Hz. Read the
+    // strongest windowed line across each band, in attack and sustain.
+    for (a, b) in [(1920, 11040), (16800, 30720)] {
+        let samples = &note[a..b];
+        let peak = |lo, hi| {
+            (lo..=hi).step_by(2).map(|hz| {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (i, sample) in samples.iter().enumerate() {
+                    let t = std::f64::consts::TAU * i as f64;
+                    let w = 0.5 - 0.5 * (t / samples.len() as f64).cos();
+                    let (s, c) = (t * f64::from(hz) / f64::from(RATE)).sin_cos();
+                    re += w * f64::from(*sample) * c;
+                    im += w * f64::from(*sample) * s;
+                }
+                db(4.0 * re.hypot(im) / samples.len() as f64)
+            }).fold(f64::NEG_INFINITY, f64::max)
+        };
+        let root = peak(270, 284);
+        let ring = peak(3950, 4030);
+        assert!(root > -42.0 && ring < root - 18.0, "root {root:.1}, ring {ring:.1} dB");
+    }
+    assert_eq!(faults(&rig), 0);
+    rig.drain();
+}

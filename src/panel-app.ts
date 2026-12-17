@@ -18,6 +18,7 @@
 
    Colour: the main window's deal (note.panel-deal.v1, written by src/app.ts), pinned before anything paints, so the kit's
    inks (src/ui/kit.ts dealKit) match the window it came from. */
+import {controllerShortcuts} from './desktop/controller-map.js';
 import {onPanelMenu, snapshot, subscribe, desktopSend} from './desktop/client.js';
 import {connectWindowFootLive} from './ui/panels/foot-live.js';
 import {remoteMixer} from './ui/panels/mixer-panel.js';
@@ -56,6 +57,10 @@ else bootPanel();
 
 /** A side panel popped out of the main window, with the instrument's and the transport's keys. */
 function bootPanel(): void {
+  if (id === 'sound' || id === 'mixer') {
+    const controllers = bridgeClient('controllers');
+    controllerShortcuts(target => controllers.ask('learn', target, 'absolute'));
+  }
   const windows = panelWindows();
   // What the keys play here: the pads, or the main window's instrument (its keys sent there, released when this window
   // loses focus or goes).

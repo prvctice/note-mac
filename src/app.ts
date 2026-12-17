@@ -62,6 +62,7 @@ import {keyChords, chordsPreview} from './core/music.js';
 import {connectFootLive} from './ui/panels/foot-live.js';
 // The Sound panel's view (src/ui/panels/sound-panel.ts): the same, with the ids of the instrument, its knobs, its pad and
 // Mute.
+import {connectControllers} from './desktop/controllers.js';
 import {soundPanelGetApp} from './ui/panels/sound-panel.js';
 import {setGetApp} from './ui/get-app.js';
 import {appDoor, connectWebSave, connectWebSongFiles, exportDoor, exportMidiOnWeb, type ExportKind} from './ui/web-save.js';
@@ -167,6 +168,7 @@ if (desktop) installChords({settings: () => soundPanels.host.settings() as unkno
   keyChords, preview: chordsPreview, display: transport ? transport.display : null, openPage: () => { sidePanel.show('chords'); }});
 // The scene's readout and status line, the Display's visual door, stepping scenes and looks; the Visual panel's source.
 shell = createSceneShell({instrument});
+if (desktop && desktopCapabilities.desktopApp && transport) connectControllers(instrument, soundPanels.host, parts.looper, transport, voice);
 // The split view: the side panel on the left, the scene on the right, or panels in windows of their own (desktop); the
 // drum machine has its cap on the rail after Tracks; Play is on the website too. The doors (panel-doors.ts) own every
 // door's state and the Display's open part.

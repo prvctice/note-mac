@@ -1,6 +1,6 @@
 # Provenance of the stock Piano's tables
 
-The version 3 stock Piano used the damper bake in `off-plain-damper/tables.json`. The public copy normalizes the analysis filename. The two steps below reproduce that historical base. The current version 7 stock Piano plays `rust/instrument/tables/note-grand.json`, which includes the subsequent voicing and decay edits.
+The version 3 stock Piano used the damper bake in `off-plain-damper/tables.json`. The public copy normalizes the analysis filename. The two steps below reproduce that historical base. The current version 9 stock Piano plays `rust/instrument/tables/note-grand.json`, which includes the subsequent voicing and decay edits.
 
 To repeat the reference-based fits below, set `NOTE_PIANO_ASSETS` to the external recording directory. The shipped instrument only needs the model tables.
 
@@ -39,3 +39,27 @@ piano-study damper --tables off-plain/tables.json --out off-plain-damper
 
 - `note-instrument` (feature `bundled-piano`) compiles in `tables/note-grand.json`. It pins the sha1 as `piano_tables::NOTE_GRAND_SHA1`, and a test checks it.
 - The lab's `bundled_piano_tables` tests check the current table against the historical base field by field, allowing the documented voicing edits. They reproduce the original damper step and, with the external bank, can rerun the plain bake in `the_plain_bake_rebakes_from_its_inputs`.
+
+## Felt voicing for hard strikes
+
+The source table had SHA-1 `6b6e2845a7efb382af4d8a0d03be5cc5a68e70f1`. Its felt model added 21–23 dB to
+C♯4's fourteenth partial near 3991 Hz on the hardest strike. The same
+model produced abrupt level changes on the top keys. The correction is
+in the table, before rendering. There is no filter across the instrument.
+
+To reproduce it, use the following MIDI key, partial (one-based) and
+velocity node (one-based) triples in the original table. For each of
+the four felt thicknesses, replace that one strip gain by the mean in
+dB of the two adjacent keys at the same partial, thickness and velocity.
+Round to hundredths, ties away from zero. Keep the lower gain if the
+original was already lower.
+
+- C♯4 (61, 14, 4)
+- D7 (98, 1, 1)
+- F7 (101, 1, 2)
+- G♯7 (104, 1, 3)
+
+For A7 through C8 (105–108), limit the fourth velocity node of the
+fundamental to +5 dB at each thickness. This keeps the top octave's
+rise while removing the jump near A♯7. Leave all other bytes unchanged.
+The resulting SHA-1 is `d71d7a71e4987178e5e682ddbcef93288e49cf47`.

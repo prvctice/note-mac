@@ -39,6 +39,16 @@ impl NativeConfiguration {
     rename_all_fields = "camelCase"
 )]
 pub enum NativeEvent {
+    /// A drum strike (original key and mapped kit note), or an isolated DAW button.
+    Pad {
+        key: u8,
+        pad: u8,
+        velocity: u8,
+    },
+    DawButton {
+        number: u8,
+        pressed: bool,
+    },
     Press {
         midi: f64,
         velocity: f64,

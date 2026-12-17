@@ -324,6 +324,7 @@ export function connectMixer(o: MixerOptions): MixerView {
         read: () => ({value: s.vals[k], text: pan ? fmtPan(s.vals[k]) : fmtDb(s.vals[k])}),
         input: v => write(s, {[k]: v} as Partial<Values>), reset: () => write(s, {[k]: 0} as Partial<Values>), parse: pan ? parsePan : parseDb});
       kn.el.id = 'mixer-' + ch.id + '-' + k; kn.el.setAttribute('aria-label', ch.name + ' ' + label.toLowerCase());
+      if (!ch.drums) kn.el.dataset.midiTarget = ch.id + '-' + k;
       if (!pan) kn.el.dataset.unit = 'dB';
       s.syncs.push(kn.sync);
       return kn.el;
@@ -370,6 +371,7 @@ export function connectMixer(o: MixerOptions): MixerView {
       read: () => ({db: s.vals.level, text: fmtDb(s.vals.level)}),
       input: db => write(s, {level: db}), parse: parseDb,
       meter: () => s.meter ? {level: [s.meter.rms], peak: [s.meter.peak]} : {level: [-Infinity], peak: [-Infinity]}});
+    if (!ch.drums) s.level.el.dataset.midiTarget = ch.id === 'master' ? 'master' : ch.id + '-level';
     s.level.el.querySelector<HTMLElement>('[role=slider]')!.id = 'mixer-' + ch.id + '-level';
     s.syncs.push(s.level.sync);
     el.append(h('div', 'mx-body', left, h('div', 'mx-right', s.level.el)));

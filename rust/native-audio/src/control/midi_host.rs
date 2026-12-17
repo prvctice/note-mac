@@ -9,6 +9,7 @@ pub struct MidiPlayer {
     model: midi::MidiInput,
     pub configuration: midi::NativeConfiguration,
     running: f64,
+    minilab: bool,
     release_revision: u64,
     pub messages: u64,
 }
@@ -41,6 +42,16 @@ fn value(v: &V, key: &str) -> f64 {
 }
 
 impl MidiPlayer {
+    pub fn set_minilab(&mut self, enabled: bool) {
+        self.minilab = enabled;
+    }
+    // Only the dedicated DAW port can supply Mackie buttons. Never pass its
+    // note-on messages to the synth, including unrecognized ones.
+    pub fn daw_button(&mut self, host: &mut Host, number: u8, pressed: bool) {
+        self.messages = self.messages.saturating_add(1);
+        host.midi_event(midi::NativeEvent::DawButton { number, pressed });
+    }
+
     /// Instrument/track changes can release the player inside the shared music
     /// owner. Forget those MIDI mappings before admitting or releasing another
     /// note; do not depend on a later frontend projection to discover it.
@@ -92,10 +103,15 @@ impl MidiPlayer {
         for message in messages {
             // Channel 10 is the drums (General MIDI): its notes play the
             // drum machine's pads, unless the keyboard is set to channel 10.
-            if let Some(pad) = drum_pad(&message, self.configuration.channel) {
+            if let Some(pad) = drum_pad(&message, self.configuration.channel, self.minilab) {
                 self.messages = self.messages.saturating_add(1);
                 if let Some((pad, velocity)) = pad {
                     host.midi_pad(pad, velocity)?;
+                    host.midi_event(midi::NativeEvent::Pad {
+                        key: message.data1 as u8,
+                        pad,
+                        velocity: message.data2 as u8,
+                    });
                     struck = true;
                 }
                 continue;
@@ -211,14 +227,28 @@ pub const DRUM_CHANNEL: u8 = 9;
 /// channel 10): `Some(Some((pad, velocity)))` for a struck pad of the drum
 /// machine, `Some(None)` for anything else the drums take (a note-off, a
 /// note no pad plays), `None` when it is not the drums'.
-fn drum_pad(message: &midi::Message, channel: Option<u8>) -> Option<Option<(u8, f64)>> {
+fn drum_pad(
+    message: &midi::Message,
+    channel: Option<u8>,
+    minilab: bool,
+) -> Option<Option<(u8, f64)>> {
     let status = message.status as u8;
     if status & 15 != DRUM_CHANNEL || channel == Some(DRUM_CHANNEL) {
         return None;
     }
     match status & 0xF0 {
         0x90 if message.data2 > 0.0 => {
-            let pad = message.data1 as u8;
+            let key = message.data1 as u8;
+            // Bank A: kick, snare, hats, clap, rim, toms. B adds high tom,
+            // crash, ride and percussion, then repeats the first four hits.
+            const BANKS: [u8; 16] = [
+                36, 38, 42, 46, 39, 37, 41, 45, 48, 49, 51, 56, 36, 38, 42, 46,
+            ];
+            let pad = if minilab && (36..52).contains(&key) {
+                BANKS[usize::from(key - 36)]
+            } else {
+                key
+            };
             Some(
                 note_core::drum_machine::voice_for_pad(pad)
                     .map(|_| (pad, (message.data2 / 127.0).clamp(0.0, 1.0))),
@@ -242,10 +272,16 @@ impl PolicyHost<'_> {
             "normalize" => {
                 // The low octave playing the plate keeps its own keys.
                 let note = value(arg, "note");
-                if note.is_finite() && (0.0..=127.0).contains(&note) && self.host.chord_low_key(note as u8) {
+                if note.is_finite()
+                    && (0.0..=127.0).contains(&note)
+                    && self.host.chord_low_key(note as u8)
+                {
                     return Ok(V::Object(vec![
                         ("midi".into(), V::Number(note)),
-                        ("velocity".into(), V::Number(pitch::note_velocity(2, value(arg, "velocity")))),
+                        (
+                            "velocity".into(),
+                            V::Number(pitch::note_velocity(2, value(arg, "velocity"))),
+                        ),
                     ]));
                 }
                 let c = self.configuration;
@@ -413,6 +449,50 @@ mod tests {
         assert!(h.drained(), "{}", h.cleanup());
     }
     #[test]
+    fn minilab_banks_are_scoped_and_the_paired_dial_reaches_the_controller() {
+        let (mut r, mut h, mut m) = fixture();
+        let (sender, events) = std::sync::mpsc::sync_channel(128);
+        h.attach_visual_events(sender).unwrap();
+        m.set_minilab(true);
+        m.packet(&mut h, &[176, 114, 64, 176, 114, 65]).unwrap();
+        m.packet(&mut h, &[176, 112, 64, 176, 112, 62]).unwrap();
+        let controls: Vec<_> = events
+            .try_iter()
+            .filter_map(|e| match e.kind {
+                VisualEventKind::Midi(midi::NativeEvent::Control { number, value, .. }) => {
+                    Some((number as u8, value as u8))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(controls, [(114, 64), (114, 65), (112, 64), (112, 62)]);
+        for (i, expected) in [
+            36, 38, 42, 46, 39, 37, 41, 45, 48, 49, 51, 56, 36, 38, 42, 46,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let key = 36 + i as u8;
+            m.packet(&mut h, &[0x99, key, 81, 0x89, key, 0]).unwrap();
+            assert!(events.try_iter().any(|e| matches!(e.kind,
+                VisualEventKind::Midi(midi::NativeEvent::Pad {key:k,pad,velocity:81}) if k == key && pad == expected)));
+            step(&mut r, &mut h, 0.04);
+        }
+        m.set_minilab(false);
+        m.packet(&mut h, &[0x99, 37, 80]).unwrap();
+        assert!(events.try_iter().any(|e| matches!(
+            e.kind,
+            VisualEventKind::Midi(midi::NativeEvent::Pad { pad: 37, .. })
+        )));
+        assert!(m.held().is_empty());
+        // The drum mixer drains its effect tail after the stop command.
+        m.release(&mut h).unwrap();
+        h.stop("minilab-test").unwrap();
+        step(&mut r, &mut h, crate::render::DRAIN_SECONDS + 2.);
+        assert!(h.drained(), "{}", h.cleanup());
+    }
+
+    #[test]
     fn normalized_strikes_keep_their_mapping_until_note_off_and_follow_channel() {
         let (mut r, mut h, mut m) = fixture();
         m.configure(
@@ -480,14 +560,16 @@ mod tests {
         h.configure_chords(note_core::chords::Settings {
             shown: true,
             ..Default::default()
-        }).unwrap();
+        })
+        .unwrap();
         m.packet(&mut h, &[0x90, 38, 80, 0xB0, 64, 127]).unwrap();
         step(&mut r, &mut h, 0.25);
         m.packet(&mut h, &[0x80, 38, 0]).unwrap();
         step(&mut r, &mut h, 0.50);
         m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
-        let super::super::RecallResult::View(v) = h.recall(RecallAction::Open).unwrap()
-        else { panic!() };
+        let super::super::RecallResult::View(v) = h.recall(RecallAction::Open).unwrap() else {
+            panic!()
+        };
         assert_eq!(v.count, 1);
         assert_eq!(v.marks[0][2], 38.);
         assert!((v.seconds - 0.75).abs() < 0.01);

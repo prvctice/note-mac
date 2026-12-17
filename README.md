@@ -23,7 +23,7 @@ Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience wit
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.23 remembers instrument settings before you record. Use **Sound → Presets** to save three sounds per instrument. In a track’s **⋯** menu, duplicate the track with or without its content. Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.24 adds [MIDI Learn and MiniLab 37 controls](docs/midi-controllers.md). NOTE remembers your keyboard, channel and instrument settings before you record. Use **Sound → Presets** to save three sounds per instrument. In a track’s **⋯** menu, duplicate the track with or without its content. Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
 
 ## Install the plug-in
 

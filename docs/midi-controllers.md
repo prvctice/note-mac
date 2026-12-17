@@ -1,0 +1,31 @@
+# MIDI controllers in NOTE for Mac
+
+Open Settings with ⌘, and choose MIDI. Press Look again to scan. The lit keyboard is connected. NOTE restores your channel choice and reconnects that keyboard at startup and waits for it if it is unplugged. Clicking the lit keyboard disconnects it and turns off automatic reconnection. Press Look again to reconnect. All channels is the usual choice. The Channel picker filters incoming notes and controls. It does not select a mixer strip.
+
+## MiniLab 37
+
+Select **Minilab37 MIDI**. NOTE listens for Shift + pad transport controls and Mackie buttons on the companion DAW input even if it appears later or reconnects independently. Pairing requires exactly one MiniLab MIDI input and one MiniLab DAW input. Use the keyboard's ARTURIA program (Shift + Pad 3). Use All channels so the keys, sliders and modulation strip can send on different channels. Reserve channel 10 for the drum pads. If the piano keys sound like chords, briefly tap Hold while pressing Shift and check that Chord mode is off. Oct− and Oct+ together center the keyboard. In NOTE, Free mode with C selected plays all twelve pitches without transposition. If only the low octave plays chords, turn off Low octave plays chords in Chords.
+
+| Control | Assignment |
+| --- | --- |
+| Large dial | Browse instruments, then click the dial to select |
+| Shift + dial | Browse occupied preset slots for the current instrument. Shift-click recalls one. Save slots in Sound first. |
+| Knobs 1–2 | X and Y on the current instrument’s Sound pad |
+| Knobs 3–5 | The three named Sound knobs, such as Hammer, Pedal and Tape on Piano |
+| Knobs 6–8 | Master level, armed track pan and armed track level |
+| Four sliders | Track levels 1–4, or 5–6 on the second bank when track 5 or 6 is armed. Only existing tracks respond. |
+| Modulation strip | Sound pad Y. On Electric piano this adds tremolo. On Piano it changes room size. Use All channels, since the strip can send CC1 on channel 13. |
+| Pad bank A | Kick, snare, closed hat, open hat, clap, rim, low tom, mid tom |
+| Pad bank B | High tom, crash, ride, percussion, kick, snare, closed hat, open hat |
+| Hold Shift + pads | Top right toggles Loop. The bottom row has Stop, Play and Record, from left to right. Play needs a song with something to play. Stop also ends a recording. |
+| DAW port | MiniLab CC 105–108 and Mackie Loop, Stop, Play and Record. Mackie rewind and fast-forward select adjacent tracks. |
+
+The four track faders respond immediately, even when their physical positions differ from the mix. A learned fader for a specific track works the same way. The bottom is off, about three quarters is 0 dB, and the top is +6 dB. Master, the shared armed-track knob, pan and EQ wait until you move through the current setting to avoid a sudden jump. The on-screen hint gives the target on the 0–127 MIDI scale. The factory switch controls the default knobs, sliders, modulation and transport. Channel 10 drum routing is separate. Selecting Channel 10 explicitly plays those notes as keys instead.
+
+## MIDI Learn
+
+Option-click an instrument knob or Level in Sound, or a track or Master fader, pan or EQ in Mixer, then move a hardware control. Sound follows the armed instrument. Mixer stays with the strip you clicked.
+
+For other targets open Settings → MIDI → Controllers. Select an action, choose Absolute for ordinary knobs and faders or Relative for incremental encoders, press Learn and move a control within 20 seconds. Each learned binding uses the selected device ID and name, MIDI channel and CC number. If a USB port ID changes, NOTE restores the mapping by name only when exactly one connected input and one saved mapping match that name. The first message during Learn assigns the control. Forget removes learned controls for that action and restores factory behavior. Assign Unassigned to silence a factory control. Sustain, emergency reset messages and MiniLab Shift remain reserved.
+
+MIDI input shows the most recent note, pad or controller and its action. Watch it while testing an unfamiliar keyboard. Buttons should send a nonzero press and zero release. Browse actions expect a relative dial. Other keyboards can use General MIDI drum notes on channel 10. Arbitrary pad-note learning, hardware screen and LED feedback, and HUI transport are not implemented in this preview.

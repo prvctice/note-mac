@@ -203,6 +203,8 @@ node_modules/
 /src/desktop/capabilities.js
 /src/desktop/click.js
 /src/desktop/client.js
+/src/desktop/controller-map.js
+/src/desktop/controllers.js
 /src/desktop/devices.js
 /src/desktop/engine-value.js
 /src/desktop/export.js
@@ -330,6 +332,7 @@ node_modules/
 /src/ui/panel-registry.js
 /src/ui/panels/audio-midi-panel.js
 /src/ui/panels/chords-panel.js
+/src/ui/panels/controller-settings.js
 /src/ui/panels/controls-bridge.js
 /src/ui/panels/daw-setup.js
 /src/ui/panels/foot-live.js

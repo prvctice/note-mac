@@ -34,6 +34,7 @@
    midiConnect / midiSelect / midiDisconnect / midiRefresh / midiConfigure / midiPanic. The export choices are the shared
    store's (note.export-format.v1, note.export-wav-depth.v1), followed across windows. Each Setting has at most one plain
    line of help (finding 25); results and errors are the display's. */
+import {controllerSettings} from './controller-settings.js';
 import {dawSetup} from './daw-setup.js';
 import {videoSettings} from './video-settings.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
@@ -325,8 +326,24 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     for (const r of rows) r.sync();
     channel.sync();
   }
+  const controllers = controllerSettings();
+  controllers.body.hidden = true;
+  controllers.body.id = 'settings-controller-map';
+  const showMap = key('Controllers', {hint: 'MIDI monitor and control assignments', run: () => {
+    const opening = controllers.body.hidden;
+    controllers.body.hidden = !opening;
+    showMap.setAttribute('aria-expanded', String(opening));
+    showMap.classList.toggle('lit', opening);
+    controllers.visible(opening);
+    if (opening) controllers.body.scrollIntoView({block: 'nearest'});
+  }});
+  showMap.id = 'settings-controllers';
+  showMap.setAttribute('aria-controls', controllers.body.id);
+  showMap.setAttribute('aria-expanded', 'false');
   const midi = [section('Keyboards', midiList, setting('Find keyboards', lookAgain, 'Looks for keyboards connected since.'),
-    setting('Channel', channel.el, 'The channel your keyboard plays on.'), setting('Held notes', release, 'Stops any note left sounding.'))];
+    setting('Channel', channel.el, 'The channel your keyboard plays on.'),
+    setting('MIDI controls', h('div', 'controller-keys', showMap, release), 'Release stops any notes left sounding.')), controllers.body];
+  offs.push(controllers.dispose);
   const link = bridge && linkSettings(bridge);
   if (link) { midi.push(link.body); offs.push(() => link.visible(false)); }
 
@@ -676,6 +693,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
       error = ''; shownPage = page;
       video.visible(page === 'video');
       link?.visible(page === 'midi');
+      controllers.visible(page === 'midi' && !controllers.body.hidden);
       if (page === 'assistant' || page === 'skills') { readAssistant(); readSkills(); }
       if (page === 'audio') { readOutputs(); if (snapshot.audioTracks) send({type: 'audioRefresh'}); }
       if (page === 'export') { format.sync(); depth.sync(); }

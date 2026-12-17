@@ -125,8 +125,8 @@ try {
   if(suite==='midi')assert(!result.diagnostics.errors.length,'MIDI/device workflow must have no bridge or presentation errors');
   if(suite==='midi'&&phase===runPhase) {
    const intents=native.window.inputEvents.filter(e=>e.kind==='input').map(e=>e.command);
-   assert(intents.filter(c=>c==='MidiDisconnect').length===1,'One native disconnect per original button gesture');
-   assert(intents.filter(c=>c==='MidiPanic').length===5,'One panic per channel change or original Panic gesture');
+   assert(intents.filter(c=>c==='MidiDisconnect').length===1,'One native disconnect per request');
+   assert(intents.filter(c=>c==='MidiPanic').length===3,'One panic per explicit MIDI panic request');
   }
   const trace=fs.readFileSync(path.join(dir,'close-events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
   assert(trace.some(e=>e.stage==='saved'),'Actual close saved the edited document');

@@ -25,8 +25,8 @@ pub const TABLE_SETS: [&str; 1] = ["note-grand"];
 /// [`NOTE_GRAND_SHA1`]; see `rust/instrument-lab/data/piano-study/bake/PROVENANCE.md`.
 #[cfg(feature = "bundled-piano")]
 pub const NOTE_GRAND: &[u8] = include_bytes!("../tables/note-grand.json");
-/// The bundled grand's sha1 (the bake's output, byte for byte).
-pub const NOTE_GRAND_SHA1: &str = "6b6e2845a7efb382af4d8a0d03be5cc5a68e70f1";
+/// The bundled grand's sha1, including the felt voicing corrections.
+pub const NOTE_GRAND_SHA1: &str = "d71d7a71e4987178e5e682ddbcef93288e49cf47";
 
 #[cfg(feature = "bundled-piano")]
 static GRAND: std::sync::OnceLock<Result<Tables, String>> = std::sync::OnceLock::new();

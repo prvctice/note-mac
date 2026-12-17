@@ -1,5 +1,5 @@
 // Generated from Rust. Run node scripts/generate-desktop-protocol.mjs.
-export const DESKTOP_BRIDGE_VERSION = 48 as const;
+export const DESKTOP_BRIDGE_VERSION = 49 as const;
 export const ENGINE_TRACK_COUNT = 6 as const;
 export const EXPORT_STOPPED = "Stopped. Nothing was saved." as const;
 export const EXPORT_RATES = [44100, 48000, 96000] as const;
@@ -66,7 +66,7 @@ midis: Array<number>,
 plate: Array<string>, voicing: number, };
 export type NativeDevice = { id: string, name: string, };
 export type NativeState = { enabled: boolean, input: NativeDevice | null, chosen: NativeDevice | null, devices: Array<NativeDevice>, configuration: NativeConfiguration, status: string, held: Array<[number, number]>, pedalled: Array<number>, sustain: boolean, wheel: number, messages: number, overflows: number, error: string | null, };
-export type NativeEvent = { "type": "press", midi: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
+export type NativeEvent = { "type": "pad", key: number, pad: number, velocity: number, } | { "type": "dawButton", number: number, pressed: boolean, } | { "type": "press", midi: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
 export type Mode = "empty" | "recording" | "playing" | "overdubbing" | "paused";
 export type LoopPhase = "empty" | "paused" | "playing" | "countIn" | "waiting" | "recording" | "overdubbing";
 export type Cycle = { start: number, end: number, };

@@ -191,6 +191,14 @@ function readPresets(): Record<string, Slots> {
   return {};
 }
 
+export function savedPositions(id: string, controls: PlayerControlView[], bank = readPresets()): Slots {
+  return [0, 1, 2].map(i => {
+    const slot = bank[id]?.[i];
+    if (!slot || !controls.length || !controls.every(c => Number.isFinite(slot[c.name]) && slot[c.name] >= 0 && slot[c.name] <= 1)) return null;
+    return Object.fromEntries(controls.map(c => [c.name, slot[c.name]]));
+  });
+}
+
 function presetKeys(surface: HTMLElement & {kitPresets?: (p: SoundPadModel) => void}): HTMLElement {
   const bar = h('div', 'sound-presets');
   bar.id = 'sound-presets';
@@ -201,11 +209,7 @@ function presetKeys(surface: HTMLElement & {kitPresets?: (p: SoundPadModel) => v
   notice.setAttribute('role', 'status');
   let model: SoundPadModel | null = null, instrument = '', bank = readPresets(), last = -1;
   const indices = [0, 1, 2];
-  const position = (i: number, controls: PlayerControlView[]): Position | null => {
-    const slot = bank[instrument]?.[i];
-    if (!slot || !controls.every(c => Number.isFinite(slot[c.name]) && slot[c.name] >= 0 && slot[c.name] <= 1)) return null;
-    return Object.fromEntries(controls.map(c => [c.name, slot[c.name]]));
-  };
+  const position = (i: number, controls: PlayerControlView[]) => savedPositions(instrument, controls, bank)[i];
   const recall = (i: number) => {
     const controls = model?.controls();
     if (!controls || model?.instrument?.() !== instrument) return;
@@ -258,7 +262,7 @@ function presetKeys(surface: HTMLElement & {kitPresets?: (p: SoundPadModel) => v
     bar.hidden = !id || !controls?.length;
     if (!controls || bar.hidden) return;
     // If two slots sound identical, light the one the player just used.
-    const positions = indices.map(i => position(i, controls));
+    const positions = savedPositions(instrument, controls, bank);
     const matches = positions.map(v => !!v && controls.every(c => Math.abs(c.value - v[c.name]) < 1e-6));
     const selected = matches[last] ? last : matches.indexOf(true);
     buttons.forEach((b, i) => {
@@ -444,6 +448,7 @@ export function buildSoundView(_doc: Document): SoundView {
     new MutationObserver(() => { knob.sync(); changed(); }).observe(value, {childList: true, characterData: true, subtree: true});
     new MutationObserver(() => { knob.rename(name.textContent || label); changed(); }).observe(name, {childList: true, characterData: true, subtree: true});
     const r = h('div', 'panel-row sound-dial' + extra, name, knob.el, value);
+    if (/^set-k[123]$/.test(id) || id === 'set-volume') r.dataset.midiTarget = id === 'set-volume' ? 'level' : id.slice(4);
     new MutationObserver(changed).observe(r, {attributes: true, attributeFilter: ['hidden']});
     dials.push({row: r, label: name, value, name: () => name.textContent || label});
     return r;

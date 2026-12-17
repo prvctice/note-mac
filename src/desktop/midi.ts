@@ -2,11 +2,15 @@
 // packet is scheduled, parsed or turned into musical notes in this WebView.
 import type {MidiHost,MidiInput,MidiPort,MidiAccessLike} from '../input/midi.js';
 import type {PitchSettings} from '../core/note-normalizer.js';
-import {snapshot,subscribe,desktopEnsure,desktopSend,fail} from './client.js';
+import {snapshot,subscribe,desktopEnsure,desktopSend,desktopCanPlay,desktopPhase,hostCapabilities,fail} from './client.js';
 let refreshPitch:(()=>void)|undefined;
 export function publishDesktopMidiPitch():void {refreshPitch?.();}
 export function createDesktopMidi(host:MidiHost&{settings():PitchSettings}):MidiInput {
     let attached=false,disposed=false,lastPitch='',lastDevices='',lastChoice='',lastMessages=0,timer:ReturnType<typeof setTimeout>|undefined;
+    let restorePending = true, wasEnabled = false;
+    // A startup snapshot still says All until the worker accepts the saved
+    // filter. Keep pitch refreshes from replacing it during that interval.
+    let restoringChannel: number | undefined;
     const cleanups:(()=>void)[]=[];
     const element=(id:string)=>host.document.getElementById(id) as HTMLElement|null;
     const select=()=>element('midi-device') as HTMLSelectElement|null;
@@ -17,7 +21,7 @@ export function createDesktopMidi(host:MidiHost&{settings():PitchSettings}):Midi
     // card's hidden select (kept for the windowed QA workflows) sets it through `chosen`.
     function configure(chosen?:string):void {
         const settings=host.settings(),scales=['minorPentatonic','majorPentatonic','naturalMinor','major','chromatic'];
-        const c=chosen===undefined?snapshot.midi.configuration?.channel??null:chosen&&chosen!=='all'?Number(chosen):null;
+        const c=chosen===undefined?restoringChannel??snapshot.midi.configuration?.channel??null:chosen&&chosen!=='all'?Number(chosen):null;
         const configuration={root:settings.root||0,scale:Math.max(0,scales.indexOf(settings.scale||'')),inKey:settings.scaleMode==='scale',channel:c};
         const key=JSON.stringify(configuration);if(key!==lastPitch){lastPitch=key;send({type:'midiConfigure',configuration});}
     }
@@ -25,6 +29,23 @@ export function createDesktopMidi(host:MidiHost&{settings():PitchSettings}):Midi
     function render():void {
         if(!attached||disposed)return;
         const state=snapshot.midi;
+        if (state.configuration?.channel === restoringChannel) restoringChannel = undefined;
+        // Restore once, after the native session has opened its settings. No
+        // input consent is inferred from a first launch, and a silent QA
+        // session must never attach to the musician's hardware.
+        if (restorePending && desktopCanPlay() && snapshot.audio?.initialized && !snapshot.storage.loading) {
+            restorePending = false;
+            if (!state.enabled && !state.chosen && !snapshot.hardMuted && !hostCapabilities) {
+                const saved = host.storage.read('midiDevice');
+                const filter = saved?.channel;
+                if (typeof filter === 'number' && Number.isInteger(filter) && filter >= 0 && filter < 16) {
+                    restoringChannel = filter;
+                    configure();
+                }
+                if (saved && saved.enabled !== false && (typeof saved.id === 'string' && saved.id ||
+                    typeof saved.name === 'string' && saved.name)) api.connect();
+            }
+        }
         const key=JSON.stringify(state.devices),list=select();
         if(list&&key!==lastDevices){lastDevices=key;list.replaceChildren();for(const device of state.devices){const option=host.document.createElement('option') as HTMLOptionElement;option.value=device.id;option.textContent=device.name||'MIDI keyboard';list.appendChild(option);}}
         if(list)list.value=state.input?.id||'';
@@ -32,7 +53,19 @@ export function createDesktopMidi(host:MidiHost&{settings():PitchSettings}):Midi
         const row=element('midi-device-row');if(row)row.hidden=!state.devices.length;
         const connect=element('midi-connect') as HTMLButtonElement|null;if(connect){connect.disabled=false;connect.textContent=state.enabled?'Refresh MIDI devices':'Connect MIDI keyboard';}
         status(state.error||state.status);
-        const choice=JSON.stringify(state.chosen);if(state.chosen&&choice!==lastChoice){lastChoice=choice;host.storage.write('midiDevice',state.chosen);}
+        // Unplugging leaves MIDI enabled and its port pending. An explicit
+        // disconnect disables it. Closing the whole app is neither action.
+        if (state.chosen && (state.enabled || wasEnabled) && !snapshot.hardMuted
+            && (desktopPhase() === 'ready' || desktopPhase() === 'degraded')) {
+            const saved = {...state.chosen, channel: restoringChannel ?? state.configuration.channel,
+                ...(!state.enabled ? {enabled: false} : {})};
+            const choice = JSON.stringify(saved);
+            if (choice !== lastChoice) {
+                lastChoice = choice;
+                host.storage.write('midiDevice', saved);
+            }
+        }
+        wasEnabled = state.enabled;
         if(state.messages!==lastMessages){lastMessages=state.messages;const lamp=element('midi-ind');lamp?.classList.add('on');if(timer)clearTimeout(timer);timer=setTimeout(()=>lamp?.classList.remove('on'),120);}
     }
     const unsubscribe=subscribe(render);

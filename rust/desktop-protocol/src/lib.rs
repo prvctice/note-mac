@@ -28,7 +28,7 @@ pub use export::{
 /// 46: Recall reads the live player's recent phrase on demand.
 /// 47: Health reports outgoing MIDI and Link Audio independently of speaker monitoring.
 /// 48: The metronome has a saved, monitor-only volume (percent).
-pub const VERSION: u32 = 48;
+pub const VERSION: u32 = 49;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [

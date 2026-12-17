@@ -12,7 +12,50 @@ use std::sync::{
 
 const PACKET_BYTES: usize = 256;
 const PACKETS: usize = 1024;
+fn mini_port(name: &str, suffix: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace(' ', "");
+    name.strip_suffix(suffix)
+        .is_some_and(|n| matches!(n, "minilab37" | "arturiaminilab37"))
+}
+// Only used for a paired MiniLab DAW port. Its Arturia program sends CCs,
+// while MCU sends notes. Normalize both to the same Mackie transport IDs.
+// The instrument port must remain free to play and learn these numbers.
+fn daw_button(status: u8, number: u8, value: u8) -> Option<(u8, bool)> {
+    let button = match (status, number) {
+        (0x80 | 0x90, n) => n,
+        (0xb0, 105) => 46, // loop
+        (0xb0, 106) => 93, // stop
+        (0xb0, 107) => 94, // play
+        (0xb0, 108) => 95, // record
+        _ => return None,
+    };
+    Some((button, status != 0x80 && value > 0))
+}
+fn choose_input<'a>(
+    devices: &'a [NativeDevice],
+    chosen: Option<&NativeDevice>,
+    waiting: bool,
+) -> Option<&'a NativeDevice> {
+    if let Some(saved) = chosen {
+        let mut named = devices
+            .iter()
+            .filter(|d| !saved.name.is_empty() && d.name == saved.name);
+        return devices
+            .iter()
+            .find(|d| !saved.id.is_empty() && d.id == saved.id)
+            .or_else(|| {
+                let first = named.next()?;
+                named.next().is_none().then_some(first)
+            });
+    }
+    if waiting {
+        return None;
+    }
+    devices.iter().find(|d| !mini_port(&d.name, "daw"))
+}
+
 struct Packet {
+    daw: bool,
     generation: u64,
     len: usize,
     bytes: [u8; PACKET_BYTES],
@@ -84,6 +127,10 @@ pub struct Midi {
     player: MidiPlayer,
     state: NativeState,
     link: Link,
+    daw: Option<(String, MidiInputConnection<()>)>,
+    daw_generation: u64,
+    daw_down: std::collections::BTreeSet<u8>,
+    daw_status: f64,
     enumerator: Option<MidiInput>,
     sender: SyncSender<Packet>,
     receiver: Receiver<Packet>,
@@ -106,6 +153,10 @@ impl Default for Midi {
                 ..Default::default()
             },
             link: Link::Disabled,
+            daw: None,
+            daw_generation: 0,
+            daw_down: Default::default(),
+            daw_status: 0.0,
             enumerator: None,
             sender,
             receiver,
@@ -143,6 +194,7 @@ impl Midi {
         self.player.configure(host, c)
     }
     fn clear_packets(&mut self) {
+        self.daw_status = 0.0;
         for _ in 0..PACKETS {
             if self.receiver.try_recv().is_err() {
                 break;
@@ -164,7 +216,7 @@ impl Midi {
             let Ok(packet) = self.receiver.try_recv() else {
                 break;
             };
-            if packet.generation == self.generation {
+            if packet.generation == self.generation && !packet.daw {
                 self.player.observe(host, &packet.bytes[..packet.len])?;
             }
         }
@@ -182,6 +234,8 @@ impl Midi {
             .generation
             .checked_add(1)
             .ok_or("Native MIDI generation exhausted.")?;
+        self.drop_daw(host);
+        self.player.set_minilab(false);
         self.link = next;
         self.clear_packets();
         self.player.release(host)
@@ -230,51 +284,98 @@ impl Midi {
             }
         }
     }
+    fn input_port(
+        &self,
+        device: &NativeDevice,
+        daw: bool,
+    ) -> Result<MidiInputConnection<()>, String> {
+        let mut input = MidiInput::new("NOTE keyboard").map_err(|e| e.to_string())?;
+        input.ignore(midir::Ignore::None);
+        let port = input
+            .find_port_by_id(&device.id)
+            .ok_or("The MIDI keyboard is no longer available.")?;
+        let sender = self.sender.clone();
+        let overflow = self.overflow.clone();
+        let waker = self.waker.clone();
+        let generation = if daw {
+            self.daw_generation
+        } else {
+            self.generation
+        };
+        input
+            .connect(
+                &port,
+                "NOTE input",
+                move |stamp, bytes, _| {
+                    // Never allocate, parse or call the musical owner in this callback.
+                    let received = mono_ns();
+                    if bytes.len() > PACKET_BYTES {
+                        overflow.store(true, Ordering::Release);
+                        return;
+                    }
+                    let mut packet = Packet {
+                        daw,
+                        generation,
+                        len: bytes.len(),
+                        bytes: [0; PACKET_BYTES],
+                        stamp,
+                        received,
+                    };
+                    packet.bytes[..bytes.len()].copy_from_slice(bytes);
+                    if sender.try_send(packet).is_err() {
+                        overflow.store(true, Ordering::Release);
+                    }
+                    waker.wake();
+                },
+                (),
+            )
+            .map_err(|e| e.to_string())
+    }
+    fn drop_daw(&mut self, host: &mut Host) {
+        self.daw = None;
+        self.daw_generation = self.daw_generation.wrapping_add(1);
+        self.daw_status = 0.0;
+        // A release packet may have gone missing with the port. Unlatch
+        // only those transport buttons, leaving the piano and pedal alone.
+        for number in std::mem::take(&mut self.daw_down) {
+            self.player.daw_button(host, number, false);
+        }
+    }
+    // CoreMIDI can enumerate the music and transport ports independently.
+    // Pair only a unique MiniLab pair. Keep the music connection alive.
+    fn sync_daw(&mut self, host: &mut Host, device: &NativeDevice) {
+        let ports = &self.state.devices;
+        let mut candidates = ports.iter().filter(|p| mini_port(&p.name, "daw"));
+        let desired = candidates.next().filter(|_| {
+            mini_port(&device.name, "midi")
+                && candidates.next().is_none()
+                && ports.iter().filter(|p| mini_port(&p.name, "midi")).count() == 1
+        });
+        if self.daw.as_ref().map(|d| &d.0) != desired.map(|d| &d.id) {
+            let desired = desired.cloned();
+            self.drop_daw(host);
+            if let Some(port) = desired {
+                if let Ok(connection) = self.input_port(&port, true) {
+                    self.daw = Some((port.id, connection));
+                }
+            }
+        }
+        self.state.status = format!(
+            "Connected · {}{}",
+            device.name,
+            if self.daw.is_some() { " + DAW" } else { "" }
+        );
+    }
     fn open(&mut self, host: &mut Host, device: NativeDevice) -> Result<(), String> {
         // A failed explicit choice must keep waiting for that keyboard rather
         // than silently returning to the previously selected device.
         self.state.chosen = Some(device.clone());
-        let result = (|| {
-            let mut input = MidiInput::new("NOTE keyboard").map_err(|e| e.to_string())?;
-            input.ignore(midir::Ignore::None);
-            let port = input
-                .find_port_by_id(&device.id)
-                .ok_or("The MIDI keyboard is no longer available.")?;
-            let sender = self.sender.clone();
-            let overflow = self.overflow.clone();
-            let waker = self.waker.clone();
-            let generation = self.generation;
-            input
-                .connect(
-                    &port,
-                    "NOTE input",
-                    move |stamp, bytes, _| {
-                        // Never allocate, parse or call the musical owner in this callback.
-                        let received = mono_ns();
-                        if bytes.len() > PACKET_BYTES {
-                            overflow.store(true, Ordering::Release);
-                            return;
-                        }
-                        let mut packet = Packet {
-                            generation,
-                            len: bytes.len(),
-                            bytes: [0; PACKET_BYTES],
-                            stamp,
-                            received,
-                        };
-                        packet.bytes[..bytes.len()].copy_from_slice(bytes);
-                        if sender.try_send(packet).is_err() {
-                            overflow.store(true, Ordering::Release);
-                        }
-                        waker.wake();
-                    },
-                    (),
-                )
-                .map_err(|e| e.to_string())
-        })();
+        let result = self.input_port(&device, false);
         match result {
             Ok(connection) => {
-                self.state.status = format!("Connected · {}", device.name);
+                let mini = mini_port(&device.name, "midi");
+                self.player.set_minilab(mini);
+                self.sync_daw(host, &device);
                 self.state.error = None;
                 self.link = Link::Connected {
                     device,
@@ -325,6 +426,8 @@ impl Midi {
             .collect();
         if let Link::Connected { device, .. } = &self.link {
             if self.state.devices.iter().any(|p| p.id == device.id) {
+                let device = device.clone();
+                self.sync_daw(host, &device);
                 return Ok(());
             }
             self.close_port(
@@ -340,29 +443,12 @@ impl Midi {
                 return Ok(());
             }
         }
-        let waiting = matches!(self.link, Link::Waiting { .. });
+        // A remembered port can still be enumerating at launch. Treat it
+        // like a hot unplug: wait for that choice, never take a different
+        // keyboard or its companion DAW input while it is missing.
         let chosen = self.state.chosen.as_ref();
-        let next = chosen
-            .and_then(|c| {
-                self.state
-                    .devices
-                    .iter()
-                    .find(|p| p.id == c.id)
-                    .or_else(|| {
-                        self.state
-                            .devices
-                            .iter()
-                            .find(|p| !c.name.is_empty() && p.name == c.name)
-                    })
-            })
-            .cloned()
-            .or_else(|| {
-                if waiting {
-                    None
-                } else {
-                    self.state.devices.first().cloned()
-                }
-            });
+        let waiting = chosen.is_some() || matches!(self.link, Link::Waiting { .. });
+        let next = choose_input(&self.state.devices, chosen, waiting).cloned();
         if let Some(device) = next {
             self.open(host, device)?;
         } else {
@@ -407,6 +493,34 @@ impl Midi {
             let Ok(packet) = self.receiver.try_recv() else {
                 break;
             };
+            if packet.daw {
+                if packet.generation != self.daw_generation || self.daw.is_none() {
+                    continue;
+                }
+                if !paused {
+                    let data: Vec<_> = packet.bytes[..packet.len]
+                        .iter()
+                        .copied()
+                        .map(f64::from)
+                        .collect();
+                    let (messages, status) =
+                        note_core::midi_input::parse_packet(&data, self.daw_status);
+                    self.daw_status = status;
+                    for m in messages {
+                        if let Some((button, pressed)) =
+                            daw_button(m.status as u8, m.data1 as u8, m.data2 as u8)
+                        {
+                            if pressed {
+                                self.daw_down.insert(button);
+                            } else {
+                                self.daw_down.remove(&button);
+                            }
+                            self.player.daw_button(host, button, pressed);
+                        }
+                    }
+                }
+                continue;
+            }
             if packet.generation != self.generation {
                 continue;
             }
@@ -583,6 +697,7 @@ mod tests {
     fn packet_from(m: &Midi, generation: u64, bytes: &[u8]) {
         let received = mono_ns();
         let mut p = Packet {
+            daw: false,
             generation,
             len: bytes.len(),
             bytes: [0; PACKET_BYTES],
@@ -591,6 +706,100 @@ mod tests {
         };
         p.bytes[..bytes.len()].copy_from_slice(bytes);
         m.sender.try_send(p).unwrap();
+    }
+    #[test]
+    fn remembered_input_waits_for_its_keyboard_when_ports_arrive_out_of_order() {
+        let port = |id: &str, name: &str| NativeDevice {
+            id: id.into(),
+            name: name.into(),
+        };
+        let saved = port("1", "Minilab37 MIDI");
+        let mut devices = vec![port("2", "Minilab37 DAW"), port("3", "Another keyboard")];
+        assert!(choose_input(&devices, Some(&saved), true).is_none());
+        assert_eq!(choose_input(&devices, None, false).unwrap().id, "3");
+        devices.push(port("4", "Minilab37 MIDI"));
+        assert_eq!(choose_input(&devices, Some(&saved), true).unwrap().id, "4");
+        devices.push(port("5", "Minilab37 MIDI"));
+        assert!(choose_input(&devices, Some(&saved), true).is_none());
+        devices.push(saved.clone());
+        assert_eq!(choose_input(&devices, Some(&saved), true).unwrap().id, "1");
+    }
+    #[test]
+    #[ignore = "requires the native OS MIDI service and virtual ports"]
+    #[cfg(unix)]
+    fn transport_can_arrive_late_and_return_while_a_note_is_held() {
+        use midir::os::unix::VirtualOutput;
+        let name = format!("NOTE QA transport {}", std::process::id());
+        let mut source = midir::MidiOutput::new("NOTE QA transport")
+            .unwrap()
+            .create_virtual(&name)
+            .unwrap();
+        let (mut r, mut h, mut m) = fixture();
+        // Use the private virtual port's real ID with a synthetic MiniLab
+        // name. Never open the musician's keyboard or transport.
+        let input = MidiInput::new("NOTE QA enumeration").unwrap();
+        let port = input
+            .ports()
+            .into_iter()
+            .find(|p| input.port_name(p).unwrap() == name)
+            .unwrap();
+        let keys = NativeDevice {
+            id: "keys".into(),
+            name: "Minilab37 MIDI".into(),
+        };
+        let daw = NativeDevice {
+            id: port.id(),
+            name: "Minilab37 DAW".into(),
+        };
+        m.state.devices = vec![keys.clone()];
+        m.sync_daw(&mut h, &keys);
+        assert!(m.daw.is_none());
+        packet(&m, &[0x90, 60, 100, 0xb0, 64, 127]);
+        advance(&mut r, &mut h, &mut m, 0.05, false);
+        for _ in 0..2 {
+            m.state.devices.push(daw.clone());
+            m.sync_daw(&mut h, &keys);
+            assert!(m.daw.is_some());
+            let generation = m.daw_generation;
+            m.sync_daw(&mut h, &keys);
+            assert_eq!(m.daw_generation, generation);
+            source.send(&[0xb0, 107, 127]).unwrap();
+            advance(&mut r, &mut h, &mut m, 0.08, false);
+            assert!(m.daw_down.contains(&94));
+            m.state.devices.push(NativeDevice {
+                id: "other".into(),
+                name: daw.name.clone(),
+            });
+            m.sync_daw(&mut h, &keys);
+            assert!(m.daw.is_none() && m.daw_down.is_empty());
+            m.state.devices.truncate(1);
+            m.sync_daw(&mut h, &keys);
+            assert_eq!(m.snapshot().held, vec![(60, 60)]);
+            assert!(m.snapshot().sustain);
+        }
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn minilab_shift_pads_and_mackie_have_the_same_press_and_release() {
+        let mut running = 0.;
+        for (cc, key) in [(107, 94), (106, 93), (105, 46), (108, 95)] {
+            let (messages, next) = note_core::midi_input::parse_packet(
+                &[176., cc as f64, 127., cc as f64, 0.],
+                running,
+            );
+            running = next;
+            let buttons: Vec<_> = messages
+                .iter()
+                .filter_map(|m| daw_button(m.status as u8, m.data1 as u8, m.data2 as u8))
+                .collect();
+            assert_eq!(buttons, vec![(key, true), (key, false)]);
+            assert_eq!(daw_button(0x90, key, 127), Some((key, true)));
+            assert_eq!(daw_button(0x80, key, 64), Some((key, false)));
+            assert_eq!(daw_button(0x90, key, 0), Some((key, false)));
+        }
+        assert_eq!(daw_button(0xb0, 9, 127), None);
+        assert_eq!(daw_button(0xb1, 108, 127), None);
+        assert_eq!(daw_button(0xb0, 17, 127), None);
     }
     #[test]
     fn port_stamps_place_packets_when_they_were_played() {
