@@ -33,7 +33,7 @@ document.addEventListener('keydown', event => {
 const home = connectHome({document, window, songs: null, bus: {subscribe() {}}, titleStrip: false,
   actions: {newSong() {}, songFile: null, guide() {}, help() {}, settings() {}, assistant() {}}, openSong() {}, library() {},
   layer: spec => layers.register(spec),
-  plate: () => ({el: node(), size: null, mark: {greet() {}, stop() {}}, songs: {render() {}}})});
+  plate: () => ({el: node(), size: null, updates: node(), showUpdates() {}, mark: {greet() {}, stop() {}}, songs: {render() {}}})});
 
 home.open(); await flush();
 assert.equal(home.isOpen, true);

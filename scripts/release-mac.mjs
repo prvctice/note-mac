@@ -26,6 +26,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {buildUniversal, requireTargets, universalInstaller, universalZip, verifyMacBinary} from './universal-mac.mjs';
 import {rustTarget} from './rust-target.mjs';
+import {releases} from '../src/ui/home/releases.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const universal = process.argv.includes('--universal');
@@ -77,6 +78,9 @@ const plist = key => run('/usr/bin/plutil', ['-extract', key, 'raw', '-o', '-', 
 const version = plist('CFBundleShortVersionString'), minimumMacOS = plist('LSMinimumSystemVersion');
 if (plist('CFBundleIdentifier') !== BUNDLE_ID) fail('Info.plist does not name ' + BUNDLE_ID + '.');
 if (version !== packaged.version) fail('Info.plist and package-desktop.mjs disagree on the version.');
+if (releases[0]?.version !== version) fail('Add NOTE ' + version + ' first in src/ui/home/releases.js.');
+const notes = releases[0].notes.trim();
+if (!notes || notes.length > 650) fail('Write 1 to 650 characters of release notes in src/ui/home/releases.js.');
 // The release file that makes the app check for updates (src-tauri/src/settings.rs release_build) names this version.
 const releaseFile = path.join(app, 'Contents/Resources/release.json');
 if (!fs.existsSync(releaseFile) || JSON.parse(fs.readFileSync(releaseFile, 'utf8')).version !== version) fail('NOTE.app has no release file naming ' + version + ': the update notice would stay off.');
@@ -141,8 +145,6 @@ const checksum = sha256(zip), bytes = fs.statSync(zip).size;
 fs.writeFileSync(zip + '.sha256', `${checksum}  ${ZIP}\n`);
 const commit = spawnSync('git', ['rev-parse', 'HEAD'], {cwd: root, encoding: 'utf8'}).stdout?.trim() || null;
 const dirty = spawnSync('git', ['status', '--porcelain', '--untracked-files=no'], {cwd: root, encoding: 'utf8'}).stdout?.trim();
-const notes = fs.readFileSync(path.join(root, 'scripts/changes.txt'), 'utf8').trim();
-if (!notes || notes.length > 650) fail('Write up to 650 characters in scripts/changes.txt before packaging.');
 const info = {notes, name: 'NOTE', version, date: new Date().toISOString(), minimumMacOS, architecture: universal ? 'universal' : 'arm64', file: ZIP, bytes, sha256: checksum,
   signature: 'ad hoc', commit, ...(dirty ? {uncommittedChanges: true} : {})};
 if (universal) fs.writeFileSync(path.join(out, 'install.sh'), universalInstaller(fs.readFileSync(path.join(root,'scripts/install.sh'),'utf8')), {mode:0o755});

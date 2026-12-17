@@ -43,6 +43,22 @@
 .kit.home-plate > .home-head { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: -8px -10px -4px 0; }
 .kit.home-plate > .home-head h2 { margin: 0; color: var(--note-text); font: var(--note-weight-label) var(--note-text-md)/24px var(--note-font); }
 
+/* What’s new takes the place of Recent songs. The same key takes you back. */
+.kit .home-head .home-count { margin-left: 12px; color: var(--note-text-muted); font-size: var(--note-text-xs); }
+.kit .home-head .home-toggle { margin: 0 10px 0 auto; flex-direction: row-reverse; }
+.kit .home-head .home-toggle.back { flex-direction: row; }
+.kit .home-head .home-toggle.back canvas { transform: rotate(180deg); }
+.kit .home-screen.home-updates {
+  overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; line-height: 20px;
+  scrollbar-width: thin; scrollbar-color: var(--note-text-faint) transparent;
+}
+.kit .home-updates:focus-visible { outline: 2px solid var(--deal-on) !important; outline-offset: 2px; }
+.kit .home-updates article + article { margin-top: 14px; border-top: 1px solid var(--note-rule); padding-top: 14px; }
+.kit .home-updates h3 { display: flex; gap: 12px; margin: 0; font: inherit; font-weight: var(--note-weight-label); }
+.kit .home-updates h3 span { color: var(--deal-on); }
+.kit .home-updates p { margin: 4px 0 0; color: var(--note-text-muted); }
+.kit.home-plate.small .home-screen.home-updates, .kit.home-plate.narrow .home-screen.home-updates { padding: 10px 14px; line-height: 18px; }
+
 /* Two screens, separate windows parted by the frame's own gutter (the room between a docked panel and the scene): the
    mark's, about square, and the songs'. A screen is the Display's window (#141414, radius 10), exactly its dots. */
 .kit.home-plate > .home-screens { display: flex; gap: var(--frame-edge, 14px); }

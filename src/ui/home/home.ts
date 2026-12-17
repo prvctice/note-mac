@@ -86,7 +86,18 @@ export function connectHome(o: HomeOptions): Home {
   }
   function show(): void {
     const next = plateFor();
-    if (plate && plate !== next) { plate.mark.stop(); plate.el.hidden = true; }
+    if (plate && plate !== next) {
+      // Read the scroll position while the old window still has a layout.
+      const reading = !plate.updates.hidden;
+      const scroll = plate.updates.scrollTop;
+      const focused = plate.updates === doc.activeElement;
+      plate.mark.stop();
+      plate.el.hidden = true;
+      next.el.hidden = false;
+      next.showUpdates(reading);
+      if (reading) next.updates.scrollTop = scroll;
+      if (focused) next.updates.focus({preventScroll: true});
+    }
     plate = next;
     plate.songs.render();
     plate.el.hidden = false;
@@ -113,6 +124,7 @@ export function connectHome(o: HomeOptions): Home {
       if (plate) {
         if (plate.el.contains(doc.activeElement)) (key?.button || doc.body).focus({preventScroll: true});
         plate.el.hidden = true; plate.mark.stop();
+        plate.showUpdates(false);
       }
       key?.set(false);
       doc.body.classList.remove('home-open');

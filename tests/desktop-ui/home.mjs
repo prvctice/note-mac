@@ -17,6 +17,8 @@
 //   - The guide's finish rings the Home key and says what lives in Home.
 //   node tests/desktop-ui/home.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {releases} from '../../src/ui/home/releases.js';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {launch, sleep} from '../lib/browser.mjs';
@@ -231,6 +233,45 @@ async function openHome(page, read) {
     check(await read(`window.__songFile`) === 1 && !(await isOpen(read)), 'Open a song file… runs the opener and puts the plate away');
     check(!errors.length, 'no page errors: ' + errors.join('; '));
     ok('song files on: Open a song file… shows and runs');
+  } finally { close(); }
+}
+
+// ===== The history is bundled with the app and shares the updater's latest entry.
+{
+  const version = readFileSync(resolve(ROOT, 'src-tauri/Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1];
+  assert.equal(releases[0].version, version);
+  const versions = releases.map(r => r.version);
+  assert.deepEqual(versions, [...new Set(versions)].sort((a, b) => b.localeCompare(a, 'en', {numeric: true})));
+  const {page, read, errors, close} = await open({songs: 0});
+  try {
+    await openHome(page, read);
+    const before = await box(read, '#home');
+    await page.clickOn('#home .home-toggle');
+    assert.deepEqual(await box(read, '#home'), before, 'What’s new keeps Home in place');
+    assert.deepEqual(await read(`[...document.querySelectorAll('#home article h3 span')].map(s => s.textContent)`), versions);
+    check(await read(`document.querySelector('#home .home-updates p').textContent`) === releases[0].notes, 'newest notes first');
+    await page.key('End');
+    await page.waitFor(`__noteHome.plate.updates.scrollTop > 0`, {what: 'scroll through releases with the keyboard'});
+    for (const width of [960, 640, 1440]) {
+      await page.send('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: false});
+      await sleep(200);
+      check(await read(`(() => { const {updates, songs, el} = __noteHome.plate;
+        return !updates.hidden && songs.el.hidden && document.activeElement === updates && updates.scrollTop > 0 &&
+          updates.scrollWidth <= updates.clientWidth && el.offsetWidth <= innerWidth && el.offsetHeight <= innerHeight;
+      })()`), 'history stays readable and focused at ' + width);
+    }
+    await page.clickOn('#home .home-toggle');
+    check(await read(`__noteHome.plate.updates.hidden && !__noteHome.plate.songs.el.hidden`), 'Recent songs returns to the empty library');
+    await page.clickOn('#home .home-toggle');
+    check(await read(`__noteHome.plate.updates.scrollTop === 0`), 'reopening history starts at the latest release');
+    await page.key('Escape');
+    await openHome(page, read);
+    check(await read(`!__noteHome.plate.songs.el.hidden`), 'Home always opens on songs');
+    await page.clickOn('#home .home-toggle');
+    await page.clickOn('#home .home-fkey.primary');
+    check(await read(`__noteHome.isOpen && !__noteHome.plate.songs.el.hidden`), 'New song restores the song list');
+    check(!errors.length, 'no page errors: ' + errors.join('; '));
+    ok('What’s new: version history, keyboard scrolling, resizing and return to songs');
   } finally { close(); }
 }
 

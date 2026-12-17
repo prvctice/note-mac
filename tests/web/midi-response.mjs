@@ -18,9 +18,17 @@ try {
     await page.waitFor('!!window.__vizi && !!window.__NOTE_WEB_HOST__', {timeout: 30000});
     await page.key('a');
     await page.waitFor('!!keys.onmidimessage');
-    await page.clickOn('#audio-toggle');
+    // The Sound panel can reopen automatically on the second visit.
+    if (!await page.eval("!!document.querySelector('#sound-midi-response')")) await page.clickOn('#audio-toggle');
     await page.waitFor("!!document.querySelector('#sound-midi-response')?.offsetWidth");
-    await page.clickOn('#sound-midi-response');
+    await page.waitFor(`(() => {
+      const key = document.querySelector('#sound-midi-response');
+      if (!key || key.getAnimations({subtree: false}).length) return false;
+      const box = key.getBoundingClientRect();
+      return key.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2));
+    })()`);
+    await page.eval("document.querySelector('#sound-midi-response').click()");
+    await page.waitFor("!!document.querySelector('[role=menuitemradio]')");
   };
   const item = label => '[role=menuitemradio][data-label="'+label+'"]';
   await start();
@@ -32,6 +40,7 @@ try {
   await page.eval("document.querySelector('dialog[open]').close();true");
   await page.clickOn('#sound-midi-response');
   await page.clickOn(item('Soft'));
+  await page.waitFor("!document.querySelector('[role=menuitemradio]')");
   await start();
   assert.equal(await page.eval(`document.querySelector('${item('Soft')}').getAttribute('aria-checked')`), 'true');
   await page.eval("keys.state='disconnected';access.onstatechange({port:keys});true");

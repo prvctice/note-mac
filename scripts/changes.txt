@@ -1,1 +1,0 @@
-Record pitch bends and modulation mapped to Sound Y, then hear them on playback and in audio exports. MIDI exports keep both wheels. Turn the MiniLab 37 dial to follow the blue outline in Sound and see instrument names on the keyboard. Click to switch sounds. Look again now starts a fresh MIDI scan immediately.
