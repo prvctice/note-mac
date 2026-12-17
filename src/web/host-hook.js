@@ -16,7 +16,7 @@
   //                                start): every lane answers a failed health with the reason, so the page's recovery
   //                                screen shows with its Reload; desktop_restart reloads the page (the retry). Final.
   // Published as __NOTE_WEB_HOST__.boot ({phase, error}) for tests and tools.
-  var BRIDGE_VERSION = 49; // DESKTOP_BRIDGE_VERSION, as src/web/host.js VERSION (both checked in tests/web-host-boot.mjs)
+  var BRIDGE_VERSION = 50; // DESKTOP_BRIDGE_VERSION, as src/web/host.js VERSION (both checked in tests/web-host-boot.mjs)
   var boot = {phase: 'loading', pending: null};
   function enter(next) {
     var legal = boot.phase === 'loading' && (next.phase === 'ready' || next.phase === 'failed');

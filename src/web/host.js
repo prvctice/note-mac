@@ -31,7 +31,7 @@ import {readSongFile, writeSongFile} from './song-file.js';
 import {createSongFileSession} from './song-file-session.js';
 import {compileWasm} from '../core/wasm-module.js';
 
-const VERSION = 49; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
+const VERSION = 50; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
 // The engine's state poll (rust/web-session STATE_*): the strips' meters, the drums' strip's, the display's spectrum.
 const STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
 /** 1 while the song's drum kit could not install (rust/web-session STATE_DRUM_KIT_FAILED, B8). */
