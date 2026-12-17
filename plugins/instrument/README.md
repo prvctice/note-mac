@@ -33,7 +33,7 @@ folder, move the old preview out of the scan path before installing system-wide.
    the animation while the instrument keeps playing. Save the project to keep the pattern and
    folded state. Manual rotation is temporary.
 
-To play from the NOTE app, enable MIDI Out in the Mac app under Settings → MIDI → Connect to a DAW
+To play from the NOTE app, enable MIDI Out in the Mac app under Settings → DAW
 and select this plug-in as the receiving instrument. Choose **MIDI Only** in the app to avoid
 hearing two copies. Existing MIDI clips and controllers can play the plug-in directly.
 

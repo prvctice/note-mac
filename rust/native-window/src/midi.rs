@@ -193,6 +193,13 @@ impl Midi {
     pub fn configure(&mut self, host: &mut Host, c: NativeConfiguration) -> Result<(), String> {
         self.player.configure(host, c)
     }
+    pub fn velocity(&mut self, input: &NativeDevice, curve: &[u8]) -> Result<(), String> {
+        // A late panel edit must never retune a different keyboard.
+        if matches!(&self.link, Link::Connected { device, .. } if device == input) {
+            self.player.set_velocity_curve(curve)?;
+        }
+        Ok(())
+    }
     fn clear_packets(&mut self) {
         self.daw_status = 0.0;
         for _ in 0..PACKETS {
@@ -235,6 +242,7 @@ impl Midi {
             .checked_add(1)
             .ok_or("Native MIDI generation exhausted.")?;
         self.drop_daw(host);
+        self.player.clear_velocity_curve();
         self.player.set_minilab(false);
         self.link = next;
         self.clear_packets();

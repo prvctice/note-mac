@@ -1,6 +1,6 @@
 # Connect to a DAW on Mac
 
-Open **Settings → MIDI → Connect to a DAW → Setup guide**. Choose a recording app to see its steps offline. The choice only changes the help text. NOTE leaves MIDI, network sync, audio sharing and monitoring under your control.
+Open **Settings → DAW → Setup guide**. Choose a recording app to see its steps offline. The choice only changes the help text. NOTE leaves MIDI, network sync, audio sharing and monitoring under your control.
 
 ## Transfer a finished arrangement
 

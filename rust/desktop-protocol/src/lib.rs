@@ -28,7 +28,9 @@ pub use export::{
 /// 46: Recall reads the live player's recent phrase on demand.
 /// 47: Health reports outgoing MIDI and Link Audio independently of speaker monitoring.
 /// 48: The metronome has a saved, monitor-only volume (percent).
-pub const VERSION: u32 = 49;
+/// 49: MIDI controller and transport events.
+/// 50: Per-input velocity table and the original strike alongside the played velocity.
+pub const VERSION: u32 = 50;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [
@@ -72,6 +74,10 @@ pub enum Message {
     MidiRefresh,
     MidiSelect {
         id: String,
+    },
+    MidiVelocity {
+        device: note_core::midi_input::NativeDevice,
+        curve: Vec<u8>,
     },
     MidiConfigure {
         configuration: note_core::midi_input::NativeConfiguration,

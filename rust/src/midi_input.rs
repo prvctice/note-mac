@@ -51,6 +51,7 @@ pub enum NativeEvent {
     },
     Press {
         midi: f64,
+        raw_velocity: u8,
         velocity: f64,
     },
     Release {

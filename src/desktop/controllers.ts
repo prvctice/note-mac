@@ -8,7 +8,8 @@ import type {NativeEvent} from '../platform/protocol.generated.js';
 import {inPass, phaseOf, runs} from '../record/transport-phase.js';
 import {serveBridge} from '../ui/panel-bridge.js';
 import {savedPositions} from '../ui/panels/sound-panel.js';
-import {snapshot, subscribe, subscribeEvents} from './client.js';
+import {responses, velocityTable} from './velocity.js';
+import {desktopSend, snapshot, subscribe, subscribeEvents} from './client.js';
 import {FADER} from '../ui/kit.js';
 import {targetLabel, controllerShortcuts, direction, isMini, binding, loadMap, saveMap, Pickup, continuous, isTarget, mackie,
   type Mode, type Target, type ControllerView, type Profile} from './controller-map.js';
@@ -18,6 +19,24 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
   let device = '', name = '', mini = false, profile = loadMap('');
   let monitor = '', result = '', learning: Target | null = null, mode: Mode = 'absolute';
   let watching = false, timeout = 0;
+  let touchError = '', revision = 0;
+  let measuring = false, strike: number | null = null;
+  function applyTouch(amount: number, save: boolean, usingCustom = false) {
+    const input = snapshot.midi.input;
+    if (!input || !Number.isInteger(amount) || amount < 0 || amount > 100) return;
+    const ticket = ++revision;
+    touchError = '';
+    void desktopSend({type: 'midiVelocity', device: {id: input.id, name: input.name}, curve: velocityTable(amount)}).then(() => {
+      if (ticket !== revision) return;
+      profile = {...profile, touch: amount, usingCustom, custom: usingCustom ? amount : profile.custom};
+      if (save && !saveMap(device, profile)) touchError = 'Applied for this session only. Could not save.';
+      bridge.changed();
+    }, () => {
+      if (ticket !== revision) return;
+      touchError = 'Could not apply the velocity curve. Try again.';
+      bridge.changed();
+    });
+  }
   const pickup = new Pickup();
   let lastHint = '', hintAt = -Infinity;
   let choice = '', slot = -1, context = '';
@@ -47,8 +66,17 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
   controllerShortcuts(target => learn(target, 'absolute'));
   const bridge = serveBridge('controllers', {
     state: (): ControllerView => ({device: name, mini, factory: profile.factory,
-      monitor, result, learning, assignments: profile.bindings}),
+      monitor, result, learning, assignments: profile.bindings,
+      touch: profile.touch, custom: profile.custom, usingCustom: profile.usingCustom,
+      touchError, strike, port: device}),
     actions: {
+      touch(amount: number) {
+        if (responses.some(p => p.value === amount)) applyTouch(amount, true);
+      },
+      custom(amount: number, port: string) {
+        if (port === device) applyTouch(amount, true, true);
+      },
+      measure(on: boolean) { measuring = !!on; strike = null; },
       watch(on: boolean) { watching = on; if (!on) cancel(); },
       learn,
       cancel() { cancel(); result = ''; },
@@ -67,6 +95,8 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
     const sameName = snapshot.midi.devices.filter(d => d.name === name);
     const unique = sameName.length === 1 && sameName[0].id === input?.id;
     profile = loadMap(device, unique ? name : '');
+    revision++; touchError = ''; strike = null;
+    if (input) applyTouch(profile.touch, false, profile.usingCustom);
     down.clear(); pickup.clear(); cancel();
     choice = monitor = result = context = ''; slot = -1;
     bridge.changed();
@@ -205,7 +235,9 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
       monitor = 'Ch ' + (event.channel + 1) + ' · Program ' + event.number;
       result = 'Scene';
     } else if (event.type === 'press') {
-      monitor = 'Note ' + event.midi + ' · ' + Math.round(event.velocity * 127);
+      const raw = event.rawVelocity ?? Math.round(event.velocity * 127);
+      monitor = 'Note ' + event.midi + ' · ' + raw;
+      if (measuring && raw >= 1 && raw <= 127) { strike = raw; bridge.changed(); }
       result = '';
     } else return;
     if (watching || learning) bridge.changed();

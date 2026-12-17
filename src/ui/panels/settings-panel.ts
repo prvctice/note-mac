@@ -12,7 +12,8 @@
               chosen: a device that refuses the size keeps its own, and the display's line says so). Monitor, gain and
               latency trim are per track (the track's input sheet).
      MIDI     Keyboards: choose one; the lit row is the connected keyboard, a press on another connects it, on the lit one
-              disconnects it; Look again scans. Channel (all, 1–16) and Release for held notes. Ableton Link
+              disconnects it; Look again scans. Key response, channel (all, 1–16) and Release for held notes.
+     DAW      Ableton Link
               shares tempo and beat. The DAW guide is read-only. MIDI Out, transport and Link Audio are independent session-only opt-ins.
      Export   Format (the one Library → Songs → Export… and File → Export audio… use; MP3 only with the add-on) and WAV's
               bit depth (24-bit, or 32-bit float).
@@ -91,7 +92,7 @@ declare module '../side-panel.js' {
   interface SidePanelIds { settings: true }
 }
 
-export const SETTINGS_PAGES = [{id: 'audio', title: 'Audio'}, {id: 'midi', title: 'MIDI'}, {id: 'video', title: 'Video Out'}, {id: 'export', title: 'Export'},
+export const SETTINGS_PAGES = [{id: 'audio', title: 'Audio'}, {id: 'midi', title: 'MIDI'}, {id: 'daw', title: 'DAW'}, {id: 'video', title: 'Video Out'}, {id: 'export', title: 'Export'},
   {id: 'assistant', title: 'Assistant'}, {id: 'skills', title: 'Skills'}, {id: 'general', title: 'General'}] as const;
 export type SettingsPage = typeof SETTINGS_PAGES[number]['id'];
 
@@ -327,8 +328,8 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     channel.sync();
   }
   const controllers = controllerSettings();
-  controllers.body.hidden = true;
   controllers.body.id = 'settings-controller-map';
+  controllers.body.hidden = true;
   const showMap = key('Controllers', {hint: 'MIDI monitor and control assignments', run: () => {
     const opening = controllers.body.hidden;
     controllers.body.hidden = !opening;
@@ -340,12 +341,14 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   showMap.id = 'settings-controllers';
   showMap.setAttribute('aria-controls', controllers.body.id);
   showMap.setAttribute('aria-expanded', 'false');
-  const midi = [section('Keyboards', midiList, setting('Find keyboards', lookAgain, 'Looks for keyboards connected since.'),
+  const midi = [section('Keyboards', midiList, controllers.response, controllers.error,
     setting('Channel', channel.el, 'The channel your keyboard plays on.'),
+    setting('Find keyboards', lookAgain, 'Check for newly connected keyboards.'),
     setting('MIDI controls', h('div', 'controller-keys', showMap, release), 'Release stops any notes left sounding.')), controllers.body];
   offs.push(controllers.dispose);
   const link = bridge && linkSettings(bridge);
-  if (link) { midi.push(link.body); offs.push(() => link.visible(false)); }
+  if (link) offs.push(() => link.visible(false));
+  const daw = link ? [link.body] : [section('Connect to a DAW', h('p', 'set-note', 'DAW connections are unavailable.'))];
 
   // ===== Export
   let mp3: boolean | null = null;
@@ -645,7 +648,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
 
   const video = videoSettings(changed);
   offs.push(() => video.dispose());
-  const pages: Record<SettingsPage, HTMLElement[]> = {audio, midi, video: video.body, export: exportPage, assistant: assistantPage, skills: [skillsView], general};
+  const pages: Record<SettingsPage, HTMLElement[]> = {audio, midi, daw, video: video.body, export: exportPage, assistant: assistantPage, skills: [skillsView], general};
   const el = h('div', 'settings-view');
   const PAGE_CLASS: Partial<Record<SettingsPage, string>> = {assistant: ' asst-page', skills: ' skills-page'};
   for (const [id, body] of Object.entries(pages)) { const pg = h('div', 'pg settings-page' + (PAGE_CLASS[id as SettingsPage] ?? ''), ...body); pg.dataset.page = id; el.append(pg); }
@@ -664,6 +667,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
       switch (page) {
         case 'midi': { const m = snapshot.midi, c = m.configuration?.channel;
           return [{label: 'keyboard', value: m.input?.name || 'none'}, {label: 'channel', value: c == null ? 'all' : String(c + 1)}]; }
+        case 'daw': return [];
         case 'video': return video.rest();
         case 'export': return [{label: 'format', value: formatWord(lastAudioFormat())}, {label: 'rate', value: rateWord(exportRate())}, {label: 'depth', value: DEPTHS.find(d => d.value === wavDepth())!.label}];
         case 'assistant': return assistant ? [{label: 'connected', value: links.filter(l => l.on()).length + ' of ' + links.length}, ...(skills ? [{label: 'skills', value: String(skills.length)}] : [])] : [];
@@ -692,7 +696,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     shown(page) {
       error = ''; shownPage = page;
       video.visible(page === 'video');
-      link?.visible(page === 'midi');
+      link?.visible(page === 'daw');
       controllers.visible(page === 'midi' && !controllers.body.hidden);
       if (page === 'assistant' || page === 'skills') { readAssistant(); readSkills(); }
       if (page === 'audio') { readOutputs(); if (snapshot.audioTracks) send({type: 'audioRefresh'}); }

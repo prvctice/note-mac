@@ -1,7 +1,7 @@
 // The Settings panel (src/ui/panels/settings-panel.ts; docs/ui-pass/PLAN.md stage 4) on the real desktop page and the
 // fake desktop host: muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - ⌘, opens it in its own window (never docked: what is docked stays), or brings that window to the front; its pages
-//     are Audio, MIDI, Export, Assistant, Skills, General; the window has no Put back. A docked Settings stored by an earlier run
+//     are Audio, MIDI, DAW, Video Out, Export, Assistant, Skills, General; the window has no Put back. A docked Settings stored by an earlier run
 //     opens as the window. Everything below runs in that window's own page (a peer of the main page's fake: one native
 //     side behind both).
 //   - Audio: the output picker lists what desktop_settings outputs reports ("System default" first); choosing one
@@ -89,7 +89,7 @@ try {
   await settingsWindow();
   assert.equal(await read(`document.getElementById('side-panel-title').textContent`), 'Settings');
   assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel [role=radiogroup][aria-label="Settings pages"] [role=radio]')].map(b => b.textContent)`),
-    ['Audio', 'MIDI', 'Video Out', 'Export', 'Assistant', 'Skills', 'General']);
+    ['Audio', 'MIDI', 'DAW', 'Video Out', 'Export', 'Assistant', 'Skills', 'General']);
   assert.equal(await read(`!!document.getElementById('side-panel-put-back') || [...document.querySelectorAll('#side-panel button')].some(b => b.getAttribute('aria-label') === 'Put back')`), false, 'no Put back in its window');
   ok('⌘, and NOTE → Settings… open Settings in its own window (Sound stays docked), again bring it to the front; its pages; no Put back');
   // The old card (its Audio & MIDI page, its footer word, its help link) is gone, and the website's Audio & MIDI panel
@@ -201,6 +201,9 @@ try {
   ok('MIDI: empty state, rows lit by the connected keyboard, connect, switch, disconnect, Look again, Channel and Release; held notes on the screen');
 
   // ---- Link is owned by the session, independently of MIDI and the floating Settings window.
+  assert.equal(await read("document.querySelector('#settings-link-enabled').offsetWidth"), 0);
+  await toPage('daw');
+  assert.equal(await read("document.querySelector('#settings-key-response').offsetWidth"), 0);
   const link = '#settings-link-enabled', startStop = '#settings-link-start-stop';
   const pressLink = async id => {
     await read(`document.querySelector('${id}').scrollIntoView({block:'nearest'}), true`);
@@ -307,8 +310,8 @@ try {
   ]);
   assert.deepEqual((await fake.messages()).filter(m => /^(midi|loop|play|tempo)/i.test(m.type)), [], 'the panel never drives MIDI or transport for Link');
   await toPage('export'); await fake.clearCommands(); await sleep(700);
-  assert.deepEqual(await linkCalls('linkStatus'), [], 'status polling stops off the MIDI page');
-  await reopen('midi'); await linkStatus('2 peers');
+  assert.deepEqual(await linkCalls('linkStatus'), [], 'status polling stops off the DAW page');
+  await reopen('daw'); await linkStatus('2 peers');
   assert.deepEqual(await switches(), [['true', false], ['true', false]], 'a new panel reads the existing session');
   assert.equal(await isOn(mix), true);
   assert.equal(await isOn(midiOut), true);

@@ -1,9 +1,21 @@
-import {bridgeClient} from '../panel-bridge.js';
-import {h, key, picker, setting, section, reading, latch} from '../kit.js';
+import {normalResponse, responses, responseAt, velocityTable} from '../../desktop/velocity.js';
+import {bridgeClient, type BridgeClient} from '../panel-bridge.js';
+import {h, key, picker, selector, setting, section, reading, latch} from '../kit.js';
 import {labels, targetLabel, continuous, type Target, type Mode, type ControllerView} from '../../desktop/controller-map.js';
 
 export function controllerSettings() {
   const bridge = bridgeClient<ControllerView>('controllers');
+  const custom = customResponse(bridge);
+  const response = selector({
+    label: 'Key response', options: responses, even: true,
+    value: () => bridge.state()?.usingCustom ? -1 : bridge.state()?.touch ?? normalResponse,
+    choose: amount => bridge.ask('touch', amount),
+    disabled: () => !bridge.state()?.device,
+    hint: 'Soft plays quieter. Hard plays louder.'
+  });
+  response.el.id = 'settings-key-response';
+  const error = h('p', 'set-note');
+  error.setAttribute('role', 'alert');
   let target: Target = 'k1', mode: Mode = 'absolute';
   const input = reading('Waiting', {screen: true});
   input.el.id = 'controller-monitor';
@@ -28,6 +40,9 @@ export function controllerSettings() {
     const state = bridge.state();
     if (state?.learning) target = state.learning;
     guide.hidden = profile.hidden = !state?.mini;
+    response.sync(); custom.sync();
+    error.hidden = !state?.touchError;
+    error.textContent = state?.touchError ?? '';
     factory.sync();
     targets.sync(); modes.sync();
     kind.hidden = !continuous(target);
@@ -45,11 +60,103 @@ export function controllerSettings() {
   const off = bridge.subscribe(sync);
   sync();
   return {
+    response: setting('Key response', h('div', 'controller-keys response-keys', response.el, custom.button, custom.dialog), 'Soft plays quieter. Hard plays louder.'),
+    error,
     body: section('Controllers', profile, guide,
       h('p', 'set-note', 'Option-click a Sound knob or Mixer control, then move a hardware control. Or choose an action below.'), setting('MIDI input', input.el, status),
       setting('Action', targets.el, 'Choose what to control.'), kind,
       setting('MIDI Learn', h('div', 'controller-keys', learn, clear), assigned)),
     visible(on: boolean) { bridge.ask('watch', on); },
-    dispose() { bridge.ask('watch', false); off(); }
+    dispose() { custom.dispose(); bridge.ask('watch', false); off(); }
   };
+}
+
+// The three presets stay one click away. The optional editor remembers its
+// own value even when a preset is selected again.
+function customResponse(bridge: BridgeClient<ControllerView>) {
+  const button = key('Custom…', {run: open, hint: 'Adjust your own keyboard response'});
+  button.id = 'settings-custom-response';
+  button.setAttribute('aria-haspopup', 'dialog');
+  const graph = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  graph.setAttribute('viewBox', '0 0 504 272');
+  graph.setAttribute('role', 'img');
+  graph.setAttribute('aria-label', 'Keyboard velocity across, played velocity up');
+  function line(cls: string, d = '') {
+    const path = document.createElementNS(graph.namespaceURI, 'path');
+    path.setAttribute('class', cls); path.setAttribute('d', d);
+    graph.append(path);
+    return (v: string) => path.setAttribute('d', v);
+  }
+  const x = (v: number) => 12 + 480 * (v - 1) / 126;
+  const y = (v: number) => 260 - 248 * (v - 1) / 126;
+  const curve = (amount: number) => 'M' + Array.from({length: 127}, (_,i) =>
+    x(i+1).toFixed(1)+' '+y(Math.max(1, responseAt(i+1, amount))).toFixed(1)).join('L');
+  line('response-grid', [0,1,2,3,4].map(i => 'M12 '+(12+62*i)+'h480M'+(12+120*i)+' 12v248').join(''));
+  const legend = h('div','response-legend');
+  for (const {label,value} of responses) {
+    line('ref-' + label, curve(value));
+    legend.append(h('span','ref-' + label, label));
+  }
+  legend.append(h('span','ref-Custom','Custom'));
+  const draw = line('ref-Custom'), guide = line('response-guide'), dot = line('response-dot');
+  const input = h('input','');
+  input.type = 'range'; input.min = '0'; input.max = '100'; input.step = '1';
+  input.id = 'custom-amount'; input.setAttribute('aria-label', 'Custom response from softer to louder');
+  const readout = h('span','response-live');
+  const error = h('p','set-note'); error.setAttribute('role','alert');
+  const title = h('h2','','Custom key response'); title.id = 'custom-title';
+  const done = key('Done', {run: () => dialog.close()});
+  done.id = 'response-done'; done.classList.add('lit');
+  const dialog = h('dialog','response-editor', title,
+    h('div','response-chart',h('span','','Played'), graph),
+    h('div','response-axis',readout,h('span','','Keyboard →')), legend,
+    h('div','response-slider',h('span','','Softer'),input,h('span','','Louder')),
+    error, h('div','response-bottom',h('span','response-save','Changes are saved for this keyboard.'),done));
+  dialog.setAttribute('aria-labelledby', title.id);
+  let port = '', pending: number | null = null;
+  function open() {
+    const s = bridge.state();
+    if (!s?.device) return;
+    port = s.port;
+    input.value = String(100 - (s.custom ?? s.touch));
+    dialog.showModal();
+    bridge.ask('measure', true);
+    adjust();
+    input.focus();
+  }
+  function adjust() {
+    pending = 100 - input.valueAsNumber;
+    render(pending, bridge.state()?.strike ?? null);
+    bridge.ask('custom', pending, port);
+  }
+  input.addEventListener('input', adjust);
+  function stop() { pending = null; bridge.ask('measure', false); }
+  dialog.addEventListener('close', stop);
+  function render(value: number, raw: number | null) {
+    const table = velocityTable(value);
+    draw(curve(value));
+    input.setAttribute('aria-valuetext', 'Velocity 98 plays at ' + table[97]);
+    if (raw == null) {
+      dot(''); guide(''); readout.textContent = 'Play a key'; return;
+    }
+    const v = table[raw-1], px = x(raw), py = y(v);
+    guide('M12 '+py+'H'+px+'V260');
+    dot('M'+px+' '+py+'h.01');
+    readout.textContent = 'Keyboard ' + raw + ' → Played ' + v;
+  }
+  return {button, dialog, sync() {
+    const s = bridge.state();
+    button.disabled = !s?.device;
+    button.classList.toggle('lit', !!s?.usingCustom);
+    button.setAttribute('aria-pressed', String(!!s?.usingCustom));
+    if (!dialog.open) return;
+    if (!s || port !== s.port) { dialog.close(); return; }
+    if (s.touchError || (s.usingCustom && pending === s.touch)) pending = null;
+    error.hidden = !s.touchError;
+    dialog.querySelector<HTMLElement>('.response-save')!.hidden = !!s.touchError;
+    error.textContent = s.touchError;
+    const value = pending ?? s.touch;
+    input.value = String(100 - value);
+    render(value, s.strike);
+  }, dispose() { if (dialog.open) { dialog.close(); stop(); } }};
 }

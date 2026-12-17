@@ -10,6 +10,7 @@ pub struct MidiPlayer {
     pub configuration: midi::NativeConfiguration,
     running: f64,
     minilab: bool,
+    velocity_curve: Option<[u8; 127]>,
     release_revision: u64,
     pub messages: u64,
 }
@@ -42,6 +43,19 @@ fn value(v: &V, key: &str) -> f64 {
 }
 
 impl MidiPlayer {
+    /// Indexed by positive note-on velocity minus one. Zero is a release.
+    pub fn set_velocity_curve(&mut self, curve: &[u8]) -> Result<()> {
+        if curve.len() != 127 || curve[0] != 1 || curve[126] != 127
+            || curve.windows(2).any(|pair| pair[0] > pair[1])
+        {
+            return Err("Invalid MIDI velocity curve.".into());
+        }
+        self.velocity_curve = Some(curve.try_into().unwrap());
+        Ok(())
+    }
+    pub fn clear_velocity_curve(&mut self) {
+        self.velocity_curve = None;
+    }
     pub fn set_minilab(&mut self, enabled: bool) {
         self.minilab = enabled;
     }
@@ -132,6 +146,7 @@ impl MidiPlayer {
         let mut adapter = PolicyHost {
             host,
             configuration: self.configuration,
+            velocity_curve: self.velocity_curve.as_ref(),
             error: None,
             struck: false,
         };
@@ -259,6 +274,7 @@ fn drum_pad(
     }
 }
 struct PolicyHost<'a> {
+    velocity_curve: Option<&'a [u8; 127]>,
     host: &'a mut Host,
     configuration: midi::NativeConfiguration,
     error: Option<String>,
@@ -307,14 +323,23 @@ impl PolicyHost<'_> {
             }
             "on" => {
                 let midi = value(arg, "midi");
-                let velocity = value(arg, "velocity");
+                let raw = value(arg, "velocity");
                 if (0.0..=127.0).contains(&midi) && self.host.chord_low_key(midi as u8) {
                     self.host.chord_low(midi as u8, true)?;
                     self.struck = true;
                     return Ok(V::Undefined);
                 }
-                self.host
-                    .midi_event(midi::NativeEvent::Press { midi, velocity });
+                // One transformation before the live bus fans out to the synth
+                // and recorder. Playback, pad hits and key releases bypass it.
+                let raw_velocity = (raw * 127.0).round().clamp(1.0, 127.0) as u8;
+                let velocity = self.velocity_curve.map_or(raw, |table| {
+                    f64::from(table[usize::from(raw_velocity) - 1]) / 127.0
+                });
+                self.host.midi_event(midi::NativeEvent::Press {
+                    midi,
+                    raw_velocity,
+                    velocity,
+                });
                 self.host.player_on_normalized(midi as u8, velocity)?;
                 self.struck = true;
             }
@@ -448,6 +473,30 @@ mod tests {
         step(r, h, crate::render::DRAIN_SECONDS);
         assert!(h.drained(), "{}", h.cleanup());
     }
+    #[test]
+    fn touch_keeps_raw_strikes_and_leaves_releases_alone() {
+        let (mut r, mut h, mut m) = fixture();
+        let (sender, events) = std::sync::mpsc::sync_channel(128);
+        h.attach_visual_events(sender).unwrap();
+        let mut table: Vec<u8> = (1..=127).collect();
+        table[74..98].fill(75);
+        m.set_velocity_curve(&table).unwrap();
+        table[12] = 0;
+        assert!(m.set_velocity_curve(&table).is_err());
+        assert!(m.set_velocity_curve(&[]).is_err());
+        m.packet(&mut h, &[0x9c, 60, 98, 60, 0, 61, 1, 61, 0, 62, 127, 62, 0]).unwrap();
+        assert!(m.held().is_empty());
+        m.clear_velocity_curve();
+        m.packet(&mut h, &[0x90, 64, 98, 64, 0]).unwrap();
+        let pairs: Vec<_> = events.try_iter().filter_map(|e| match e.kind {
+            VisualEventKind::Midi(midi::NativeEvent::Press { raw_velocity, velocity, .. }) =>
+                Some((raw_velocity, (velocity * 127.).round() as u8)),
+            _ => None,
+        }).collect();
+        assert_eq!(pairs, [(98, 75), (1, 1), (127, 127), (98, 98)]);
+        close(&mut r, &mut h, &mut m);
+    }
+
     #[test]
     fn minilab_banks_are_scoped_and_the_paired_dial_reaches_the_controller() {
         let (mut r, mut h, mut m) = fixture();

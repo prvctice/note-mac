@@ -127,6 +127,11 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
         Message::MidiConfigure { configuration } if configuration.valid() => {
             Command::MidiConfigure(configuration)
         }
+        Message::MidiVelocity { device, curve }
+            if device.id.len() <= 512 && device.name.len() <= 512 && curve.len() == 127 =>
+        {
+            Command::MidiVelocity(device, curve)
+        }
         Message::MidiPanic => Command::MidiPanic,
         Message::MidiReset => Command::MidiReset,
         Message::On {

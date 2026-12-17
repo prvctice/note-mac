@@ -230,6 +230,7 @@ node_modules/
 /src/desktop/square.js
 /src/desktop/tracks.js
 /src/desktop/update-check.js
+/src/desktop/velocity.js
 /src/desktop/video-out.js
 /src/drums/desktop-drum-client.js
 /src/drums/drum-client.js

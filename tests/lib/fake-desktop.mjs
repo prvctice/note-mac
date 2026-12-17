@@ -1256,6 +1256,7 @@ function runtime(config) {
       // The scene the page shows, kept with the open song's mix (song_mix_host.rs).
       case 'scene': S.sceneReports.push({scene: clone(message.scene), chosen: !!message.chosen}); S.music = {...S.music, scene: clone(message.scene)}; return null;
       case 'midiDisconnect': S.midi.enabled = false; S.midi.input = null; S.midi.status = 'MIDI keyboard disconnected.'; return null;
+      case 'midiVelocity': return null;
       case 'midiConfigure': S.midi.configuration = clone(message.configuration); return null;
       default: return null; // chooseOutput, testOutput, midi*, organ, sound, bend, drag, audioRefresh: accepted, no state
     }

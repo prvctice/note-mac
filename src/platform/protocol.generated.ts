@@ -1,5 +1,5 @@
 // Generated from Rust. Run node scripts/generate-desktop-protocol.mjs.
-export const DESKTOP_BRIDGE_VERSION = 49 as const;
+export const DESKTOP_BRIDGE_VERSION = 50 as const;
 export const ENGINE_TRACK_COUNT = 6 as const;
 export const EXPORT_STOPPED = "Stopped. Nothing was saved." as const;
 export const EXPORT_RATES = [44100, 48000, 96000] as const;
@@ -66,7 +66,7 @@ midis: Array<number>,
 plate: Array<string>, voicing: number, };
 export type NativeDevice = { id: string, name: string, };
 export type NativeState = { enabled: boolean, input: NativeDevice | null, chosen: NativeDevice | null, devices: Array<NativeDevice>, configuration: NativeConfiguration, status: string, held: Array<[number, number]>, pedalled: Array<number>, sustain: boolean, wheel: number, messages: number, overflows: number, error: string | null, };
-export type NativeEvent = { "type": "pad", key: number, pad: number, velocity: number, } | { "type": "dawButton", number: number, pressed: boolean, } | { "type": "press", midi: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
+export type NativeEvent = { "type": "pad", key: number, pad: number, velocity: number, } | { "type": "dawButton", number: number, pressed: boolean, } | { "type": "press", midi: number, rawVelocity: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
 export type Mode = "empty" | "recording" | "playing" | "overdubbing" | "paused";
 export type LoopPhase = "empty" | "paused" | "playing" | "countIn" | "waiting" | "recording" | "overdubbing";
 export type Cycle = { start: number, end: number, };
@@ -515,7 +515,7 @@ export type TakeGroup = { group: number, takes: Array<Take>, };
 export type RecallRange = "threeMinutes" | "minute" | "fifteen";
 export type RecallAction = { "kind": "open" } | { "kind": "select", token: number, range: RecallRange, } | { "kind": "listen", token: number, } | { "kind": "stop", token: number, } | { "kind": "keep", token: number, } | { "kind": "midi", token: number, } | { "kind": "close", token: number, } | { "kind": "forget" };
 export type RecallView = { token: number, range: RecallRange, instrument: string, count: number, seconds: number, track: number | null, at: number, marks: Array<[number, number, number]>, };
-export type Message = { "type": "initialize", settings: unknown, } | { "type": "ensure" } | { "type": "chooseOutput", x: number, y: number, } | { "type": "testOutput" } | { "type": "selectOutput", deviceId: string | null, } | { "type": "outputBuffer", step: number, } | { "type": "midiConnect", chosen: NativeDevice | null, } | { "type": "midiDisconnect" } | { "type": "midiRefresh" } | { "type": "midiSelect", id: string, } | { "type": "midiConfigure", configuration: NativeConfiguration, } | { "type": "midiPanic" } | { "type": "midiReset" } | { "type": "edit", revision: number, action: TimelineAction, } | { "type": "recall", action: RecallAction, } | { "type": "captureLoop" } | { "type": "captureMusic" } | { "type": "loadLoop", requestId: string, guard: LoopLoadGuard, tempo: number, document: unknown, } | { "type": "on", midi: number, velocity: number, x?: number | null, y?: number | null,
+export type Message = { "type": "initialize", settings: unknown, } | { "type": "ensure" } | { "type": "chooseOutput", x: number, y: number, } | { "type": "testOutput" } | { "type": "selectOutput", deviceId: string | null, } | { "type": "outputBuffer", step: number, } | { "type": "midiConnect", chosen: NativeDevice | null, } | { "type": "midiDisconnect" } | { "type": "midiRefresh" } | { "type": "midiSelect", id: string, } | { "type": "midiVelocity", device: NativeDevice, curve: Array<number>, } | { "type": "midiConfigure", configuration: NativeConfiguration, } | { "type": "midiPanic" } | { "type": "midiReset" } | { "type": "edit", revision: number, action: TimelineAction, } | { "type": "recall", action: RecallAction, } | { "type": "captureLoop" } | { "type": "captureMusic" } | { "type": "loadLoop", requestId: string, guard: LoopLoadGuard, tempo: number, document: unknown, } | { "type": "on", midi: number, velocity: number, x?: number | null, y?: number | null,
 /**
  * How long ago (ms, the page's clock) the key or pointer event was,
  * as the page sends it: the note records there (version 41).

@@ -23,6 +23,70 @@ try {
   await sleep(400);
   const win = await openPanelWindow(browser, 'settings', {width:720,height:760}, {}, "!!document.querySelector('#controller-learn')");
   await win.waitFor("document.querySelector('#settings-controllers').offsetWidth > 0");
+  const scrollTo = async id => {
+    await win.eval("document.getElementById('"+id+"').scrollIntoView({block:'center'}),true");
+    await win.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+  };
+  const selected = "document.querySelector('#settings-key-response [aria-checked=true]')?.textContent";
+  const activeCurve = "__fakeDesktop.messages('midiVelocity').at(-1)?.curve";
+  await win.waitFor(selected + " === 'Normal'");
+  assert.deepEqual(await win.eval("[...document.querySelectorAll('#settings-key-response [role=radio]')].map(b=>b.textContent)"), ['Soft','Normal','Hard']);
+  assert.equal(await win.eval("!!document.querySelector('#settings-velocity, #velocity-amount')"), false);
+  await page.waitFor(activeCurve + "?.[97] === 75");
+  const normal = await page.eval(activeCurve);
+  assert.deepEqual([1,50,98,127].map(v=>normal[v-1]), [1,30,75,127]);
+  if(process.env.NOTE_VELOCITY_IMAGE) {
+    const {writeFileSync} = await import('node:fs');
+    await sleep(350);
+    writeFileSync(process.env.NOTE_VELOCITY_IMAGE, Buffer.from((await win.send('Page.captureScreenshot')).data, 'base64'));
+  }
+  const choose = async (name, amount) => {
+    await win.clickOn('#settings-key-response button:nth-child(' + (['Soft','Normal','Hard'].indexOf(name)+1) + ')');
+    await page.waitFor(map + '.touch === ' + amount);
+    await win.waitFor(selected + " === '" + name + "'");
+    return page.eval(activeCurve);
+  };
+  const soft = await choose('Soft', 100);
+  const hard = await choose('Hard', 50);
+  for (const curve of [soft, normal, hard]) {
+    assert.equal(curve.length, 127);
+    assert.equal(curve[0], 1);
+    assert.equal(curve[126], 127);
+    assert.ok(curve.every((v,i) => Number.isInteger(v) && (!i || v >= curve[i-1])));
+  }
+  assert.ok(normal.every((v,i) => soft[i] <= v && v <= hard[i]));
+  assert.ok(soft[97] < normal[97] && normal[97] < hard[97]);
+  assert.deepEqual(await choose('Normal', 75),normal);
+  await choose('Soft', 100);
+  console.log('ok three response presets with former Heavy as Normal');
+  await win.clickOn('#settings-custom-response');
+  await win.waitFor("document.querySelector('.response-editor').open");
+  await page.waitFor(map + '.usingCustom');
+  const adjust = async value => {
+    await win.eval("(()=>{const slider=document.getElementById('custom-amount');slider.value="+value+";slider.dispatchEvent(new Event('input'));return true})()");
+    await page.waitFor(map + '.touch === ' + (100-value));
+  };
+  await adjust(100);
+  assert.deepEqual(await page.eval(activeCurve),Array.from({length:127},(_,i)=>i+1));
+  await adjust(60);
+  const custom = await page.eval(activeCurve);
+  await page.eval("__fakeDesktop.emit('midi',{event:{type:'press',midi:60,rawVelocity:98,velocity:"+custom[97]+"/127}})");
+  await win.waitFor("document.querySelector('.response-live').textContent === 'Keyboard 98 → Played "+custom[97]+"'");
+  if (process.env.NOTE_CUSTOM_IMAGE) {
+    const {writeFileSync} = await import('node:fs');
+    writeFileSync(process.env.NOTE_CUSTOM_IMAGE, Buffer.from((await win.send('Page.captureScreenshot')).data,'base64'));
+  }
+  await win.clickOn('#response-done');
+  await win.waitFor("!document.querySelector('.response-editor').open");
+  await choose('Normal',75);
+  await win.clickOn('#settings-custom-response');
+  await page.waitFor(map + '.usingCustom && '+ map + '.touch === 40');
+  assert.deepEqual(await page.eval(activeCurve),custom);
+  await win.key('Escape');
+  await win.waitFor("!document.querySelector('.response-editor').open");
+  await choose('Soft',100);
+  console.log('ok Custom curve, live strike, Done, recall and Escape');
+  await scrollTo('settings-controllers');
   await win.clickOn('#settings-controllers');
   await win.waitFor("document.querySelector('#controller-learn').offsetWidth > 0");
   await cc(76, 94);
@@ -153,8 +217,10 @@ try {
   await fake.set({midi:{input:{id:'other', name:'Generic'}}});
   await page.waitFor(map + ".device === 'Generic'");
   assert.deepEqual(await page.eval(map + '.assignments'), {});
+  assert.equal(await page.eval(map + '.touch'), 75, 'new keyboard defaults to Normal');
   await fake.set({midi:{input:device}});
   await page.waitFor(map + ".assignments['0/21']?.target === 'k1'");
+  await page.waitFor(map + ".touch === 100 && " + activeCurve + "?.[97] === " + soft[97]);
   const savedDevice = "JSON.parse(localStorage.getItem('note.midi-device.v1'))";
   await fake.set({midi:{input:device, chosen:device, enabled:true}});
   await page.waitFor(savedDevice+"?.id === 'mini'");
@@ -165,6 +231,7 @@ try {
     "window.__fakeDesktop.set({midi:{devices:[{id:'other',name:'Other'},"+JSON.stringify(device)+"]}})"});
   await page.reload();
   await page.waitFor("window.NoteDesktop?.snapshot().midi.input?.id === 'mini'", {what:'restore last keyboard, not first input'});
+  await page.waitFor(map + '.touch === 100 && ' + activeCurve + '?.[97] === ' + soft[97], {what:'Soft restored after restart'});
   assert.equal((await fake.messages('midiConnect')).length,1);
   await page.waitFor("NoteDesktop.snapshot().midi.configuration.channel === 12", {what:'channel 13 restored'});
   await channel(0);

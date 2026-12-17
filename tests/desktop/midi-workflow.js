@@ -111,14 +111,20 @@
    await until(()=>native().receipts.voiceOn>=chordVoices+160,'all 160 chord strikes reach original note events');
    result.stages.push('five 32-note OS MIDI chord retriggers with all strike receipts');
    app.countIn=0;await until(()=>native().audio.click.countIn===0,'no count-in');check(await app.setTrackInstrument(0,'note-piano'),'Piano selected');
+   // Let NOTE apply Normal to this new port automatically. Change the
+   // response after recording to verify the take keeps its played velocity.
+   const linear=Array.from({length:127},(_,i)=>i+1);
    app.looper.arm(0);app.looper.record();await until(()=>app.looper.state==='recording','Piano MIDI recording');
    for(const midi of [60,64]){
     if(midi===60)await source('send',0,[0xB0,64,127]);
-    await source('send',0,[0x90,midi,100]);await until(()=>native().midi.held.some(n=>n[0]===midi),'Piano MIDI strike');await wait(230);await source('send',0,[0x80,midi,0]);await until(()=>!native().midi.held.length,'Piano MIDI release');
+    await source('send',0,[0x90,midi,98]);await until(()=>native().midi.held.some(n=>n[0]===midi),'Piano MIDI strike');await wait(230);await source('send',0,[0x80,midi,0]);await until(()=>!native().midi.held.length,'Piano MIDI release');
     if(midi===60){await until(()=>native().midi.pedalled.includes(60)&&native().audio.loop.pass.some(n=>n.midi===60&&n.open),'Original sustain recording remains open after finger lift');await wait(180);await source('send',0,[0xB0,64,0]);await until(()=>!native().midi.pedalled.length,'Recording pedal lifts');}
    }
    app.looper.finish();await until(()=>app.looper.state==='playing','Piano finish');app.looper.stop();await until(()=>app.looper.state==='paused','Piano pause');
    const piano=structuredClone(native().audio.loop.notes.filter(n=>n.track===0));check(piano.length===2&&piano.map(n=>n.midi).join(',')==='60,64'&&piano.every(n=>n.duration>0),'Two native MIDI Piano notes');
+   check(piano.every(n=>Math.round(n.velocity*127)===75),'Adjusted piano velocity recorded exactly once');
+   await send({type:'midiVelocity',device:native().midi.input,curve:linear});
+   result.stages.push('Normal preset recorded raw 98 as 75 before switching to linear');
    check(app.looper.setCycle(0,4),'Select four-beat loop');
    await until(()=>native().audio.loop.state.cycle.end===4,'four-beat loop');
    app.looper.play();await until(()=>app.looper.state==='playing','play recorded piano');

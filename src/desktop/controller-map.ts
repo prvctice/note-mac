@@ -1,3 +1,4 @@
+import {savedResponse} from './velocity.js';
 // Controller maps are scoped to the selected MIDI input. CC numbers are not
 // control names: a user assignment on one channel wins over a factory binding.
 import {NoteStorage} from '../core/storage.js';
@@ -26,9 +27,10 @@ export type Target = keyof typeof labels;
 export const targetLabel = (t: Target): string => labels[t] ?? t;
 export type Mode = 'absolute' | 'relative';
 export type Binding = {target: Target; mode: Mode};
-export type Profile = {factory: boolean; bindings: Record<string, Binding>};
+export type Profile = {touch: number; custom?: number; usingCustom?: boolean; factory: boolean; bindings: Record<string, Binding>};
 export interface ControllerView {
   device: string; factory: boolean; mini: boolean; learning: Target | null;
+  touch: number; custom?: number; usingCustom?: boolean; touchError: string; strike: number | null; port: string;
   monitor: string; result: string; assignments: Record<string, Binding>;
 }
 export const isTarget = (v: unknown): v is Target => typeof v === 'string' && Object.hasOwn(labels, v);
@@ -76,7 +78,14 @@ export function loadMap(device: string, uniqueName = ''): Profile {
     }
   }
   const raw = maps[device];
-  const profile: Profile = {factory: raw?.factory !== false, bindings: {}};
+  const profile: Profile = {touch: savedResponse(raw?.touch), factory: raw?.factory !== false, bindings: {}};
+  if (typeof raw?.custom === 'number' && Number.isInteger(raw.custom) && raw.custom >= 0 && raw.custom <= 100) {
+    profile.custom = raw.custom;
+    if (raw.usingCustom === true) {
+      profile.usingCustom = true;
+      profile.touch = raw.custom;
+    }
+  }
   for (const [key, b] of Object.entries(raw?.bindings || {})) {
     if (/^([0-9]|1[0-5])\/(\d|[1-9]\d|1[01]\d)$/.test(key) && isTarget(b?.target)
       && (b.mode === 'absolute' || b.mode === 'relative')) profile.bindings[key] = b;

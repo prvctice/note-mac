@@ -168,6 +168,7 @@ pub enum Command {
     MidiDisconnect,
     MidiRefresh,
     MidiSelect(String),
+    MidiVelocity(note_core::midi_input::NativeDevice, Vec<u8>),
     MidiConfigure(note_core::midi_input::NativeConfiguration),
     MidiPanic,
     MidiReset,
@@ -1953,6 +1954,7 @@ fn run(
                 Command::MidiConfigure(configuration) => {
                     midi.configure(&mut device.host, configuration)
                 }
+                Command::MidiVelocity(input, curve) => midi.velocity(&input, &curve),
                 Command::MidiPanic => midi.panic(&mut device.host),
                 Command::MidiReset => midi.reset(&mut device.host),
                 Command::Play => {

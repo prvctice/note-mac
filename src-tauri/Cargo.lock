@@ -2176,7 +2176,7 @@ dependencies = [
 
 [[package]]
 name = "note-desktop"
-version = "0.9.24"
+version = "0.9.25"
 dependencies = [
  "libc",
  "muda",

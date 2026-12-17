@@ -23,7 +23,7 @@ Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience wit
 
 The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.24 adds [MIDI Learn and MiniLab 37 controls](docs/midi-controllers.md). NOTE remembers your keyboard, channel and instrument settings before you record. Use **Sound → Presets** to save three sounds per instrument. In a track’s **⋯** menu, duplicate the track with or without its content. Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.25 adds per-keyboard response presets and a Custom curve alongside [MIDI Learn and MiniLab 37 controls](docs/midi-controllers.md). NOTE remembers your keyboard, channel and instrument settings before you record. Use **Sound → Presets** to save three sounds per instrument. In a track’s **⋯** menu, duplicate the track with or without its content. Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.1 preview.
 
 ## Install the plug-in
 
@@ -78,6 +78,14 @@ On an empty track, click the instrument dropdown (for example, **Piano ▾**). C
 select your microphone or interface and input, then press **Record**. Choose **MIDI** on an
 empty track to play an instrument again. If a track already has parts, use another empty track.
 
+## Adjust a MIDI keyboard
+
+Open **Settings → MIDI** and select your keyboard. Under **Key response**, start with **Normal**.
+For the same keystroke, **Soft** plays quieter and **Hard** plays louder. NOTE remembers the
+choice for each keyboard. **Custom…** opens a live graph with a single adjustment. The response
+applies to new notes and recordings. Drum pads and existing
+recordings keep their original velocities.
+
 ## Move a song to Ableton Live, Logic Pro or Reason
 
 Choose **File → Export universal folder…** in NOTE on Mac, then choose a destination.
@@ -88,7 +96,7 @@ instrument track and mute the matching WAV. Audio-only songs skip the MIDI files
 
 ## Connect to a DAW on a Mac
 
-To send notes or timing from the standalone app, open **Settings → MIDI → Connect to a DAW**. Pick a recording app under **Setup guide**
+To send notes or timing from the standalone app, open **Settings → DAW**. Pick a recording app under **Setup guide**
 to see its instrument, recording and timing steps. The picker only shows instructions.
 Turn on **MIDI Out** to send notes. **Link** is optional for timing. To capture NOTE’s
 own sound, use **File → Export universal folder…** or a compatible Link Audio receiver.
@@ -131,7 +139,7 @@ The independent **MIDI Out** switch controls the local MIDI port.
 
 ### Optional timing and playback sync
 
-In **Settings → MIDI → Connect to a DAW**, turn on **Link**. Enable Link in Live or another compatible app
+In **Settings → DAW**, turn on **Link**. Enable Link in Live or another compatible app
 on this Mac or the same local network. Allow local network access if macOS asks. The peer count
 and tempo appear in Settings. NOTE joins at the existing tempo. A tempo change in either app reaches
 the other. With a peer connected, Play queues the current song position for the next four-beat bar.

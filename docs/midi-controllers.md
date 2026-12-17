@@ -2,6 +2,14 @@
 
 Open Settings with ⌘, and choose MIDI. Press Look again to scan. The lit keyboard is connected. NOTE restores your channel choice and reconnects that keyboard at startup and waits for it if it is unplugged. Clicking the lit keyboard disconnects it and turns off automatic reconnection. Press Look again to reconnect. All channels is the usual choice. The Channel picker filters incoming notes and controls. It does not select a mixer strip.
 
+## Key response
+
+Start with **Normal**. For the same keystroke, **Soft** plays quieter and **Hard** plays louder. All three reach full strength on a maximum strike. Your choice applies to incoming keys and new recordings. Existing takes and drum pads keep their velocities.
+
+**Custom…** opens the curve editor and recalls your last custom setting. Play a key to see what the keyboard sends and what NOTE plays. The white curve moves as you drag the slider. Move all the way right to use the keyboard’s original velocities. Changes save automatically for this keyboard. Press **Done** to close the graph. Select a preset whenever you like.
+
+For MIDI Out, Link and the setup guide, open **Settings → DAW**.
+
 ## MiniLab 37
 
 Select **Minilab37 MIDI**. NOTE listens for Shift + pad transport controls and Mackie buttons on the companion DAW input even if it appears later or reconnects independently. Pairing requires exactly one MiniLab MIDI input and one MiniLab DAW input. Use the keyboard's ARTURIA program (Shift + Pad 3). Use All channels so the keys, sliders and modulation strip can send on different channels. Reserve channel 10 for the drum pads. If the piano keys sound like chords, briefly tap Hold while pressing Shift and check that Chord mode is off. Oct− and Oct+ together center the keyboard. In NOTE, Free mode with C selected plays all twelve pitches without transposition. If only the low octave plays chords, turn off Low octave plays chords in Chords.

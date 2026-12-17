@@ -620,3 +620,34 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .rk-sheet-knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); row-gap: 16px; column-gap: 8px; justify-items: center; }
 .kit .rk-sheet-foot { display: flex; gap: 8px; }
 .kit .rk-big .rk-title { flex: none; overflow: visible; }
+
+/* The optional custom response chart lives only in the modal. */
+.kit .response-keys { align-items: center; justify-content: flex-end; }
+.kit dialog.response-editor {
+  box-sizing: border-box; width: min(560px, 96vw); max-height: 94vh; padding: clamp(14px, 4vw, 24px);
+  margin: auto; background: #141415; color: #f3f1ed; border: 1px solid #39393b; border-radius: 16px;
+  font-size: var(--note-text-sm); line-height: 1.35; box-shadow: 0 16px 64px #0008;
+}
+.kit .response-editor::backdrop { background: #000a; }
+.kit .response-editor h2 { margin: 0 0 20px; font: inherit; font-size: 20px; font-weight: 550; }
+.kit .response-chart { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
+.kit .response-chart span { writing-mode: vertical-rl; transform: rotate(180deg); color: #bbb9b5; }
+.kit .response-chart svg { display: block; width: 100%; background: #0b0b0c; border-radius: 6px; }
+.kit .response-chart path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.kit .response-grid { color: #ffffff18; }
+.kit .response-editor .ref-Soft { color: #80c7ed; }
+.kit .response-editor .ref-Normal { color: #b9d980; }
+.kit .response-editor .ref-Hard { color: #f69a81; }
+.kit .response-editor .ref-Custom { color: #fff; stroke-width: 3; }
+.kit .response-chart .response-guide { stroke-dasharray: 4 4; color: #fff9; }
+.kit .response-chart .response-dot { stroke-width: 12; stroke-linecap: round; color: white; }
+.kit .response-legend, .kit .response-slider, .kit .response-axis, .kit .response-bottom {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 20px;
+}
+.kit .response-axis { margin: 8px 0 0 26px; color: #bbb9b5; flex-wrap: wrap; }
+.kit .response-live { color: white; font-variant-numeric: tabular-nums; }
+.kit .response-legend { flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+.kit .response-legend span::before { content: ''; display: inline-block; width: 13px; height: 2px; vertical-align: middle; background: currentColor; margin-right: 6px; }
+.kit .response-slider { padding-block: 14px; border-block: 1px solid #ffffff24; }
+.kit .response-slider input { flex: 1; min-width: 0; accent-color: white; cursor: ew-resize; }
+.kit .response-save { color: #bbb9b5; }
