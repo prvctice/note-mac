@@ -38,6 +38,7 @@
 //! No randomness: the same recording and options give the same bytes.
 pub mod attitude;
 pub mod environment;
+mod fades;
 pub mod instrument;
 pub mod library;
 pub mod report;
@@ -934,14 +935,17 @@ fn fit_instrument(
             .or(env.target_measure.caps[b].map(|c| c.min(env.targets.rt60 * 1.2)))
             .unwrap_or(env.targets.rt60)
     });
-    for z in zones.iter_mut() {
+    for (index, z) in zones.iter_mut().enumerate() {
         let n = &report.instrument.notes[z.note];
         let region = n.region.as_ref().unwrap();
-        let cut = super::slice_sample(audio, region, stereo);
         z.audio = if mode == "dry" {
+            // An isolated edge is not a reference for a separately rebuilt room.
+            let cut = super::slice_sample(audio, region, stereo);
             instrument::dereverb(&cut, f64::from(audio.rate), &rt60_bands, 18.0)
+        } else if options.rounds > 0 {
+            fades::refine(audio, region, stereo, index, &mut fit.sample_fades)
         } else {
-            cut
+            super::slice_sample(audio, region, stereo)
         };
     }
     // A second opinion on each zone's tuning: the lab's fundamental

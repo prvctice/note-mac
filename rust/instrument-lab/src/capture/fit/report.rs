@@ -63,11 +63,24 @@ pub struct Round {
     pub errors: Vec<(String, f64)>,
 }
 
+/// Masking-weighted distance from a clean edge of the original recording,
+/// measured before and after fitting that edge's sample fade.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleFade {
+    pub zone: usize,
+    pub edge: &'static str,
+    pub original_ms: f64,
+    pub selected_ms: f64,
+    pub before: f64,
+    pub after: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FitReport {
     pub entries: Vec<Entry>,
     pub could_not: Vec<Issue>,
     pub rounds: Vec<Round>,
+    pub sample_fades: Vec<SampleFade>,
     /// Plain warnings for the musician (stretched keys, clipped levels).
     pub warnings: Vec<String>,
     /// How the room was handled: "baked", "dry" or "song".
@@ -97,6 +110,11 @@ impl FitReport {
             "version": 1,
             "room": self.room,
             "probe": self.probe,
+            "sample_fades": self.sample_fades.iter().map(|s| json!({
+                "zone": s.zone, "edge": s.edge,
+                "original_ms": num(s.original_ms, 3), "selected_ms": num(s.selected_ms, 3),
+                "distance_before": num(s.before, 6), "distance_after": num(s.after, 6),
+            })).collect::<Vec<_>>(),
             "entries": self.entries.iter().map(|e| json!({
                 "field": e.field,
                 "quantity": e.quantity,
@@ -123,6 +141,12 @@ impl FitReport {
     /// Plain words: what came back, what is approximate and what could not.
     pub fn summary(&self) -> String {
         let mut out = format!("Fit (room {}, probe {}):\n", self.room, self.probe);
+        for s in &self.sample_fades {
+            out.push_str(&format!(
+                "  Zone {} {} fade {:.1} → {:.1} ms, distance from the recorded edge {:.4} → {:.4}\n",
+                s.zone + 1, s.edge, s.original_ms, s.selected_ms, s.before, s.after
+            ));
+        }
         for e in &self.entries {
             let show = |x: Option<f64>| x.map_or("-".to_string(), |v| format!("{v:.3}"));
             out.push_str(&format!(

@@ -129,30 +129,27 @@ pub fn measure(sig: &Signal) -> NoiseFloor {
         tilt_db_per_octave: f64::NAN,
         color: "none",
     };
+    let unmeasured = |why: &str| NoiseFloor {
+        measured: false,
+        clean: false,
+        seconds: 0.0,
+        level_db: f64::NEG_INFINITY,
+        quiet: Vec::new(),
+        bands: Vec::new(),
+        psd: vec![0.0; FRAME / 2 + 1],
+        hiss: empty(),
+        hum: None,
+        crackle: Crackle::default(),
+        digital_silence_seconds,
+        confidence: 0.0,
+        issues: vec![Issue::new("noise_floor", why)],
+    };
     if live.len() < 8 {
-        issues.push(Issue::new(
-            "noise_floor",
-            if frames >= 8 {
-                "the recording is digital silence between sounds, so it has no noise floor"
-            } else {
-                "the recording is too short to find a quiet stretch"
-            },
-        ));
-        return NoiseFloor {
-            measured: false,
-            clean: false,
-            seconds: 0.0,
-            level_db: f64::NEG_INFINITY,
-            quiet: Vec::new(),
-            bands: Vec::new(),
-            psd: vec![0.0; FRAME / 2 + 1],
-            hiss: empty(),
-            hum: None,
-            crackle: Crackle::default(),
-            digital_silence_seconds,
-            confidence: 0.0,
-            issues,
-        };
+        return unmeasured(if frames >= 8 {
+            "the recording is digital silence between sounds, so it has no noise floor"
+        } else {
+            "the recording is too short to find a quiet stretch"
+        });
     }
     // The quietest 2 % sets the reference (a short silence in a long
     // take is enough), and every frame within 3 dB of it counts; at least
@@ -197,6 +194,15 @@ pub fn measure(sig: &Signal) -> NoiseFloor {
         }
     }
     let seconds = chosen.len() as f64 * HOP as f64 / rate;
+    // A digitally padded note can leave *only* sounding frames once
+    // exact zeros have been excluded. With no stable bed to establish
+    // noise, a loud group of short frames from a falling note can pass
+    // as mains harmonics. Using it would both cut the sample prematurely
+    // and synthesize the note's partials again as hiss and hum.
+    let loudest = live.iter().copied().fold(0.0, f64::max);
+    if digital_silence_seconds >= 0.1 && seconds < 0.3 && db(loudest) - db(level) < 24.0 {
+        return unmeasured("the short quiet passages outside digital silence are too close to the music's level to isolate a noise floor");
+    }
     let bands: Vec<(f64, f64)> = third_octaves()
         .into_iter()
         .filter(|c| c * 2f64.powf(1.0 / 6.0) <= top)

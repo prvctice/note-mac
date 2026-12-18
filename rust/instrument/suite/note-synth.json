@@ -1,7 +1,7 @@
 {
   "format": "note.instrument/1",
   "id": "note-synth",
-  "version": 1,
+  "version": 2,
   "name": "Analog synth",
   "author": "NOTE",
   "gm_program": 81,
@@ -147,7 +147,7 @@
     ],
     "envelope": {
       "curve": "linear",
-      "level": "0.5 * (0.21 + 0.87 * v)"
+      "level": "0.5 * (0.14 + 0.94 * v) * (0.78 + 0.22 * v)"
     },
     "ends": "release"
   },

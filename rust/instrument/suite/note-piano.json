@@ -181,7 +181,7 @@
         "bass_ratio": "clamp(1.7 - 3.5 * (pad_y - 0.6), 0.8, 1.7)",
         "high_cut": 8750,
         "mix": "0.3 + 0.32 * pad_y * pad_y",
-        "width": 0.85
+        "width": 0.65
       }
     ]
   },

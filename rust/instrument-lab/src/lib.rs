@@ -28,6 +28,7 @@ pub mod audio_file;
 pub mod bells;
 pub mod capture;
 pub mod demo;
+pub mod hearing;
 pub mod phrase;
 pub mod piano;
 pub mod piano_app;

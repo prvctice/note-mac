@@ -1,6 +1,10 @@
 // Mac releases, newest first. Home and the signed updater share the latest notes.
 export const releases = [
   {
+    version: '0.9.27', title: 'Four instruments, a finer touch',
+    notes: 'Piano rings more evenly across the keys. Electric piano and Bells have a smoother low end, and Analog synth responds more to a light touch. When you make an instrument from a recording, NOTE takes more care with the first and last moments of each note.',
+  },
+  {
     version: '0.9.26', title: 'Record pitch and modulation',
     notes: 'Record pitch bends and modulation mapped to Sound Y. Hear both on playback and in audio exports, or keep both wheels in MIDI exports. Turn the MiniLab 37 dial to browse instruments in blue and see their names on the keyboard. Press the dial to select. If a keyboard goes missing, choose Look again in Settings → MIDI for a fresh scan.',
   },
