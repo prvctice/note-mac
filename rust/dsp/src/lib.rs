@@ -1593,8 +1593,8 @@ impl ModalVoice {
         {
             return None;
         }
-        let old_gain = self.envelope_sample(time) * self.volume.current();
-        let new_gain = newer.envelope_sample(time) * newer.volume.current();
+        let old_gain = self.envelope_sample(time) * self.volume.current() * old.touch.gain;
+        let new_gain = newer.envelope_sample(time) * newer.volume.current() * new.touch.gain;
         (new_gain > 0.0 && old_gain.is_finite()).then(|| old_gain / new_gain)
     }
     /// A resonator note's next frame from its pool voice (`index` is this
@@ -1661,7 +1661,8 @@ impl ModalVoice {
             end = frame + 1;
         }
         let sample = slot.frame(frame, end);
-        let envelope = self.envelope_sample(time);
+        let touch = state.touch.sample(slot, frame, self.scheduled_frame, rate);
+        let envelope = self.envelope_sample(time) * touch;
         let volume = self.volume.value(frame, rate);
         let faded = self.audible_fade.is_some_and(|fade| time >= fade.end);
         self.source_ended = faded || !slot.is_active();
@@ -3724,7 +3725,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         let pool = self.resonators.as_mut().expect("prepared resonator voices");
         debug_assert!(index < pool.len());
         let onset = source_frame(params.start_time, self.sample_rate);
-        pool.start(
+        let started = pool.start(
             index,
             tables,
             key,
@@ -3735,6 +3736,15 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
             resonator_voice::seed(onset, key.unwrap_or(0)),
             &chain,
         );
+        if started && profile.balance_chords {
+            if let Some((_, voice)) = &mut self.voices[index] {
+                if let Some(state) = &mut voice.resonator {
+                    state.touch.velocity = profile.velocity as f32 * 127.0;
+                    state.touch.pending = true;
+                    pool.next_balance = pool.next_balance.min(onset.max(self.frame));
+                }
+            }
+        }
         Ok(())
     }
     /// Start a percussion hit from its profile (a compiled kit's pad). The
@@ -4537,6 +4547,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         if !prepared {
             self.advance_voice_clocks();
             self.strike_percussion();
+            self.prepare_piano_chords(self.frame.saturating_add(1));
         }
         let count = if routed { self.voice_order_len } else { VOICES };
         for position in 0..count {

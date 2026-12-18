@@ -35,6 +35,7 @@
 use crate::biquad::{Biquad, Coefficients, Kind};
 use crate::resonator_piano::{self, Tables, Voice, Voicing};
 use crate::Error;
+use std::collections::VecDeque;
 
 /// The pool's voices drop a mode once it falls under this level (dB full
 /// scale): over 100 dB under a note's peak, and a pedalled chord's long
@@ -68,6 +69,8 @@ pub struct ResonatorProfile {
     pub release: f64,
     /// The velocity the key is struck at (0..1).
     pub velocity: f64,
+    /// Soften isolated velocity peaks within a chord on this piano.
+    pub balance_chords: bool,
     /// The plain damper's T60 at the key up (seconds), for keys whose
     /// tables carry no damper.
     pub damper: f64,
@@ -157,6 +160,156 @@ impl Chain {
     }
 }
 
+/// This trim sits after the string model. The recorded strike, hammer
+/// colour, controller automation and other keys all retain their dynamics.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ChordTouch {
+    pub velocity: f32,
+    pub gain: f32,
+    target: f32,
+    step: f32,
+    pub pending: bool,
+}
+impl Default for ChordTouch {
+    fn default() -> Self {
+        Self {
+            velocity: 0.0,
+            gain: 1.0,
+            target: 1.0,
+            step: 0.0,
+            pending: false,
+        }
+    }
+}
+impl ChordTouch {
+    #[inline]
+    pub fn sample(&mut self, slot: &mut Slot, frame: u64, onset: u64, rate: f64) -> f32 {
+        if let Some(&(at, target)) = slot.changes.front() {
+            if frame >= at {
+                slot.changes.pop_front();
+                self.target = target;
+                if frame == onset {
+                    // A simultaneous chord can start at the right level.
+                    self.gain = target;
+                }
+                // Earlier keys have already started. Ease to the new
+                // level over 5 ms without delaying their attack.
+                self.step = (target - self.gain) / (0.005 * rate as f32);
+            }
+        }
+        if self.gain != self.target {
+            let next = self.gain + self.step;
+            self.gain = if self.step < 0.0 {
+                next.max(self.target)
+            } else {
+                next.min(self.target)
+            };
+        }
+        self.gain
+    }
+}
+
+impl<const N: usize> crate::InstrumentEngine<N> {
+    /// Resolve strikes in *sound* order, regardless of the host's lookahead
+    /// or admission order. Serial renders resolve one frame; workers take
+    /// a block of independent per-key changes to the next command boundary.
+    #[inline]
+    pub(super) fn prepare_piano_chords(&mut self, end: u64) {
+        let Some(pool) = self.resonators.as_mut() else {
+            return;
+        };
+        while pool.next_balance < end {
+            let at = pool.next_balance;
+            pool.next_balance = u64::MAX;
+            for i in 0..N {
+                let Some((_, voice)) = &mut self.voices[i] else {
+                    continue;
+                };
+                let Some(s) = &mut voice.resonator else {
+                    continue;
+                };
+                if !s.touch.pending {
+                    continue;
+                }
+                if voice.scheduled_frame > at {
+                    pool.next_balance = pool.next_balance.min(voice.scheduled_frame);
+                    continue;
+                }
+                s.touch.pending = false;
+                if voice.life.finished()
+                    || s.stopped
+                    || s.key_up <= at
+                    || voice.modes[0].stop_frame <= at
+                {
+                    continue;
+                }
+                let owner = (voice.destination, voice.bus);
+                pool.balance(&mut self.voices, owner, at, self.sample_rate);
+            }
+        }
+    }
+}
+
+impl Pool {
+    /// Count the newest strike of each held key on this bridge, excluding
+    /// pedal tails and other tracks. One decision per bridge and onset.
+    fn balance(
+        &mut self,
+        voices: &mut [crate::VoiceSlot],
+        owner: (usize, usize),
+        onset: u64,
+        rate: f64,
+    ) {
+        let window = (rate * 0.050).round() as u64;
+        let member = |v: &crate::ModalVoice| {
+            (v.destination, v.bus) == owner
+                && !v.life.finished()
+                && v.scheduled_frame <= onset
+                && onset - v.scheduled_frame <= window
+                && v.resonator.as_ref().is_some_and(|s| {
+                    s.touch.velocity > 0.0
+                        && s.follows == 0
+                        && !s.stopped
+                        && s.key_up > onset
+                        && v.modes[0].stop_frame > onset
+                })
+        };
+        let (mut count, mut top, mut second) = (0, 0.0f32, 0.0f32);
+        for (_, voice) in voices.iter_mut().flatten() {
+            if member(voice) {
+                let touch = &mut voice.resonator.as_mut().unwrap().touch;
+                touch.pending = false;
+                let v = touch.velocity;
+                second = second.max(top.min(v));
+                top = top.max(v);
+                count += 1;
+            }
+        }
+        if count < 3 {
+            return;
+        }
+        // Keep ordinary accents. Above a 24-step gap take off 0.12 dB
+        // per extra step, up to 4.5 dB, tapering out for softer playing.
+        let db =
+            ((top - second - 24.0) * 0.12).clamp(0.0, 4.5) * ((top - 76.0) / 16.0).clamp(0.0, 1.0);
+        let gain = 10.0f32.powf(-db / 20.0);
+        for (slot, item) in self.slots.iter_mut().zip(voices) {
+            let Some((_, voice)) = item else { continue };
+            if member(voice) {
+                let touch = &voice.resonator.as_ref().unwrap().touch;
+                let target = if touch.velocity == top { gain } else { 1.0 };
+                // A later, equally strong key can remove an earlier trim,
+                // but only when it sounds. There can be at most one change
+                // per distinct onset in a block, bounded by the voice pool.
+                let previous = slot.changes.back().map_or(touch.target, |&(_, g)| g);
+                if target != previous && slot.changes.len() < slot.changes.capacity() {
+                    slot.changes.push_back((onset, target));
+                }
+            }
+        }
+    }
+}
+
 /// The engine voice's part of a resonator note (small and `Copy`; the
 /// voice itself is in the [`Pool`] at the engine voice's slot).
 #[derive(Clone, Copy, Debug)]
@@ -175,6 +328,7 @@ pub(crate) struct State {
     /// Its bridge's open-string bank (`u8::MAX`: none) and its key.
     pub bank: u8,
     pub key: u8,
+    pub touch: ChordTouch,
     /// A restruck string (LIVE.md problem 2): the voice whose strike now
     /// owns this string's damper (0: none). Its own key up is ignored; the
     /// owner's lands it.
@@ -216,6 +370,7 @@ impl State {
             bend: 0.0,
             bank: u8::MAX,
             key: 0,
+            touch: ChordTouch::default(),
             follows: 0,
             leads: false,
             landed_now: false,
@@ -229,6 +384,7 @@ pub(crate) struct Slot {
     /// Boxed (a voice is about 40 KiB): built on the heap one at a time as
     /// the pool is prepared, not moved through the stack into the pool.
     voice: Box<Voice>,
+    changes: VecDeque<(u64, f32)>,
     tone: [Biquad; 2],
     body: [Biquad; 2],
     has_tone: bool,
@@ -246,6 +402,7 @@ pub(crate) struct Slot {
 /// One resonator voice per engine voice slot, on the heap.
 pub(crate) struct Pool {
     pub(crate) slots: Box<[Slot]>,
+    pub(super) next_balance: u64,
 }
 impl Pool {
     /// `count` silent voices at `rate`. Ordinary-thread work: it allocates
@@ -264,6 +421,7 @@ impl Pool {
             voice.set_floor(FLOOR_DB);
             slots.push(Slot {
                 voice,
+                changes: VecDeque::with_capacity(count),
                 tone: [pass; 2],
                 body: [pass; 2],
                 has_tone: false,
@@ -277,6 +435,7 @@ impl Pool {
         }
         Ok(Self {
             slots: slots.into_boxed_slice(),
+            next_balance: u64::MAX,
         })
     }
     pub(crate) fn len(&self) -> usize {
@@ -299,6 +458,7 @@ impl Pool {
         chain: &Chain,
     ) -> bool {
         let slot = &mut self.slots[index];
+        slot.changes.clear();
         slot.len = 0;
         slot.pos = 0;
         if let Some(tone) = chain.tone {

@@ -17,6 +17,7 @@ pub fn profile(velocity: f64) -> ResonatorProfile {
         level: 1.0,
         release: 20.0,
         velocity,
+        balance_chords: false,
         damper: 0.15,
         lift: 0.0,
         hardness: 0.0,
@@ -731,4 +732,144 @@ fn parallel_restrikes_keep_each_bridge_fold_damper_and_sample_in_order() {
         second_strike_jobs >= 2,
         "the restruck keys distributed across lanes"
     );
+}
+
+#[test]
+fn chord_balance_only_trims_the_one_strong_key_on_its_own_bridge() {
+    let tables = tables();
+    let play = |balance, notes: &[(u8, u8, f64, usize)]| {
+        let mut e = engine::<8>();
+        e.prepare_routing(2).unwrap();
+        let mut out = vec![Vec::new(); notes.len()];
+        for (i, &(key, velocity, at, destination)) in notes.iter().enumerate() {
+            let mut p = profile(f64::from(velocity) / 127.);
+            p.balance_chords = balance;
+            e.start_resonator(
+                VoiceId(i as u32 + 1),
+                params(f64::from(key), at),
+                p,
+                &tables,
+                Route {
+                    destination,
+                    bus: 0,
+                },
+            )
+            .unwrap();
+        }
+        for _ in 0..4800 {
+            e.render_routed_voices(|id, _, _, s| {
+                if let Some(id) = id {
+                    out[id.0 as usize - 1].extend(s);
+                }
+            })
+            .unwrap();
+        }
+        out
+    };
+    // A held single note, a dyad, a different track, a repeated key, a
+    // missing key, a roll, normal voicing and a loud chord are unchanged.
+    let top = (60, 127, 0., 0);
+    let low = (28, 55, 0., 0);
+    let high = (96, 60, 0., 0);
+    for notes in [
+        vec![top],
+        vec![top, low],
+        vec![top, low, (96, 60, 0., 1)],
+        vec![top, low, low],
+        vec![top, low, (61, 60, 0., 0)],
+        vec![top, low, (96, 60, 0.055, 0)],
+        vec![(60, 81, 0., 0), low, high],
+        vec![top, (28, 120, 0., 0), high],
+    ] {
+        assert!(play(true, &notes) == play(false, &notes), "{notes:?}");
+    }
+    for notes in [[top, low, high], [low, top, high], [low, high, top]] {
+        let dry = play(false, &notes);
+        let balanced = play(true, &notes);
+        for (i, note) in notes.iter().enumerate() {
+            if *note == top {
+                let db = 20.0 * (rms(&balanced[i]) / rms(&dry[i])).log10();
+                assert!((db + 4.5).abs() < 0.001, "{db} dB");
+            } else {
+                assert!(balanced[i] == dry[i]);
+            }
+        }
+    }
+    // A strong first note already sounding must not anticipate a future
+    // third strike. Its level eases down once that key joins the chord.
+    let staggered = [top, low, (96, 60, 0.025, 0)];
+    let dry = play(false, &staggered);
+    let balanced = play(true, &staggered);
+    assert!(dry[0][..2400] == balanced[0][..2400]);
+    assert!(rms(&balanced[0][3000..]) < rms(&dry[0][3000..]) * 0.61);
+}
+
+#[test]
+fn a_later_strong_key_cancels_the_trim_only_when_it_sounds() {
+    use note_dsp::track_render::TrackBlockCache;
+    let t = tables();
+    let mut keys = t.keys().to_vec();
+    let mut extra = keys[1].clone();
+    extra.midi = 97;
+    keys.push(extra);
+    let tables = Tables::new(t.reference_velocity(), keys).unwrap();
+    let render = |ahead: bool, workers: bool, balance: bool| {
+        let mut e = engine::<8>();
+        // Two tracks, eight voices, so the worker case actually dispatches.
+        // Both changes in the chord land in its first block.
+        e.prepare_routing(2).unwrap();
+        let mut cache = TrackBlockCache::<8, 2048>::new();
+        let chord = [
+            (60., 127., 0),
+            (28., 55., 0),
+            (96., 60., 480),
+            (97., 120., 1680),
+        ];
+        let mut out = Vec::new();
+        let mut parallel = false;
+        while e.frame() < 4096 {
+            let start = e.frame();
+            for (i, &(key, v, at)) in chord.iter().enumerate().rev() {
+                if (ahead && start == 0) || (!ahead && at == start) {
+                    let mut p = profile(v / 127.);
+                    p.balance_chords = balance;
+                    for destination in 0..2 {
+                        e.start_resonator(
+                            VoiceId((i + 4 * destination) as u32 + 1),
+                            params(key, at as f64 / RATE),
+                            p,
+                            &tables,
+                            Route { destination, bus: 0 },
+                        )
+                        .unwrap();
+                    }
+                }
+            }
+            let frames = if workers { 2048 } else { 1 };
+            e.set_render_end(start + frames as u64);
+            let jobs = e.prepare_track_block_with_limit(&mut cache, frames, 4, |_| {});
+            parallel |= jobs > 0;
+            for _ in 0..frames {
+                let emit = |id, _, _, sample: [f32; 2]| {
+                    if id == Some(VoiceId(1)) {
+                        out.push(sample[0])
+                    }
+                };
+                if jobs > 0 {
+                    e.render_cached_routed_voices(&cache, emit).unwrap();
+                } else {
+                    e.render_routed_voices(emit).unwrap();
+                }
+            }
+        }
+        assert_eq!(parallel, workers);
+        out
+    };
+    let live = render(false, false, true);
+    let dry = render(false, false, false);
+    assert!(live[..480] == dry[..480]);
+    assert!(rms(&live[800..1680]) < rms(&dry[800..1680]) * 0.61);
+    assert!(live[2000..] == dry[2000..]);
+    assert!(live == render(true, false, true));
+    assert!(live == render(true, true, true));
 }

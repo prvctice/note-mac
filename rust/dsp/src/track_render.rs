@@ -221,6 +221,7 @@ impl<const V: usize> InstrumentEngine<V> {
             }
         }
         self.prepare_percussion_strikes(frames);
+        self.prepare_piano_chords(self.frame.saturating_add(frames as u64));
         cache.clocks.prepare(self, frames);
         let mut next = [0; V];
         for i in 1..jobs {
