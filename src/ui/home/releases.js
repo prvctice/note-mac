@@ -1,6 +1,10 @@
 // Mac releases, newest first. Home and the signed updater share the latest notes.
 export const releases = [
   {
+    version: '0.9.28', title: 'Smoother Piano chords and easier trimming',
+    notes: 'Piano gently softens a note that jumps out of a chord while keeping the feel of single notes. Short, hard strikes and repeated notes play more smoothly. Trim the beginning of a MIDI clip and drag it all the way to the start of the song. Move it right and pull the left edge back out to recover the hidden notes.',
+  },
+  {
     version: '0.9.27', title: 'Four instruments, a finer touch',
     notes: 'Piano rings more evenly across the keys. Electric piano and Bells have a smoother low end, and Analog synth responds more to a light touch. When you make an instrument from a recording, NOTE takes more care with the first and last moments of each note.',
   },
