@@ -358,3 +358,44 @@ fn felt_piano_hard_c_sharp_keeps_the_four_khz_partial_under_the_note() {
     assert_eq!(faults(&rig), 0);
     rig.drain();
 }
+
+/// The key can come up in the same MIDI batch, before its strings arrive.
+/// A burst in that gap used to drive the limiter into tens of dB of gain
+/// reduction even with the transport stopped. Check the actual live path.
+#[test]
+fn a_short_hard_piano_tap_does_not_overload_the_live_mix() {
+    use crate::control::MidiPlayer;
+    use note_core::mixer::Key;
+
+    let _entropy = crate::render::SeededEntropy::enter(77);
+    let mut rig = Rig::new("piano-hard-tap");
+    choose(&mut rig, "note-piano");
+    controls(&mut rig, &[("pad_x", 0.28), ("pad_y", 0.36), ("k1", 0.17), ("k2", 0.32), ("k3", 0.48)]);
+    let mut sound = rig.host.snapshot().sound;
+    sound.volume = 1.0;
+    rig.host.set_sound(sound).unwrap();
+    rig.host.set_mixer(0, Key::Level, 6.0).unwrap();
+    rig.host.set_mixer(crate::render::TRACKS as usize, Key::Level, 4.8).unwrap();
+    rig.step(32);
+
+    let mut midi = MidiPlayer::default();
+    let start = rig.heard.len();
+    for (key, held) in [(24, 0), (36, 1), (39, 2)] {
+        midi.packet(&mut rig.host, &[0x90, key, 127]).unwrap();
+        rig.step(held);
+        midi.packet(&mut rig.host, &[0x80, key, 0]).unwrap();
+        rig.step(blocks(1.0));
+    }
+    // Rig reads the capture blocks directly, so use the renderer's
+    // maximum across all blocks, independent of the display meters.
+    let reduction = f32::from_bits(
+        rig.host.port.shared.output_reduction.load(std::sync::atomic::Ordering::Acquire),
+    );
+    assert!(rig.heard[start..].iter().all(|s| s.is_finite()));
+    assert!(rms(&rig.heard[start..]) > 0.01);
+    let step = rig.heard[start..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    assert!(step < 0.3, "sample jump of {step}");
+    assert!(reduction < 12.0, "limiter reduced a tap by {reduction} dB");
+    assert_eq!(faults(&rig), 0);
+    rig.drain();
+}

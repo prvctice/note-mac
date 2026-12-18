@@ -381,7 +381,9 @@ const GRIP_FRAMES: u32 = 256;
 /// the felt, whose force grows as that excursion squared over the
 /// amplitude, and the force's first difference, `buzz` times an envelope
 /// that rises and falls over the landing, is the felt's buzz (the bass's
-/// wound strings, which swing furthest). A key above the dampers
+/// wound strings, which swing furthest). Before the strings have arrived,
+/// their full strike amplitude stands in for the key-up amplitude. Only
+/// the buzz is bounded, relative to that amplitude. A key above the dampers
 /// (`damped` false) rings on.
 ///
 /// Every key also thumps when it comes up (the damper's felt, the key's
@@ -2973,12 +2975,21 @@ impl Voice {
         if !self.damper.damped {
             return;
         }
-        // Each channel's string amplitude now: root 2 of the summed modes'
-        // power, about the peak of their sum.
+        // A quick tap can end before the strings have arrived. Normalising
+        // the felt's contact by that near-silence amplifies the attack as
+        // it arrives. Until the strike settles, use its full per-channel
+        // amplitudes (z0), before the arrival ramps, for the buzz only.
         let (mut pl, mut pr) = (0.0f32, 0.0f32);
-        for i in 0..self.live {
-            pl += self.re[i] * self.re[i] + self.im[i] * self.im[i];
-            pr += self.re2[i] * self.re2[i] + self.im2[i] * self.im2[i];
+        if self.settled() {
+            for i in 0..self.live {
+                pl += self.re[i] * self.re[i] + self.im[i] * self.im[i];
+                pr += self.re2[i] * self.re2[i] + self.im2[i] * self.im2[i];
+            }
+        } else {
+            for &[lr, li, rr, ri] in &self.z0[..self.live] {
+                pl += lr * lr + li * li;
+                pr += rr * rr + ri * ri;
+            }
         }
         let d = &mut self.damper;
         d.amp_l = libm::sqrtf(2.0 * pl);
@@ -3028,28 +3039,36 @@ impl Voice {
         (self.damper.buzz * 4.0 * x * (1.0 - x), 1.0 - x)
     }
 
-    /// The felt's buzz on the left (or mono) channel's string signal `s`:
-    /// the force of a felt compressed by the string's excursion past its
-    /// height, growing as the square (felt stiffens as it is pressed, as
-    /// the hammer's does), so each contact starts smoothly; its first
-    /// difference is what the board hears.
+    /// The felt stiffens as the string compresses it. The board hears
+    /// the first difference of that quadratic force. A strong bass
+    /// transient (or another strike folded in during contact) can make
+    /// the buzz alone many times louder than the strings. Keep ordinary
+    /// contact linear, easing the buzz towards half the string amplitude
+    /// with matching value and slope at the knee.
     #[inline(always)]
-    fn buzz_l(&mut self, s: f32, weight: f32, height: f32) -> f32 {
-        let e = (s - height * self.damper.amp_l).max(0.0);
-        let c = e * e * self.damper.inv_l;
-        let d = c - self.damper.last_l;
-        self.damper.last_l = c;
-        weight * d
+    fn buzz(s: f32, weight: f32, height: f32, amp: f32, inv: f32, last: &mut f32) -> f32 {
+        let e = (s - height * amp).max(0.0);
+        let c = e * e * inv;
+        let sound = weight * (c - *last);
+        *last = c;
+        let knee = 0.25 * amp;
+        if sound.abs() <= knee {
+            sound
+        } else {
+            (knee * (2.0 - knee / sound.abs())).copysign(sound)
+        }
     }
 
-    /// The felt's buzz on the right channel's string signal `s`.
+    #[inline(always)]
+    fn buzz_l(&mut self, s: f32, weight: f32, height: f32) -> f32 {
+        let d = &mut self.damper;
+        Self::buzz(s, weight, height, d.amp_l, d.inv_l, &mut d.last_l)
+    }
+
     #[inline(always)]
     fn buzz_r(&mut self, s: f32, weight: f32, height: f32) -> f32 {
-        let e = (s - height * self.damper.amp_r).max(0.0);
-        let c = e * e * self.damper.inv_r;
-        let d = c - self.damper.last_r;
-        self.damper.last_r = c;
-        weight * d
+        let d = &mut self.damper;
+        Self::buzz(s, weight, height, d.amp_r, d.inv_r, &mut d.last_r)
     }
 
     /// Stop at once.
@@ -3243,6 +3262,10 @@ impl Voice {
             kb.re[k] += scale * ok.re[n];
             kb.im[k] += scale * ok.im[n];
         }
+        // Carrying modes can grow either bank into a new vector. Its
+        // unused lanes may still hold a previous strike in this slot.
+        kb.clear_padding();
+        self.clear_padding();
         older.stop();
         #[cfg(feature = "fold-stats")]
         fold_stats::fold(counts[0], counts[1]);
