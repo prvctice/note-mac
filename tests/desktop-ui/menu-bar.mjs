@@ -169,6 +169,7 @@ try {
   // Playing has no link to the web's help page (help.html) in the app: this panel is the app's help.
   await read(`__vizi.sidePanel.setPage('help', 'playing'), true`); await sleep(300);
   assert.equal(await read(`document.querySelector('#side-panel .help-playing .help-credits') === null && !document.querySelector('#side-panel .help-playing a[href="help.html"]')`), true, 'Help → Playing does not link to the web help page');
+  assert.match(await read(`document.querySelector('#side-panel .help-playing').innerText`), /Marco Arment.*FLAME/, 'Playing credits the instrument comparison tools');
   ok('Help: Tracks ⋯ → Shortcuts opens Keyboard shortcuts; every key of the band\'s table is listed, grouped, on key faces; Playing has no link to the web help page');
   assert.deepEqual(errors, [], 'no page errors');
 

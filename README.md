@@ -199,6 +199,10 @@ See the [build and test guide](docs/release/BUILD.md) for verification steps.
 
 Small, focused pull requests are welcome. Read the [contribution terms](CONTRIBUTING.md#license-of-contributions) first. They include permission for Tim Moore to reuse contributions under other licenses. Keep private recordings and crash logs out of pull requests. See the [security policy](SECURITY.md) for sensitive reports.
 
+## Credits
+
+Thanks to Marco Arment for [FLAME](https://github.com/marcoarment/flame), whose audio comparison tools helped us fine-tune Electric piano and Bells and check our exports.
+
 ## License
 
 Copyright (C) 2026 Tim Moore.

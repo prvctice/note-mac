@@ -33,6 +33,13 @@ The five character models in `assets/walk/cast/` are available under GPL-3.0-or-
   the app. The measurement tables are in `rust/instrument-lab/data/piano-study/`; the reference set's manifest
   and license are in `docs/piano/reference-bank/`.
 
+## Audio comparisons
+
+- Thanks to Marco Arment for [FLAME](https://github.com/marcoarment/flame). We used its
+  [comparison tools](https://github.com/marcoarment/flame/tree/28370fe33d6177208f731a3ef1f290605d117a04/benchmarks/comparison/run)
+  offline to tune the reverb on Electric piano and Bells, compare songs and check WAV and MP3 exports.
+  NOTE ships no FLAME code. The MP3 add-on uses LAME as described above.
+
 ## Build tools
 
 - **TypeScript** (Apache-2.0) compiles the app interface.

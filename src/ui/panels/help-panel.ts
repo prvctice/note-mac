@@ -113,6 +113,9 @@ function buildHelp(): HTMLElement {
   again.classList.add('help-first-steps'); prose.append(again);
   if (!desktopCapabilities.desktopApp && webPerformanceReport) prose.append(performanceSection(webPerformanceReport));
   for (const [title, lines] of guide(desktopCapabilities)) prose.append(section(title, ...lines.map(t => h('p', 'help-p', t))));
+  if (desktopCapabilities.desktopApp) {
+    prose.append(section('Credits', h('p', 'help-p', 'Thanks to Marco Arment for sharing FLAME. Its audio comparison tools helped us smooth out the low notes on Electric piano and Bells while keeping the sound of the room.')));
+  }
   playing.append(prose);
   // On the web, the link to the full help page (help.html, written for the web: keeping your song, privacy) that the
   // Sound panel keeps (src/ui/panels/sound-panel.ts, #sound-credits, hidden there): a copy under a quiet title at the
