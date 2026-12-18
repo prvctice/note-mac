@@ -44,10 +44,12 @@ const ARRIVAL_PINNED: [(u32, u64, u64); 2] = [
 
 /// The voice with its dampers (M5), pinned on its own: mono (the attack's
 /// keys with their arrival and longitudinal motion) and both channels (the
-/// image's), interleaved.
+/// image's), interleaved. The bass key comes up at frame 237, before
+/// its fundamental arrives. These pins include the bounded felt buzz
+/// on that early release. Only the damper landing changed in 0.9.28.
 const DAMPER_PINNED: [(u32, u64, u64); 2] = [
-    (48000, 0xb3bafa0bd25d80c3, 0x9f02d66fb4868bf1),
-    (44100, 0x00da57315c360130, 0x4932be1f483d3e58),
+    (48000, 0x70191e3f6e977ada, 0x3077a998ad060af6),
+    (44100, 0xd4766a7462dd9a2e, 0xd5484f8310e2f2ff),
 ];
 
 #[test]
