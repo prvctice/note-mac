@@ -86,7 +86,8 @@ struct Instance
 
     // Offsets are relative to the entire render. Split the timeline into
     // uneven blocks, including single samples, exactly as a DAW may do.
-    float render (int frames, std::initializer_list<Event> events = {}, int quietPrefix = 0, int* onset = nullptr)
+    float render (int frames, std::initializer_list<Event> events = {}, int quietPrefix = 0,
+                  int* onset = nullptr, double* energy = nullptr)
     {
         constexpr std::array<int, 7> sizes { 512, 1, 31, 64, 127, 256, 511 };
         AudioBuffer<float> audio (2, maxBlock);
@@ -119,6 +120,7 @@ struct Instance
                         throw std::runtime_error ("Sound before MIDI offset");
                     if (onset && level > silence && (*onset < 0 || start+i < *onset))
                         *onset = start+i;
+                    if (energy) *energy += double (level) * level;
                     peak = std::max (peak, level);
                 }
             }
@@ -194,6 +196,36 @@ void checkTiming (Host& host)
     check (first >= 0 && later - first == 379, "Incorrect MIDI delivery offset");
 }
 
+void checkPiano (Host& host)
+{
+    // Move a soft third key across the 50 ms chord boundary. Only an
+    // isolated hard strike should ease back when that third key joins.
+    const auto energy = [&] (int third, int secondVelocity)
+    {
+        Instance piano (host, 48000);
+        piano.render (3360, {
+            { 0, MidiMessage::noteOn (1, 61, (uint8) 127) },
+            { 0, MidiMessage::noteOn (1, 55, (uint8) secondVelocity) },
+            { third, MidiMessage::noteOn (1, 67, (uint8) 30) }
+        });
+        double sum = 0;
+        piano.render (4800, {}, 0, nullptr, &sum); // 70 to 170 ms
+        check (sum > 1.0e-6, "Silent Piano chord");
+        return sum;
+    };
+    const auto changeDB = [&] (int v) { return 10.0 * std::log10 (energy (2352, v) / energy (2448, v)); };
+    const auto isolated = changeDB (30), paired = changeDB (120);
+    std::cout << "  Piano chord dB, isolated " << isolated << ", paired " << paired << std::endl;
+    check (isolated < -1.0 && isolated > -6.0 && std::abs (paired) < 0.75, "Piano chord balance");
+
+    Instance bass (host, 48000);
+    const auto on = MidiMessage::noteOn (1, 36, (uint8) 127);
+    const auto off = MidiMessage::noteOff (1, 36);
+    const auto peak = bass.render (8192, {{0, on}, {128, off}, {1536, on}, {1792, off}});
+    std::cout << "  Piano quick restrike peak " << peak << std::endl;
+    check (peak > 0.001f && peak < 0.49f, "Silent or overloaded Piano restrike at default output");
+}
+
 void checkSession (Host& host, int rate)
 {
     Instance a (host, rate);
@@ -254,6 +286,7 @@ int main (int argc, char** argv)
        #endif
         checkSounds (host);
         checkTiming (host);
+        checkPiano (host);
         checkEditor (host);
         for (const int rate : { 44100, 48000, 96000 })
             checkSession (host, rate);

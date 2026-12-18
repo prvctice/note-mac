@@ -1,8 +1,12 @@
-# NOTE Instruments · 0.1.1 preview
+# NOTE Instruments · 0.1.2 preview
 
 Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The plug-in shares NOTE Audio’s synthesis and instrument processing code with the Mac app and web player.
 It receives MIDI and returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your
 songs or require Link. It has its own build, independent of the desktop app and its installer.
+
+In 0.1.2, Piano softens a single unusually strong note in a closely played chord and
+smooths out quick releases and repeated strikes. Piano, Electric piano, Bells and
+Analog synth use the same voicing changes as NOTE 0.9.28.
 
 ## Install
 
