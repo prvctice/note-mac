@@ -669,10 +669,21 @@ impl PartialEq for Layer {
     }
 }
 
+/// Both the original timing and the snapped timing precede the cut.
+pub(crate) fn before_trim(trimmed: Option<bool>, span: Option<[f64; 2]>, note: &LoopNote) -> bool {
+    trimmed == Some(true) && span.is_some_and(|[start, _]| {
+        note.beat < start - 1e-9 && note.raw.is_none_or(|raw| raw < start - 1e-9)
+    })
+}
+
 impl Layer {
-    pub fn shifted_wheels(&self, delta: f64) -> Vec<WheelPoint> {
+    pub fn before_trim(&self, note: &LoopNote) -> bool {
+        before_trim(self.trimmed, self.span, note)
+    }
+    pub fn shifted_wheels(&self, delta: f64, keep_prefix: bool) -> Vec<WheelPoint> {
+        let earliest = if keep_prefix { -MAX_BEATS } else { 0.0 };
         self.wheels.iter().map(|p| WheelPoint {
-            beat: (p.beat + delta).clamp(0., MAX_BEATS), ..*p
+            beat: (p.beat + delta).clamp(earliest, MAX_BEATS), ..*p
         }).collect()
     }
     pub fn wheel_at(&self, beat: f64) -> Option<WheelPoint> {
@@ -689,6 +700,17 @@ impl Layer {
     /// [`instances`] already plays it. A part without a span has no loop.
     /// So a part's stored loop end is always one that loads again.
     pub fn set_span_and_loop(&mut self, span: Option<[f64; 2]>, loop_end: Option<f64>) {
+        // Expanding a cut may uncover just one of a quantized note's
+        // two onsets. Keep both representable once the note is audible,
+        // as for an audible note moved directly to the song boundary.
+        if self.trimmed == Some(true) && span.map(|s| s[0]) < self.span.map(|s| s[0]) {
+            for note in &mut self.notes {
+                if !before_trim(self.trimmed, span, note) {
+                    note.beat = note.beat.max(0.0);
+                    note.raw = note.raw.map(|r| r.max(0.0));
+                }
+            }
+        }
         self.span = span;
         self.loop_end = span.and_then(|span| loop_end.filter(|&e| valid_loop(span, e)));
     }
@@ -1233,68 +1255,6 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
         if (notes.is_empty() && audio.is_none()) || count > MAX_NOTES {
             return None;
         }
-        let mut clean = Vec::with_capacity(notes.len());
-        for note in notes {
-            if !note.is_object() {
-                return None;
-            }
-            let beat = number(&note["beat"])?;
-            let duration = number(&note["duration"])?;
-            let midi = number(&note["midi"])?;
-            let velocity = number(&note["velocity"])?;
-            if !integer(midi)
-                || !(0.0..=127.0).contains(&midi)
-                || !(0.0..=reach).contains(&beat)
-                || duration < 0.0
-                || duration > reach + 1e-6
-            {
-                return None;
-            }
-            let raw = if v2 && quantize[track as usize] != 0.0 {
-                match note.get("raw") {
-                    Some(value) => {
-                        let raw = number(value)?;
-                        if !(0.0..=reach).contains(&raw) {
-                            return None;
-                        }
-                        Some(raw)
-                    }
-                    None => None,
-                }
-            } else {
-                None
-            };
-            let candidate = number(&note["id"]).unwrap_or(0.0);
-            let id = if safe_positive(candidate) && ids.insert(candidate.to_bits()) {
-                top = top.max(candidate);
-                candidate
-            } else {
-                0.0
-            };
-            clean.push(LoopNote {
-                id,
-                beat,
-                duration,
-                midi,
-                velocity: if velocity <= 0.0 {
-                    0.0
-                } else {
-                    velocity.min(1.0)
-                },
-                raw,
-            });
-        }
-        let group = if v2 {
-            number(&source_layer["group"]).filter(|n| safe_positive(*n))
-        } else {
-            None
-        };
-        let take = group.map(|_| {
-            number(&source_layer["take"])
-                .filter(|n| safe_positive(*n))
-                .unwrap_or(layers.len() as f64 + 1.0)
-        });
-        let active = group.map(|_| source_layer["active"] == Value::Bool(true));
         let span = if v2 {
             match source_layer.get("span") {
                 None => None,
@@ -1320,6 +1280,75 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
             && audio.is_none()
             && source_layer.get("trimmed") == Some(&Value::Bool(true)))
         .then_some(true);
+        // Only a trimmed MIDI source may extend before the song. Even
+        // then, its original material must fit in one full song's reach.
+        let earliest = if trimmed == Some(true) { -MAX_BEATS } else { 0.0 };
+        let mut clean = Vec::with_capacity(notes.len());
+        for note in notes {
+            if !note.is_object() {
+                return None;
+            }
+            let beat = number(&note["beat"])?;
+            let duration = number(&note["duration"])?;
+            let midi = number(&note["midi"])?;
+            let velocity = number(&note["velocity"])?;
+            if !integer(midi)
+                || !(0.0..=127.0).contains(&midi)
+                || !(earliest..=reach).contains(&beat)
+                || duration < 0.0
+                || duration > reach + 1e-6
+            {
+                return None;
+            }
+            let raw = if v2 && quantize[track as usize] != 0.0 {
+                match note.get("raw") {
+                    Some(value) => {
+                        let raw = number(value)?;
+                        if !(earliest..=reach).contains(&raw) {
+                            return None;
+                        }
+                        Some(raw)
+                    }
+                    None => None,
+                }
+            } else {
+                None
+            };
+            let candidate = number(&note["id"]).unwrap_or(0.0);
+            let id = if safe_positive(candidate) && ids.insert(candidate.to_bits()) {
+                top = top.max(candidate);
+                candidate
+            } else {
+                0.0
+            };
+            let note = LoopNote {
+                id,
+                beat,
+                duration,
+                midi,
+                velocity: if velocity <= 0.0 {
+                    0.0
+                } else {
+                    velocity.min(1.0)
+                },
+                raw,
+            };
+            if (beat < 0.0 || raw.is_some_and(|r| r < 0.0)) && !before_trim(trimmed, span, &note) {
+                return None;
+            }
+            clean.push(note);
+        }
+        let group = if v2 {
+            number(&source_layer["group"]).filter(|n| safe_positive(*n))
+        } else {
+            None
+        };
+        let take = group.map(|_| {
+            number(&source_layer["take"])
+                .filter(|n| safe_positive(*n))
+                .unwrap_or(layers.len() as f64 + 1.0)
+        });
+        let active = group.map(|_| source_layer["active"] == Value::Bool(true));
         // A live loop needs the span it repeats. A loop end that is no
         // longer one for its span (an edit grew the part past it) is
         // dropped: the part plays once, as it already played, and the rest
@@ -1336,7 +1365,7 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
                     return None;
                 }
                 let points: Vec<WheelPoint> = serde_json::from_value(data.clone()).ok()?;
-                if points.iter().any(|p| !(0.0..=MAX_BEATS).contains(&p.beat)
+                if points.iter().any(|p| !(earliest..=MAX_BEATS).contains(&p.beat)
                     || p.bend > 16383 || p.pad_y.is_some_and(|v| v > 127))
                     || points.windows(2).any(|pair| pair[1].beat < pair[0].beat) {
                     return None;

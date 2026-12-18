@@ -2210,7 +2210,7 @@ impl State {
                 }
                 made.push(Layer {
                     track: source.track,
-                    wheels: source.shifted_wheels(offset),
+                    wheels: source.shifted_wheels(offset, false),
                     notes,
                     group,
                     take: group.and(source.take),
@@ -2255,6 +2255,9 @@ impl State {
     fn include_note_in_span(layer: &mut Layer, index: usize) {
         if let Some(span) = layer.span {
             let note = &layer.notes[index];
+            if note.beat < 0.0 {
+                return;
+            }
             layer.set_span(Some([
                 min(span[0], note.beat),
                 min(MAX_BEATS, max(span[1], note.beat + note.duration)),
@@ -2294,8 +2297,8 @@ impl State {
             .filter_map(|i| self.layers[i].loop_end)
             .fold(bounds.end, max)
     }
-    /// Keep the part, repeats and stored onsets inside the document.
-    /// Otherwise a move after a trim could discard hidden notes forever.
+    /// Keep the part and its repeats in the song. Notes before the left
+    /// trim travel with the source and do not reserve space on the ruler.
     /// Reach: the furthest beat it sounds. Count: the notes each repeat
     /// adds (for the repeat limit).
     fn region_metrics(&self, index: usize, bounds: Cycle) -> ([f64; 2], f64, usize) {
@@ -2306,7 +2309,12 @@ impl State {
         let mut count = 0;
         let mut include = |layer: &Layer| {
             for note in &layer.notes {
-                limits[0] = max(limits[0], -note.beat);
+                if layer.before_trim(note) {
+                    let first = note.beat.min(note.raw.unwrap_or(note.beat));
+                    limits[0] = max(limits[0], -MAX_BEATS - first);
+                } else if layer.trimmed != Some(true) {
+                    limits[0] = max(limits[0], -note.beat);
+                }
                 limits[1] = min(limits[1], max(0.0, MAX_BEATS - 0.02 - note.beat));
                 if loop_format::sounds(layer, note) {
                     reach = max(reach, note.beat + note.duration);
@@ -2586,6 +2594,11 @@ impl State {
                 continue;
             }
             let raw = *n.raw.get_or_insert(n.beat);
+            // A hidden pickup just before zero must not round into the song.
+            if raw < 0.0 {
+                n.beat = raw;
+                continue;
+            }
             let mut b = round(raw / d) * d;
             if raw < length && b >= length {
                 b = if looping {
@@ -3159,19 +3172,33 @@ pub fn covered_length(length: f64, reach: f64, bar: f64) -> f64 {
         length
     }
 }
-/// A note of a part moved by `delta` beats (D2): None when it would land
-/// outside the song (the move must preserve every note). A played onset
-/// that would land before the song is kept at its start. Shared by the move
-/// and its preview.
+/// Project an audible onset for both the move and its preview. A
+/// quantized note can straddle the trim: its played or snapped onset
+/// may precede zero, but the note itself still belongs to the part.
 pub fn moved_note(note: &LoopNote, delta: f64) -> Option<LoopNote> {
     let beat = note.beat + delta;
-    (beat >= 0.0 && beat < MAX_BEATS).then(|| LoopNote {
-        beat,
-        raw: note
-            .raw
-            .map(|raw| min(MAX_BEATS - 0.02, max(0.0, raw + delta))),
+    let raw = note.raw.map(|raw| raw + delta);
+    if beat >= MAX_BEATS || (beat < -1e-9 && raw.is_none_or(|r| r < -1e-9)) {
+        return None;
+    }
+    Some(LoopNote {
+        beat: beat.max(0.0),
+        raw: raw.map(|r| r.clamp(0.0, MAX_BEATS - 0.02)),
         ..note.clone()
     })
+}
+
+/// A left trim hides source material. Keep its timing, even before beat
+/// zero, so moving the part back and expanding the edge restores it.
+fn moved_part_note(layer: &Layer, note: &LoopNote, delta: f64) -> Option<LoopNote> {
+    if layer.before_trim(note) {
+        return Some(LoopNote {
+            beat: note.beat + delta,
+            raw: note.raw.map(|r| r + delta),
+            ..note.clone()
+        });
+    }
+    moved_note(note, delta)
 }
 pub fn retarget_note(note: &mut LoopNote, grid: f64, length: f64, looping: bool) {
     if grid != 0.0 {
@@ -6668,6 +6695,14 @@ impl Worker {
             let grid = s.quant[t];
             let layer = &mut s.layers[i];
             for n in &mut layer.notes {
+                // Snapping a hidden pickup to the destination grid can
+                // push it over the cut and add a note to the performance.
+                if loop_format::before_trim(layer.trimmed, layer.span, n) {
+                    if grid == 0.0 {
+                        n.raw = None;
+                    }
+                    continue;
+                }
                 retarget_note(n, grid, length, looping);
             }
         }
@@ -6689,11 +6724,12 @@ impl Worker {
             .map(loop_format::expanded_len)
             .sum()
     }
-    fn fits(notes: &[LoopNote], delta: f64) -> bool {
-        notes.iter().all(|n| {
+    fn fits(layer: &Layer, delta: f64) -> bool {
+        layer.notes.iter().all(|n| {
+            let first = if layer.before_trim(n) { -MAX_BEATS } else { 0.0 };
             [n.beat, n.raw.unwrap_or(n.beat)]
                 .into_iter()
-                .all(|beat| beat + delta >= 0.0 && beat + delta < MAX_BEATS)
+                .all(|beat| beat + delta >= first && beat + delta < MAX_BEATS)
         })
     }
     fn copies(&self, notes: &[LoopNote], delta: f64) -> Vec<LoopNote> {
@@ -6873,7 +6909,7 @@ impl Worker {
             }
             if members.iter().any(|&i| {
                 let l = &s.layers[i];
-                l.audio.is_none() && l.notes.iter().any(|n| moved_note(n, d).is_none())
+                l.audio.is_none() && l.notes.iter().any(|n| moved_part_note(l, n, d).is_none())
             }) {
                 return Ok(false);
             }
@@ -6885,19 +6921,19 @@ impl Worker {
             let mut all = vec![];
             for &i in &members {
                 let layer = &mut s.layers[i];
+                layer.notes = layer
+                    .notes
+                    .iter()
+                    .map(|n| moved_part_note(layer, n, delta).expect("move checked for every take"))
+                    .collect();
                 layer.track = track as f64;
                 // Takes share their part's envelope.
-                layer.wheels = layer.shifted_wheels(delta);
+                layer.wheels = layer.shifted_wheels(delta, layer.trimmed == Some(true));
                 let loop_end = layer.loop_end.map(|end| end + delta);
                 layer.set_span_and_loop(Some([bounds.start + delta, bounds.end + delta]), loop_end);
                 if let Some(audio) = &mut layer.audio {
                     audio.at += delta;
                 }
-                layer.notes = layer
-                    .notes
-                    .iter()
-                    .map(|n| moved_note(n, delta).expect("move checked for every take"))
-                    .collect();
                 all.extend(
                     layer
                         .notes
@@ -7013,7 +7049,7 @@ impl Worker {
             || audio
                 .as_ref()
                 .is_some_and(|a| !loop_format::valid_audio_at(a.at))
-            || !Self::fits(&source.notes, delta)
+            || !Self::fits(&source, delta)
             || self.expanded_total() + loop_format::expanded_len(&source) > MAX_NOTES
         {
             return Ok(None);
@@ -7024,7 +7060,7 @@ impl Worker {
         self.state.borrow_mut().layers.push(Layer {
             track: track as f64,
             notes: notes.clone(),
-            wheels: source.shifted_wheels(delta),
+            wheels: source.shifted_wheels(delta, source.trimmed == Some(true)),
             span: Some([at, at + bounds.end - bounds.start]),
             trimmed: source.trimmed,
             audio,

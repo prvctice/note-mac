@@ -32,6 +32,20 @@ await withDesktopPage(async ({page, fake, errors}) => {
     assert.deepEqual(await visible(),ids,'restored after release');
     assert.deepEqual(await page.eval('__vizi.looper.notes(false).map(n=>n.id)'),ids);
   }
+  // Once the head is trimmed, the first stored note must not block a
+  // drag to the start. Move back and uncover it without using undo.
+  await edge(true, 4);
+  const move = async beats => {
+    const {layer} = (await regions())[0], part = (await parts())[layer];
+    await drag(part.x0+30, part.y0+6, beats * await ppbOf(layer));
+    await sleep(350);
+  };
+  await move(-8);
+  assert.equal((await regions())[0].start, 0);
+  assert.deepEqual(await visible(), ids.slice(2));
+  await move(8);
+  await edge(true, -4);
+  assert.deepEqual(await visible(), ids);
   // A live loop must redraw the copies as its source changes, too.
   const {layer} = (await regions())[0], p = (await parts())[layer];
   await drag(p.x2-6, p.y0+6, 4 * await ppbOf(layer));

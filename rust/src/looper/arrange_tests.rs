@@ -212,15 +212,92 @@ fn moving_a_trimmed_part_preserves_the_hidden_notes_at_the_song_boundary() {
     assert_eq!(doc.layers[0].span, Some([0.0, 4.0]));
     assert_eq!(doc.layers[0].notes[0].beat, 0.0);
     assert_eq!(doc.layers[0].notes[0].raw, Some(0.0));
-    // The earliest stored onset limits the move, even when trimmed out.
-    assert_eq!(regions(&mut host, &looper)[1].move_limits[0], -5.0);
-    assert!(region_move(&mut host, &looper, 1.0, -8.0));
-    let doc = host.document(&looper);
-    assert_eq!(doc.layers[1].span, Some([3.0, 7.0]));
-    let beats: Vec<f64> = doc.layers[1].notes.iter().map(|n| n.beat).collect();
-    assert_eq!(beats, [0.0, 4.0]);
-    assert!(super::recording_tests::trim(&mut host, &looper, 1., 0., 7.));
-    assert_eq!(sounding(&mut host, &looper), [60., 62., 64.]);
+    // The visible edge can reach zero. Its hidden prefix travels with
+    // it, stays silent and can be uncovered again after a reload.
+    assert_eq!(regions(&mut host, &looper)[1].move_limits[0], -8.0);
+    assert!(region_move(&mut host, &looper, 1.0, -80.0));
+    let moved = assert_reopens(&mut host, &looper);
+    assert_eq!(moved.layers[1].span, Some([0.0, 4.0]));
+    assert_eq!(moved.layers[1].notes[0].beat, -3.0);
+    assert_eq!(moved.layers[1].notes[1].beat, 1.0);
+    assert_eq!(sounding(&mut host, &looper), [60., 64.]);
+    host.run(&looper, Command::Undo);
+    assert_eq!(host.document(&looper).layers, doc.layers);
+    host.run(&looper, Command::Redo);
+    assert_eq!(host.document(&looper).layers, moved.layers);
+    let fresh = Looper::new(Config::default());
+    host.load(&fresh, serde_json::to_value(&moved).unwrap());
+    assert_eq!(played(&mut host, &fresh), [60., 64.]);
+    assert!(region_move(&mut host, &fresh, 1., 8.));
+    assert!(super::recording_tests::trim(&mut host, &fresh, 1., 0., 12.));
+    assert_eq!(sounding(&mut host, &fresh), [60., 62., 64.]);
+    assert_eq!(host.document(&fresh).layers[1].notes, doc.layers[1].notes);
+}
+
+#[test]
+fn a_fractional_left_trim_moves_to_zero_with_all_takes_and_repeats() {
+    let looper = Looper::new(Config::default());
+    let mut host = Host::new();
+    host.load(&looper, serde_json::json!({"version":2,"length":128,"layers":[
+        {"track":0,"group":1,"take":1,"active":true,"span":[0,96],"notes":[
+            {"id":1,"beat":0,"midi":48,"duration":1,"velocity":0.8},
+            {"id":2,"beat":33.25,"midi":60,"duration":1,"velocity":0.7}]},
+        {"track":0,"group":1,"take":2,"active":false,"span":[0,96],"notes":[
+            {"id":3,"beat":1,"midi":54,"duration":1,"velocity":0.5}]}]}));
+    assert!(super::recording_tests::trim(&mut host, &looper, 0., 32.925, 96.));
+    assert!(host.bool(&looper, Command::RegionLoop(0., 1.)));
+    let before = host.document(&looper);
+    assert!(region_move(&mut host, &looper, 0., -32.925));
+    let after = assert_reopens(&mut host, &looper);
+    for (old, new) in before.layers.iter().zip(&after.layers) {
+        assert_eq!(new.span, Some([0., 96. - 32.925]));
+        assert_eq!(old.notes.len(), new.notes.len());
+        assert!(close(new.loop_end.unwrap(), old.loop_end.unwrap() - 32.925));
+    }
+    assert_eq!(sounding(&mut host, &looper), [60.]);
+    assert!(close(after.layers[0].notes[1].beat, 0.325));
+    assert!(region_move(&mut host, &looper, 0., 32.925));
+    assert!(super::recording_tests::trim(&mut host, &looper, 0., 0., 96.));
+    assert_eq!(sounding(&mut host, &looper), [48., 60.]);
+}
+
+#[test]
+fn a_hidden_pickup_does_not_snap_onto_the_downbeat() {
+    let looper = Looper::new(Config::default());
+    let mut host = Host::new();
+    host.load(&looper, serde_json::json!({"version":2,"length":16,"quantize":[1,0],
+        "layers":[{"track":0,"trimmed":true,"span":[4.125,8],"notes":[
+            {"id":1,"beat":4,"raw":4.1,"midi":48,"duration":0.5,"velocity":0.7},
+            {"id":2,"beat":5,"raw":5.1,"midi":60,"duration":0.5,"velocity":0.7}]}]}));
+    assert!(region_move(&mut host, &looper, 0., -3.3));
+    assert_eq!(sounding(&mut host, &looper), [60.]);
+    assert!(region_move(&mut host, &looper, 0., -4.125));
+    assert_eq!(sounding(&mut host, &looper), [60.]);
+    let doc = assert_reopens(&mut host, &looper);
+    let mut invalid = serde_json::to_value(&doc).unwrap();
+    invalid["layers"][0]["trimmed"] = serde_json::json!(false);
+    assert!(loop_format::sanitize(&invalid, 2).is_none());
+    invalid["layers"][0]["trimmed"] = serde_json::json!(true);
+    invalid["layers"][0]["notes"][0]["raw"] = serde_json::json!(0.0);
+    assert!(loop_format::sanitize(&invalid, 2).is_none());
+}
+
+#[test]
+fn reopening_a_pickup_straddling_zero_keeps_both_onsets_valid() {
+    let looper = Looper::new(Config::default());
+    let mut host = Host::new();
+    host.load(&looper, serde_json::json!({"version":2,"length":16,"quantize":[1,0],
+        "layers":[{"track":0,"trimmed":true,"span":[4.125,8],"notes":[
+            {"id":1,"beat":4,"raw":4.1,"midi":48,"duration":0.5,"velocity":0.7},
+            {"id":2,"beat":5,"raw":5.1,"midi":60,"duration":0.5,"velocity":0.7}]}]}));
+    assert!(region_move(&mut host, &looper, 0., -4.05));
+    assert_eq!(sounding(&mut host, &looper), [60.]);
+    assert_reopens(&mut host, &looper);
+    assert!(super::recording_tests::trim(&mut host, &looper, 0., 0., 3.95));
+    let doc = assert_reopens(&mut host, &looper);
+    assert_eq!(doc.layers[0].notes[0].beat, 0.);
+    assert!(close(doc.layers[0].notes[0].raw.unwrap(), 0.05));
+    assert_eq!(sounding(&mut host, &looper), [48., 60.]);
 }
 
 #[test]
