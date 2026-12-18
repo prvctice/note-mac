@@ -16,11 +16,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 semver = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 libc = "0.2"
 note-desktop-protocol = { path = "../rust/desktop-protocol" }
 tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "=2.8.4"
+tauri-plugin-dialog = "=2.9.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Preserve Codex user settings and comments when connecting the local MCP server.
@@ -43,7 +43,7 @@ objc2 = "0.6"
 [dev-dependencies]
 # The menu's accelerators parse as tauri parses them (menu.rs tests); already
 # in the tree through tauri.
-muda = { version = "0.20", default-features = false }
+muda = { version = "0.22", default-features = false }
 
 [profile.release]
 opt-level = 3

@@ -20,8 +20,8 @@ required-features = ["ui"]
 [dependencies]
 note-core = { path = ".." }
 note-native-audio = { path = "../native-audio" }
-midir = { version = "=0.11.1", default-features = false }
-eframe = { version = "=0.37.0", optional = true, default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+midir = { version = "=0.11.2", default-features = false }
+eframe = { version = "=0.38.0", optional = true, default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
 serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
 
 [dev-dependencies]
