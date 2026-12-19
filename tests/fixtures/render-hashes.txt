@@ -11,6 +11,7 @@ signature funk-clav                              536ca56cc0a8141c 74400
 signature soul-suitcase                          39aa87101653cfbf 74400
 signature bedroom-felt                           cf242c4b3234194c 74400
 signature dream-glass                            a80a6ec6cb6ed463 74400
+suite note-overtone                              972d40011d2ef4fb 74400
 suite note-piano                                 125527eb2cc78ab4 74400
 suite note-phase-77                              1778781a5f9c532f 74400
 suite note-electric-piano                        2728ceda1d70c68d 74400
