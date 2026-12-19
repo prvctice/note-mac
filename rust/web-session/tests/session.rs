@@ -162,7 +162,15 @@ fn moved(rate: u32, square: bool) -> Vec<Event> {
 fn the_pad_knobs_and_square_change_every_stock_instrument_deterministically() {
     let rate = 48000;
     for instrument in 0..SUITE.len() {
-        let still = run_script(rate, 7, instrument, &phrase(rate), 76800, BLOCK).unwrap();
+        // Place an already-up pedal at the first move in the reference.
+        // The scheduler stops note-on lookahead at each control. Without
+        // a matching event it queues the next strike before the pad moves.
+        let mut still_events = phrase(rate);
+        still_events.push(Event::Pedal {
+            at: (0.02 * f64::from(rate)) as u64,
+            down: false,
+        });
+        let still = run_script(rate, 7, instrument, &still_events, 76800, BLOCK).unwrap();
         let mut engine = SuiteEngine::new(rate, 0, 7).unwrap();
         engine.install_suite().unwrap();
         let declared = engine.declared_mask(instrument);

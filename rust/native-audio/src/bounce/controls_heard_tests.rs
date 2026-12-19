@@ -141,7 +141,7 @@ fn suite() -> Vec<(String, Vec<String>, Vec<String>)> {
 /// at their defaults), changes what the session plays: some octave band of
 /// the song or of its tail moves by at least 1 dB. A control the
 /// instrument's room reads (a reverb's or plate's mix or decay) moves the
-/// tail's bands by at least 3 dB. Or, for a control that moves no band (a
+/// post-release bands by at least 3 dB. Or, for a control that moves no band (a
 /// tremolo's speed, a section's spread), the two renders differ sample by
 /// sample within 20 dB of the render itself, well above the instrument's
 /// own run-to-run wander (the same render twice: under -30 dB).
@@ -173,8 +173,24 @@ fn every_stock_control_is_heard_through_the_session() {
                     "{id} {name} is not heard: song {song:.2}, tail {tail:.2}, residue {residue:.1} dB"
                 ));
             }
-            if is_room && tail < 3.0 {
-                failures.push(format!("{id} {name} moves its room by only {tail:.2} dB on the tail"));
+            if is_room {
+                // The chord ends at beat 6 of 8. At Studio Piano's default
+                // Pedal the late tail (over a second later) is mostly strings.
+                // Use the piano diagnostic's 0.4–1 s window after keys up,
+                // keeping the full song and tail checks above at stock settings.
+                let room_change = if id == "note-overtone" {
+                    let rate = super::live_tests::RATE as usize;
+                    let release = s0.len() * 6 / 8;
+                    let window = release + rate * 4 / 10..release + rate;
+                    let early = band_change(&s0[window.clone()], &s1[window]);
+                    report.push(format!("{id} {name}: early release {early:.2} dB"));
+                    early
+                } else {
+                    tail
+                };
+                if room_change < 3.0 {
+                    failures.push(format!("{id} {name} moves its room by only {room_change:.2} dB after release"));
+                }
             }
         }
     }
