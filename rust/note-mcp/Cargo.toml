@@ -20,7 +20,7 @@ note-core = { path = ".." }
 note-dsp = { path = "../dsp" }
 # Full-song mastering uses the same offline bounce as the desktop Export window.
 note-native-audio = { path = "../native-audio" }
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip", "preserve_order"] }
 
 # Read only the requested excerpt, including MP3, with macOS's own decoder.
 # These are the same Core Audio bindings used by the desktop audio engine.
