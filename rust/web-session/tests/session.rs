@@ -33,6 +33,7 @@ fn phrase(rate: u32) -> Vec<Event> {
 fn every_stock_instrument_binds_on_its_own_bus() {
     let mut engine = SuiteEngine::new(48000, 0, 1).unwrap();
     assert_eq!(engine.install_suite().unwrap(), SUITE.len());
+    engine.ready_drum_pads().unwrap();
     for _ in 0..4 {
         assert_eq!(engine.step(BLOCK), 0);
     }
@@ -179,9 +180,9 @@ fn the_pad_knobs_and_square_change_every_stock_instrument_deterministically() {
             assert!(peak > 1e-3, "instrument {instrument} is silent");
             let b = run_script(rate, 7, instrument, &script(square), 76800, BLOCK).unwrap();
             assert!(a == b, "instrument {instrument} is not deterministic");
-            // Before the first move (20 ms) the renders agree; the moves
-            // change what is heard after.
-            let first = (0.02 * f64::from(rate)) as usize * 2;
+            // Script::apply sends controls at the start of their containing
+            // block. All stereo samples before the 20 ms move's block must agree.
+            let first = (0.02 * f64::from(rate)) as usize / BLOCK * BLOCK * 2;
             assert!(a[..first] == still[..first], "instrument {instrument}");
             assert!(
                 a != still,
