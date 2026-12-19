@@ -58,7 +58,7 @@ $imports | Write-Output
 if ($imports -match '^\s+(?:MSVCP|VCRUNTIME|CONCRT)\d+.*\.dll') { throw 'Unexpected Visual C++ runtime dependency' }
 & $probe $bundle | Tee-Object -FilePath "$build\probe.txt"
 Check-Step 'VST3 host test'
-& "$cmake\NoteSnapshot.exe" "$build\editor.png" 2 26
+& "$cmake\NoteSnapshot.exe" "$build\editor.png" default 26
 Check-Step 'Constellation editor test'
 # Use the repository license for the installer, and include the plain original.
 $license = (Get-Content "$root\LICENSE" -Raw).Replace('\','\\').Replace('{','\{').Replace('}','\}') -replace '\r?\n', '\par '

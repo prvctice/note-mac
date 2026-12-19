@@ -48,6 +48,10 @@ use std::sync::atomic::Ordering;
 
 pub use note_audio_render::{BLOCK, TRACKS};
 pub use note_instrument::SUITE;
+
+// The entire catalog stays bound, including during a drum kit change.
+// Reserve the replacement before retiring the previous kit and its tails.
+const _: () = assert!(note_instrument::live::SLOTS >= SUITE.len() + 2);
 /// The stock drum kits (id, name), and a hit's sound: for the boundary.
 pub use note_core::drum_machine::HitSound;
 pub use note_sound_core::drums::kits as drum_kits;

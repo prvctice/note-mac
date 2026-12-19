@@ -1750,10 +1750,10 @@ fn saved_preferences_never_stop_the_session() {
 }
 
 /// The legacy built-in piano preference used to survive on unused tracks.
-/// Adding a track should select the current stock Piano, including after
+/// Adding a track should select Studio Piano, including after
 /// removal, undo and redo.
 #[test]
-fn tracks_added_to_the_synthetic_song_start_on_the_stock_piano() {
+fn tracks_added_to_the_synthetic_song_start_on_studio_piano() {
     use looper::{Command, Response};
     let temp = Temp::new();
     fs::write(temp.0.join(SETTINGS_FILE_NAME), include_bytes!("fixtures/synthetic-song-mode-settings.json")).unwrap();
@@ -1766,7 +1766,7 @@ fn tracks_added_to_the_synthetic_song_start_on_the_stock_piano() {
     let ids = |s: &SessionStart| s.host.snapshot().looper.unwrap().instrument_ids.to_vec();
     let in_use = |s: &SessionStart| s.host.snapshot().looper.unwrap().state.tracks_in_use;
     let bells = Some("note-bells".to_owned());
-    let piano = Some("note-piano".to_owned());
+    let piano = Some("note-overtone".to_owned());
     assert_eq!(in_use(&s), Some(2));
     assert_eq!(ids(&s)[..2], [bells.clone(), bells.clone()]);
     assert!(
@@ -1789,12 +1789,12 @@ fn tracks_added_to_the_synthetic_song_start_on_the_stock_piano() {
     s.host.set_track_instrument(0, note_native_audio::control::Choice::Custom("note-organ".into())).unwrap();
     s.turn(0.4);
     assert_eq!(ids(&s)[1..4], [bells.clone(), piano.clone(), piano.clone()]);
-    // Remove the fourth and add it again: on the Piano again.
+    // Remove the fourth and add it again on Studio Piano.
     s.host.set_track_instrument(3, note_native_audio::control::Choice::Custom("note-synth".into())).unwrap();
     assert!(matches!(s.host.loop_command(Command::RemoveTrack).unwrap(), Response::Bool(true)));
     add(&mut s);
     assert_eq!(ids(&s)[3], piano);
-    // Undo the add (three tracks), redo it (four, the Piano on the fourth).
+    // Undo the add (three tracks), redo it (four, Studio Piano on the fourth).
     s.host.loop_command(Command::Undo).unwrap();
     assert_eq!(in_use(&s), Some(3));
     s.host.loop_command(Command::Redo).unwrap();
@@ -1924,6 +1924,34 @@ fn a_save_failure_is_said_in_the_players_words() {
 }
 
 #[test]
+fn studio_piano_and_original_piano_keep_separate_saved_positions() {
+    let temp = Temp::new();
+    fs::write(temp.0.join(SETTINGS_FILE_NAME), include_bytes!("fixtures/drums-piano-settings.json")).unwrap();
+    let mut song = data(60.0);
+    song["version"] = json!(3);
+    song["instruments"] = json!(["note-piano", "note-overtone"]);
+    song["sound"] = json!({"tracks": [
+        {"controls": {"instrument":"note-piano","values":{"pad_x":0.14,"pad_y":0.86,"k3":0.41}}},
+        {"controls": {"instrument":"note-overtone","values":{"pad_x":0.91,"pad_y":0.19,"k3":0.72}}}
+    ]});
+    fs::write(temp.0.join(FILE_NAME), song.to_string()).unwrap();
+    for _ in 0..2 {
+        let mut s = SessionStart::new(&temp.0);
+        s.settle();
+        let ids = s.host.snapshot().looper.unwrap().instrument_ids;
+        for (track, id, expected) in [
+            (0, "note-piano", (0.14, 0.86, 0.41)),
+            (1, "note-overtone", (0.91, 0.19, 0.72)),
+        ] {
+            assert_eq!(ids[track].as_deref(), Some(id));
+            let c = s.host.track_player_controls(track).unwrap();
+            assert_eq!((c[0].value, c[1].value, c[4].value), expected);
+        }
+        s.close(false);
+    }
+}
+
+#[test]
 fn empty_project_remembers_instrument_positions_without_creating_music() {
     use note_native_audio::control::{sound::{SoundAction, SoundTarget}, Choice};
     let temp = Temp::new();
@@ -1997,10 +2025,35 @@ fn empty_project_remembers_instrument_positions_without_creating_music() {
 }
 
 #[test]
-fn blank_launch_starts_on_piano_without_revoicing_a_restored_song() {
+fn fresh_launch_and_restart_keep_studio_without_moving_a_knob() {
+    use note_native_audio::control::Choice;
+    let temp = Temp::new();
+    for _ in 0..2 {
+        let mut s = SessionStart::new(&temp.0);
+        s.settle();
+        assert_eq!(s.host.selected_choice().id(), "note-overtone");
+        let controls = s.host.track_player_controls(0).unwrap();
+        assert_eq!(controls.len(), 5);
+        assert!(controls.iter().all(|c| c.value == c.default));
+        s.close(false);
+        assert!(!temp.0.join(FILE_NAME).exists());
+    }
+    // A player can still choose the original Piano and keep it on restart.
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    s.host.select_instrument(Choice::Custom("note-piano".into())).unwrap();
+    s.close(false);
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    assert_eq!(s.host.selected_choice().id(), "note-piano");
+    s.close(false);
+}
+
+#[test]
+fn blank_launch_upgrades_the_old_rhodes_default_without_revoicing_a_restored_song() {
     use note_native_audio::control::Choice;
     for (saved, song, expected) in [
-        ("rhodes", false, "note-piano"),
+        ("rhodes", false, "note-overtone"),
         ("piano", false, "note-piano"),
         ("organ", false, "note-organ"),
         ("rhodes", true, "note-electric-piano"),

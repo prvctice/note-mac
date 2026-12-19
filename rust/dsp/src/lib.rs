@@ -21,6 +21,7 @@ pub mod click_route;
 pub mod compressor;
 #[cfg(any(target_arch = "wasm32", test))]
 mod compressor_wasm;
+mod contact;
 pub mod convolver;
 #[cfg(any(target_arch = "wasm32", test))]
 mod convolver_wasm;
@@ -2391,6 +2392,11 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
     /// (its damper lifts again; what the felt took stays taken) and lands
     /// when the pedal comes up (LIVE.md problem 12). No allocation.
     pub fn set_sustain(&mut self, down: bool) {
+        if self.sustain && !down {
+            if let Some(pool) = self.resonators.as_mut() {
+                pool.pedal_up = self.frame;
+            }
+        }
         if down && !self.sustain {
             if let Some(pool) = self.resonators.as_mut() {
                 for (j, slot) in self.voices.iter_mut().enumerate() {
@@ -2401,6 +2407,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                     let Some(state) = voice.resonator.as_mut() else {
                         continue;
                     };
+                    pool.slots[j].book_contact_loss(state, self.frame, pool.pedal_up);
                     if state.landed && !state.stopped && pool.is_active(j) {
                         pool.relift(j);
                         state.landed = false;
@@ -2655,6 +2662,60 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
     /// at a time.
     pub fn set_render_end(&mut self, end: u64) {
         self.render_end = end;
+    }
+    /// Previous audio slice drained, before either a serial or a parallel render.
+    pub fn couple_piano(&mut self) {
+        let (Some(banks), Some(pool)) = (self.open_strings.as_mut(), self.resonators.as_mut())
+        else {
+            return;
+        };
+        if self.voice_order_len == 0 || !banks.iter().any(|b| b.overtone && b.owner.is_some()) {
+            return;
+        }
+        for bank in banks.iter_mut().filter(|b| b.overtone && b.owner.is_some()) {
+            bank.reaction.begin(self.frame, self.sample_rate);
+        }
+        let mut slots = [0usize; VOICES];
+        let mut n = 0;
+        for &i in &self.voice_order[..self.voice_order_len] {
+            let Some((_, v)) = &self.voices[i] else {
+                continue;
+            };
+            let Some(s) = &v.resonator else { continue };
+            if v.life.finished()
+                || s.landed
+                || s.stopped
+                || v.scheduled_frame >= self.frame
+                || v.modes[0].stop_frame <= self.frame
+            {
+                continue;
+            }
+            let Some(bank) = banks.get_mut(s.bank as usize) else {
+                continue;
+            };
+            if !bank.overtone
+                || !pool.slots[i].voice.overtone
+                || bank.owner != Some((v.destination, v.bus))
+            {
+                continue;
+            }
+            bank.reaction.gather(&mut pool.slots[i].voice);
+            slots[n] = i;
+            n += 1;
+        }
+        for bank in banks.iter_mut().filter(|b| b.overtone && b.owner.is_some()) {
+            bank.reaction.solve();
+        }
+        for &i in &slots[..n] {
+            let Some((_, v)) = &self.voices[i] else {
+                continue;
+            };
+            if let Some(s) = &v.resonator {
+                banks[s.bank as usize]
+                    .reaction
+                    .return_to(&mut pool.slots[i].voice);
+            }
+        }
     }
     /// Whether the resonator piano family is prepared.
     pub fn resonator_voices_prepared(&self) -> bool {
@@ -3672,6 +3733,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                 }
                 if state.stopped
                     || (old.destination, old.bus) != owner
+                    || pool.slots[j].voice.overtone != tables.overtone
                     || Some(state.key) != key
                     || !pool.is_active(j)
                 {
@@ -3741,6 +3803,8 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                 if let Some(state) = &mut voice.resonator {
                     state.touch.velocity = profile.velocity as f32 * 127.0;
                     state.touch.pending = true;
+                    pool.slots[index].contact_pending = tables.overtone;
+                    pool.contact_due |= tables.overtone;
                     pool.next_balance = pool.next_balance.min(onset.max(self.frame));
                 }
             }

@@ -9,9 +9,10 @@ pub const COUNT: usize = 9;
 /// Instrument buses beyond the built-ins' (bus ids `COUNT..BUSES`): a host
 /// plays its custom definitions there, one bus per installed plan, so a
 /// replaced definition's sounding notes keep their own bus while new notes
-/// start on another (desktop live swap). Twelve: the four signature
-/// instruments the desktop ships, and eight for the user's own.
-pub const CUSTOM_BUSES: usize = 12;
+/// start on another (desktop live swap). The desktop parks idle plans.
+/// Web sessions keep all twelve instruments bound and need room for
+/// the current drum kit and its replacement while the old tails finish.
+pub const CUSTOM_BUSES: usize = if cfg!(feature = "web-suite") { 14 } else { 12 };
 /// Audio-input buses (bus ids `COUNT + CUSTOM_BUSES..BUSES`), one per track:
 /// an audio track's recorded or monitored sound enters its track strip here,
 /// as a normal strip with meters, and this bus's processing is the track's

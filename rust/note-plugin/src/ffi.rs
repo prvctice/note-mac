@@ -4,6 +4,10 @@
 use super::*;
 
 #[no_mangle]
+pub extern "C" fn note_initial_instrument() -> u32 {
+    catalog::STUDIO as u32
+}
+#[no_mangle]
 pub extern "C" fn note_count() -> u32 {
     PATCHES.len() as u32
 }

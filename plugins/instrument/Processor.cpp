@@ -3,7 +3,7 @@
 
 namespace {
 constexpr int stateMagic = 0x4e544931; // NTI1
-constexpr int stateVersion = 2;
+constexpr int stateVersion = 3;
 constexpr float minimumDB = -60.0f;
 constexpr int soundControls = 5;
 constexpr int stateFloats = soundControls + 1;
@@ -14,8 +14,10 @@ NoteProcessor::NoteProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true))
 {
     juce::StringArray names;
+    // Preserve the eleven automation positions, including normalized VST3 values.
     for (uint32_t n = 0; n < note_count(); ++n)
-        names.add(juce::String::fromUTF8(note_name(n)));
+        if (n != note_initial_instrument())
+            names.add(juce::String::fromUTF8(note_name(n)));
     addParameter(instrument = new juce::AudioParameterChoice(ID{"instrument", 1}, "Instrument", names, 0));
 
     // Keep stable host lanes across patches. Zero means the actual stock setting.
@@ -43,8 +45,32 @@ NoteProcessor::NoteProcessor()
                 const auto db = text.getFloatValue();
                 return std::isfinite(db) && db <= 0.f ? std::max(minimumDB, db) : output->get();
             })));
+    // Append the lane with a newer AU version hint. Older sessions restore
+    // model 0 even if another patch was active when the session was saved.
+    addParameter(pianoModel = new juce::AudioParameterChoice(ID{"pianoModel", 2}, "Piano model",
+        juce::StringArray{note_name(0), note_name(note_initial_instrument())}, 1));
     for (auto& counter : hits) counter.store(0);
     clearKeys();
+}
+
+int NoteProcessor::selectedPatch() const noexcept
+{
+    const int index = instrument->getIndex();
+    return index == 0 && pianoModel->getIndex() == 1 ? (int)note_initial_instrument() : index;
+}
+
+void NoteProcessor::choosePatch(int patch)
+{
+    if (patch < 0 || patch >= (int)note_count()) return;
+    const bool studio = patch == (int)note_initial_instrument();
+    const auto change = [](juce::AudioParameterChoice& lane, int index) {
+        if (lane.getIndex() == index) return;
+        lane.beginChangeGesture();
+        lane.setValueNotifyingHost(lane.convertTo0to1((float)index));
+        lane.endChangeGesture();
+    };
+    if (studio || patch == 0) change(*pianoModel, studio ? 1 : 0);
+    change(*instrument, studio ? 0 : patch);
 }
 
 float NoteProcessor::soundValue(int sound, int control, float offset)
@@ -75,7 +101,7 @@ void NoteProcessor::prepareToPlay(double rate, int)
     clearKeys();
     playingKey = -1;
     transportRunning = false;
-    currentSound = instrument->getIndex();
+    currentSound = selectedPatch();
     setLatencySamples(engine ? (int) note_latency(engine.get()) : 0);
     if (engine)
     {
@@ -144,7 +170,7 @@ void NoteProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuff
             transportRunning = position->getIsPlaying();
         }
 
-    const int sound = instrument->getIndex();
+    const int sound = selectedPatch();
     if (sound != currentSound)
     {
         currentSound = sound;
@@ -205,18 +231,20 @@ void NoteProcessor::getStateInformation(juce::MemoryBlock& dest)
     stream.writeFloat(output->get());
     stream.writeInt(showScene.load() ? 1 : 0);
     stream.writeInt(pattern.load());
+    stream.writeInt(pianoModel->getIndex());
 }
 
 void NoteProcessor::setStateInformation(const void* bytes, int length)
 {
     constexpr int v1Bytes = 12 + 4 * stateFloats;
-    if (bytes == nullptr || (length != v1Bytes && length != v1Bytes + 8)) return;
+    if (bytes == nullptr || length < v1Bytes) return;
     juce::MemoryInputStream stream(bytes, (size_t) length, false);
     if (stream.readInt() != stateMagic) return;
     const int version = stream.readInt();
-    if (!((version == 1 && length == v1Bytes) || (version == stateVersion && length == v1Bytes + 8))) return;
+    if (!((version == 1 && length == v1Bytes) || (version == 2 && length == v1Bytes + 8)
+          || (version == stateVersion && length == v1Bytes + 12))) return;
     const auto sound = stream.readInt();
-    if (sound < 0 || sound >= (int) note_count()) return;
+    if (sound < 0 || sound >= instrument->choices.size()) return;
     float values[stateFloats];
     for (auto& v : values)
     {
@@ -228,11 +256,13 @@ void NoteProcessor::setStateInformation(const void* bytes, int length)
     if (values[soundControls] < minimumDB || values[soundControls] > 0.0f) return;
     const int show = version == 1 ? 1 : stream.readInt();
     const int shape = version == 1 ? 0 : stream.readInt();
-    if (shape < 0 || shape >= 6 || (show != 0 && show != 1)) return;
+    const int model = version < 3 ? 0 : stream.readInt();
+    if (shape < 0 || shape >= 6 || (show != 0 && show != 1) || (model != 0 && model != 1)) return;
     showScene.store(show != 0);
     pattern.store(shape);
     for (int i = 0; i < soundControls; ++i) *controls[(size_t)i] = values[i];
     *output = values[soundControls];
+    *pianoModel = model;
     *instrument = sound;
 }
 

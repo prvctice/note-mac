@@ -674,7 +674,7 @@ fn drums_alone(seconds: f64) {
     measure(m, renderer, host, seconds, "drums");
 }
 
-/// `callback_cost idle [seconds]`: nothing playing, the eleven stock
+/// `callback_cost idle [seconds]`: nothing playing, the twelve stock
 /// instruments installed and the Piano chosen. `SKIP=35` measures past the
 /// start-up window.
 fn idle(seconds: f64) {
@@ -690,7 +690,7 @@ fn idle(seconds: f64) {
     while host.now() < 0.6 {
         m.block(&mut host, &mut renderer);
     }
-    measure(m, renderer, host, seconds, "idle: eleven stock instruments, nothing playing");
+    measure(m, renderer, host, seconds, "idle: twelve stock instruments, nothing playing");
 }
 
 const SUITE: [&str; 11] = [

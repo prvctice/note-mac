@@ -35,6 +35,10 @@
 //! Every array is sized at preparation; `tune`, `update` and `process`
 //! never allocate.
 use crate::resonator_piano::Tables;
+#[path = "board.rs"]
+pub(crate) mod board;
+#[path = "mri.rs"]
+mod mri;
 
 /// Partials per key in the bank.
 pub const OPEN_PARTIALS: usize = 6;
@@ -56,6 +60,10 @@ const IDLE_FLOOR: f32 = 1.0e-14;
 
 /// One bridge's open strings.
 pub struct Bank {
+    pub(crate) overtone: bool,
+    pub(crate) reaction: crate::resonator_piano::bridge::Bridge,
+    board: board::Board,
+    projection: Box<mri::Model>,
     rate: f32,
     modes: usize,
     re: Box<[f32]>,
@@ -98,6 +106,10 @@ impl Bank {
         let z = || vec![0.0f32; MAX_OPEN_MODES].into_boxed_slice();
         Self {
             rate,
+            overtone: false,
+            projection: Box::new(mri::Model::new(rate)),
+            board: board::Board::new(rate),
+            reaction: crate::resonator_piano::bridge::Bridge::new(),
             modes: 0,
             re: z(),
             im: z(),
@@ -126,7 +138,7 @@ impl Bank {
 
     /// Whether the bank is tuned to `tables`.
     pub fn tuned_to(&self, tables: &Tables) -> bool {
-        self.tuned == tables as *const Tables as usize
+        self.overtone == tables.overtone && self.tuned == tables as *const Tables as usize
     }
 
     /// Whether the bank is ringing or driven.
@@ -136,7 +148,10 @@ impl Bank {
 
     /// Tune the bank to `tables` and silence it. No allocation.
     pub fn tune(&mut self, tables: &Tables) {
+        self.overtone = tables.overtone;
         self.tuned = tables as *const Tables as usize;
+        self.projection.reset();
+        self.board.reset();
         self.modes = 0;
         self.damped = [false; 128];
         let nyquist = 0.45 * self.rate;
@@ -204,18 +219,46 @@ impl Bank {
         // An open string's motion is far under a felt's grip depth: it
         // feels the felt's grip for a quiet string (LIVE.md problem 12).
         let grip = crate::resonator_piano::felt_grip(self.lift.clamp(0.0, 1.0), 0.0);
-        let mut energy = 0.0f32;
-        for i in 0..self.modes {
-            let k = usize::from(self.key[i]);
-            let mut rate = self.free[i];
-            if self.sounding[k] {
-                rate += SOUNDING_RATE;
-            } else if self.damped[k] {
-                rate += self.felt[i] * grip;
+        // Stock tables use the original per-mode recurrence. Overtone
+        // projects only between control edges at the supported rates.
+        let mut refresh = true;
+        if self.overtone {
+            self.projection
+                .flush(self.modes, &mut self.re, &mut self.im);
+            refresh = self.projection.grip != grip || self.projection.held != self.sounding;
+            self.projection.grip = grip;
+            self.projection.held = self.sounding;
+        }
+        if refresh {
+            for i in 0..self.modes {
+                let k = usize::from(self.key[i]);
+                let mut rate = self.free[i];
+                if self.sounding[k] {
+                    rate += SOUNDING_RATE;
+                } else if self.damped[k] {
+                    rate += self.felt[i] * grip;
+                }
+                let r = libm::expf(-rate / self.rate);
+                self.pr[i] = r * self.c0[i];
+                self.pi[i] = r * self.s0[i];
             }
-            let r = libm::expf(-rate / self.rate);
-            self.pr[i] = r * self.c0[i];
-            self.pi[i] = r * self.s0[i];
+            if self.overtone && self.projection.supported {
+                self.projection.project(
+                    self.modes,
+                    &self.pr,
+                    &self.pi,
+                    &self.drive,
+                    &self.gl,
+                    &self.gr,
+                );
+            }
+        }
+        let mut energy = if self.overtone {
+            self.board.energy()
+        } else {
+            0.0
+        };
+        for i in 0..self.modes {
             let e = self.re[i] * self.re[i] + self.im[i] * self.im[i];
             if e < 1.0e-24 {
                 self.re[i] = 0.0;
@@ -224,8 +267,14 @@ impl Bank {
             energy = energy.max(e);
         }
         if energy < IDLE_FLOOR && self.quiet >= 2 {
+            self.board.reset();
             self.active = false;
         }
+        // A bank waking after a control edge runs directly to the next edge.
+        self.projection.aligned = self.overtone
+            && self.projection.supported
+            && self.projection.valid
+            && (self.active || self.input != 0.);
     }
 
     /// One frame: drive with `self.input` (then cleared), radiate both
@@ -240,6 +289,12 @@ impl Bank {
         } else if !self.active {
             return [0.0; 2];
         }
+        if self.projection.aligned {
+            let strings = self
+                .projection
+                .sample(x, self.modes, &mut self.re, &mut self.im);
+            return self.board.radiate(x, strings);
+        }
         // Eight lanes at a time (the arrays are padded with silent modes:
         // zero drive and gains), so the loop stays in SIMD registers.
         let n = self.modes.div_ceil(LANES) * LANES;
@@ -250,7 +305,11 @@ impl Bank {
             .zip(self.pr[..n].chunks_exact(LANES))
             .zip(self.pi[..n].chunks_exact(LANES))
             .zip(self.drive[..n].chunks_exact(LANES))
-            .zip(self.gl[..n].chunks_exact(LANES).zip(self.gr[..n].chunks_exact(LANES)));
+            .zip(
+                self.gl[..n]
+                    .chunks_exact(LANES)
+                    .zip(self.gr[..n].chunks_exact(LANES)),
+            );
         for (((((re, im), pr), pi), d), (gl, gr)) in chunks {
             for j in 0..LANES {
                 let a = pr[j] * re[j] - pi[j] * im[j] + d[j] * x;
@@ -261,7 +320,12 @@ impl Bank {
                 r[j] += gr[j] * b;
             }
         }
-        [l.iter().sum(), r.iter().sum()]
+        let strings = [l.iter().sum(), r.iter().sum()];
+        if self.overtone {
+            self.board.radiate(x, strings)
+        } else {
+            strings
+        }
     }
 
     /// Count an update interval with no drive (for going idle).
@@ -278,6 +342,8 @@ impl Bank {
         self.re[..self.modes].fill(0.0);
         self.im[..self.modes].fill(0.0);
         self.sounding = [false; 128];
+        self.projection.reset();
+        self.board.reset();
         self.owner = None;
         self.active = false;
         self.input = 0.0;

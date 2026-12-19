@@ -107,7 +107,7 @@ if (audio) {
   button.onclick = async () => {
     button.disabled = true;
     try {
-      const player = await createPlayer({instrument: 'note-piano'});
+      const player = await createPlayer({instrument: 'note-overtone'});
       player.mix('low', 2);
       player.noteOn(60, .75);
       setTimeout(() => player.noteOff(60), 600);

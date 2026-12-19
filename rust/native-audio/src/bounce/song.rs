@@ -7,7 +7,7 @@ use crate::library;
 use note_core::loop_format;
 use note_core::looper;
 use note_core::music_settings::MusicSettings;
-use note_core::song_mix::SongMix;
+use crate::control::song_mix_host::read_song_mix;
 use std::path::PathBuf;
 
 /// The song to bounce, as the live session holds it.
@@ -102,7 +102,7 @@ impl Song {
                     .flatten()
                     .any(|stored| id.encode_utf16().eq(stored.0.iter().copied()))
         };
-        if let Some(mix) = SongMix::read_for(value, &self.settings, owns) {
+        if let Some(mix) = read_song_mix(value, &self.settings, owns) {
             self.settings = mix.apply(&self.settings);
         }
         self
@@ -165,8 +165,9 @@ pub(super) fn custom_ids(document: &looper::Document) -> Vec<String> {
         let Ok(id) = String::from_utf16(&id.0) else {
             continue;
         };
-        if matches!(Choice::from_id(&id), Some(Choice::Custom(_))) && !ids.contains(&id) {
-            ids.push(id);
+        let id = note_instrument::suite::canonical_id(&id);
+        if matches!(Choice::from_id(id), Some(Choice::Custom(_))) && !ids.iter().any(|s| s == id) {
+            ids.push(id.to_owned());
         }
     }
     ids

@@ -68,7 +68,7 @@ function controls(instruments, send) {
 // Own the playback context, so close() also stops the worklet's rendering thread.
 // Invoke from a user action. No context, device, or microphone is opened on import.
 export async function createPlayer({
-  engine, worklet = new URL('./worklet.js', import.meta.url), instrument = 'note-piano',
+  engine, worklet = new URL('./worklet.js', import.meta.url), instrument = 'note-overtone',
   volume = .8, onError = console.error
 } = {}) {
   if (typeof AudioContext === 'undefined' || typeof AudioWorkletNode === 'undefined') {
@@ -122,7 +122,7 @@ export async function createPlayer({
 
 // Offline PCM in a browser or Node. Each render advances this voice's clock.
 // Keep one renderer per continuous performance, then free it with close().
-export async function createRenderer({engine, instrument = 'note-piano', sampleRate = 48000, volume = 1} = {}) {
+export async function createRenderer({engine, instrument = 'note-overtone', sampleRate = 48000, volume = 1} = {}) {
   if (![44100, 48000].includes(sampleRate)) throw RangeError('Use 44100 or 48000 Hz');
   const module = await loadEngine(engine);
   const session = new EngineSession(await WebAssembly.instantiate(module), sampleRate);

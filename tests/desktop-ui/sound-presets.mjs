@@ -43,17 +43,19 @@ try {
     await page.clickOn(slot(i));
     await wait(slot(i) + '.lit');
   }
-  const piano = (await bank())['note-piano'];
+  const piano = (await bank())['note-overtone'];
   assert.equal(new Set(piano.map(c => c.k1)).size, 3);
   assert.deepEqual(Object.keys(piano[0]).sort(), ['k1', 'k2', 'k3', 'pad_x', 'pad_y']);
   await action('Factory sound');
   await page.waitFor("!document.querySelector('#sound-presets .lit')");
-  assert.deepEqual((await bank())['note-piano'], piano);
+  assert.deepEqual((await bank())['note-overtone'], piano);
   await choose('note-bells');
   assert.deepEqual(await occupied(), []);
   await page.clickOn(slot(1));
   await wait(slot(1) + '.lit');
   await choose('note-piano');
+  assert.deepEqual(await occupied(), [], 'the original Piano has a separate preset bank');
+  await choose('note-overtone');
   assert.deepEqual(await occupied(), [1, 2, 3]);
   await fake.boot({query: 'deal=sunny'});
   await sleep(1000);
@@ -70,7 +72,7 @@ try {
     assert.equal(await level(), original);
   }
   await action('Replace 1');
-  assert.deepEqual((await bank())['note-piano'][0], piano[2]);
+  assert.deepEqual((await bank())['note-overtone'][0], piano[2]);
   await action('Clear 1');
   assert.deepEqual(await occupied(), [2, 3]);
   assert.ok((await bank())['note-bells'][0]);

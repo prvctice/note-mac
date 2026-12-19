@@ -166,7 +166,7 @@ report.push('muted count-in keeps time and responds to volume changes');
 loop('addTrack');
 l = lanes();
 assert.equal(l.transport.state.tracksInUse, 2);
-assert.equal(l.loop.instruments[1], 'note-piano');
+assert.equal(l.loop.instruments[1], 'note-overtone');
 message({type: 'trackInstrument', track: 1, id: 'note-organ'});
 let out = loop('arm', 1);
 assert.equal(out.armed, 1);
@@ -185,7 +185,7 @@ loop('redo');
 assert.equal(lanes().transport.state.tracksInUse, 1);
 out = loop('arm', 0);
 assert.equal(out.armed, 0);
-report.push('tracks: added (on the Piano), its instrument chosen, armed (the player follows), renamed, muted, removed, undone, redone');
+report.push('tracks: added (on Studio Piano), its instrument chosen, armed (the player follows), renamed, muted, removed, undone, redone');
 
 // A song (the page cannot make one yet: loaded directly) played: the transport advances with the renderer's frames.
 const song = {version: 2, length: 8, layers: [{track: 0, span: [0, 8], notes: [{id: 1, beat: 0, midi: 60, duration: 1, velocity: 0.7}]}]};

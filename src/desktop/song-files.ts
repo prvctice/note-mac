@@ -8,7 +8,7 @@
      window) wait natively and the state lane counts them (snapshot.songs.filesWaiting): they open here, one at a time,
      once the session runs, no song is opening and nothing records. The page never sees a path.
    - Import MIDI file… (import-midi-file, no key): a Standard MIDI File becomes a new song (its tempo, up to six parts
-     on the stock Piano); what it left out (more parts, the drums) is said.
+     on the stock Studio Piano); what it left out (more parts, the drums) is said.
    Opening is the song list's own open (src/desktop/songs.ts openFrom): the song you were in is saved and kept. */
 import {DESKTOP_BRIDGE_VERSION} from './protocol.js';
 import {snapshot, subscribe, desktopPhase} from './client.js';

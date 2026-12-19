@@ -46,6 +46,34 @@ bool checkArtwork(const juce::Image& image)
         && hasInk(248, 8, 256, 256);               // Constellation
 }
 
+bool checkLegacySelectors()
+{
+    NoteProcessor old;
+    for (int version : {1, 2})
+    {
+        for (int i=0; i<11; ++i)
+        {
+            juce::MemoryOutputStream state;
+            state.writeInt(0x4e544931);
+            state.writeInt(version);
+            state.writeInt(i);
+            for (int n=0; n<5; ++n) state.writeFloat((float)n);
+            state.writeFloat(-9.f);
+            if (version == 2) { state.writeInt(1); state.writeInt(4); }
+            old.choosePatch((int)note_initial_instrument());
+            old.setStateInformation(state.getData(), (int)state.getDataSize());
+            if (old.selectedPatch() != i || old.pianoModel->getIndex() != 0
+                || std::abs(old.controls[4]->get()-4.f) > .001f || std::abs(old.output->get()+9.f) > .001f)
+                return false;
+            old.instrument->setValueNotifyingHost(0.f);
+            if (old.selectedPatch() != 0) return false;
+            old.instrument->setValueNotifyingHost((float)i / 10.f);
+            if (old.selectedPatch() != i) return false;
+        }
+    }
+    return true;
+}
+
 bool checkDisplay(NoteProcessor& synth, NoteEditor& editor)
 {
     juce::RangedAudioParameter* level = synth.output;
@@ -66,6 +94,7 @@ bool checkDisplay(NoteProcessor& synth, NoteEditor& editor)
     NoteProcessor next;
     next.setStateInformation(state.getData(), (int)state.getSize());
     std::unique_ptr<NoteEditor> reopened(next.createEditor());
+    if (next.selectedPatch() != synth.selectedPatch()) return false;
     if (next.showScene.load() || next.pattern.load()!=2 || reopened->getHeight()!=small) return false;
     next.showScene.store(true);
     for (int i=0; i<6; ++i)
@@ -97,7 +126,11 @@ int main(int argc, char** argv)
     if (demo && argc != 3) return 2;
     juce::ScopedJuceInitialiser_GUI initialiser;
     NoteProcessor synth;
-    *synth.instrument = demo ? 2 : argc > 2 ? juce::String(argv[2]).getIntValue() : 0;
+    if (synth.selectedPatch() != (int)note_initial_instrument() || !checkLegacySelectors()) return 7;
+    std::cout << "Both legacy session formats and 11 automation positions restored.\n";
+    if (demo) *synth.instrument = 2;
+    else if (argc > 2 && juce::String(argv[2]) != "default")
+        synth.choosePatch(juce::String(argv[2]).getIntValue());
     std::unique_ptr<NoteEditor> editor(synth.createEditor());
     if (!checkDisplay(synth, *editor)) return 4;
     std::ofstream video, stereo;

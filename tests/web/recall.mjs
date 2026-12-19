@@ -11,10 +11,10 @@ const site = process.argv[2] || '.';
 const wasm = name => new WebAssembly.Instance(new WebAssembly.Module(readFileSync(join(site, 'assets/wasm', name + '.wasm'))));
 const engine = new EngineSession(wasm('note_engine'), 48000);
 const core = wasm('note_core').exports;
-assert.equal(engine.instruments[1].id, 'note-phase-77');
-assert.equal(engine.instruments.length, 11);
+assert.deepEqual(engine.instruments.slice(0, 3).map(i => i.id), ['note-overtone', 'note-piano', 'note-phase-77']);
+assert.equal(engine.instruments.length, 12);
 assert.equal(engine.kits.length, 4);
-const control = createSongControl(core, {selection: 'note-piano'});
+const control = createSongControl(core, {selection: engine.instruments[0].id});
 const now = () => engine.frame() / 48000;
 const lanes = () => control.lanes(now());
 let next = null;
@@ -46,7 +46,7 @@ function play(type, key, down) {
 }
 run(0.3);
 send({type: 'instrument', id: 'note-phase-77'});
-assert(engine.apply({type: 'select', track: 0, index: 1}));
+assert(engine.apply({type: 'select', track: 0, index: engine.instruments.findIndex(i => i.id === 'note-phase-77')}));
 run(0.1);
 assert.match(refusal('open'), /Play a few notes/);
 play('on', 51);

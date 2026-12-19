@@ -1,12 +1,18 @@
-# NOTE Instruments · 0.1.2 preview
+# NOTE Instruments · 0.1.3 preview
 
 Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The plug-in shares NOTE Audio’s synthesis and instrument processing code with the Mac app and web player.
 It receives MIDI and returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your
 songs or require Link. It has its own build, independent of the desktop app and its installer.
 
-In 0.1.2, Piano softens a single unusually strong note in a closely played chord and
-smooths out quick releases and repeated strikes. Piano, Electric piano, Bells and
-Analog synth use the same voicing changes as NOTE 0.9.28.
+New instances open on Studio Piano. Its modeled hammers respond to touch and the
+strings share vibrations through the bridge. Move the pad from Muted to Open or
+Small room to Big room, then adjust Hammer, Pedal and Wood.
+
+The original Piano keeps its Tape control. Older projects reopen on the same
+instruments, including the original Piano. The editor offers both pianos directly.
+To automate them in a DAW, set Instrument to Piano and choose Piano or Studio
+Piano on the new Piano model lane. Other instruments ignore that lane. The
+eleven positions on the existing Instrument lane stay the same.
 
 ## Install
 
@@ -27,7 +33,7 @@ folder, move the old preview out of the scan path before installing system-wide.
 1. Reopen your DAW, rescan plug-ins and look for **NOTE Instruments** by **prvctice**.
 2. Load it on a MIDI or software instrument track. Use VST3 in Live or AU in Logic. Play a MIDI clip
    or arm the track and play a keyboard. The on-screen keys audition the sound inside the plug-in.
-3. Select **Piano**, **Phase 77**, **Electric piano**, **Organ**, **Clav**, **Bells**, **Waves**,
+3. Select **Studio Piano**, **Piano**, **Phase 77**, **Electric piano**, **Organ**, **Clav**, **Bells**, **Waves**,
    **Bass**, **Analog synth**, **Strings** or **Star Saw**. Each instance has its own settings.
 4. Drag the pad and the three sound knobs. **Reset** restores these five controls to the
    selected instrument's defaults and leaves **Output** alone. Double-click a knob to reset it.
@@ -47,7 +53,7 @@ hearing two copies. Existing MIDI clips and controllers can play the plug-in dir
   The standalone mixer, song effects, custom library and drum machine stay in the app.
 - The processor handles up to 32 voices, sustain (CC64), pitch bend (±2 semitones) and note
   events at offsets within the host buffer. Instrument changes clear the previous voices.
-- The seven host automation lanes are Instrument, Pad X/Y, Control 1–3 and Output. The pad and
+- The eight host automation lanes are Instrument, Pad X/Y, Control 1–3, Output and Piano model. The pad and
   three sound lanes use relative offsets. Zero means the current patch's default. The editor
   shows the resulting values. Switching patches retains the offsets.
 - Shorter signal paths are delayed to match the longest chain. The plug-in reports that latency

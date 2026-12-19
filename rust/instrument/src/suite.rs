@@ -12,7 +12,8 @@
 //! Each definition lives at `rust/instrument/suite/<id>.json`.
 
 /// The suite, in the Sound panel's order: id and JSON source.
-pub const SUITE: [(&str, &str); 11] = [
+pub const SUITE: [(&str, &str); 12] = [
+    ("note-overtone", include_str!("../suite/note-overtone.json")),
     ("note-piano", include_str!("../suite/note-piano.json")),
     // Phase 77 Touch Study under the stable stock id. Its Sound square
     // moves the fields directly, without a separate pad or knobs.
@@ -56,6 +57,19 @@ pub struct Migration {
     pub controls: &'static [(&'static str, f64)],
 }
 
+/// The two Studio preview rows shared one control layout. Saved tracks
+/// with the temporary id keep their controls when adopting the final id.
+pub const STUDIO_PREVIEW: Migration = Migration {
+    from: "note-overtone-ii",
+    to: "note-overtone",
+    controls: &[],
+};
+
+/// Resolve a preview name without changing any other instrument's behavior.
+pub fn canonical_id(id: &str) -> &str {
+    if id == STUDIO_PREVIEW.from { STUDIO_PREVIEW.to } else { id }
+}
+
 /// The old-id table (owned by `suite/contract`; the instrument builders
 /// say where each old sound sits on their pad). Electric piano: the old
 /// tremolos are converted to the linear-law `tremolo` block (an
@@ -66,7 +80,8 @@ pub struct Migration {
 /// Pedal took its place (the tremolo reaches 3.8 Hz at full depth): the old
 /// speed is not a Pedal, so they open with the Pedal at rest. The nine old
 /// built-ins and the four signature instruments of capture/main.
-pub const MIGRATIONS: [Migration; 13] = [
+pub const MIGRATIONS: [Migration; 14] = [
+    STUDIO_PREVIEW,
     Migration {
         from: "lofi",
         to: "note-piano",

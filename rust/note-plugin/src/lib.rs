@@ -201,7 +201,7 @@ impl Player {
             plans,
             buses,
             latency: latency as u32,
-            selected: 0,
+            selected: catalog::STUDIO,
             keys: [const { None }; POLYPHONY],
             counter: 0,
             pedal: [false; 16],

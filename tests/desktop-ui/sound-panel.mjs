@@ -89,7 +89,9 @@ try {
 
   // ---- The instrument: the suite, the armed track's lit; a row chooses.
   const suite = suiteLibrary().map(i => i.name);
-  assert.deepEqual((await rows()).filter(([, lit]) => lit === 'true').map(([n]) => n), ['Piano']);
+  assert.deepEqual(suite.slice(0, 3), ['Studio Piano', 'Piano', 'Phase 77']);
+  assert.deepEqual((await rows()).filter(([, lit]) => lit === 'true').map(([n]) => n), ['Studio Piano']);
+  assert.deepEqual(await read(`[1, 2, 3].map(i => document.getElementById('set-k' + i + '-val').textContent)`), ['26%', '59%', '34%']);
   await choose('Electric piano');
   let list = await rows();
   assert.deepEqual(list.map(([n]) => n), suite, 'the stock suite, in its order');
@@ -112,7 +114,7 @@ try {
   ok('the suite as rows, the chosen one lit; a row asks the engine, and the Display, the title and the display follow; Up/Down move');
 
   // ---- Each instrument's own controls.
-  const own = {Piano: ['Hammer', 'Pedal', 'Tape'], 'Electric piano': ['Tone', 'Pedal', 'Amp'], Organ: ['Percussion', 'Drive', 'Room'], Clav: ['Wah', 'Mute', 'Room'], Bells: ['Mallet', 'Decay', 'Space'], Waves: ['Swell', 'Drift', 'Space']};
+  const own = {'Studio Piano': ['Hammer', 'Pedal', 'Wood'], Piano: ['Hammer', 'Pedal', 'Tape'], 'Electric piano': ['Tone', 'Pedal', 'Amp'], Organ: ['Percussion', 'Drive', 'Room'], Clav: ['Wah', 'Mute', 'Room'], Bells: ['Mallet', 'Decay', 'Space'], Waves: ['Swell', 'Drift', 'Space']};
   for (const [name, labels] of Object.entries(own)) {
     await choose(name);
     assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel .sound-dials > .panel-row:not([hidden]) [role=slider]')].map(k => k.getAttribute('aria-label'))`), [...labels, 'Level'], name + ': its own knobs by name, then Level');
@@ -314,7 +316,7 @@ try {
       [1280, 800, true, 'the 1280 x 800 window\'s page, band open'],
       [1728, 1117, false, 'the 1728 x 1117 window\'s page, band closed'],
       [1440, 1300, false, 'a 1440-wide page 1300 high, band closed'],
-      [1440, 1400, false, 'room for all eleven instruments and the level graphic']]) {
+      [1440, 1400, false, 'room for all twelve instruments and the level graphic']]) {
       await page.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false}); await sleep(900);
       await bandOpen(band); await sleep(900);
       const r = await read(MEASURE); seen.push({why, fits: r.fits, graphic: !!r.graphic});

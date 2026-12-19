@@ -335,7 +335,7 @@ impl Plan {
             level: get(self.level)? * get(self.gain)?,
             release: TAIL_SECONDS,
             velocity: env[slot::V].clamp(0.0, 1.0),
-            balance_chords: inst.id() == "note-piano",
+            balance_chords: matches!(inst.id(), "note-piano" | "note-overtone"),
             damper: get(self.damper)?,
             lift: get(self.lift)?,
             hardness: get(self.hardness)?,

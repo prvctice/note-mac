@@ -119,7 +119,7 @@ the export host.
 
 ### Blocker 2: bit-identity needs the export host's setup in `WebSession`
 
-The parity tests start both hosts with all eleven stock instruments
+The parity tests start both hosts with all twelve stock instruments
 installed and pinned. The desktop export starts differently,
 and each difference changes bits:
 

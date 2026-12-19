@@ -1,6 +1,6 @@
 use super::{
     json, song_control, transport, Command, Op, Response, Result, Value, WebControl,
-    NEW_TRACK_INSTRUMENT, START_TEMPO, TRACK_COUNT,
+    START_TEMPO, TRACK_COUNT,
 };
 use crate::loop_format::{self, SongSound};
 
@@ -81,7 +81,7 @@ impl WebControl {
             .track_instruments()
             .get(self.armed())
             .and_then(Option::as_deref)
-            .unwrap_or(NEW_TRACK_INSTRUMENT)
+            .unwrap_or("note-piano") // Preserve the sound of older files without an instrument.
             .to_owned();
         self.follow_drums();
         self.refresh_click()?;

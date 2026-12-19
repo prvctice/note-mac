@@ -46,7 +46,7 @@ const read = path => readFileSync(join(ROOT, path), 'utf8');
 /** The stock suite as the native library lists it (src-tauri/src/library.rs), in its one order (suite.rs SUITE). */
 export function suiteLibrary() {
   const order = [...read('rust/instrument/src/suite.rs').matchAll(/\(\s*"(note-[a-z0-9-]+)",\s*include_str!/g)].map(m => m[1]);
-  const family = {'note-piano': 'resonator', 'note-phase-77': 'tine', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-bells': 'modal', 'note-waves': 'modal', 'note-bass': 'modal', 'note-synth': 'modal', 'note-strings': 'modal'};
+  const family = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-phase-77': 'tine', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-bells': 'modal', 'note-waves': 'modal', 'note-bass': 'modal', 'note-synth': 'modal', 'note-strings': 'modal'};
   return order.map(id => {
     const d = JSON.parse(read(`rust/instrument/suite/${id}.json`));
     const words = [];
@@ -144,7 +144,8 @@ function runtime(config) {
     return target;
   }
   const commands = [];
-  const migrate = id => (id && config.migrations[id]) || id || 'note-piano';
+  const newTrackInstrument = 'note-overtone';
+  const migrate = id => (id && config.migrations[id]) || id || newTrackInstrument;
 
   // ===== Fabricated native state (the shapes of protocol.generated.ts)
   const S = {
@@ -177,7 +178,7 @@ function runtime(config) {
       buffer: 256, bufferFrames: 256, bufferRequested: 256},
     midi: {enabled: false, input: null, chosen: null, devices: [], configuration: {root: 0, scale: 0, inKey: false, channel: null},
       status: 'Your MIDI keyboard plays the selected instrument.', held: [], pedalled: [], sustain: false, wheel: 0, messages: 0, overflows: 0, error: null},
-    music: {initialized: false, revision: 0, instrument: 'note-piano', preferences: {}, piano: {queued: 0, preparing: 0, cached: 0, pending: 0, loaded: 0, error: null}, scene: null, sceneOpened: 0},
+    music: {initialized: false, revision: 0, instrument: newTrackInstrument, preferences: {}, piano: {queued: 0, preparing: 0, cached: 0, pending: 0, loaded: 0, error: null}, scene: null, sceneOpened: 0},
     /** The page's scene reports (Message scene: {scene, chosen}), in order. */
     sceneReports: [],
     click: {enabled: false, state: 'off', beat: null, countIn: 1, volume: 25},
@@ -923,7 +924,15 @@ function runtime(config) {
     // The song you leave keeps its mix (here: the scene it showed).
     from.document = music ? {...music, bpm: S.tempo, ...(S.music.scene ? {mix: {scene: clone(S.music.scene)}} : {})} : null;
     if (music) from.modified = Math.max(from.modified, loopChangedAt);
-    if (target.document == null) looper.clear(); else if (!looper.load(target.document, 'Opened')) throw Error('The arrangement could not be read.');
+    if (target.document == null) {
+      looper.clear();
+      looper.setKind(0, 'midi');
+      looper.setInstrument(0, newTrackInstrument);
+      S.soundFields.tracks = Array.from({length: TRACKS}, () => ({}));
+      S.soundFields.revision++;
+      followKinds();
+      follow();
+    } else if (!looper.load(target.document, 'Opened')) throw Error('The arrangement could not be read.');
     if (Number.isFinite(target.document?.bpm)) S.tempo = target.document.bpm;
     // The song's mix opens with it (song_mix_host.rs open_song_document): here its scene, which the page then shows.
     const scene = target.document?.mix?.scene;
@@ -1057,7 +1066,8 @@ function runtime(config) {
     switch (message.type) {
       case 'initialize': {
         const settings = isObject(message.settings) ? clone(message.settings) : {};
-        S.music.instrument = migrate(settings.instrument);
+        // The page sends its built-in 'piano' on first boot. A saved selection still follows the legacy migrations.
+        S.music.instrument = !S.music.initialized && settings.instrument === 'piano' ? newTrackInstrument : migrate(settings.instrument);
         // (The engine keeps its startup selection on every track that names none; the suite takes over the tracks the song
         // does not use too, player_controls.rs adopt_suite: the fake leaves them empty, which reads the same.)
         // Then the selection follows the armed track's own instrument, as after any restore (FollowNow).
@@ -1122,8 +1132,8 @@ function runtime(config) {
           case 'solo': looper.solo(track, !!value); break;
           case 'clearTrack': looper.clearTrack(track); break;
           // One track more or fewer in the song (main.rs "addTrack"/"removeTrack"): the looper refuses past either end.
-          // The track comes in empty (looper.rs add_track) on the stock Piano (loop_host.rs NEW_TRACK_INSTRUMENT).
-          case 'addTrack': if (looper.addTrack()) { looper.setInstrument(looper.tracksInUse - 1, 'note-piano'); follow(); } break;
+          // The track comes in empty (looper.rs add_track) on Studio Piano (loop_host.rs NEW_TRACK_INSTRUMENT).
+          case 'addTrack': if (looper.addTrack()) { looper.setInstrument(looper.tracksInUse - 1, newTrackInstrument); follow(); } break;
           case 'duplicateTrack': case 'duplicateTrackEmpty':
             if (looper.duplicateTrack(track, action === 'duplicateTrack')) follow();
             break;

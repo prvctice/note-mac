@@ -36,8 +36,10 @@ fn suite() -> Instruments {
     let (_renderer, port) = Renderer::new(RATE).unwrap();
     let mut host = Host::interactive_with_instruments(port, RATE, None, set.clone()).unwrap();
     for (id, definition) in note_instrument::SUITE {
-        host.put_library(library::load_bundled(id, definition, RATE).unwrap())
-            .unwrap();
+        // The catalog can exceed the number of simultaneously live buses.
+        let mut prepared = library::load_bundled(id, definition, RATE).unwrap();
+        prepared.parked = true;
+        host.put_library(prepared).unwrap();
     }
     set
 }

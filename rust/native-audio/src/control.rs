@@ -23,7 +23,7 @@ pub mod residency;
 #[cfg(test)]
 mod rhodes_host;
 mod settings_host;
-mod song_mix_host;
+pub(crate) mod song_mix_host;
 pub mod sound;
 use crate::{
     capture::CaptureBuffer,

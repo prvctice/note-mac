@@ -1,6 +1,6 @@
 // The web host (src/web/host.js, docs/web/WEB-HOST.md) in the private test Chrome: the desktop interface boots on it
 // (index.html?engine=web), every control a person can see works on it (nothing the host lacks is shown, no shortcut
-// reaches a feature it lacks), the Display shows only what is true there, a key plays the Piano, the Electric piano is
+// reaches a feature it lacks), the Display shows only what is true there, a key plays Studio Piano, the Electric piano is
 // chosen in the Sound panel and plays, a pad move changes its sound, the Phase 77's Sound square moves its sound (and,
 // as on the desktop, another instrument chosen in the panel gives its fields back), nothing logs an error. Audio is measured at the host's tap (an
 // AnalyserNode before the monitor); the page runs muted (?mute=1) in a Chrome launched with --mute-audio: nothing reaches
@@ -112,7 +112,7 @@ try {
   report.keysKey = JSON.parse(await page.eval(`JSON.stringify(document.getElementById('kb-collapse').getBoundingClientRect())`));
   assert(report.keysKey.right > 1440 - 60, 'the keys\' key is at the rail\'s right: ' + JSON.stringify(report.keysKey));
   report.silence = (await levels()).peak;
-  assert.equal(await instrument(), 'note-piano');
+  assert.equal(await instrument(), 'note-overtone');
 
   // A trusted key starts audio. Desktop-only Home and Settings shortcuts stay unavailable.
   await page.key('a');
@@ -122,10 +122,10 @@ try {
   // The sound line goes once the host says sound runs (its audio unlock), a poll or two after the first key.
   await page.waitFor(`!document.getElementById('web-sound-hint')`, {timeout: 5000, what: 'sound started and the sound line went'});
 
-  // ===== Playing: the Piano, then the Electric piano chosen in the Sound panel, then its pad.
-  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 11)', {timeout: 30000, what: 'the eleven instruments bound'});
+  // ===== Playing: Studio Piano, then the Electric piano chosen in the Sound panel, then its pad.
+  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 12)', {timeout: 30000, what: 'the twelve instruments bound'});
   report.piano = await hold();
-  assert(report.piano.peak > 1e-3, 'the Piano sounds: ' + JSON.stringify(report.piano));
+  assert(report.piano.peak > 1e-3, 'Studio Piano sounds: ' + JSON.stringify(report.piano));
   await page.clickOn('#rail-recall');
   await page.waitFor("document.querySelector('.recall-summary')?.textContent.includes('Piano')", {what: 'Recall finds the keys played before recording'});
   await page.key('Escape');
@@ -138,6 +138,11 @@ try {
   report.soundFolders = JSON.parse(await page.eval(`JSON.stringify((b => ({folders: [...document.querySelectorAll('#side-panel .sound-folder-group')].map(g => g.dataset.folder),
     empty: b?.querySelector('.sound-folder-empty')?.textContent || '', key: b?.querySelector('.sound-folder-head .sound-get')?.textContent.trim() || ''}))(document.querySelector('#side-panel .sound-folder-group[data-folder="builder"]')))`));
   assert.deepEqual(report.soundFolders, {folders: ['system', 'builder'], empty: 'Build your own with an assistant in the desktop app.', key: 'Download'}, 'Sound on the web: System and Builder, Builder with Download: ' + JSON.stringify(report.soundFolders));
+  assert.deepEqual(JSON.parse(report.soundPanel).filter(label => /^(Studio )?Piano$/.test(label)), ['Studio Piano', 'Piano']);
+  await choose('note-piano');
+  await page.waitFor("NoteDesktop.snapshot().audio?.instrument === 'note-piano'", {what: 'the original Piano chosen'});
+  report.originalPiano = await hold();
+  assert(report.originalPiano.peak > 1e-3, 'the original Piano sounds');
   await choose('note-electric-piano');
   await page.waitFor(`NoteDesktop.snapshot().audio?.instrument === 'note-electric-piano'`, {what: 'the Electric piano chosen'});
   await sleep(300);

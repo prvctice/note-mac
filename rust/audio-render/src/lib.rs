@@ -1470,6 +1470,7 @@ impl Renderer {
             let voice_routes = self.voice_routes;
             // No command reaches the engine before this chunk's frames are
             // rendered: its resonator voices may render ahead to its end.
+            self.engine.couple_piano();
             self.engine.set_render_end(if self.render_ahead {
                 pcm.frame + frames as u64
             } else {

@@ -226,7 +226,11 @@ pub(super) fn prepare_preferences(
     let mut value = settings.music.merge(base.clone())?;
     if !settings.positions.is_empty() {
         value["instrumentPositions"] = json!(settings.positions);
-        if let Some(selected) = &settings.selected {
+    }
+    // The shared preferences store a legacy built-in id. Remember a
+    // desktop suite selection even if none of its controls have moved.
+    if let Some(selected) = &settings.selected {
+        if !settings.positions.is_empty() || note_native_audio::note_instrument::is_suite_id(selected) {
             value["positionInstrument"] = json!(selected);
         }
     }

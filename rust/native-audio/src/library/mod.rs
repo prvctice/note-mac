@@ -832,6 +832,10 @@ impl Drop for Library {
     }
 }
 
+/// Keep the original Piano as the recovery sound for existing songs,
+/// independently of the starting instrument for newly added tracks.
+pub(crate) const MISSING_INSTRUMENT_FALLBACK: &str = "note-piano";
+
 /// A stored song about to open (`instruments`: each track's instrument
 /// id): a track that names a library instrument whose folder is gone (it
 /// was deleted, here or in Finder) plays the stock Piano instead, keeping
@@ -859,7 +863,7 @@ pub fn fallback_missing(document: &mut serde_json::Value, paths: &Paths) -> Vec<
         if !replaced.contains(&library) {
             replaced.push(library);
         }
-        *slot = serde_json::Value::String(crate::control::NEW_TRACK_INSTRUMENT.into());
+        *slot = serde_json::Value::String(MISSING_INSTRUMENT_FALLBACK.into());
     }
     replaced
 }

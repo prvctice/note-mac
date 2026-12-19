@@ -51,6 +51,7 @@ impl Choice {
     /// by the format's id rule. With [`synthesized_pianos_only`], an id that
     /// plays recordings is its suite migration.
     pub fn from_id(id: &str) -> Option<Self> {
+        let id = note_instrument::suite::canonical_id(id);
         if !recorded_piano_allowed() && RECORDED_PIANO_IDS.contains(&id) {
             if let Some(m) = note_instrument::migrate(id) {
                 return Some(Self::Custom(m.to.into()));

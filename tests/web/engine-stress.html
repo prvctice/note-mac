@@ -12,7 +12,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clockSource = `onmessage = e => { const a = new Float64Array(e.data.sab), d = e.data.origin - performance.timeOrigin; for (;;) a[0] = performance.now() - d; };`;
 // square: light playing instead (a 3-note chord every second), the Sound square's first move at 3 s, a move at 4 s, its
 // reset at 5 s and a first move again at 7 s; each one's moment is reported (the worst quantum in the 30 ms after it).
-window.stressRun = async ({index, hint = 'interactive', seconds = 20, chordEvery = 0.4, keys = 10, warm = 2, sustain = true, relief = true, square = false}) => {
+window.stressRun = async ({index, count, hint = 'interactive', seconds = 20, chordEvery = 0.4, keys = 10, warm = 2, sustain = true, relief = true, square = false}) => {
   if (square) { chordEvery = 1; keys = 3; sustain = false; }
   const sab = new SharedArrayBuffer(8), clock = new Float64Array(sab);
   const worker = new Worker(URL.createObjectURL(new Blob([clockSource], {type: 'text/javascript'})));
@@ -29,7 +29,10 @@ window.stressRun = async ({index, hint = 'interactive', seconds = 20, chordEvery
   node.port.onmessage = e => { if (e.data.type === 'state') { state = e.data.state; reliefState = e.data.relief; if (reliefState?.engaged && reliefFirst == null) reliefFirst = (performance.now() - t0) / 1000; } else inbox.push(e.data); };
   let t0 = performance.now();
   await ctx.resume();
-  while (!(state && state[5] === 10)) await sleep(20);
+  while (!(state && state[5] === count)) {
+    if (performance.now() - t0 > 15000) throw Error('Timed out waiting for ' + count + ' instruments');
+    await sleep(20);
+  }
   const send = m => node.port.postMessage(m);
   send({type: 'select', index});
   await sleep(300);

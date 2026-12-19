@@ -4,7 +4,7 @@
 //     with preferences naming the old built-in "piano" and two Bells tracks. The old id used to stay on tracks
 //     the song does not use (instrument_selection.rs keep); since the fix the suite's takeover moves those onto the suite
 //     too (player_controls.rs adopt_suite) and a track added comes in empty (looper.rs add_track).
-//   - Add tracks up to four: each new track starts on the stock Piano. For every track in the song, the header's word,
+//   - Add tracks up to four: each new track starts on Studio Piano. For every track in the song, the header's word,
 //     the Mixer strip's subtitle and the instrument the engine reports for it (its name in the stock suite) are one
 //     name, from the stock suite (no retired name such as "Grand piano"), and the armed track's is the Display's sound.
 //   - Remove the fourth and add it again; undo and redo the add; a two-track song opened, then added to.
@@ -84,41 +84,41 @@ for (const pg of pages) {
     for (let n = 3; n <= 4; n++) {
       await page.clickOn('#tracks-band .tracks-add'); await counted(n);
       await page.waitFor(`__vizi.looper.armed === ${n - 1}`, {what: `${tag} Track ${n} armed`});
-      await agree('added to ' + n, ['Bells', 'Bells', 'Piano', 'Piano'].slice(0, n));
+      await agree('added to ' + n, ['Bells', 'Bells', 'Studio Piano', 'Studio Piano'].slice(0, n));
     }
-    console.log('ok', tag, 'the Bells duet added to four: Bells, Bells, Piano, Piano everywhere');
+    console.log('ok', tag, 'the Bells duet added to four: Bells, Bells, Studio Piano, Studio Piano everywhere');
     // Another track's instrument changes; the added ones keep theirs.
     await read(`__vizi.looper.arm(0), true`); await sleep(300);
     await read(`__vizi.setTrackInstrument(0, 'note-organ'), true`);
     await page.waitFor(`window.__fakeDesktop.state().loop.instruments[0] === 'note-organ'`, {what: 'Track 1 on the Organ'});
-    await agree('Track 1 changed', ['Organ', 'Bells', 'Piano', 'Piano']);
-    // Remove the fourth (after choosing another instrument for it) and add it again: the Piano again.
+    await agree('Track 1 changed', ['Organ', 'Bells', 'Studio Piano', 'Studio Piano']);
+    // Remove the fourth (after choosing another instrument for it) and add it again: Studio Piano again.
     await read(`__vizi.setTrackInstrument(3, 'note-synth'), true`);
     await page.waitFor(`window.__fakeDesktop.state().loop.instruments[3] === 'note-synth'`, {what: 'Track 4 on the Analog synth'});
-    await agree('Track 4 changed', ['Organ', 'Bells', 'Piano', 'Analog synth']);
+    await agree('Track 4 changed', ['Organ', 'Bells', 'Studio Piano', 'Analog synth']);
     await read(`__vizi.looper.removeTrack(), true`); await counted(3);
-    await agree('removed to three', ['Organ', 'Bells', 'Piano']);
+    await agree('removed to three', ['Organ', 'Bells', 'Studio Piano']);
     await page.clickOn('#tracks-band .tracks-add'); await counted(4);
-    await agree('added again', ['Organ', 'Bells', 'Piano', 'Piano']);
+    await agree('added again', ['Organ', 'Bells', 'Studio Piano', 'Studio Piano']);
     // Undo the add, redo it.
     await read(`__vizi.looper.undo(), true`); await counted(3);
-    await agree('undo the add', ['Organ', 'Bells', 'Piano']);
+    await agree('undo the add', ['Organ', 'Bells', 'Studio Piano']);
     await read(`__vizi.looper.redo(), true`); await counted(4);
-    await agree('redo the add', ['Organ', 'Bells', 'Piano', 'Piano']);
+    await agree('redo the add', ['Organ', 'Bells', 'Studio Piano', 'Studio Piano']);
     console.log('ok', tag, 'remove and add again, undo and redo: every name agrees');
 
     // ---- A two-track song opened, then added to.
     await fake.set({loop: SONG}); await counted(2);
     await agree('a two-track song', ['Electric piano', 'Bells']);
     await page.clickOn('#tracks-band .tracks-add'); await counted(3);
-    await agree('a two-track song added to', ['Electric piano', 'Bells', 'Piano']);
+    await agree('a two-track song added to', ['Electric piano', 'Bells', 'Studio Piano']);
     // ---- A new song: one track, then a second.
-    await fake.set({loop: null}); await counted(1);
+    await fake.songs({kind: 'new'}); await counted(1);
+    await agree('a new song', ['Studio Piano']);
     await page.clickOn('#tracks-band .tracks-add'); await counted(2);
-    const fresh = await agree('a new song added to');
-    assert.equal(fresh.tracks[1].word, 'Piano', `${tag}: a new song's second track starts on the Piano`);
-    console.log('ok', tag, 'a two-track song and a new song, added to: the new track on the Piano, named so everywhere');
+    await agree('a new song added to', ['Studio Piano', 'Studio Piano']);
+    console.log('ok', tag, 'a two-track song and a new song, added to: the new track on Studio Piano, named so everywhere');
     assert.deepEqual(errors, [], tag + ': no page errors');
   } finally { close(); }
 }
-console.log('PASS track instruments: a track added to the song starts on the stock Piano; every track\'s header, Mixer strip, the Display (armed) and the engine name one stock instrument, through remove, add, undo and redo');
+console.log('PASS track instruments: a track added to the song starts on Studio Piano; every track\'s header, Mixer strip, the Display (armed) and the engine name one stock instrument, through remove, add, undo and redo');

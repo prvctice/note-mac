@@ -4,7 +4,25 @@ use note_instrument::SUITE;
 #[test]
 fn host_programs_match_stock_order_controls_and_labels() {
     assert_eq!(PATCHES.len(), SUITE.len());
-    for (patch, (id, json)) in PATCHES.iter().zip(SUITE) {
+    let old_ids = [
+        "note-piano",
+        "note-phase-77",
+        "note-electric-piano",
+        "note-organ",
+        "note-clav",
+        "note-bells",
+        "note-waves",
+        "note-bass",
+        "note-synth",
+        "note-strings",
+        "note-star-saw",
+    ];
+    for (expected, patch) in old_ids.iter().zip(&PATCHES) {
+        assert_eq!(patch.id, *expected);
+    }
+    assert_eq!(PATCHES[catalog::STUDIO].id, "note-overtone");
+    for (i, (id, json)) in SUITE.into_iter().enumerate() {
+        let patch = &PATCHES[(catalog::STUDIO + i) % PATCHES.len()];
         assert_eq!(patch.id, id);
         let compiled = compile(json).unwrap();
         assert_eq!(patch.name.to_str().unwrap(), compiled.metadata().name);
@@ -121,12 +139,25 @@ fn released_voices_reclaim_slots_without_filling_the_pool() {
         p.event(0x90, 60, 98);
         p.render(&mut [0.; 1024], &mut [0.; 1024]);
         p.event(0x80, 60, 0);
-        for _ in 0..500 {
-            p.render(&mut [0.; 1024], &mut [0.; 1024]);
+        // The factory Studio damper lets C4 ring below -80 dBFS before
+        // the modeled string retires at ~16.5 s. Check both audible decay
+        // and cleanup inside the tail reported to the host.
+        let blocks = if slot == catalog::STUDIO {
+            48_000 * 18 / 1024
+        } else {
+            500
+        };
+        for block in 0..blocks {
+            let (mut left, mut right) = ([0.; 1024], [0.; 1024]);
+            p.render(&mut left, &mut right);
+            if slot == catalog::STUDIO && block >= 500 {
+                assert!(left.iter().chain(&right).all(|n| n.abs() < 0.0001));
+            }
             if p.keys.iter().all(Option::is_none) {
                 break;
             }
         }
+        assert!(p.keys.iter().all(Option::is_none), "{}", patch.id);
         assert_eq!(p.engine.active_voices(), 0, "{}", patch.id);
     }
 }

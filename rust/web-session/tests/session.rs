@@ -46,6 +46,8 @@ fn every_stock_instrument_binds_on_its_own_bus() {
     buses.sort_unstable();
     buses.dedup();
     assert_eq!(buses.len(), SUITE.len());
+    assert_eq!(engine.drum_kit_failure(), None);
+    assert_eq!(engine.drum_kit(), Some("note-kit-basement"));
 }
 
 #[test]

@@ -58,7 +58,7 @@ async function hostData(bundled) {
 
 /** The stock instruments as the native library lists them (src-tauri/src/library.rs; the fake's suiteLibrary). */
 function suiteLibrary(data) {
-  const families = {'note-piano': 'resonator', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-phase-77': 'tine'};
+  const families = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-phase-77': 'tine'};
   return data.suite.map(({id, document: d}) => {
     const words = [];
     for (const w of d.tags || []) { const v = String(w).toLowerCase(); if (words.length < 8 && !words.includes(v)) words.push(v); }
@@ -421,6 +421,10 @@ export async function createWebHost({query, bundled = false}) {
     const ops = [];
     for (let t = 0; t < TRACKS; t++) {
       const current = S.soundFields.tracks[t], id = engineTracks[t];
+      // Studio Piano's preview ID used the same controls. Resolve the copy shown
+      // in the panel, without rewriting unrelated or unavailable instruments.
+      if (current.controls?.instrument === 'note-overtone-ii' && id === 'note-overtone'
+          && sourceTracks[t] === current.controls.instrument) current.controls.instrument = id;
       if (current.controls?.instrument === id || previous[t]?.controls || force) {
         const values = current.controls?.instrument === id ? current.controls.values : {};
         for (const macro of suite.find(s => s.entry.id === id)?.entry.controls || []) {

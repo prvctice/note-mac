@@ -26,9 +26,8 @@ use note_dsp::chain::Chain;
 use note_dsp::instrument::{BusProfile, COUNT, CUSTOM_BUSES};
 use note_dsp::{Error as DspError, InstrumentEngine, Route, VoiceId, VoiceParams};
 
-/// Custom definitions a host plays at once (plan slots): the four
-/// signature instruments the desktop ships, and eight for the user's own.
-pub const SLOTS: usize = 12;
+/// Each simultaneously installed plan needs a corresponding custom bus.
+pub const SLOTS: usize = CUSTOM_BUSES;
 /// How long a custom bus stays quiet after its last voice before another
 /// plan may take it (the mixer bus's compressor look-ahead and filter
 /// history). Not the renderer's `note_audio_render::DRAIN_SECONDS` (the
@@ -245,6 +244,9 @@ pub struct Plans {
     tail_cap: u64,
     /// Each custom bus's chain tail, waited for before it is freed.
     tails: [u64; CUSTOM_BUSES],
+    /// An instrument can be selected and then parked without a single strike.
+    /// Its empty reverb must not block a later selection for a full decay.
+    played: [bool; CUSTOM_BUSES],
     current: [Option<Current>; SLOTS],
     pending: [Option<Box<Plan>>; SLOTS],
     buses: [Bus; CUSTOM_BUSES],
@@ -257,6 +259,7 @@ impl Plans {
             drain: (rate * BUS_QUIET_SECONDS).ceil() as u64,
             tail_cap: (MAX_CHAIN_DRAIN_SECONDS * rate) as u64,
             tails: [0; CUSTOM_BUSES],
+            played: [false; CUSTOM_BUSES],
             current: std::array::from_fn(|_| None),
             pending: std::array::from_fn(|_| None),
             buses: [Bus::Free; CUSTOM_BUSES],
@@ -363,7 +366,10 @@ impl Plans {
                 continue;
             }
             let since = since.unwrap_or(engine.frame());
-            if engine.frame().saturating_sub(since) < self.drain.max(self.tails[index]) {
+            // Always keep the quiet interval for filters and lookahead.
+            // Keep the complete chain tail on every bus that started a voice.
+            let tail = if self.played[index] { self.tails[index] } else { 0 };
+            if engine.frame().saturating_sub(since) < self.drain.max(tail) {
                 self.buses[index] = Bus::Draining { since: Some(since) };
                 continue;
             }
@@ -418,6 +424,7 @@ impl Plans {
         }
         self.buses[index] = Bus::Bound;
         self.tails[index] = plan.chain_tail;
+        self.played[index] = false;
         if let Some(old) = self.current[slot].take() {
             self.buses[old.bus - COUNT] = Bus::Draining { since: None };
             out(Outcome::Retire(Retired::Plan(old.plan)));
@@ -441,7 +448,7 @@ impl Plans {
     /// before its recordings are attached.
     #[allow(clippy::too_many_arguments)]
     pub fn start<const N: usize>(
-        &self,
+        &mut self,
         engine: &mut InstrumentEngine<N>,
         id: VoiceId,
         slot: usize,
@@ -514,7 +521,7 @@ impl Plans {
     /// family; other families ignore them).
     #[allow(clippy::too_many_arguments)]
     pub fn start_adjusted<const N: usize>(
-        &self,
+        &mut self,
         engine: &mut InstrumentEngine<N>,
         id: VoiceId,
         slot: usize,
@@ -531,6 +538,7 @@ impl Plans {
             .and_then(Option::as_ref)
             .filter(|c| c.plan.generation == generation)
             .ok_or(DspError::NotPrepared)?;
+        self.played[current.bus - COUNT] = true;
         let route = Route {
             destination,
             bus: current.bus,

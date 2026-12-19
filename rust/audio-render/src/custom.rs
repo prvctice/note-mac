@@ -593,6 +593,30 @@ mod tests {
         );
     }
     #[test]
+    fn browsing_a_hall_without_playing_leaves_no_reverb_to_drain() {
+        let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();
+        let mut set = InstrumentSet::new();
+        let mut output = [0.0f32; BLOCK * 2];
+        let hall = note_instrument::apply_character(
+            &definition("hall"),
+            note_instrument::chain::character("big-hall").unwrap(),
+            note_instrument::ApplyMode::Replace,
+        )
+        .unwrap();
+        set.put("pad", &hall).unwrap();
+        port.commands.install_plan(set.plan("pad", 48000.0, &[]).unwrap()).unwrap();
+        renderer.output(&mut output, 2, false);
+        let first = bound(&mut port).unwrap();
+        port.commands.remove_plan(0).unwrap();
+        renderer.output(&mut output, 2, false);
+        assert!(renderer.mixer.bus_active(first), "retain the filter quiet interval");
+        for _ in 0..40 {
+            renderer.output(&mut output, 2, false);
+        }
+        assert!(!renderer.mixer.bus_active(first), "no voice ever entered the hall");
+    }
+
+    #[test]
     fn a_replaced_chain_rings_out_its_tail_before_its_bus_is_freed() {
         let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();
         let mut set = InstrumentSet::new();

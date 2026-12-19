@@ -966,6 +966,9 @@ pub struct Key {
 /// A whole keyboard's tables.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tables {
+    /// Use Overtone's impact predictor, shared soundboard and two-way bridge.
+    /// Other table sets retain the original one-way open strings.
+    pub overtone: bool,
     reference_velocity: f32,
     keys: Vec<Key>,
     index: [u16; 128],
@@ -1228,6 +1231,7 @@ impl Tables {
         }
         let derived = keys.iter().map(Derived::new).collect();
         Ok(Self {
+            overtone: false,
             reference_velocity,
             keys,
             index,
@@ -1518,6 +1522,8 @@ pub const FRAME_CULL: u32 = 128;
 /// One sounding key: its modes' states and poles in fixed arrays.
 #[derive(Clone, Debug)]
 pub struct Voice {
+    pub(crate) overtone: bool,
+    ports: bridge::Ports,
     re: [f32; MAX_MODES],
     im: [f32; MAX_MODES],
     pr: [f32; MAX_MODES],
@@ -1548,6 +1554,7 @@ pub struct Voice {
     /// `rise` samples); `clock` counts the strings' samples. Culling waits
     /// until every mode has risen.
     due: [u32; MAX_MODES],
+    contact_id: [u8; MAX_MODES],
     z0: [[f32; 4]; MAX_MODES],
     order: [u16; MAX_MODES],
     pending: usize,
@@ -2335,6 +2342,28 @@ impl KnockBank {
 }
 
 impl Voice {
+    pub(crate) fn contact_delay(&self) -> u64 {
+        u64::from(self.damper.delay + self.damper.steps * DAMPER_STEP / 2)
+    }
+
+    // Mic phase, stereo image and group delay belong to the stock voice.
+    // Scale only its newly seeded string modes, before any have hatched.
+    pub(crate) fn adjust_attack(&mut self, hit: &crate::contact::Impact, blend: f32) {
+        if !hit.active || blend == 0.0 {
+            return;
+        }
+        for i in 0..self.pending {
+            let p = self.contact_id[i];
+            if p == u8::MAX {
+                continue;
+            }
+            let [x, y] = hit.ratio(p as usize);
+            let (a, b) = (1.0 + blend * (x - 1.0), blend * y);
+            let [l, m, r, n] = self.z0[i];
+            self.z0[i] = [a * l - b * m, b * l + a * m, a * r - b * n, b * r + a * n];
+        }
+    }
+
     /// A silent voice at `rate` Hz.
     pub fn new(rate: f32) -> Result<Self, Error> {
         if !(rate.is_finite() && (8000.0..=384000.0).contains(&rate)) {
@@ -2357,6 +2386,9 @@ impl Voice {
             wait: 0,
             knock: KnockBank::new(),
             due: [0; MAX_MODES],
+            overtone: false,
+            ports: bridge::Ports::default(),
+            contact_id: [u8::MAX; MAX_MODES],
             z0: [[0.0; 4]; MAX_MODES],
             order: [0; MAX_MODES],
             pending: 0,
@@ -2432,6 +2464,9 @@ impl Voice {
         } else {
             0.0
         };
+        if self.overtone {
+            self.ports = bridge::Ports::default();
+        }
         self.live = 0;
         self.pending = 0;
         self.next = 0;
@@ -2440,6 +2475,7 @@ impl Voice {
         self.knock.stop();
         self.thump.stop();
         self.damper = DamperState::default();
+        self.overtone = tables.overtone;
         let Some((key, derived)) = tables.entry(midi) else {
             return false;
         };
@@ -2564,6 +2600,15 @@ impl Voice {
                 let t60 = f64::from(mode.t60) * stretch;
                 let r = libm::exp(-core::f64::consts::LN_10 * 3.0 / (t60 * rate));
                 let i = self.live;
+                if self.overtone {
+                    self.contact_id[i] = if j < key.partials.len() {
+                        self.ports
+                            .select(key.midi, j, i, mode.gain, hz as f32, a as f32);
+                        j as u8
+                    } else {
+                        u8::MAX
+                    };
+                }
                 // When it arrives, in samples after the strike (ATTACK.md):
                 // a string mode by its group delay, the ring with the
                 // fundamental (the share derived).
@@ -3074,6 +3119,9 @@ impl Voice {
     /// Stop at once.
     pub fn stop(&mut self) {
         self.cull_clock = 0;
+        if self.overtone {
+            self.ports = bridge::Ports::default();
+        }
         self.live = 0;
         self.pending = 0;
         self.next = 0;
@@ -3169,6 +3217,9 @@ impl Voice {
                 Some(k) => k,
                 None if self.live < MAX_MODES => {
                     let k = self.live;
+                    if self.overtone {
+                        self.contact_id[k] = older.contact_id[m];
+                    }
                     self.w0[k] = older.w0[m];
                     self.c0[k] = older.c0[m];
                     self.s0[k] = older.s0[m];
@@ -3679,6 +3730,11 @@ impl Voice {
                 && self.re2[i] * self.re2[i] + self.im2[i] * self.im2[i] < self.floor_sq
             {
                 let last = self.live - 1;
+                if self.overtone {
+                    self.ports
+                        .compact(i, last, self.contact_id[i], self.contact_id[last]);
+                    self.contact_id[i] = self.contact_id[last];
+                }
                 self.w0[i] = self.w0[last];
                 self.c0[i] = self.c0[last];
                 self.s0[i] = self.s0[last];
@@ -4655,3 +4711,6 @@ mod tests {
         );
     }
 }
+
+#[path = "return.rs"]
+pub(crate) mod bridge;

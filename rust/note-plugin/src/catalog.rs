@@ -9,7 +9,10 @@ pub struct Patch {
     pub defaults: [f32; 5],
 }
 
-pub static PATCHES: [Patch; 11] = [
+// Persisted DAW indices are append-only. The editor starts at STUDIO
+// and wraps to index zero for the original Piano.
+pub const STUDIO: usize = 11;
+pub static PATCHES: [Patch; 12] = [
     Patch {
         id: "note-piano",
         name: c"Piano",
@@ -123,5 +126,17 @@ pub static PATCHES: [Patch; 11] = [
             c"Drive",
         ],
         defaults: [0.42, 0.22, 0.45, 0.3, 0.3],
+    },
+    Patch {
+        id: "note-overtone",
+        name: c"Studio Piano",
+        labels: [
+            c"Muted to open",
+            c"Small room to big room",
+            c"Hammer",
+            c"Pedal",
+            c"Wood",
+        ],
+        defaults: [0.754_653_5, 0.373_208_14, 0.255, 0.590_551_2, 0.335],
     },
 ];

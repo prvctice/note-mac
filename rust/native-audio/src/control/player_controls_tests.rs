@@ -77,7 +77,8 @@ struct Rig {
     renderer: Renderer,
 }
 impl Rig {
-    /// A host with the suite installed and bound (as the library does).
+    /// Install the full catalog as parked definitions, like the desktop library.
+    /// Small test sets can bind all their plans before the first pull.
     fn new(ids: &[&str]) -> Self {
         let (renderer, port) = Renderer::new(RATE).unwrap();
         let mut host = Host::interactive(port, RATE, Some(30.0)).unwrap();
@@ -88,9 +89,14 @@ impl Rig {
         .unwrap();
         let mut rig = Self { host, renderer };
         for id in ids {
-            rig.host
-                .put_instrument(id, note_instrument::suite(id).unwrap())
-                .unwrap();
+            let json = note_instrument::suite(id).unwrap();
+            if ids.len() > note_instrument::live::SLOTS {
+                let mut prepared = crate::library::load_bundled(id, json, RATE).unwrap();
+                prepared.parked = true;
+                rig.host.put_library(prepared).unwrap();
+            } else {
+                rig.host.put_instrument(id, json).unwrap();
+            }
         }
         rig.until(0.05);
         rig
@@ -218,9 +224,9 @@ fn distance(a: &[f64], b: &[f64]) -> f64 {
 
 #[test]
 fn every_pad_axis_and_knob_of_the_suite_changes_the_render() {
-    // The sampled Piano needs the bank's recordings, which this test does
-    // not load; its controls reach its voice and chain as the others do.
     for id in [
+        "note-overtone",
+        "note-piano",
         "note-electric-piano",
         "note-organ",
         "note-clav",
@@ -682,7 +688,7 @@ fn without_the_suite_an_old_song_plays_its_old_instruments() {
 }
 
 #[test]
-fn the_suite_takes_over_the_default_selection_at_its_resting_position() {
+fn the_suite_respects_an_explicit_piano_selection_before_takeover() {
     let suite: Vec<&str> = note_instrument::SUITE.iter().map(|(id, _)| *id).collect();
     let mut r = Rig::new(&suite);
     r.host.select_instrument(Instrument::Piano).unwrap();
@@ -695,7 +701,7 @@ fn the_suite_takes_over_the_default_selection_at_its_resting_position() {
         r.host.selected_choice(),
         Choice::Custom("note-piano".into())
     );
-    // The app's default (not the player's saved choice): resting position.
+    // An explicitly chosen Piano still gets its own resting position.
     assert!(r.host.sound_snapshot().song.tracks[0].controls.is_none());
     // Once: a built-in chosen later on purpose plays as it is.
     r.host.select_instrument(Instrument::Rhodes).unwrap();
@@ -719,7 +725,7 @@ fn a_fresh_songs_untouched_tracks_take_the_suite_at_rest() {
     r.host.enable_suite_adoption();
     r.host.adopt_suite().unwrap();
     r.until(r.host.now() + 0.05);
-    let to = note_instrument::migrate(FALLBACK.id()).unwrap().to;
+    let to = "note-overtone";
     assert_eq!(r.host.selected_choice(), Choice::Custom(to.into()));
     let ids = r
         .host
@@ -963,4 +969,32 @@ fn the_organ_plays_chords_and_repeats_through_the_host() {
     let out = r.mono(0.3, t);
     assert!(out.iter().any(|v| v.abs() > 1e-3), "it sounds");
     r.host.stop("test").unwrap();
+}
+
+#[test]
+fn studio_preview_tracks_keep_distinct_controls_when_the_two_rows_merge() {
+    use note_core::loop_format::{SongSound, TrackControls};
+    let mut doc = felt_song();
+    doc.version = 3;
+    let ids = ["note-overtone", "note-overtone-ii"];
+    doc.instruments = ids.iter().map(|&id| Some(id.into())).collect();
+    let mut sound = SongSound::default();
+    sound.tracks.resize(2, Default::default());
+    for (i, id) in ids.into_iter().enumerate() {
+        sound.tracks[i].controls = Some(TrackControls {
+            instrument: id.into(),
+            values: [("pad_x".to_owned(), [0.27, 0.81][i])].into_iter().collect(),
+        });
+    }
+    doc.sound = Some(Box::new(sound));
+    assert!(!migrate_document(&mut doc, |_| false));
+    assert!(migrate_document(&mut doc, |_| true));
+    assert!(!migrate_document(&mut doc, |_| true));
+    for (i, t) in doc.sound.as_ref().unwrap().tracks.iter().enumerate() {
+        assert_eq!(doc.instruments[i], Some("note-overtone".into()));
+        let controls = t.controls.as_ref().unwrap();
+        assert_eq!(controls.instrument, "note-overtone");
+        assert_eq!(controls.values.len(), 1);
+        assert_eq!(controls.values["pad_x"], [0.27, 0.81][i]);
+    }
 }

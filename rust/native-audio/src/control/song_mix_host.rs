@@ -18,6 +18,24 @@ use note_core::looper::Document;
 use note_core::song_mix::{self, SongMix};
 use std::sync::Arc;
 
+/// Read the same envelopes for session playback and offline export. During
+/// the two-piano preview a song could have both stashes. Prefer a saved
+/// Studio envelope if present, otherwise keep the one stored under II.
+pub(crate) fn read_song_mix(
+    value: &Value,
+    settings: &note_core::music_settings::MusicSettings,
+    owns: impl Fn(&str) -> bool,
+) -> Option<SongMix> {
+    let alias = note_instrument::suite::STUDIO_PREVIEW;
+    let mut mix = SongMix::read_for(value, settings, |id| {
+        owns(id) || (id == alias.from && owns(alias.to))
+    })?;
+    if let Some(sound) = mix.sounds.remove(alias.from) {
+        mix.sounds.entry(alias.to.to_owned()).or_insert(sound);
+    }
+    Some(mix)
+}
+
 impl Host {
     /// The scene the page shows now (an object within the song mix's cap).
     pub fn set_song_scene(&mut self, scene: &Value) -> Result<()> {
@@ -87,7 +105,7 @@ impl Host {
         };
         let mix = mix.and_then(|value| {
             let ids = self.song_track_ids();
-            SongMix::read_for(value, &self.music_settings(), |id| {
+            read_song_mix(value, &self.music_settings(), |id| {
                 self.instruments.custom() == Some(id) || ids.iter().flatten().any(|track| track == id)
             })
         });

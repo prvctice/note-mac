@@ -98,6 +98,19 @@ pub fn migrate_document(
             continue;
         };
         document.instruments[track] = Some(note_core::looper::InstrumentId::from(m.to));
+        // The preview name changed but every knob and its range stayed
+        // the same. Keep each track's own sparse controls on a mixed song.
+        if *m == note_instrument::suite::STUDIO_PREVIEW {
+            if let Some(controls) = document.sound.as_mut()
+                .and_then(|sound| sound.tracks.get_mut(track))
+                .and_then(|track| track.controls.as_mut())
+                .filter(|controls| controls.instrument == m.from)
+            {
+                controls.instrument = m.to.to_owned();
+            }
+            changed = true;
+            continue;
+        }
         let sound = document.sound.get_or_insert_with(Default::default);
         if sound.tracks.len() < document.instruments.len() {
             sound
@@ -176,21 +189,16 @@ impl Host {
         // onto its armed track's instrument (the shared selection's follow),
         // which must find the suite instrument already selected with the
         // player's sound, not select it over the restored preferences.
-        // Earlier versions wrote Rhodes to preferences even when the player
-        // never chose a sound. Upgrade only an untouched, songless launch.
-        // Neither the tine pad position nor its envelope belongs on Piano.
-        let old_opening = self.instruments.saved_selection
-            && self.settings_restored_at == Some(self.settings_revision)
-            && self.selected_choice() == Choice::Builtin(Instrument::Rhodes)
-            && self.looping.as_ref().and_then(|l| l.snapshot.as_ref())
-                .is_some_and(|s| s.document.is_none())
-            && !busy
-            && self.bus.held_voices() == 0;
-        if old_opening {
-            self.instruments.set_builtin(Instrument::Piano);
-        }
-        let saved = self.instruments.saved_selection && !old_opening;
-        let selection = self.switch_selection(saved)?;
+        // A fresh host starts on Glass until the desktop sends its defaults.
+        // Older builds also wrote Rhodes for an untouched opening. An explicit
+        // Piano preference, an early selection or a song still migrates as saved.
+        let saved = self.instruments.saved_selection;
+        let startup_default = match self.settings_restored_at {
+            None => self.selected_choice() == Choice::Builtin(FALLBACK),
+            Some(at) => at == self.settings_revision
+                && (!saved || self.selected_choice() == Choice::Builtin(Instrument::Rhodes)),
+        };
+        let selection = self.switch_selection(saved, startup_default)?;
         if let Some(document) = migrated {
             self.loop_command(note_core::looper::Command::Load(document, String::new()))?;
         }
@@ -246,7 +254,8 @@ impl Host {
     /// built-in keeps its restored sound: preferences reopen exactly, and a
     /// player's sound from before the suite carries onto it.
     pub(super) fn migrate_selection(&mut self, saved: bool) -> Result<()> {
-        if let Some(m) = self.switch_selection(saved)? {
+        // The frontend may attach after the library has already installed.
+        if let Some(m) = self.switch_selection(saved, !saved)? {
             self.place_armed(m, saved);
         }
         Ok(())
@@ -256,10 +265,29 @@ impl Host {
     fn switch_selection(
         &mut self,
         saved: bool,
+        startup_default: bool,
     ) -> Result<Option<&'static note_instrument::Migration>> {
         let Choice::Builtin(old) = self.selected_choice() else {
             return Ok(None);
         };
+        // Studio Piano is the desktop starting sound, not a migration for
+        // the original Piano. Keep the same initial id on untouched tracks.
+        let start_on_studio = match self.instruments.opening_instrument.as_deref() {
+            Some(id) => id == NEW_TRACK_INSTRUMENT,
+            None => startup_default && matches!(old, FALLBACK | Instrument::Piano | Instrument::Rhodes),
+        };
+        if start_on_studio && self.empty_for_positions() && self.bus.held_voices() == 0
+            && self.installed(NEW_TRACK_INSTRUMENT)
+        {
+            let code = old.code() as usize;
+            let stash = self.instruments.sounds[code];
+            self.instrument_command(note_core::instrument_selection::Command::Keep(
+                NEW_TRACK_INSTRUMENT.to_owned(),
+            ))?;
+            self.select_instrument(Choice::Custom(NEW_TRACK_INSTRUMENT.to_owned()))?;
+            self.opened_on_suite(Some((code, stash)))?;
+            return Ok(None);
+        }
         let Some(m) = note_instrument::migrate(old.id()).filter(|m| self.installed(m.to)) else {
             return Ok(None);
         };
@@ -516,8 +544,18 @@ impl Host {
                 && !note_instrument::set::is_builtin(&c.instrument))
             .map(|c| (c.instrument.clone(), c))
             .collect();
+        let alias = note_instrument::suite::STUDIO_PREVIEW;
+        if let Some(mut controls) = self.instruments.positions.remove(alias.from) {
+            controls.instrument = alias.to.to_owned();
+            if selected == Some(alias.from) {
+                self.instruments.positions.insert(controls.instrument.clone(), controls);
+            } else {
+                self.instruments.positions.entry(controls.instrument.clone()).or_insert(controls);
+            }
+        }
         self.instruments.opening_instrument = selected
-            .filter(|id| self.instruments.positions.contains_key(*id))
+            .map(note_instrument::suite::canonical_id)
+            .filter(|id| note_instrument::is_suite_id(id) || self.instruments.positions.contains_key(*id))
             .map(str::to_owned);
     }
 

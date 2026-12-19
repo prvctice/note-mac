@@ -94,10 +94,10 @@ impl Default for PlaceSettings {
         }
     }
 }
-/// The instrument a track added to the song starts on (the stock Piano),
+/// The instrument a new song or added track starts on (Studio Piano),
 /// when the suite is installed; without it (tools, tests) the track names
 /// none and plays the selection, as before.
-pub const NEW_TRACK_INSTRUMENT: &str = "note-piano";
+pub const NEW_TRACK_INSTRUMENT: &str = "note-overtone";
 /// The renderer-clock seconds of the music a player was hearing at
 /// `mono_ns` (`audio_input::mono_ns`), through the output anchor and the
 /// monitor latency (seam B, live): [`song_control::heard_at`].
@@ -358,6 +358,16 @@ impl Host {
     pub fn clear_loop_document(&mut self, guard: LoopLoadGuard) -> Result<LoopLoadReceipt> {
         self.check_loop_load(guard)?;
         self.loop_command(Command::Clear)?;
+        // Ordinary Clear retains the first track's sound. Opening a new,
+        // empty song instead starts a playable track at its own defaults.
+        if self.installed(NEW_TRACK_INSTRUMENT) {
+            self.loop_command(Command::SetKind(0.0, note_core::loop_format::TrackKind::Midi))?;
+            self.loop_command(Command::SetSound(None))?;
+            self.loop_command(Command::SetInstrument(
+                0.0,
+                Some(looper::InstrumentId::from(NEW_TRACK_INSTRUMENT)),
+            ))?;
+        }
         self.flush_instrument_follow()?;
         let looping = self.looping.as_ref().ok_or("No native looper.")?;
         let revision = looping
@@ -580,7 +590,7 @@ impl Host {
             self.racks.audition = true;
             self.interrupt_recall(true)?;
         }
-        // A track added to the song starts on the stock Piano (when the suite
+        // A track added to the song starts on Studio Piano (when the suite
         // is in), its own from the first moment: its header, the Sound panel,
         // the mixer and what it plays all name it, whatever the selection is.
         // Inside the add's undo step (an instrument is no step of its own).
@@ -1544,6 +1554,40 @@ mod tests {
             "muted":[false,false],"soloed":[false,false],"quantize":[0,0],"instruments":["glass","glass"]
         }), 2).unwrap())
     }
+    #[test]
+    fn new_songs_and_added_tracks_start_on_studio_without_replacing_piano() {
+        let (mut renderer, mut host) = fixture();
+        for id in ["note-piano", "note-overtone"] {
+            host.put_instrument(id, note_instrument::suite(id).unwrap()).unwrap();
+        }
+        step(&mut renderer, &mut host, 0.1);
+        host.select_instrument(Choice::Custom("note-piano".into())).unwrap();
+        host.loop_command(Command::AddTrack).unwrap();
+        let view = host.snapshot().looper.unwrap();
+        assert_eq!(view.instrument_ids[0].as_deref(), Some("note-piano"));
+        assert_eq!(view.instrument_ids[1].as_deref(), Some("note-overtone"));
+
+        host.loop_command(Command::Arm(1.0)).unwrap();
+        host.settle_selection().unwrap();
+        assert_eq!(host.selected_choice().id(), "note-overtone");
+        host.set_track_controls(1, &[("k3".into(), 0.9)]).unwrap();
+        host.flush_sound_document().unwrap();
+        let guard = LoopLoadGuard {
+            revision: host.snapshot().looper.unwrap().revision,
+            settings_revision: host.settings_revision(),
+        };
+        host.open_song_document(None, 120.0, None, guard).unwrap();
+        step(&mut renderer, &mut host, 0.1);
+        let view = host.snapshot().looper.unwrap();
+        assert_eq!(view.state.tracks_in_use, Some(1));
+        assert_eq!(view.instrument_ids[0].as_deref(), Some("note-overtone"));
+        assert_eq!(host.selected_choice().id(), "note-overtone");
+        let controls = host.track_player_controls(0).unwrap();
+        assert!(!controls.is_empty());
+        assert!(controls.iter().all(|c| c.value == c.default));
+        close(&mut renderer, &mut host);
+    }
+
     /// README pass 3: the page's transport request ends when the engine
     /// answers its ticket, whether it ran the command or refused it, and an
     /// older ticket never takes the answer back.

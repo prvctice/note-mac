@@ -32,10 +32,10 @@ try {
   await page.goto(page$.base + 'tests/web/engine-stress.html');
   await page.waitFor('window.stressReady === true && crossOriginIsolated', {what: 'the stress page, cross-origin isolated'});
   await page.eval(`stressLoad(${JSON.stringify(wasm$.base + 'engine.wasm')})`);
-  const ids = ['Piano', 'Phase 77', 'Electric piano', 'Organ', 'Clav', 'Bells', 'Waves', 'Bass', 'Analog synth', 'Strings'];
-  for (const hint of hints) for (let index = 0; index < 10; index++) {
+  const ids = ['Studio Piano', 'Piano', 'Phase 77', 'Electric piano', 'Organ', 'Clav', 'Bells', 'Waves', 'Bass', 'Analog synth', 'Strings', 'Star Saw'];
+  for (const hint of hints) for (let index = 0; index < ids.length; index++) {
     if (only && !only.includes(index)) continue;
-    const r = await page.eval(`stressRun(${JSON.stringify({index, hint, seconds, relief, square})})`);
+    const r = await page.eval(`stressRun(${JSON.stringify({index, count: ids.length, hint, seconds, relief, square})})`);
     r.name = ids[index];
     report.runs.push(r);
     writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');

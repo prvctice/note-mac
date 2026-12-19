@@ -50,7 +50,7 @@ done
 if [[ $tests == ON ]]; then
     cargo test --locked --manifest-path rust/note-plugin/Cargo.toml
     cmake --build "$build/cmake" --config Release --target NoteHostProbe NoteSnapshot
-    "$build/cmake/NoteSnapshot" "$build/editor.png" 2 26
+    "$build/cmake/NoteSnapshot" "$build/editor.png" default 26
     "$build/cmake/NoteHostProbe_artefacts/Release/NoteHostProbe" \
         "$build/cmake/NoteInstruments_artefacts/Release/VST3/NOTE Instruments.vst3"
 fi

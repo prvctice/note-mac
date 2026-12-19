@@ -100,19 +100,35 @@ fn the_owners_saved_data_opens_on_this_build() {
             Err(e) => say(format!("web preferences after the records restored: {e}"), true),
         }
     }
-    // Stock instruments are loaded on demand. Pin the ones this test
-    // inspects and wait for the renderer to acknowledge their plans.
-    for (id, _) in note_native_audio::note_instrument::SUITE {
-        host.pin_instrument(id).unwrap();
-    }
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(5) {
-        turn(&mut host, &mut library, &mut records, &mut admitted);
-        if note_native_audio::note_instrument::SUITE.iter().all(|(id, _)|
-            matches!(host.plan_outcome(id), Some(note_native_audio::control::PlanOutcome::Bound { .. }))) {
-            break;
+    // Audition in groups that fit alongside the song and its drum kit.
+    // Pinning the entire catalog can exhaust the renderer's custom buses.
+    let groups = note_native_audio::note_instrument::SUITE
+        .chunks(note_native_audio::control::residency::SPARE_BUSES);
+    for group in groups {
+        let already_used = host.used_instruments();
+        for &(id, _) in group {
+            host.pin_instrument(id).unwrap();
         }
-        thread::sleep(Duration::from_millis(1));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(5) {
+            turn(&mut host, &mut library, &mut records, &mut admitted);
+            if group.iter().all(|(id, _)| {
+                matches!(host.plan_outcome(id), Some(note_native_audio::control::PlanOutcome::Bound { .. }))
+            }) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        for &(id, _) in group {
+            let outcome = host.plan_outcome(id);
+            let bound = matches!(outcome, Some(note_native_audio::control::PlanOutcome::Bound { .. }));
+            say(format!("stock {id}: {outcome:?}"), !bound);
+        }
+        // Let temporary audition pins expire on the offline renderer clock.
+        let deadline = host.now() + 35.0;
+        while host.now() < deadline && !host.used_instruments().is_subset(&already_used) {
+            turn(&mut host, &mut library, &mut records, &mut admitted);
+        }
     }
     let catalog = library.catalog().snapshot();
     for e in &catalog.instruments {
@@ -128,12 +144,6 @@ fn the_owners_saved_data_opens_on_this_build() {
         say(format!("library character {} ({}){}", c.id, c.field,
             if bad { format!(" errors {:?}", c.errors) } else { String::new() }), bad);
     }
-    for id in note_native_audio::note_instrument::SUITE.iter().map(|(id, _)| *id) {
-        let outcome = host.plan_outcome(id);
-        let bound = matches!(outcome, Some(note_native_audio::control::PlanOutcome::Bound { .. }));
-        say(format!("stock {id}: {outcome:?}"), !bound);
-    }
-
     // Preserve the original before the test loads other songs into the session.
     let saved: Option<Value> = fs::read(dir.join(FILE_NAME)).ok().map(|bytes| {
         let value: Value = serde_json::from_slice(&bytes).unwrap();

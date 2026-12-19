@@ -5,7 +5,7 @@ shared by native and WebAssembly builds. This crate supplies CPAL conversion,
 platform entropy and native OS/control services. See the
 [shared renderer verification](../../docs/rust/SHARED-RENDERER.md).
 
-The desktop app plays the [eleven stock instruments](../instrument/suite/) through the
+The desktop app plays the [twelve stock instruments](../instrument/suite/) through the
 shared Rust audio graph. See [native mixer integration](../../docs/rust/NATIVE-MIXER.md)
 for the signal flow. The single-instrument device tests below cover earlier development milestones.
 [Native Rhodes](src/control/rhodes_host.rs) reuses the shared Rhodes lifecycle, prepares OS entropy

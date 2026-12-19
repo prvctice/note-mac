@@ -12,6 +12,7 @@ void note_controls(void*, float x, float y, float k1, float k2, float k3);
 void note_render(void*, float* left, float* right, uint32_t frames);
 uint32_t note_latency(void*);
 uint32_t note_count();
+uint32_t note_initial_instrument();
 const char* note_name(uint32_t index);
 const char* note_label(uint32_t index, uint32_t control);
 float note_default(uint32_t index, uint32_t control);

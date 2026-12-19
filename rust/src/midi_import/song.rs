@@ -10,7 +10,7 @@
 //! - Each part is a MIDI track's notes on one channel (a format 0 file's
 //!   channels are its parts), in the file's order. The first
 //!   [`TRACK_COUNT`] parts become the song's tracks, each on the stock
-//!   Piano; the rest are named in [`MidiSong::left_out`], never dropped
+//!   Studio Piano; the rest are named in [`MidiSong::left_out`], never dropped
 //!   silently.
 //! - Channel 10 (General MIDI drums) is named there too: NOTE's drums are a
 //!   step pattern on a kit of its own, and a free drum part has no faithful
@@ -21,9 +21,9 @@ use crate::loop_format::MAX_BEATS;
 use crate::transport::{TEMPO_MAX, TEMPO_MIN};
 use serde_json::{json, Value};
 
-/// The instrument each imported track plays: the stock Piano, as a track
+/// The instrument each imported track plays: the stock Studio Piano, as a track
 /// added to a song starts on.
-pub const TRACK_INSTRUMENT: &str = "note-piano";
+pub const TRACK_INSTRUMENT: &str = "note-overtone";
 /// The song's length is whole bars of this many beats.
 const BAR: f64 = 4.0;
 
@@ -320,7 +320,7 @@ mod tests {
         assert!(song.left_out.is_empty() && !song.tempo_changes);
         let doc = &song.document;
         assert_eq!(doc["length"], json!(4.0), "whole bars");
-        assert_eq!(doc["instruments"], json!(["note-piano", "note-piano"]));
+        assert_eq!(doc["instruments"], json!(["note-overtone", "note-overtone"]));
         assert_eq!(doc["layers"][0]["notes"][1], json!({"id": 2, "midi": 43, "velocity": 0.787, "beat": 2.0, "duration": 0.5}));
         assert_eq!(doc["layers"][1]["notes"].as_array().unwrap().len(), 2);
         let read = sanitize(doc, TRACK_COUNT).expect("NOTE reads it as a song");

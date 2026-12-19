@@ -18,7 +18,7 @@ void check (bool ok, const String& message)
 }
 
 constexpr int maxBlock = 512;
-constexpr int choices = 11;
+constexpr int choices = 11; // Legacy Instrument lane. Studio Piano uses slot 0, model 1.
 constexpr float silence = 1.0e-6f;
 using Event = std::pair<int, MidiMessage>;
 
@@ -137,22 +137,69 @@ struct Instance
 
 void checkSounds (Host& host)
 {
-    for (int i = 0; i < choices; ++i)
+    for (int i = 0; i <= choices; ++i)
     {
         Instance synth (host, 48000);
         auto& sound = synth.param ("Instrument");
         check (sound.getNumSteps() == choices, "Incorrect instrument count");
-        synth.automate ("Instrument", float (i) / (choices - 1));
+        auto& model = synth.param ("Piano model");
+        check (model.getNumSteps() == 2 && model.getValue() > 0.99f && sound.getValue() < 0.01f,
+               "Wrong opening instrument");
+        const bool studio = i == choices;
+        if (!studio)
+        {
+            synth.automate ("Piano model", 0.f);
+            synth.automate ("Instrument", float (i) / (choices - 1));
+        }
         const auto peak = synth.render (24000, {
             { 379, MidiMessage::noteOn (1, 60, 0.83f) },
             { 512, MidiMessage::noteOn (1, 64, 0.65f) },
             { 7000, MidiMessage::noteOff (1, 60) },
             { 9400, MidiMessage::allNotesOff (1) }
         }, i == 0 ? 379 : 0);
-        const auto name = sound.getText (sound.getValue(), 64);
+        const auto name = studio ? model.getText (model.getValue(), 64)
+                                 : sound.getText (sound.getValue(), 64);
         std::cout << "  " << name << "  peak " << peak << std::endl;
+        if (i == 0) check (name == "Piano", "Legacy Piano index changed");
+        if (studio) check (name == "Studio Piano", "New piano name changed");
         check (peak > 1.0e-5f, "Silent instrument " + name);
     }
+}
+
+void checkPianoBounce (Host& host)
+{
+    // A fresh instance and a restored instance take the two host paths.
+    // Neither opens an audio device. Compare the energy of the same phrase.
+    double energy[2] = {};
+    for (int model = 0; model <= 1; ++model)
+    {
+        Instance live (host, 48000), bounce (host, 48000);
+        live.plugin->setNonRealtime (false);
+        live.automate ("Piano model", (float)model);
+        MemoryBlock state;
+        live.plugin->getStateInformation (state);
+        bounce.plugin->setStateInformation (state.getData(), (int)state.getSize());
+        check (std::abs (bounce.param ("Piano model").getValue() - (float)model) < 0.001f, "Piano recall");
+        const auto phrase = [] (Instance& a) {
+            double sum = 0;
+            a.render (48000, {
+                { 50, MidiMessage::noteOn (1, 43, 0.78f) },
+                { 116, MidiMessage::noteOn (1, 50, 0.62f) },
+                { 218, MidiMessage::noteOn (1, 59, 0.82f) },
+                { 7219, MidiMessage::noteOn (1, 84, 0.95f) },
+                { 9530, MidiMessage::noteOff (1, 84) },
+                { 11401, MidiMessage::noteOn (1, 84, 0.55f) },
+                { 33000, MidiMessage::allNotesOff (1) }
+            }, 50, nullptr, &sum);
+            return sum;
+        };
+        energy[model] = phrase (live);
+        const auto offline = phrase (bounce);
+        check (offline > 0 && std::abs (offline - energy[model]) < 0.0001 * offline,
+               "Real-time and offline piano renders diverge");
+    }
+    check (std::abs (energy[1] - energy[0]) > 0.001 * energy[0], "The two pianos sound identical");
+    std::cout << "  Piano and Studio Piano, live and restored bounce energy " << energy[0] << " " << energy[1] << std::endl;
 }
 
 void checkEditor (Host& host)
@@ -196,13 +243,14 @@ void checkTiming (Host& host)
     check (first >= 0 && later - first == 379, "Incorrect MIDI delivery offset");
 }
 
-void checkPiano (Host& host)
+void checkPiano (Host& host, float selection)
 {
     // Move a soft third key across the 50 ms chord boundary. Only an
     // isolated hard strike should ease back when that third key joins.
     const auto energy = [&] (int third, int secondVelocity)
     {
         Instance piano (host, 48000);
+        piano.automate ("Piano model", selection);
         piano.render (3360, {
             { 0, MidiMessage::noteOn (1, 61, (uint8) 127) },
             { 0, MidiMessage::noteOn (1, 55, (uint8) secondVelocity) },
@@ -219,6 +267,7 @@ void checkPiano (Host& host)
     check (isolated < -1.0 && isolated > -6.0 && std::abs (paired) < 0.75, "Piano chord balance");
 
     Instance bass (host, 48000);
+    bass.automate ("Piano model", selection);
     const auto on = MidiMessage::noteOn (1, 36, (uint8) 127);
     const auto off = MidiMessage::noteOff (1, 36);
     const auto peak = bass.render (8192, {{0, on}, {128, off}, {1536, on}, {1792, off}});
@@ -233,6 +282,7 @@ void checkSession (Host& host, int rate)
     const auto off = MidiMessage::noteOff (1, 60);
     const auto pedalDown = MidiMessage::controllerEvent (1, 64, 127);
     const auto pedalUp = MidiMessage::controllerEvent (1, 64, 0);
+    a.automate ("Piano model", 0.f);
     a.automate ("Instrument", 3.0f / (choices - 1)); // Organ
     a.automate ("Output", 0.72f);
     a.automate ("Pad X", 0.65f);
@@ -249,7 +299,7 @@ void checkSession (Host& host, int rate)
     check (state.getSize() > 0, "Empty host state");
     Instance b (host, rate);
     b.plugin->setStateInformation (state.getData(), int (state.getSize()));
-    for (const auto* name : { "Instrument", "Output", "Pad X", "Pad Y", "Control 1", "Control 2", "Control 3" })
+    for (const auto* name : { "Instrument", "Piano model", "Output", "Pad X", "Pad Y", "Control 1", "Control 2", "Control 3" })
         check (std::abs (a.param (name).getValue() - b.param (name).getValue()) < 0.001f,
                String ("State did not restore ") + name);
 
@@ -286,7 +336,9 @@ int main (int argc, char** argv)
        #endif
         checkSounds (host);
         checkTiming (host);
-        checkPiano (host);
+        checkPianoBounce (host);
+        checkPiano (host, 0.f); // Existing Piano
+        checkPiano (host, 1.f); // Studio Piano
         checkEditor (host);
         for (const int rate : { 44100, 48000, 96000 })
             checkSession (host, rate);

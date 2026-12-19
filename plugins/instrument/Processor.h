@@ -17,7 +17,10 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 12.0; }
+    double getTailLengthSeconds() const override
+    {
+        return selectedPatch() == (int)note_initial_instrument() ? 18.0 : 12.0;
+    }
     bool isBusesLayoutSupported(const BusesLayout&) const override;
     void prepareToPlay(double sampleRate, int maxFrames) override;
     void releaseResources() override;
@@ -36,6 +39,9 @@ public:
 
     // Parameter memory belongs to AudioProcessor. IDs and their order are stable.
     juce::AudioParameterChoice* instrument;
+    juce::AudioParameterChoice* pianoModel;
+    int selectedPatch() const noexcept;
+    void choosePatch(int patch);
     std::array<juce::AudioParameterFloat*, 5> controls;
     juce::AudioParameterFloat* output;
     static float soundValue(int sound, int control, float offset);

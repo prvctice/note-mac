@@ -8,7 +8,7 @@
 //! the writer and reads through this.
 //!
 //! **Bundled tables** (Cargo feature `bundled-piano`). The desktop app's
-//! stock Piano plays the tables in `tables/note-grand.json`, compiled into
+//! Piano and Studio Piano have independent table sets, compiled into
 //! the binary (about 1 MB) and parsed once, on the ordinary thread that
 //! first compiles a definition naming them ([`prepare`]); the audio thread
 //! only reads them ([`get`]). Hosts without the feature (the browser) do not
@@ -19,8 +19,8 @@ use note_dsp::resonator_piano::{
 };
 use serde_json::Value;
 
-/// Table sets a definition may name (`"tables"`): the fitted grand.
-pub const TABLE_SETS: [&str; 1] = ["note-grand"];
+/// Table sets a definition may name (`"tables"`): the original Piano and Studio Piano.
+pub const TABLE_SETS: [&str; 2] = ["note-grand", "note-overtone"];
 /// The bundled grand: BASS2's plain bake (character off) with M5's dampers, sha1
 /// [`NOTE_GRAND_SHA1`]; see `rust/instrument-lab/data/piano-study/bake/PROVENANCE.md`.
 #[cfg(feature = "bundled-piano")]
@@ -30,6 +30,12 @@ pub const NOTE_GRAND_SHA1: &str = "a684aca04a4e8bba82b48971b64c6c86f74c1e81";
 
 #[cfg(feature = "bundled-piano")]
 static GRAND: std::sync::OnceLock<Result<Tables, String>> = std::sync::OnceLock::new();
+
+#[cfg(feature = "bundled-piano")]
+static OVERTONE: std::sync::OnceLock<Result<Tables, String>> = std::sync::OnceLock::new();
+
+#[cfg(feature = "bundled-piano")]
+mod studio;
 
 /// Whether this build carries the bundled tables.
 pub const fn bundled() -> bool {
@@ -48,6 +54,17 @@ pub fn prepare(name: &str) -> Result<&'static Tables, String> {
     }
     #[cfg(feature = "bundled-piano")]
     {
+        if name == "note-overtone" {
+            return OVERTONE
+                .get_or_init(|| {
+                    let json: Value = serde_json::from_slice(include_bytes!("../tables/note-overtone.json"))
+                        .map_err(|e| format!("invalid Studio Piano tables: {e}"))?;
+                    let (tables, _) = from_json(&json)?;
+                    studio::prepare(&tables)
+                })
+                .as_ref()
+                .map_err(Clone::clone);
+        }
         GRAND
             .get_or_init(|| {
                 #[cfg(feature = "lab-tables")]
@@ -74,6 +91,9 @@ pub fn prepare(name: &str) -> Result<&'static Tables, String> {
 pub fn get(name: &str) -> Option<&'static Tables> {
     #[cfg(feature = "bundled-piano")]
     {
+        if name == "note-overtone" {
+            return OVERTONE.get().and_then(|r| r.as_ref().ok());
+        }
         if name == TABLE_SETS[0] {
             return GRAND.get().and_then(|r| r.as_ref().ok());
         }

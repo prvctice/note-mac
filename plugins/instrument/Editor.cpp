@@ -124,7 +124,7 @@ struct Pad final : Component
         for (int i=0; i<=28; ++i)
             for (int j=0; j<=14; ++j)
                 g.fillEllipse(r.getX()+r.getWidth()*i/28-1, r.getY()+r.getHeight()*j/14-1, 2, 2);
-        const int patch = processor.instrument->getIndex();
+        const int patch = processor.selectedPatch();
         auto v = [&](int i) { return NoteProcessor::soundValue(patch, i, processor.controls[(size_t)i]->get()); };
         const float x = r.getX() + r.getWidth()*v(0), y = r.getBottom() - r.getHeight()*v(1);
         g.setColour(mint.withAlpha(.3f));
@@ -151,7 +151,7 @@ struct Pad final : Component
         const float xy[] = {(e.position.x - r.getX())/r.getWidth(), (r.getBottom() - e.position.y)/r.getHeight()};
         for (int i=0; i<2; ++i)
         {
-            const float def = note_default((uint32_t)processor.instrument->getIndex(), (uint32_t)i);
+            const float def = note_default((uint32_t)processor.selectedPatch(), (uint32_t)i);
             const float delta = jlimit(0.f, 1.f, xy[i]) - def;
             const float span = delta < 0 ? def : 1.f - def;
             processor.controls[(size_t)i]->setValueNotifyingHost(span == 0 ? .5f : .5f + .5f*delta/span);
@@ -226,9 +226,14 @@ public:
     {
         setLookAndFeel(&skin);
         if (const auto svg = parseXML(artwork::logo)) logo = Drawable::createFromSVG(*svg);
-        for (uint32_t i=0; i<note_count(); ++i) menu.addItem(String::fromUTF8(note_name(i)), (int)i+1);
+        // Keep the DAW's saved indices, but put Studio Piano first in the menu.
+        for (uint32_t i=0; i<note_count(); ++i)
+        {
+            const auto index = (note_initial_instrument()+i) % note_count();
+            menu.addItem(String::fromUTF8(note_name(index)), (int)index+1);
+        }
         menu.setTitle("Instrument");
-        selection = std::make_unique<ComboBoxParameterAttachment>(*proc.instrument, menu);
+        menu.onChange = [this] { proc.choosePatch(menu.getSelectedId()-1); };
         addAndMakeVisible(menu);
         addAndMakeVisible(pad);
         addAndMakeVisible(keyboard);
@@ -288,7 +293,7 @@ public:
         display(g, "NOTE", 76, 34, 2.9f, ink);
         g.setColour(dim);
         g.setFont(Font(14.f));
-        g.drawText(String(patch+1).paddedLeft('0',2) + " / " + String((int)note_count()), 593, 16, 60, 56, Justification::centred);
+        g.drawText(String(menu.getSelectedItemIndex()+1).paddedLeft('0',2) + " / " + String((int)note_count()), 593, 16, 60, 56, Justification::centred);
         for (int i=0; i<2; ++i)
         {
             const int y = 228 + 19*i;
@@ -331,15 +336,13 @@ public:
 private:
     void browse(int direction)
     {
-        auto& v = *proc.instrument;
         const int n = (int)note_count();
-        v.beginChangeGesture();
-        v.setValueNotifyingHost(v.convertTo0to1((float)((v.getIndex()+direction+n)%n)));
-        v.endChangeGesture();
+        proc.choosePatch((proc.selectedPatch()+direction+n)%n);
     }
     void refreshSound()
     {
-        patch = proc.instrument->getIndex();
+        patch = proc.selectedPatch();
+        menu.setSelectedId(patch+1, dontSendNotification);
         skin.patch = patch;
         repaint();
         for (int i=0; i<4; ++i)
@@ -356,7 +359,7 @@ private:
     {
         if (scene.preferredHeight() != scene.getHeight()) scene.resizeEditor();
         scene.advance(elapsed);
-        if (patch != proc.instrument->getIndex()) refreshSound();
+        if (patch != proc.selectedPatch()) refreshSound();
         const float level = Decibels::gainToDecibels(proc.meter(), -60.f);
         const float previous = meter;
         meter = std::max((level+60.f)/60.f, meter-.05f);
@@ -387,7 +390,6 @@ private:
     ComboBox menu;
     TextButton back {"Previous"}, next {"Next"}, reset {"Reset"};
     std::array<Slider,4> knobs;
-    std::unique_ptr<ComboBoxParameterAttachment> selection;
     std::array<std::unique_ptr<SliderParameterAttachment>,4> bindings;
     int patch=0;
     float meter=0;

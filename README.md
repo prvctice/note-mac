@@ -11,7 +11,7 @@ Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience wit
 | To… | Start here |
 | --- | --- |
 | Record and arrange a song | [NOTE for Mac](#install-on-mac) supports up to six tracks plus drums. |
-| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md) brings eleven instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
+| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md) brings twelve instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
 | Build a control panel | [NOTE UI](packages/ui/README.md) includes knobs, faders, switches, meters and dot-matrix displays. |
 | Generate a readable palette | [NOTE Color](packages/color/README.md) offers eight presets, seeded variations and contrast checks. |
 | Play or render sound from JavaScript | The [NOTE Audio JavaScript module](packages/audio/README.md) runs the instruments in WebAssembly, live or offline. |
@@ -33,7 +33,7 @@ See the [plug-in guide](plugins/instrument/README.md) for installation, controls
 
 ## Make a first recording
 
-1. Choose **Piano** on an empty track. Select **MIDI** for a built-in instrument or **Audio** for a mic or interface.
+1. Choose **Studio Piano** on an empty track. Select **MIDI** for a built-in instrument or **Audio** for a mic or interface.
 2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
 3. Export WAV, MP3, MIDI or a [universal folder](#move-a-song-to-ableton-live-logic-pro-or-reason), or [play into a DAW](#connect-to-a-daw-on-a-mac).
 
@@ -74,7 +74,7 @@ To hear the full mix, turn your speakers down first, then choose **Match export 
 
 ## Record a microphone or audio input on a Mac
 
-On an empty track, click the instrument dropdown (for example, **Piano ▾**). Choose **Audio**,
+On an empty track, click the instrument dropdown (for example, **Studio Piano ▾**). Choose **Audio**,
 select your microphone or interface and input, then press **Record**. Choose **MIDI** on an
 empty track to play an instrument again. If a track already has parts, use another empty track.
 

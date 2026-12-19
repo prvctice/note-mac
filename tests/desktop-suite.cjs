@@ -12,7 +12,9 @@ const rust = fs.readFileSync(path.join(root, 'rust', 'instrument', 'src', 'suite
 const suiteBlock = rust.slice(rust.indexOf('pub const SUITE'), rust.indexOf('];', rust.indexOf('pub const SUITE')));
 const ids = [...suiteBlock.matchAll(/\(\s*"([a-z0-9-]+)",\s*include_str!/g)].map(m => m[1]);
 const table = rust.slice(rust.indexOf('pub const MIGRATIONS'), rust.indexOf('\n];', rust.indexOf('pub const MIGRATIONS')));
-const migrations = [...table.matchAll(/Migration\s*\{([\s\S]*?)\n\s{4}\}/g)].map(([, body]) => ({
+const preview = rust.match(/pub const STUDIO_PREVIEW: Migration = (Migration \{[\s\S]*?\n\});/)[1];
+const definitions = table.replace('STUDIO_PREVIEW,', preview.replace(/\n\}/, '\n    }') + ',');
+const migrations = [...definitions.matchAll(/Migration\s*\{([\s\S]*?)\n\s{4}\}/g)].map(([, body]) => ({
   from: body.match(/from:\s*"([^"]+)"/)[1],
   to: body.match(/to:\s*"([^"]+)"/)[1],
   controls: Object.fromEntries([...body.slice(body.indexOf('controls')).matchAll(/\("([a-z0-9_]+)",\s*([0-9.]+)\)/g)].map(m => [m[1], Number(m[2])])),
@@ -20,7 +22,7 @@ const migrations = [...table.matchAll(/Migration\s*\{([\s\S]*?)\n\s{4}\}/g)].map
 // The suite grew past the first six (Bass, Analog synth, Strings, then Phase 77 in dc971172): every entry SUITE
 // declares is read, ids with digits included.
 assert.equal(ids.length, Number(rust.match(/SUITE: \[\(&str, &str\); (\d+)\]/)[1]), 'every suite id in suite.rs parsed');
-assert.deepEqual(ids.slice(0, 7), ['note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves'], 'the first seven, in the Sound panel order');
+assert.deepEqual(ids.slice(0, 9), ['note-overtone', 'note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass'], 'the first nine, in the Sound panel order');
 assert.equal(migrations.length, Number(rust.match(/MIGRATIONS: \[Migration; (\d+)\]/)[1]), 'every migration parsed');
 
 const window = {__noteSuiteSource: {ids, migrations: Object.fromEntries(migrations.map(m => [m.from, [m.to, m.controls]]))}};

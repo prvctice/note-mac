@@ -221,6 +221,89 @@ impl<const N: usize> crate::InstrumentEngine<N> {
         while pool.next_balance < end {
             let at = pool.next_balance;
             pool.next_balance = u64::MAX;
+            if std::mem::take(&mut pool.contact_due) {
+                // Use the chronological strike boundaries of the existing scheduler.
+                // Earlier voices may already follow the newly admitted strike.
+                for i in 0..N {
+                    if !pool.slots[i].contact_pending {
+                        continue;
+                    }
+                    let Some((_, voice)) = &self.voices[i] else {
+                        continue;
+                    };
+                    if voice.scheduled_frame > at {
+                        pool.contact_due = true;
+                        continue;
+                    }
+                    pool.slots[i].contact_pending = false;
+                    let Some(r) = voice.resonator.as_ref() else {
+                        continue;
+                    };
+                    if voice.life.finished()
+                        || r.stopped
+                        || r.key_up <= at
+                        || voice.modes[0].stop_frame <= at
+                        || !r.touch.pending
+                    {
+                        continue;
+                    }
+                    let overtone = pool.slots[i].voice.overtone;
+                    let mut recovery = None;
+                    let mut history = crate::contact::State::new();
+                    let mut damped = 0;
+                    let mut latest = None;
+                    for (j, prev) in self.voices.iter().enumerate() {
+                        if !pool.slots[j].contact_valid {
+                            continue;
+                        }
+                        let Some((_, old)) = prev else {
+                            continue;
+                        };
+                        let Some(s) = old.resonator.as_ref() else {
+                            continue;
+                        };
+                        if old.life.finished()
+                            || s.stopped
+                            || s.key != r.key
+                            || pool.slots[j].voice.overtone != overtone
+                            || (old.destination, old.bus) != (voice.destination, voice.bus)
+                            || old.modes[0].stop_frame <= at
+                            || !pool.is_active(j)
+                        {
+                            continue;
+                        }
+                        let slot = &mut pool.slots[j];
+                        if !self.sustain {
+                            slot.book_contact_loss(s, at, pool.pedal_up);
+                        }
+                        if latest.is_none_or(|f| old.scheduled_frame >= f) {
+                            if overtone {
+                                recovery = Some(crate::contact::Recovery {
+                                    previous_velocity: f64::from(s.touch.velocity) / 127.0,
+                                    key_up: s.key_up,
+                                    contact_s: slot.contact_s,
+                                });
+                            }
+                            history = slot.contact;
+                            damped = slot.damped_frames;
+                            latest = Some(old.scheduled_frame);
+                        }
+                        slot.contact_valid = false;
+                    }
+                    let slot = &mut pool.slots[i];
+                    slot.contact = history;
+                    slot.contact_valid = true;
+                    let hit = slot.contact.hit(
+                        r.key,
+                        f64::from(r.touch.velocity) / 127.0,
+                        at,
+                        damped,
+                        self.sample_rate,
+                        recovery,
+                    );
+                    slot.voice.adjust_attack(&hit, 1.0);
+                }
+            }
             for i in 0..N {
                 let Some((_, voice)) = &mut self.voices[i] else {
                     continue;
@@ -383,7 +466,12 @@ impl State {
 pub(crate) struct Slot {
     /// Boxed (a voice is about 40 KiB): built on the heap one at a time as
     /// the pool is prepared, not moved through the stack into the pool.
-    voice: Box<Voice>,
+    pub(crate) voice: Box<Voice>,
+    pub(super) contact_pending: bool,
+    contact_valid: bool,
+    contact: crate::contact::State,
+    contact_s: f32,
+    damped_frames: u64,
     changes: VecDeque<(u64, f32)>,
     tone: [Biquad; 2],
     body: [Biquad; 2],
@@ -403,6 +491,8 @@ pub(crate) struct Slot {
 pub(crate) struct Pool {
     pub(crate) slots: Box<[Slot]>,
     pub(super) next_balance: u64,
+    pub(super) pedal_up: u64,
+    pub(super) contact_due: bool,
 }
 impl Pool {
     /// `count` silent voices at `rate`. Ordinary-thread work: it allocates
@@ -421,6 +511,11 @@ impl Pool {
             voice.set_floor(FLOOR_DB);
             slots.push(Slot {
                 voice,
+                contact_pending: false,
+                contact_valid: false,
+                contact: crate::contact::State::new(),
+                contact_s: 0.0,
+                damped_frames: 0,
                 changes: VecDeque::with_capacity(count),
                 tone: [pass; 2],
                 body: [pass; 2],
@@ -436,6 +531,8 @@ impl Pool {
         Ok(Self {
             slots: slots.into_boxed_slice(),
             next_balance: u64::MAX,
+            pedal_up: 0,
+            contact_due: false,
         })
     }
     pub(crate) fn len(&self) -> usize {
@@ -458,6 +555,12 @@ impl Pool {
         chain: &Chain,
     ) -> bool {
         let slot = &mut self.slots[index];
+        if tables.overtone {
+            slot.contact_s = key.and_then(|m| tables.key(m)).map_or(0.0, |k| k.excitation.contact_s);
+        }
+        slot.contact_pending = false;
+        slot.contact_valid = false;
+        slot.damped_frames = 0;
         slot.changes.clear();
         slot.len = 0;
         slot.pos = 0;
@@ -534,6 +637,15 @@ impl Pool {
 }
 
 impl Slot {
+    pub(super) fn book_contact_loss(&mut self, r: &State, at: u64, up: u64) {
+        if !self.contact_valid {
+            return;
+        }
+        let start = r.key_up.max(up).saturating_add(self.voice.contact_delay());
+        let duration = at.saturating_sub(start);
+        self.damped_frames += (duration as f64 * (1.0 - r.lift as f64)) as u64;
+    }
+
     pub(crate) fn absorb(a: &mut Slot, b: &mut Slot, scale: f32) -> bool {
         a.settle();
         b.settle();

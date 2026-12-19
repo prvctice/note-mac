@@ -45,7 +45,10 @@ try {
   await page.goto(page.url('tests/web/engine-worklet.html?mute=1'));
   await page.waitFor('engineReady===true');
   await page.eval(`engineLoad(${JSON.stringify(server.base + 'engine.wasm')})`);
-  for (let index = 0; index < 10; index++) {
+  const catalog = new EngineSession(new WebAssembly.Instance(module, {}), 48000);
+  const count = catalog.instruments.length;
+  catalog.free();
+  for (let index = 0; index < count; index++) {
     const row = await page.eval(`engineRender(${index})`);
     const node = nodeRender(module, index);
     const expected = Buffer.from(node.pcm.buffer), actual = Buffer.alloc(expected.length);

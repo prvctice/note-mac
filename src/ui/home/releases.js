@@ -1,6 +1,10 @@
 // Mac releases, newest first. Home and the signed updater share the latest notes.
 export const releases = [
   {
+    version: '0.9.29', title: 'Meet Studio Piano',
+    notes: 'Studio Piano is the new starting sound in NOTE. Play softly for a warm, rounded chord, then lean into the keys to bring out the upper harmonics. The strings respond to one another as the chord rings. Move from Muted to Open, set the room size and turn up Wood for a fuller middle. The original Piano is still available, and songs that use it keep their sound.',
+  },
+  {
     version: '0.9.28', title: 'Smoother Piano chords and easier trimming',
     notes: 'Piano gently softens a note that jumps out of a chord while keeping the feel of single notes. Short, hard strikes and repeated notes play more smoothly. Trim the beginning of a MIDI clip and drag it all the way to the start of the song. Move it right and pull the left edge back out to recover the hidden notes.',
   },

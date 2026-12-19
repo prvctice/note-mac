@@ -11,7 +11,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 note-core = { path = ".." }
-note-dsp = { path = "../dsp" }
+note-dsp = { path = "../dsp", features = ["web-suite"] }
 note-audio-render = { path = "../audio-render", features = ["native-headroom", "bundled-piano"] }
 note-audio-control = { path = "../audio-control" }
 note-instrument = { path = "../instrument", features = ["bundled-piano"] }

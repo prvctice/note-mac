@@ -1,7 +1,13 @@
 # Original instrument catalog
 
 This document describes the nine original built-ins. The current Sound panel uses
-[eleven stock definitions](../../rust/instrument/suite/) in [suite order](../../rust/instrument/src/suite.rs).
+[twelve stock definitions](../../rust/instrument/suite/) in [suite order](../../rust/instrument/src/suite.rs).
+
+Studio Piano (`note-overtone`) is the first instrument and the default for new tracks.
+It models a hammer striking moving strings, with velocity-dependent upper partials,
+shared soundboard motion and sympathetic resonance. It uses no recorded samples.
+The Studio Piano II preview ID opens on Studio Piano with its track controls.
+Piano (`note-piano`) remains independent for existing songs, including earlier piano migrations.
 
 `note_core::instrument_catalog` now owns NOTE's nine authored instrument records, menu order, names/descriptions,
 General MIDI programs, engine/bus choices, sample requirements, first-selection defaults, minimum attacks,

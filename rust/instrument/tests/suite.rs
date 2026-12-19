@@ -12,6 +12,7 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
     assert_eq!(
         names,
         [
+            "note-overtone",
             "note-piano",
             "note-phase-77",
             "note-electric-piano",
@@ -28,6 +29,11 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
     for (id, json) in SUITE {
         let def = compile(json).unwrap_or_else(|e| panic!("{id}: {e}"));
         assert_eq!(def.id(), id);
+        match id {
+            "note-piano" => assert_eq!(def.metadata().name, "Piano"),
+            "note-overtone" => assert_eq!(def.metadata().name, "Studio Piano"),
+            _ => {}
+        }
         let controls: Vec<&str> = def
             .macros()
             .iter()
@@ -106,6 +112,8 @@ fn every_old_id_opens_on_the_suite() {
         "the old Piano opens on the stock Piano at rest"
     );
     assert!(migrate("note-piano").is_none());
+    assert!(suite("note-overtone-ii").is_none());
+    assert_eq!(migrate("note-overtone-ii").unwrap().to, "note-overtone");
 }
 
 /// A MIDI track's sound slot stands for its instrument's own bus chain, so

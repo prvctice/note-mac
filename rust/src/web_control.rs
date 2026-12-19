@@ -133,7 +133,7 @@ enum Timer {
 }
 /// The instrument a track added to the song starts on (the desktop host's
 /// `NEW_TRACK_INSTRUMENT`, the stock suite being installed).
-pub const NEW_TRACK_INSTRUMENT: &str = "note-piano";
+pub const NEW_TRACK_INSTRUMENT: &str = "note-overtone";
 /// The desktop host's tempo before any is set.
 pub const START_TEMPO: f64 = 100.0;
 
@@ -840,7 +840,7 @@ impl WebControl {
         } else if self.armed() != armed {
             self.stop_recall();
         }
-        // A track added to the song starts on the stock Piano, inside the
+        // A track added to the song starts on Studio Piano, inside the
         // add's undo step.
         if adds && matches!(response, Response::Bool(true)) {
             let added = self

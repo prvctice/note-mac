@@ -31,7 +31,11 @@
       if (!expected || !Array.isArray(expected.instruments)) return expected;
       const next = {...expected, instruments: expected.instruments.map(id => window.__noteSuite.to(id))};
       if (Array.isArray(expected.controls))
-        next.controls = expected.controls.map((own, t) => (MIGRATIONS[expected.instruments[t]] ? controls(expected.instruments[t]) : own));
+        next.controls = expected.controls.map((own, t) => {
+          const id = expected.instruments[t];
+          if (id === 'note-overtone-ii' && own?.instrument === id) return {...own, instrument: next.instruments[t]};
+          return MIGRATIONS[id] ? controls(id) : own;
+        });
       return next;
     },
   };

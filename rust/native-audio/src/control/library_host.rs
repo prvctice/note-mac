@@ -422,7 +422,7 @@ impl Host {
     }
     /// The stock Piano (the built-in fallback before the suite installs).
     fn piano_choice(&self) -> Choice {
-        let piano_id = super::loop_host::NEW_TRACK_INSTRUMENT;
+        let piano_id = crate::library::MISSING_INSTRUMENT_FALLBACK;
         if self.custom.set.has(piano_id) {
             Choice::Custom(piano_id.to_owned())
         } else {
@@ -539,7 +539,7 @@ impl Host {
             if !self.library_instrument_gone(&id) {
                 continue;
             }
-            *slot = Some(note_core::looper::InstrumentId::from(super::loop_host::NEW_TRACK_INSTRUMENT));
+            *slot = Some(note_core::looper::InstrumentId::from(crate::library::MISSING_INSTRUMENT_FALLBACK));
             if track < tracks && !self.library.fallen.contains(&id) {
                 self.library.fallen.push(id);
             }
