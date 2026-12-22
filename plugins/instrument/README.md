@@ -1,4 +1,4 @@
-# NOTE Instruments · 0.1.3 preview
+# NOTE Instruments · 0.2.0 preview
 
 Play NOTE's stock instruments on a MIDI track in a DAW on Mac or Windows. The plug-in shares NOTE Audio’s synthesis and instrument processing code with the Mac app and web player.
 It receives MIDI and returns stereo audio directly to the host. It doesn't launch NOTE, open a sound device, read your

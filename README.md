@@ -40,7 +40,7 @@ The [download page](https://prvctice.com/note/download/) lists matching source a
 
 Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
 
-The plug-in in this source plays all 15 instruments, and instruments made in NOTE, which travel inside the DAW project. The published 0.1.3 preview was built before that and has twelve; its [source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.1.3-source.zip) includes the matching license and third-party notices. See the [plug-in guide](plugins/instrument/README.md) for controls, source builds and verification.
+The plug-in plays all 15 instruments, and instruments made in NOTE, which travel inside the DAW project. Its [source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.2.0-source.zip) includes the matching license and third-party notices. See the [plug-in guide](plugins/instrument/README.md) for controls, source builds and verification.
 
 ## Make a first recording
 
