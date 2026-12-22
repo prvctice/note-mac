@@ -1,7 +1,6 @@
-/* Settings (docs/ui-pass/PLAN.md stage 4; DIRECTION.md, The surface map and Screens; the look:
-   docs/ui-pass/mock/settings-audio-screens.png): what you set once, in the kit shell, desktop only. It opens from
+/* Settings: what you set once, in the kit shell, desktop only. It opens from
    NOTE → Settings… (⌘,; side-panel.ts handles the key once this panel is registered) in a window of its own, never
-   docked beside the scene (windowOnly: DIRECTION.md, the desktop rule).
+   docked beside the scene (windowOnly).
 
    Pages, each a few sections of Settings (the kit's Setting: its label and one plain line of help at the left, its one
    control at the right; in a short panel the section's label steps to the left and the help steps out):
@@ -19,42 +18,43 @@
               bit depth (24-bit, or 32-bit float).
      Assistant  The assistants NOTE connects for you (Claude Code, the Claude app, Codex: Connect / Update / Disconnect,
                 Claude Code by hand when `claude` is not found), any other assistant (Copy setup: the MCP snippet), and
-                the door to Skills (where the old access switches' job went: every tool is on once an assistant is
+                the door to Skills (every tool is on once an assistant is
                 connected). The screen is the proof it is connected: who last used NOTE, when, and the skill it ran.
-     Skills   The recipes an assistant follows in NOTE (docs/ui-pass/skills-mock/, docs/skills/PLAN.md): Built in (NOTE's
+     Skills   The recipes an assistant follows in NOTE: Built in (NOTE's
               own, read only) and Yours (Add…: Choose a file… or Ask your assistant…), in the Sound panel's folders. A
-              row is a skill's pictogram in its pair, its name and one line; the chosen row has Open… (its own window,
+              row is a skill's pictogram in its pair, its name and one line; the chosen row has Open (its own window,
               src/ui/skill-window.ts) and ⋯. The screen says what to say to your assistant to use it, in lamps in its
               ink, which connected assistants can run it, and when it last ran.
-     General  The instrument library's folder and the songs'; the version, and Updates: Check for updates (a latch, on by
-              default: src/ui/update-notice.ts).
+     General  The instrument library's folder and the songs'; the version, and Updates: Check for updates and Download
+              updates (latches, on by default: src/ui/update-notice.ts), when it last checked and what is happening.
 
    Everything comes from the native side, so the same panel runs in a floating window: the session's published state
    (src/desktop/client.ts: the output, MIDI, the audio input), desktop_settings (src/desktop/settings.ts: the outputs
    list, the folders, the MCP server, the assistants, the version) and the skills (src/desktop/skills.ts). Choices go back the same way: selectOutput, outputBuffer, testOutput, audioDevice,
    midiConnect / midiSelect / midiDisconnect / midiRefresh / midiConfigure / midiPanic. The export choices are the shared
    store's (note.export-format.v1, note.export-wav-depth.v1), followed across windows. Each Setting has at most one plain
-   line of help (finding 25); results and errors are the display's. */
+   line of help; results and errors are the display's. */
 import {controllerSettings} from './controller-settings.js';
 import {dawSetup} from './daw-setup.js';
 import {videoSettings} from './video-settings.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
-import {h, key, iconKey, icon, picker, selector, latch, row, list, reading, path, section, setting, openMenu} from '../kit.js';
+import {h, key, iconKey, picker, selector, latch, row, list, reading, path, section, setting, openMenu} from '../kit.js';
 import type {DisplayPart, Option, Words, GraphicDraw, MenuItem} from '../kit.js';
 import {snapshot, subscribe, desktopSend, desktopEnsure, desktopSelectOutput, desktopSetBuffer, desktopTestOutput, desktopCanOpenDevice, fail} from '../../desktop/client.js';
 import {BUFFER_STEPS, DEFAULT_BUFFER, bufferFrames} from '../../desktop/output-choice.js';
 import {settingsBridge, type DesktopSettings, type LinkStatus, type SettingsOutputs, type SettingsPaths, type SettingsAbout, type SettingsFolder, type SettingsAssistant, type AssistantId, type AssistantLink} from '../../desktop/settings.js';
 import {alert as notifyAlert, confirm as notifyConfirm} from '../notify.js';
 import {skillsBridge, skillWindow, skillAddWindow, onSkillsChanged, reason, type SkillSummary} from '../../desktop/skills.js';
+import {listFolder} from '../list-folder.js';
 import {GLYPH, glyphOf, tile, skillInk, paperInk, sayGraphic, centred, ranWords, typeset} from '../skills-ui.js';
 import {AUDIO_FORMATS, formatWord, lastAudioFormat, rememberAudioFormat, wavDepth, rememberWavDepth, RATES, rateWord, exportRate, rememberExportRate, type AudioFormat, type WavDepth, type ExportRate} from '../../desktop/export.js';
 import {NoteStorage} from '../../core/storage.js';
 import {copyText} from '../copy-text.js';
-import {lastCheck, reviewUpdate, showBackups, updateChecksOn, setUpdateChecks} from '../update-notice.js';
+import {followUpdate, lastCheck, reviewUpdate, showBackups, updateChecksOn, setUpdateChecks, updateDownloadsOn, setUpdateDownloads, updateStatus} from '../update-notice.js';
 import type {GraphicPainter} from '../kit.js';
 import {footLive, ticker, fill, word, dbShare} from './foot-live.js';
 
-// ===== The foot screens (the foot pass). Audio: the output's level, from the master strip's meter (the mixer's one
+// ===== The foot screens. Audio: the output's level, from the master strip's meter (the mixer's one
 // value per strip: a single bar, not a pair), its peak held for two seconds, over a dB scale. MIDI: a strip of 88 key
 // dots, a note a MIDI keyboard holds lit in the on ink (the note bus's MIDI presses). The other pages: one line.
 const level = {rms: -Infinity, peak: -Infinity, held: -Infinity, at: 0};
@@ -427,7 +427,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
         copyLine.disabled = !a?.claudeCode.add;
       }};
   };
-  // In the mock's order: the two Claude assistants, then Codex.
+  // The two Claude assistants first, then Codex.
   const code = linked('claudeCode', 'claude-code', 'Claude Code', 'terminal'), app = linked('claudeApp', 'claude-app', 'Claude app', 'chat');
   const codex = linked('codex', 'codex', 'Codex', 'terminal');
   const links = [code, app, codex];
@@ -448,22 +448,35 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     b.id = 'settings-reveal-' + folder; b.setAttribute('aria-label', 'Show ' + label + ' in Finder'); return b;
   };
   const version = reading('…'); version.el.id = 'settings-version';
-  // Check for updates: once a day a release build asks for the newest version, and the title strip says when one is out.
-  const updates = latch('Check for updates', {on: updateChecksOn, set: setUpdateChecks, hint: ['once a day; nothing about you is sent', 'once a day']});
+  // Updates: a release build checks after each launch and every few hours, and downloads a new release by itself.
+  const downloads = latch('Download updates', {on: () => updateChecksOn() && updateDownloadsOn(), disabled: () => !updateChecksOn(),
+    set: setUpdateDownloads, hint: ['while NOTE is quiet', 'when quiet']});
+  downloads.el.id = 'settings-update-downloads';
+  const updates = latch('Check for updates', {on: updateChecksOn, set: on => { setUpdateChecks(on); downloads.sync(); },
+    hint: ['every few hours; nothing about you is sent', 'every few hours']});
   updates.el.id = 'settings-update-checks';
-  const checked = reading(lastCheck());
+  // When it last checked and what is happening, kept when a short panel drops the other help lines.
+  let happening = '';
+  const checked = reading(lastCheck()), state = h('span', 'set-state', checked.el);
+  state.id = 'settings-update-state';
+  const said = () => checked.set([lastCheck(), happening].filter(Boolean).join(' · '));
   const check = key('Check now', {hint: 'review new releases', run: () => {
-    void reviewUpdate(check).finally(() => checked.set(lastCheck()));
+    void reviewUpdate(check).finally(said);
   }});
   check.id = 'settings-check-now';
+  offs.push(followUpdate(check, p => { happening = updateStatus(p); said(); }));
   const backups = key('Show in Finder', {hint: 'Library snapshots before updates', run: () => { void showBackups().catch(failed); }});
   backups.id = 'settings-show-backups';
   // The instrument library (where an assistant's instruments land) beside the songs: the folders NOTE keeps.
   const general = [section('Instrument library', setting('Folder', reveal('instruments', 'the instrument library'), libraryPath.el)),
     section('Songs', setting('Folder', reveal('songs', 'the songs'), songsPath.el), setting('Backups', backups, 'Saved before each update.')),
-    section('NOTE', setting('Version', version.el), setting('Automatic', updates.el, 'Once a day.'), setting('Updates', check, checked.el))];
+    section('NOTE', setting('Version', version.el), setting('Automatic', updates.el, 'Every few hours.'),
+      setting('Downloads', downloads.el, 'While NOTE is quiet.'), setting('Updates', check, state))];
   // Another window changed it: follow.
-  const onUpdates = (e: StorageEvent) => { if (e.key === NoteStorage.keys.updateChecks.key) updates.sync(); if (e.key === NoteStorage.keys.update.key) checked.set(lastCheck()); };
+  const onUpdates = (e: StorageEvent) => {
+    if (e.key === NoteStorage.keys.updateChecks.key || e.key === NoteStorage.keys.updateDownloads.key) { updates.sync(); downloads.sync(); }
+    if (e.key === NoteStorage.keys.update.key) said();
+  };
   window.addEventListener('storage', onUpdates); offs.push(() => window.removeEventListener('storage', onUpdates));
   function syncAssistant() {
     const a = assistant;
@@ -514,7 +527,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   }
 
   // ===== Skills: Built in and Yours, in the Sound panel's folders; a row is a skill's pictogram in its pair, its name
-  // and one line; the chosen row has Open… and ⋯ (each row shows them under the pointer or focus, as kit rows do). The
+  // and one line; the chosen row has Open and ⋯ (each row shows them under the pointer or focus, as kit rows do). The
   // screen says what to say to your assistant to use the chosen one, who can run it now, and when it last ran.
   const store = skillsBridge();
   let skills: SkillSummary[] | null = null, chosenName = '', drawnSkills = '';
@@ -528,8 +541,8 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   const skillsView = h('div', 'sound-view skills-view', skillsList); skillsView.dataset.layout = 'stack';
   const chosen = (): SkillSummary | null => skills?.find(s => s.name === chosenName) ?? skills?.[0] ?? null;
   const inkOf = (s: SkillSummary) => skillInk(skills ? Math.max(0, skills.indexOf(s)) : 0);
-  /** A skill's Menu (its ⋯ and its right-click): Open…, Copy to Yours or Show in Finder, Remove… (Yours). */
-  const itemsFor = (s: SkillSummary): MenuItem[] => [{label: 'Open…', run: () => openSkill(s)},
+  /** A skill's Menu (its ⋯ and its right-click): Open, Copy to Yours or Show in Finder, Remove… (Yours). */
+  const itemsFor = (s: SkillSummary): MenuItem[] => [{label: 'Open', run: () => openSkill(s)},
     s.builtIn ? {label: 'Copy to Yours', run: () => copySkill(s)} : {label: 'Show in Finder', run: () => revealSkill(s)},
     ...(s.builtIn ? [] : ['-' as const, {label: 'Remove…', danger: true, run: () => { void removeSkill(s); }}])];
   const menuAt = (s: SkillSummary, at: HTMLElement | {x: number; y: number}, keyboard: boolean) => openMenu(at, itemsFor(s), {label: 'Options for ' + s.title, keyboard});
@@ -544,7 +557,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
       if (e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || chosen()?.name !== s.name) return;
       e.preventDefault(); e.stopPropagation(); openSkill(s);
     });
-    const open = key('Open…', {compact: true, run: () => openSkill(s), hint: ['opens it in a window of its own', 'its own window']});
+    const open = key('Open', {compact: true, run: () => openSkill(s), hint: ['opens it in a window of its own', 'its own window']});
     open.classList.add('skill-open'); open.setAttribute('aria-label', 'Open ' + s.title);
     const more = iconKey('more', 'More', {compact: true}); more.classList.add('skill-more'); more.setAttribute('aria-label', 'Options for ' + s.title);
     more.addEventListener('click', e => { menuAt(s, more, e.detail === 0); });
@@ -562,16 +575,12 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   }
   /** A folder: the Sound panel's (a chevron, its name, a quiet count, its key at the right), over its rows. */
   function folder(id: 'builtIn' | 'yours', name: string, of: SkillSummary[], keyEl: HTMLElement | null, empty: string): HTMLElement {
-    const head = h('button', 'sound-folder'); head.type = 'button'; head.dataset.folder = id; head.setAttribute('aria-expanded', String(!shut[id]));
-    head.append(icon('chevron', head), h('i', 'lamp'), h('span', 'name', name), h('span', 'count', String(of.length)));
+    const f = listFolder({id, name, toggle: () => { shut[id] = !shut[id]; drawSkills(true); }, keys: [keyEl]});
+    f.count(of.length); f.open(!shut[id]);
     // Closed, a folder holding the chosen skill lights its lamp.
-    head.classList.toggle('holds', !!shut[id] && of.includes(chosen()!));
-    head.addEventListener('click', () => { shut[id] = !shut[id]; drawSkills(true); });
-    const line = h('div', 'sound-folder-head', head); if (keyEl) line.append(keyEl);
-    const body = h('div', 'sound-folder-body'); body.hidden = !!shut[id];
-    if (of.length) body.append(...of.map(skillRow)); else if (empty) body.append(h('div', 'sound-folder-empty', empty));
-    const g = h('div', 'sound-folder-group', line, body); g.dataset.folder = id; g.setAttribute('role', 'group'); g.setAttribute('aria-label', name);
-    return g;
+    f.head.classList.toggle('holds', !!shut[id] && of.includes(chosen()!));
+    if (of.length) f.body.append(...of.map(skillRow)); else if (empty) f.body.append(h('div', 'sound-folder-empty', empty));
+    return f.el;
   }
   /** The list drawn again (only when what it shows changed, unless forced), focus kept on the row or folder it was on. */
   function drawSkills(force = false): void {
@@ -590,12 +599,8 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     back?.focus({preventScroll: true});
   }
   skillsList.addEventListener('keydown', e => {
-    // Up and Down travel the rows and the folders' headers that show; Left/Right (or Enter) close and open a header.
+    // Up and Down travel the rows and the folders' headers that show.
     const t = e.target as HTMLElement;
-    if (t.matches('.sound-folder')) {
-      const id = t.dataset.folder as 'builtIn' | 'yours', open = t.getAttribute('aria-expanded') === 'true';
-      if ((e.key === 'ArrowLeft' && open) || (e.key === 'ArrowRight' && !open) || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); shut[id] = open; drawSkills(true); return; }
-    }
     const mains = [...skillsList.querySelectorAll<HTMLButtonElement>('.sound-folder, .kit-row > button.main')].filter(b => b.getClientRects().length), at = mains.indexOf(t as HTMLButtonElement);
     if (at < 0) return;
     const to = e.key === 'ArrowDown' ? Math.min(mains.length - 1, at + 1) : e.key === 'ArrowUp' ? Math.max(0, at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? mains.length - 1 : -1;

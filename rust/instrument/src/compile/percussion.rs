@@ -52,7 +52,7 @@ use note_dsp::{Error as DspError, VoiceParams};
 /// Percussion cost units, in hundredths (see `compile::cost`), measured by
 /// `examples/cost_measure.rs --percussion`.
 pub mod cost {
-    // Measured November 8 (`cost_measure --percussion`, sixteen pads
+    // Measured (`cost_measure --percussion`, sixteen pads
     // struck together, their first 100 ms, fastest of nine runs), priced
     // with about a quarter of headroom.
     /// The voice at twice the rate: the half-band decimator, the DC

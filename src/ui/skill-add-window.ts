@@ -1,4 +1,4 @@
-/* Ask your assistant… (docs/ui-pass/skills-mock/add-window.png, approved 2026-12-01): Settings → Skills → Yours →
+/* Ask your assistant…: Settings → Skills → Yours →
    Add… → Ask your assistant… opens this small pop-up window, as Export is a pop-up, because it waits for something to
    happen outside NOTE (src-tauri/src/panels.rs: a dialog, `panel-skill-add`, 520 × 280, centred over Settings as its
    child), loaded as panel.html?desktop=1&panel=skill-add and booted by src/panel-app.ts.
@@ -6,7 +6,7 @@
    Waiting: the screen shows the line to say to your assistant, in lamps in the ink the new skill will wear, how many
    of Yours there are, and that it is watching; Cancel, and Copy (the primary key: the line onto the clipboard). It reads
    the skills about once a second while it is open. When one of Yours appears that was not there as it opened, it names
-   it: "new skill", its name in lamps, who saved it (the assistant that last used NOTE) and where; Open… (its own window)
+   it: "new skill", its name in lamps, who saved it (the assistant that last used NOTE) and where; Open (its own window)
    and Done. Settings chooses it (note.skills-changed.v1).
 
    Escape and Cancel close it; Return presses the primary key unless another key has focus; ⌘R is never the webview's
@@ -36,7 +36,7 @@ export function mountSkillAddWindow(doc: Document): {element: HTMLElement} {
   const copy = key('Copy', {primary: true, hint: ['the line onto the clipboard', 'copies the line'], run: () => {
     void copyText(SAVE_PHRASE, 'The line could not be copied.').then(() => { copiedAt = Date.now(); hero.hint(result('copied: say it to your assistant', 'copied')); }, e => hero.hint(result(reason(e))));
   }}); copy.id = 'skill-add-copy';
-  const open = key('Open…', {hint: ['opens it in a window of its own', 'its own window'], run: () => {
+  const open = key('Open', {hint: ['opens it in a window of its own', 'its own window'], run: () => {
     const s = added; if (!s) return;
     void skillWindow.open(s.name).then(close, e => hero.hint(result(reason(e))));
   }}); open.id = 'skill-add-open';

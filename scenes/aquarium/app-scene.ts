@@ -8,6 +8,20 @@ import {createLightRig} from './light-rig.js?v=opal61';
 import type {AquariumSettings} from './optics.js';
 import {currentExpression} from '../../src/input/note-expression.js';
 
+// Several fish share the same body and fin geometries. A material can also
+// appear on more than one mesh (eyes, the metal outlines of the badge).
+function disposeMeshes(root:T.Scene){
+  const resources=new Set<T.BufferGeometry|T.Material>();
+  root.traverse(object=>{
+    if(!(object instanceof T.Mesh || object instanceof T.Points))return;
+    resources.add(object.geometry);
+    const material=object.material;
+    if(Array.isArray(material))for(const item of material)resources.add(item);
+    else resources.add(material);
+  });
+  for(const resource of resources)resource.dispose();
+  root.clear();
+}
 
 export function create(canvas:HTMLCanvasElement,getSettings:()=>AquariumSettings){
   canvas.dataset.revision='opal61';
@@ -16,21 +30,21 @@ export function create(canvas:HTMLCanvasElement,getSettings:()=>AquariumSettings
   // The picture governor's scale (setRenderScale): multiplies the pixel ratio resize() chooses; at 1 it is exactly that.
   let renderScale=1;
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(36.87,1,.1,40);camera.position.set(0,0,15);
-  let geometryReady=false,texturesReady=false;
-  const markReady=()=>{if(geometryReady&&texturesReady&&!canvas.dataset.error)canvas.dataset.ready='true';};
+  let disposed=false,geometryReady=false,texturesReady=false;
+  const markReady=()=>{if(!disposed&&geometryReady&&texturesReady&&!canvas.dataset.error)canvas.dataset.ready='true';};
   const loading=new T.LoadingManager();
   loading.onLoad=()=>{texturesReady=true;markReady();};
-  loading.onError=url=>{canvas.dataset.error='Aquarium asset could not load: '+url;canvas.dataset.ready='false';};
+  loading.onError=url=>{if(disposed)return;canvas.dataset.error='Aquarium asset could not load: '+url;canvas.dataset.ready='false';};
   const loader=new T.TextureLoader(loading);
-  const atlas=loader.load(new URL('./assets/fish-atlas.png',import.meta.url).href,()=>{canvas.dataset.loaded='true';});atlas.colorSpace=T.SRGBColorSpace;
+  const atlas=loader.load(new URL('./assets/fish-atlas.png',import.meta.url).href,()=>{if(!disposed)canvas.dataset.loaded='true';});atlas.colorSpace=T.SRGBColorSpace;
   const tank=loader.load(new URL('./assets/tank-photo.png',import.meta.url).href);tank.colorSpace=T.SRGBColorSpace;
 
   const glass=loader.load(new URL('./assets/glass-surface.png',import.meta.url).href);glass.colorSpace=T.SRGBColorSpace;
   const performance=createPerformanceLights(),lightRig=createLightRig(renderer,scene,performance.uniforms);
   const school=createFish(scene,atlas,{lightRig}),water=createWater(performance.uniforms),optics=createOptics(renderer,scene,camera,tank,lightRig,glass,water);
   const logo=createAquariumLogo(scene);
-  const room=loader.load(new URL('./assets/room-reflection.png',import.meta.url).href,texture=>{optics.loadEnvironment(texture);scene.environment=texture;});room.colorSpace=T.SRGBColorSpace;
-  school.ready.then(()=>{geometryReady=true;markReady();}).catch(error=>{canvas.dataset.error=error.message;console.error(error);});
+  const room=loader.load(new URL('./assets/room-reflection.png',import.meta.url).href,texture=>{if(disposed)return;optics.loadEnvironment(texture);scene.environment=texture;});room.colorSpace=T.SRGBColorSpace;
+  school.ready.then(()=>{geometryReady=true;markReady();}).catch(error=>{if(disposed)return;canvas.dataset.error=error.message;console.error(error);});
   const held=new Map<number,number>(),noteWaves=new Map<number,number>();
   let active=false,time=0,energy=0,impulse=0,width=0,height=0,waveIndex=0,frames=0,elapsedTotal=0;
   function resize(){const rect=canvas.getBoundingClientRect();const w=Math.max(1,Math.round(rect.width)),h=Math.max(1,Math.round(rect.height));if(w===width&&h===height)return;
@@ -49,7 +63,28 @@ export function create(canvas:HTMLCanvasElement,getSettings:()=>AquariumSettings
     optics.waves[slot].set(T.MathUtils.clamp(x,0,1),T.MathUtils.clamp(y,0,1),0,v);
   }
   return {
-    setActive(value:boolean){if(active===value)return;active=value;canvas.style.display=value?'block':'none';if(value){resize();optics.reset();}else{held.clear();noteWaves.clear();performance.reset();energy=impulse=0;optics.waves.forEach(w=>w.w=0);renderer.setSize(1,1,false);width=height=0;}},
+    // The registry retires a scene before losing its context. A normal switch
+    // only hides it, keeping the renderer, assets and history available.
+    dispose(){
+      if(disposed)return;
+      disposed=true;
+      active=false;
+      held.clear();
+      noteWaves.clear();
+      try{
+        school.dispose();
+        optics.dispose();
+        lightRig.dispose();
+        disposeMeshes(scene);
+        disposeMeshes(water.scene);
+        scene.environment=null;
+        for(const texture of [atlas,tank,glass,room])texture.dispose();
+      }finally{
+        // Unregister Three's context handlers even if a resource failed to release.
+        renderer.dispose();
+      }
+    },
+    setActive(value:boolean){if(disposed||active===value)return;active=value;canvas.style.display=value?'block':'none';if(value){resize();optics.reset();}else{held.clear();noteWaves.clear();performance.reset();energy=impulse=0;optics.waves.forEach(w=>w.w=0);renderer.setSize(1,1,false);width=height=0;}},
     noteOn,
     // The picture governor (src/core/scene-quality.ts): the canvas and the optics targets follow (resize()).
     setRenderScale(scale:number){const next=Math.min(1,Math.max(.25,Number(scale)||1));if(next===renderScale)return;renderScale=next;if(active){width=height=0;resize();}},

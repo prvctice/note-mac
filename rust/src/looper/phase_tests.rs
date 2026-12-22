@@ -1,4 +1,4 @@
-//! The transport's one phase (README pass 3): what it publishes, the takes
+//! The transport's one phase: what it publishes, the takes
 //! it refuses, the targets it moves, the edits it refuses mid-take, and the
 //! scheduler and timer it keeps.
 use super::recording_tests::{audio_config, capture};
@@ -127,7 +127,7 @@ fn the_published_phase_names_every_state_of_a_take() {
     assert_eq!(host.phase(&looper), Phase::Paused);
 }
 
-/// README row 4: an audio-only first take whose input does not start never
+/// An audio-only first take whose input does not start never
 /// runs with nothing capturing; the transport goes back and says why.
 #[test]
 fn an_audio_only_first_take_the_host_cannot_start_is_refused() {
@@ -194,7 +194,7 @@ fn an_audio_only_overdub_the_host_cannot_start_returns_to_where_it_was() {
     assert_eq!(host.take(&looper), None);
 }
 
-/// README row 18: arming another track during a first take's count-in
+/// Arming another track during a first take's count-in
 /// moves the input target; the take is never left on the old track.
 #[test]
 fn arming_another_track_during_the_count_in_moves_the_audio_take() {

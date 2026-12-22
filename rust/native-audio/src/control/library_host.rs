@@ -445,7 +445,7 @@ impl Host {
             .unwrap_or_default()
     }
     /// How many tracks the open song uses.
-    fn tracks_in_use(&self) -> usize {
+    pub(super) fn tracks_in_use(&self) -> usize {
         self.looping
             .as_ref()
             .and_then(|l| l.snapshot.as_ref())

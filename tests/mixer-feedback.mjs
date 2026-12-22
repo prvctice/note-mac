@@ -1,7 +1,8 @@
 // Run after the TypeScript build with node tests/mixer-feedback.mjs.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {eqDb, fmtDb, MIXER_EQ_BANDS, peakHold} from '../src/ui/panels/mixer-panel.js';
+import {fmtDb} from '../src/ui/kit.js';
+import {eqDb, MIXER_EQ_BANDS, peakHold} from '../src/ui/panels/mixer-panel.js';
 import {rackText} from '../src/ui/panels/mixer-rack.js';
 
 // The sample peak can be negative. A short transient holds independently of the limiter.

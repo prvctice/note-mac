@@ -1,8 +1,8 @@
 //! The strings' starting phases on the bass keys the fit has no recording
-//! of (BASS2.md).
+//! of.
 //!
-//! **What the recordings say.** Each fitted take's partials (M2's mode
-//! fits: every mode's complex amplitude in each channel at the onset) start
+//! **What the recordings say.** Each fitted take's partials (the mode fits: every mode's complex
+//! amplitude in each channel at the onset) start
 //! at phases that no delay lines up: over A0-B2, the strongest mode of each
 //! partial, its phase compensated by the best delay within +-30 ms, sums to
 //! a mean resultant length of about 0.45 over 35-40 partials, where the same

@@ -20,12 +20,12 @@ import {join, resolve} from 'node:path';
 /* Chrome on macOS clones its whole app bundle (about 1,300 files) into
    $(getconf DARWIN_USER_TEMP_DIR)/../X/com.google.Chrome.code_sign_clone/code_sign_clone.XXXXXX as it starts, and
    removes the clone only on a clean exit; a harness that kills Chrome leaves one behind per launch (thousands filled the
-   disk, 2026-11-11). CHROME_FLAGS turns the clone off (the MacAppCodeSignClone feature); every launcher passes them
+   disk). CHROME_FLAGS turns the clone off (the MacAppCodeSignClone feature); every launcher passes them
    (chromeFlags merges them into its own --disable-features). The profile also records the clone its launch made, if
    any (markClone, once Chrome is up), and removes it after Chrome has exited.
    The clone folder is shared by every Chrome on the Mac, and nothing ties a clone to the process that made it (the
    browser and its helpers run, map and hold files from /Applications, not from the clone: checked with ps, lsof and
-   codesign, 2026-11-11). So a launch's clone is judged by the launch itself: the launched process's own command line
+   codesign). So a launch's clone is judged by the launch itself: the launched process's own command line
    (ps, by its pid) says whether the feature is off. Off, it made none, whatever else appears in the folder meanwhile;
    only a launch with the feature on takes the entries that appeared during its start-up as its own. */
 export const CLONE_FEATURE = 'MacAppCodeSignClone';
@@ -34,7 +34,7 @@ export function chromeFlags(flags = []) {
   const off = new Set([CLONE_FEATURE]), rest = [];
   for (const f of flags) { const m = /^--disable-features=(.*)$/.exec(f); if (m) m[1].split(',').filter(Boolean).forEach(x => off.add(x)); else rest.push(f); }
   // No keychain: the private test Chrome is re-signed ad hoc after every Chrome update, and macOS then holds its
-  // keychain request (no one answers a headless prompt), which stalls every http load, loopback included (2026-11-18).
+  // keychain request (no one answers a headless prompt), which stalls every http load, loopback included.
   for (const f of ['--use-mock-keychain', '--password-store=basic']) if (!rest.includes(f)) rest.push(f);
   return [...rest, '--disable-features=' + [...off].join(',')];
 }

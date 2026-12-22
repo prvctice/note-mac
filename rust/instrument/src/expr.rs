@@ -24,15 +24,15 @@ pub const MAX_NESTING: usize = 24;
 /// Evaluation stack size; programs needing more are rejected.
 pub const MAX_STACK: usize = 32;
 
-/// Most macros a definition may expose (owner decision, 2026-11-05: up to
-/// eight, so the stock suite's pad and three knobs (`pad_x`, `pad_y`, `k1`,
-/// `k2`, `k3`, [`CONTROL_NAMES`]) leave room for three more).
+/// Most macros a definition may expose: the player controls
+/// ([`CONTROL_NAMES`]) and two more.
 pub const MAX_MACROS: usize = 8;
 /// The player-facing controls every stock instrument declares as macros:
-/// the pad's two axes and the three knobs (each 0..1). A definition that
-/// declares one of these names must keep it 0..1; its label, pole words
-/// and readout are what the Sound panel shows.
-pub const CONTROL_NAMES: [&str; 5] = ["pad_x", "pad_y", "k1", "k2", "k3"];
+/// the pad's two axes and the three knobs (each 0..1), then `glide`, a
+/// synth's fourth knob. A definition that declares one of these names
+/// keeps it 0..1; its label, pole words and readout are what the Sound
+/// panel shows. Hosts store and number controls in this order: append only.
+pub const CONTROL_NAMES: [&str; 6] = ["pad_x", "pad_y", "k1", "k2", "k3", "glide"];
 /// Most hidden named values (set by variations) a definition may declare.
 pub const MAX_VALUES: usize = 16;
 

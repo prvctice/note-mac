@@ -10,7 +10,7 @@
    layers in different inks, and far bodies thinning out. No grain, glow, fog, dimming or alpha. A note swaps the dots
    around a point deep in its cloud to a core ink and a ring ink in hard steps (looks-build.ts finishInk).
 
-   Inks are NOTE's poster inks, copied from src/ui/note-deal.ts INK (La Duelle's palette); each colourway keeps to the
+   Inks are NOTE's poster inks, copied from src/ui/note-deal.ts INK; each colourway keeps to the
    curated PAIRS there: cloud and note inks come from the ground's pair list, or pair with the cloud's main ink. */
 import {mulberry32, type Random} from '../gl/random.js';
 import type {RGB} from './palettes.js';

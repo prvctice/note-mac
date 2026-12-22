@@ -16,6 +16,8 @@ mod coupled_piano;
 pub struct TrackBlockCache<const VOICES: usize, const BLOCK: usize> {
     pcm: Box<[[CachedVoiceFrame; BLOCK]]>,
     prepared: [bool; VOICES],
+    submix: [usize; VOICES],
+    staged: Option<usize>,
     clocks: clocks::Clocks,
     start: u64,
     frames: usize,
@@ -25,6 +27,8 @@ impl<const V: usize, const B: usize> TrackBlockCache<V, B> {
         Self {
             pcm: (0..V).map(|_| [CachedVoiceFrame::default(); B]).collect(),
             prepared: [false; V],
+            submix: [0; V],
+            staged: None,
             clocks: clocks::Clocks::new(B),
             start: 0,
             frames: 0,
@@ -166,7 +170,16 @@ impl<const V: usize> InstrumentEngine<V> {
         dispatch: impl FnOnce(&mut [TrackJob<'_, '_>]),
     ) -> usize {
         cache.frames = 0;
+        cache.staged = None;
         if frames < 32 || frames > B || available_jobs < 2 || self.voice_order_len < 2 {
+            return 0;
+        }
+        if self.frame >= self.reed_due {
+            self.prepare_reed_impacts();
+        }
+        // A repeat reads another voice at its exact impact frame. Keep
+        // crossing blocks on the ordinary path; boundary hits still fan out.
+        if self.reed_due < self.frame.saturating_add(frames as u64) {
             return 0;
         }
         let mut tracks = [None; V];
@@ -305,6 +318,56 @@ impl<const V: usize> InstrumentEngine<V> {
         cache.frames = frames;
         jobs
     }
+    /// Route whole voices to a capturing block mixer in connection order.
+    /// Only valid between preparation and the first rendered frame. A host
+    /// returns None for a route still gliding. Validate the entire plan first
+    /// so a live edit or serial damper can fall back without adding twice.
+    pub fn stage_cached_voices<const B: usize>(
+        &self,
+        cache: &mut TrackBlockCache<V, B>,
+        mixer: &mut crate::mixer::Mixer,
+        route: impl Fn(VoiceId, usize, usize) -> Option<usize>,
+    ) -> Result<bool, Error> {
+        if cache.frames == 0 || cache.start != self.frame || cache.staged.is_some() {
+            return Err(Error::InvalidParameter);
+        }
+        let mut buses = [None; V];
+        let mut shared = 0;
+        let order = &self.voice_order[..self.voice_order_len];
+        for &slot in order {
+            let Some((id, voice)) = &self.voices[slot] else { continue };
+            if !cache.prepared[slot] {
+                // A disconnected resonator can remain in the order while
+                // its damper links expire, but sample_resonator returns None.
+                if voice.resonator.is_some() && voice.life.finished() {
+                    continue;
+                }
+                return Ok(false);
+            }
+            if voice.resonator.is_some() || voice.organ_destination.is_some() {
+                cache.submix[shared] = slot;
+                shared += 1;
+            }
+            if voice.organ_destination.is_some() {
+                continue;
+            }
+            let Some(bus) = route(*id, voice.destination, voice.bus) else {
+                return Ok(false);
+            };
+            if !mixer.accepts_voice_block(voice.destination, bus, cache.frames) {
+                return Ok(false);
+            }
+            buses[slot] = Some((voice.destination, bus));
+        }
+        for &slot in order {
+            if let Some((dest, bus)) = buses[slot] {
+                mixer.add_voice_block(dest, bus, &cache.pcm[slot][..cache.frames])?;
+            }
+        }
+        cache.staged = Some(shared);
+        Ok(true)
+    }
+
     pub fn render_cached_routed_voices<const B: usize>(
         &mut self,
         cache: &TrackBlockCache<V, B>,
@@ -319,6 +382,7 @@ impl<const V: usize> InstrumentEngine<V> {
         }
         self.render_routed_with_cache(
             true,
+            cache.staged.map(|len| &cache.submix[..len]),
             |slot| cache.prepared[slot].then(|| cache.pcm[slot][offset as usize]),
             emit,
         )

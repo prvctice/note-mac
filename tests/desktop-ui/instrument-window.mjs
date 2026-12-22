@@ -1,5 +1,4 @@
-// The instrument window (src/ui/instrument-window.ts; DIRECTION.md, the desktop rule: progress screens are pop-up
-// windows): making an instrument from a recording, on the real desktop page and the fake host (headless, muted, no app
+// The instrument window (src/ui/instrument-window.ts;progress screens are pop-up windows): making an instrument from a recording, on the real desktop page and the fake host (headless, muted, no app
 // window). Its page is a second page on a peer of the main page's fake (one native side behind both), at the dialog's
 // 460 x 264.
 //   - Sound → Custom → New instrument… asks for the file chooser at once (no Menu); a chosen recording is captured and

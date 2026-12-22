@@ -1,0 +1,287 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-pocket-bass",
+  "version": 1,
+  "name": "Pocket Bass",
+  "author": "NOTE",
+  "gm_program": 33,
+  "tags": [
+    "bass",
+    "short scale",
+    "flatwound",
+    "soul",
+    "hollow body"
+  ],
+  "license": "GPL-3.0-or-later",
+  "description": "A short-scale bass with a hollow body. Turn up Body to hear how each pluck sets the wood and strings in motion together.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Thumb to pick",
+      "poles": [
+        "thumb",
+        "pick"
+      ],
+      "default": 0.34
+    },
+    {
+      "name": "pad_y",
+      "label": "Muted to ringing",
+      "poles": [
+        "muted",
+        "ringing"
+      ],
+      "default": 0.38
+    },
+    {
+      "name": "k1",
+      "label": "Pickup",
+      "default": 0.3,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Body",
+      "default": 0.59,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Drive",
+      "default": 0.39,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "interaction": "coupled_bridge",
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "partials",
+        "excitation": "pluck",
+        "position": "lerp(0.320, 0.125, pad_x) + 0.050 * (0.6 - v) + 0.013 * clamp((key - 33) / 24, 0, 1)",
+        "width": "lerp(0.102, 0.015, pad_x) * (1.22 - 0.80 * v)",
+        "partials": 72,
+        "level": "(0.076 + 0.924 * pow(v, 1.19)) * lerp(1.14, 0.98, pad_y)",
+        "stiffness": "lerp(0.00034, 0.000115, clamp((key - 28) / 24, 0, 1))",
+        "loss": {
+          "b1": "6.6 * pow(0.139, pad_y)",
+          "b3": "0.00000104 * pow(0.22, pad_y)"
+        },
+        "release": {
+          "b1": "lerp(49, 28, pad_y)",
+          "b3": 1.8e-07
+        },
+        "pickup": "lerp(0.217, 0.081, k1) * (1 + 0.19 * clamp((key - 33) / 28, 0, 1))",
+        "glide": {
+          "cents": "(49 - 14 * pad_x) * v * v",
+          "time": "lerp(0.027, 0.063, pad_y)"
+        },
+        "onset": "lerp(0.028, 0.008, pad_x) * (1.26 - 0.87 * v)",
+        "fret": {
+          "level": "(17 + 42 * pad_x) * pow(v, 5.7) * clamp(62 / hz, 0.05, 1.1)",
+          "hz": 795
+        }
+      },
+      {
+        "type": "modal",
+        "waveform": "sine",
+        "drop_above": {
+          "fraction_of_sr": 0.42
+        },
+        "modes": [
+          {
+            "ratio": "117 / hz",
+            "attack": 0.006,
+            "decay": 0.105,
+            "level": "0.17 * k2 * pow(v, 1.35) * clamp(142 / hz, 0, 1) * lerp(1.25, 0.83, pad_y)"
+          },
+          {
+            "ratio": "237 / hz",
+            "attack": 0.0032,
+            "decay": 0.075,
+            "level": "0.14 * k2 * pow(v, 1.35) * clamp(142 / hz, 0, 1) * lerp(1.25, 0.83, pad_y)"
+          },
+          {
+            "ratio": "455 / hz",
+            "attack": 0.0022,
+            "decay": 0.047,
+            "level": "0.115 * k2 * pow(v, 1.35) * clamp(142 / hz, 0, 1) * lerp(1.25, 0.83, pad_y)"
+          },
+          {
+            "ratio": 3.003,
+            "attack": 0.054,
+            "decay": "0.53 + 1.4 * pad_y",
+            "level": "0.185 * k2 * pow(v, 1.4) * (0.42 + pad_x) * clamp(135 / hz, 0.05, 1)"
+          },
+          {
+            "ratio": 7.034,
+            "attack": 0.016,
+            "decay": "0.12 + 0.38 * pad_y",
+            "level": "0.096 * pow(v, 2.4) * (0.46 + pad_x) * clamp(150 / hz, 0, 1)"
+          }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp((1400 + 2100 * pad_x + 3450 * v * v) * b, 400, 13000)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": 0.33
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.002
+    },
+    "release": {
+      "seconds": "0.4 + release * 0.4",
+      "inverse": "(heard - 0.4) / 0.4"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 300,
+      "brightness": 6200,
+      "reverb": 0.1
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": -0.8
+    }
+  ],
+  "attitude": {
+    "name": "Valve head and direct line",
+    "description": "A close bass cabinet blended with the direct pickup. Digging in draws the supply voltage down for a moment, then the amp recovers.",
+    "words": [
+      "valve",
+      "round",
+      "direct",
+      "punchy"
+    ],
+    "axes": {
+      "x": 0.36,
+      "y": 0.44
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "wood",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 32
+          },
+          {
+            "shape": "peak",
+            "frequency": 215,
+            "q": 0.83,
+            "gain_db": "lerp(-1.2, 4.2, k2)"
+          },
+          {
+            "shape": "peak",
+            "frequency": 680,
+            "q": 0.82,
+            "gain_db": 1.65
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 1040,
+            "gain_db": "lerp(1, -4, x)"
+          }
+        ]
+      },
+      {
+        "type": "amp",
+        "id": "head",
+        "cabinet": "bass",
+        "drive_db": "5 + 19 * k3 + 4 * y",
+        "bass": 0.36,
+        "mid": 0.77,
+        "treble": 0.54,
+        "sag": "0.19 + 0.5 * k3 + 0.27 * y",
+        "mix": "0.63 + 0.23 * x",
+        "output_db": -1.2
+      },
+      {
+        "type": "compressor",
+        "id": "desk",
+        "detector": "rms",
+        "threshold_db": -20,
+        "ratio": 1.8,
+        "attack": 0.014,
+        "release": 0.13,
+        "knee_db": 7
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": "2.60 - 1.20 * k2 - 0.6 * pad_x"
+      }
+    ]
+  },
+  "environment": {
+    "name": "Bass booth",
+    "description": "A carpeted booth with the microphone close to the speaker. The low end stays centred.",
+    "words": [
+      "close",
+      "small",
+      "soft"
+    ],
+    "axes": {
+      "x": 0.2,
+      "y": 0.26
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": "0.12 + 0.31 * y",
+        "decay": "0.27 + 0.49 * y",
+        "predelay": 0.004,
+        "early": 0.68,
+        "diffusion": 0.7,
+        "damping": 0.69,
+        "damping_hz": 4000,
+        "low_cut": 140,
+        "mono_below": 200,
+        "bass_ratio": 1.0,
+        "high_cut": 4200,
+        "mix": "0.012 + 0.105 * x"
+      }
+    ]
+  }
+}

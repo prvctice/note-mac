@@ -43,11 +43,11 @@ body.field-ui .scene-howto .scene-howto-reload:focus-visible{outline:1px solid v
 body.field-ui.pale-scene .scene-howto{text-shadow:0 0 12px #000b,0 0 2px #0009}
 @media (max-width:600px){body.field-ui .scene-howto{bottom:calc(var(--visual-bottom) + 56px);font-size:var(--note-text-sm)}}
 
-/* While a popover is open (Record, About) the notice steps aside: opacity only, so nothing reflows. */
-body.instrument-ui.field-ui:has(#record-menu.open,#about-dialog[open]) .scene-howto{
+/* While the record menu is open the notice steps aside: opacity only, so nothing reflows. */
+body.instrument-ui.field-ui:has(#record-menu.open) .scene-howto{
   opacity:0;transition:opacity var(--note-dur) var(--note-ease)}
 
 @media (prefers-reduced-motion:reduce){
   .scene-browse-look,body.field-ui .scene-howto{transition:none}
-  body.instrument-ui.field-ui:has(#record-menu.open,#about-dialog[open]) .scene-howto{transition:none}
+  body.instrument-ui.field-ui:has(#record-menu.open) .scene-howto{transition:none}
 }

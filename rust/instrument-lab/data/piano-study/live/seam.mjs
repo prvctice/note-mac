@@ -1,6 +1,6 @@
-// LIVE.md pass 10: is there a seam between the refit's fitted keys and their
+// Is there a seam between the refit's fitted keys and their
 // unfitted neighbours? Every key 21-108 rendered alone at layer 9 (the bare
-// voice, rest controls, held 4 s; render loop in LIVE.md). Per key, each
+// voice, rest controls, held 4 s). Per key, each
 // table partial's band power (decay-fit.mjs takeBands, both channels) summed over
 // the guard's windows (decay-guard.mjs WIN); the key's trajectory per window
 // group = the energy-weighted mean over partials of (window - first window),
@@ -26,7 +26,7 @@ for (let k = 21; k <= 108; k++) {
   const b = takeBands(`${dir}/s-${k}.wav`, ps);
   const tr = ps.map((_, j) => WIN.map(([a, z]) => { let e = 0, n = 0; b.t.forEach((t, i) => { if (t >= a && t < z) { e += b.E[j][i]; n++; } }); return n ? e / n : NaN; }));
   const w = tr.map(x => (x[0] + x[1] + x[2] + x[3]) || 0), W = w.reduce((a, c) => a + c, 0);
-  // pass 11, second part: a render has no noise floor; takeBands' floor (the
+  // A render has no noise floor; takeBands' floor (the
   // between-partial bands over the read span's last 2 s) is, in a 6.5 s
   // render of a bass key, the partials' own sustained leakage, 3-5 dB under
   // their late level, so the late window kept only a few odd partials (C1
@@ -35,7 +35,7 @@ for (let k = 21; k <= 108; k++) {
   // before).
   const top0 = Math.max(...tr.map(x => db(x[0]))), gate = j => (process.env.FLOOR === 'old' ? db(b.floor[j]) + 10 : top0 - 60);
   const g = Object.fromEntries(G.map(([name, wins]) => { let s = 0, ww = 0; tr.forEach((x, j) => { for (const i of wins) if (x[i] > 0 && x[0] > 0 && db(x[i]) > gate(j)) { s += w[j] * (db(x[i]) - db(x[0])); ww += w[j]; } }); return [name, ww ? s / ww : NaN]; }));
-  // pass 11: the band sums are unnormalised FFT powers, which grow as the
+  // The band sums are unnormalised FFT powers, which grow as the
   // frame length squared, and takeBands' frame halves where the partial
   // spacing passes 450 Hz and 900 Hz (A4 > Bb4, A5 > Bb5): the level is read
   // per sample of frame (/ NFFT^2) so those 6 dB steps are not read as keys'
@@ -51,7 +51,7 @@ for (const m of ['level', 'early', 'middle', 'late']) {
   console.log(`${m.padEnd(6)} bump at fitted keys: ${stats(isF, bump)} | at law keys between law keys: ${stats(k => !isF(k) && !isF(k - 1) && !isF(k + 1), bump)}`);
   console.log(`${''.padEnd(6)} step fitted->law or law->fitted: ${stats(k => isF(k) !== isF(k + 1), step)} | law->law: ${stats(k => !isF(k) && !isF(k + 1), step)}`);
 }
-// pass 11: the largest key-to-key steps per measure (* fitted)
+// The largest key-to-key steps per measure (* fitted)
 const NM = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'], nmk = k => NM[k % 12] + (Math.floor(k / 12) - 1) + (isF(k) ? '*' : '');
 for (const m of ['level', 'early', 'middle', 'late']) { const st = []; for (let k = 21; k < 108; k++) if (out[k] && out[k + 1] && isFinite(out[k + 1][m] - out[k][m])) st.push([out[k + 1][m] - out[k][m], k]); st.sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]));
   console.log(`largest steps, ${m}: ` + st.slice(0, 5).map(([d, k]) => `${nmk(k)} > ${nmk(k + 1)} ${d > 0 ? '+' : ''}${d.toFixed(1)}`).join(', ')); }

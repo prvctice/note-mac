@@ -1,4 +1,4 @@
-// LIVE.md pass 6: pass 4's shipped contact law (each key's contact_s from
+// Pass 4's shipped contact law (each key's contact_s from
 // the tables, alpha 1.2, q 3) scored by hammer-fit.mjs's protocol (16
 // layers, per-take impulse, offsets and flat levels per partial), on every
 // sampled key. usage: node hammer-shipped-eval.mjs

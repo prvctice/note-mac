@@ -5,6 +5,7 @@ import type { Transport } from '../audio/audio-transport.js';
 import { chain, opened, snapshot, canWritePreferences, onPreferencesProjected, subscribe, fail, desktopEnsure, desktopCanPlay, desktopSend, desktopStatus } from './client.js';
 import { createEngineValue } from './engine-value.js';
 import { expectInstrument } from './pad.js';
+import { handGesture } from '../ui/hand.js';
 export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
     // The host's instruments are already named by its listing (platform/index.ts, library.ts nameHostInstruments).
     // The desktop app opens with sound on (the native session starts monitoring; src-tauri main.rs starts_with_sound),
@@ -37,7 +38,8 @@ export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
         const key = JSON.stringify(value);
         if (key !== soundKey) {
             soundKey = key;
-            void desktopSend(value).catch(fail);
+            const gesture = handGesture();
+            void desktopSend({...value, ...(gesture == null ? {} : {gesture})}).catch(fail);
         }
         const organ = organOf(s), okey = JSON.stringify(organ);
         if (okey !== organKey) {
@@ -61,8 +63,9 @@ export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
         const changes = Object.entries(next).filter(([key, value]) => before?.[key as keyof StripValues] !== value);
         if (!changes.length) return;
         sent.set(channel, next);
+        const gesture = handGesture();
         for (const [key, value] of changes) {
-            void desktopSend({ type: 'mixer', strip, key, value }).catch(error => {
+            void desktopSend({ type: 'mixer', strip, key, value, ...(gesture == null ? {} : {gesture}) }).catch(error => {
                 if (sent.get(channel) === next) sent.delete(channel);
                 fail(error);
             });
@@ -146,7 +149,9 @@ export function createDesktopAudio(host: LiveAudioHost): LiveAudio {
     showMuted();
     ensure();
     return { engine, transport, ctx: null, get muted() { return isMuted(); }, get midiOnly() { return midiOnly(); }, preMaster: undefined, recordingInput: undefined, externalBus: undefined,
-        ensure, setMuted, refreshSoundControl, status: desktopStatus, outputLevel: () => Math.min(1, (snapshot.audio?.rms || 0) * 5), voice: unsupported,
+        ensure, setMuted, refreshSoundControl, status: desktopStatus, outputLevel: () => Math.min(1, (snapshot.audio?.rms || 0) * 5),
+        visualLevel: () => 4 * (snapshot.audio?.rms || 0) + .48 * (snapshot.audio?.peak || 0),
+        voice: unsupported,
         loopNoteOn: unsupported, loopNoteOff: unsupported,
         // The note editor's audition: the engine plays it on the track's own instrument and refuses it in a pass
         // (rust/native-audio control/audition_host.rs). A busy moment skips a start; an end is a release (client.ts).

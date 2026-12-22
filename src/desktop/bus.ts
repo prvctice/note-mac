@@ -5,7 +5,7 @@ import { provideFilmPresentation } from '../core/film.js';
 import { snapshot, subscribeEvents as subscribe, fail, desktopEnsure, desktopSend, desktopStatus, desktopCanPlay, noteReceipts } from './client.js';
 type DesktopEvent = typeof snapshot.events[number];
 export function createDesktopBus(options: NoteBusOptions): NoteBus {
-    const held = new Map<number, HeldNote>(), pulses = new Map<number, PulseNote>(), voices = new Map<number, Voice>();
+    const held = new Map<number, HeldNote>(), pulses = new Map<number, PulseNote>(), voices = new Map<string, Voice>();
     const destinations: NoteDestination[] = [], normalized = new WeakSet<object>(), pending = new Map<number, {
         note: NoteOn;
         start: number;
@@ -20,7 +20,10 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
     const lightSources = new Map<number, NoteSource>();
     const nativeInputs = new Map<number, NoteOn>();
     const sourceFor = (owner: string): NoteSource => owner === 'player' ? 'facade' : owner === 'demo' ? 'demo' : 'loop';
-    let resyncVoices: Map<number, Voice> | undefined;
+    // A legato instrument can use a single native voice for several keys.
+    // The presentation still owes each pitch and owner its own release.
+    const voiceKey = (e: {voice: number; midi: number; owner: string}): string => `${e.voice}/${e.midi}/${e.owner}`;
+    let resyncVoices: Map<string, Voice> | undefined;
     // Drum hits light the scenes as pulses, throttled, never as notes (core/drum-pulses.ts).
     const drumPulses = createDrumPulses({ now: () => performance.now(),
         pulseOn: (pulse, event) => { pulses.set(event.id, pulse); notify('pulseOn', [pulse, event]); },
@@ -223,10 +226,12 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
             }
             if (!pending.get(e.midi)?.length)
                 pending.delete(e.midi);
-            const voice = request?.voice || resyncVoices?.get(e.voice) || makeVoice(e.midi, e.owner), state = proxies.get(voice)!;
+            const key = voiceKey(e);
+            const voice = request?.voice || resyncVoices?.get(key) || makeVoice(e.midi, e.owner), state = proxies.get(voice)!;
             state.id = e.voice;
             state.at = e.audioTime;
-            voices.set(e.voice, voice);
+            resyncVoices?.delete(key);
+            voices.set(key, voice);
             const n = held.get(e.midi) || { voices: new Map<string, Voice>(), x: 0, y: 0, vel: e.velocity };
             n.voices.set(e.owner, voice);
             held.set(e.midi, n);
@@ -241,14 +246,15 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
             notify('voiceOn', [{ midi: e.midi, owner: e.owner, voice, velocity: e.velocity, at: e.audioTime }]);
         }
         else if (e.type === 'voiceOff') {
-            const voice = voices.get(e.voice);
+            const key = voiceKey(e);
+            const voice = voices.get(key);
             if (!voice)
                 return;
             notify('voiceOff', [{ midi: e.midi, owner: e.owner, voice, velocity: 0, at: e.audioTime }]);
             const n = held.get(e.midi);
             if (n?.voices.get(e.owner) === voice)
                 n.voices.delete(e.owner);
-            voices.delete(e.voice);
+            voices.delete(key);
         }
         else if (e.type === 'lightOn') {
             const n = held.get(e.midi) || { voices: new Map<string, Voice>(), x: 0, y: 0, vel: e.velocity };

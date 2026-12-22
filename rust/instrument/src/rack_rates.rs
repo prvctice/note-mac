@@ -923,7 +923,7 @@ fn the_tremolo_throbs_the_same_at_every_rate() {
 
 #[test]
 fn the_rotary_turns_the_same_at_every_rate() {
-    // The menu's Rotary at slow; its own test covers the owner's setting.
+    // The menu's Rotary at slow; its own test covers the other setting.
     let block = crate::rack::rack_default("rotary").unwrap();
     let chord = |t: f64| {
         let s = (0.2
@@ -1013,7 +1013,21 @@ fn the_delay_repeats_at_the_same_times_at_every_rate() {
         let (t1, l1) = echo(&x, r.rate, 375.0);
         let (t2, l2) = echo(&x, r.rate, 750.0);
         let (t3, l3) = echo(&x, r.rate, 1125.0);
-        let env = envelope(&x, r.rate, 0.002);
+        let mut env = envelope(&x, r.rate, 0.002);
+        // The click starts 2 ms before its peak. Immediately before the
+        // second click's leading edge (758 ms), the two fractional reads
+        // can reach a few samples into its window. That 2 ms bin measures
+        // -196, -205 and <= -240 dBFS at 44.1, 48 and 96 kHz respectively.
+        // Require absolute silence to -190 dBFS there at *each* rate.
+        // A relative ratio against zero is meaningless. Compare all other
+        // bins, including the leading edge itself, at the usual tolerance.
+        let before_second = env.remove((760 - 2) / 2 - 1);
+        assert!(
+            before_second < -190.0,
+            "delay at {} Hz before second echo: {} dBFS",
+            r.rate,
+            before_second
+        );
         let mut m = Measures::default();
         m.value("echo 1 ms", t1, Tol::Abs(0.1))
             .value("echo 2 ms", t2, Tol::Abs(0.1))

@@ -5,7 +5,7 @@
    carries the tempo, the key and the instrument's name (publish, key, sound).
 
    Also the hint: the first note marks the session played (session.played; the first-run guide's step 1 hears it). Its
-   prompt on the scene (#hint) went on 2026-11-11; the page has none, and hiding it does nothing.
+   prompt on the scene (#hint) is gone; the page has none, and hiding it does nothing.
 
    Both are note bus destinations ('readout' and 'hint'); main.js subscribes them in the bus's order. Import-only. */
 import type {Emit, SessionStore, Timers} from '../core/host.js';

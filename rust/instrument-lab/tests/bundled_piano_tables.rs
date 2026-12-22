@@ -1,6 +1,6 @@
 //! The version 3 stock Piano shipped the historical damper bake byte for
 //! byte. The version 7 table includes the subsequent voicing and decay edits
-//! documented in `docs/piano/LIVE.md`. Check the fields inherited from the
+//! listed below. Check the fields inherited from the
 //! base and reproduce the historical bake from its recorded inputs.
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,15 +33,15 @@ fn piano_study(args: &[&str], dir: &Path) {
 fn the_shipped_tables_preserve_the_base_fields_and_read() {
     let shipped = std::fs::read(here("../instrument/tables/note-grand.json")).unwrap();
     let damper = std::fs::read(bake("off-plain-damper/tables.json")).unwrap();
-    // The shipped tables are the damper bake with docs/piano/LIVE.md's
-    // edits on top (`data/piano-study/live/*.mjs`: the onset law, the bass
-    // level bias, the top keys' two stages, the hammer's contact, pass 6's
-    // hammer grid, the damper felt's law). Those own each key's `rise_s`,
+    // The shipped tables are the damper bake with later edits on top
+    // (`data/piano-study/live/*.mjs`: the onset law, the bass
+    // level bias, the top keys' two stages, the hammer's contact, the hammer grid, the damper
+    // felt's law). Those own each key's `rise_s`,
     // `delay_s`, `excitation`, `hammer`, its partials' levels, T60s and
     // mode gains, and its damper's felt rates (`damper.partials`,
-    // `damper.body`); since section 27 the ring's levels (`body`) and the
-    // knock's noise levels where the bake's were not the recording's; and
-    // since pass 10's decay refit (`decay-apply.mjs
+    // `damper.body`); the ring's levels (`body`) and the
+    // knock's noise levels where the bake's were not the recording's; and, from the decay refit
+    // (`decay-apply.mjs
     // --fit3`) a fitted key's partials' modes (their count, detunes and
     // phases: the string's three components) and the image's per-mode pans
     // (each microphone's components); everything else is the bake's.
@@ -56,9 +56,8 @@ fn the_shipped_tables_preserve_the_base_fields_and_read() {
         let midi = &a["midi"];
         for (f, x) in a.as_object().unwrap() {
             if f == "knock" {
-                // The knock's velocity law (knock-bake.mjs) is LIVE.md's,
-                // and so are its noise bands' levels (section 27,
-                // knock-top.mjs: C3's from 4 kHz); the rest of the knock is
+                // The knock's velocity law (knock-bake.mjs) is a later edit, and so are its noise
+                // bands' levels (knock-top.mjs: C3's from 4 kHz); the rest of the knock is
                 // the bake's.
                 let mut x = x.clone();
                 let mut y = b[f].clone();
@@ -74,8 +73,8 @@ fn the_shipped_tables_preserve_the_base_fields_and_read() {
                 }
                 assert_eq!(x, y, "key {midi}: knock is not the bake's");
             } else if f == "body" {
-                // The ring's levels are LIVE.md's where the bake's were
-                // not the recording's (section 27, ring-bound.mjs: C3's
+                // The ring's levels are later edits where the bake's were not the recording's
+                // (ring-bound.mjs: C3's
                 // 160 Hz ring was its "tom"); its modes, frequencies and
                 // velocity terms are the bake's.
                 let (ra, rb) = (x.as_array().unwrap(), b[f].as_array().unwrap());

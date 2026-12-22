@@ -1,7 +1,6 @@
 //! Where a song's music ends ([`Document::music_end`]), which an export's
 //! span follows, against the timeline's end (`length`), which may lie long
-//! after it (owner, 2026-11-13: an export "exports the whole TL and leaves
-//! like a minute of dead space at the end").
+//! after it: an export must not leave that dead space at its end.
 use super::*;
 use crate::drum_machine::{DrumEdit, DrumMachine, Mode};
 use serde_json::{json, Value};
@@ -41,7 +40,7 @@ fn beat(slot: u16) -> DrumMachine {
 
 #[test]
 fn the_music_ends_at_its_last_part_on_one_to_four_tracks() {
-    // The owner's song's shape: parts to bar 32 in a 52-bar timeline.
+    // A song with parts to bar 32 in a 52-bar timeline.
     for tracks in 1..=4 {
         let layers = (0..tracks)
             .map(|t| {
@@ -118,8 +117,7 @@ fn drums_end_after_their_chains_last_bar_or_play_the_whole_song() {
     assert_eq!(doc.music_end(4.0, true), 20.0);
     assert_eq!(m.sounding_end(4.0, 128.0), 20.0);
     // Pattern mode repeats its pattern to the song's end: the bar line
-    // after its parts, not the timeline's end (the owner, 2026-11-20: a
-    // Pattern-mode export ran to the full length).
+    // after its parts, not the timeline's end.
     m.mode = Mode::Pattern;
     doc.drums = Some(Box::new(m.clone()));
     assert_eq!(doc.pattern_end(4.0), 16.0);
@@ -191,7 +189,7 @@ fn a_pattern_repeats_to_the_songs_end_not_the_timelines() {
     assert_eq!(doc.music_end(4.0, true), 208.0);
 }
 
-/// The owner's end (Fault B): `SetLength` (the ruler's end grip) marks the
+/// The end set by hand: `SetLength` (the ruler's end grip) marks the
 /// end as set by hand and exports end there, before or after the music; it
 /// saves as `endSet` (absent otherwise, so other songs save as before),
 /// reopens, and undoes with the length. A cycle end dragged past the song's

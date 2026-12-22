@@ -38,8 +38,29 @@ pub enum ExportKind {
     DawProject,
     /// A film (MPEG-4: H.264 and AAC) of the open song: the visual on
     /// screen played to the song's bounce, offline (`ExportRequest::film`,
-    /// `FilmJob`; docs/files/VIDEO.md). Version 38.
+    /// `FilmJob`). Version 38.
     Video,
+}
+/// How an audio or video export is mastered (`ExportRequest::finish`,
+/// absent: as is). Stems, MIDI and DAWproject always leave as they are.
+/// Version 54.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFinish {
+    /// The bounce as it is.
+    #[default]
+    AsIs,
+    /// A gentle low lift and soft saturation, -14 LUFS.
+    Warm,
+    /// Light glue compression, -10 LUFS.
+    Loud,
+}
+impl ExportKind {
+    /// Whether this file can wear a finish: the song's mix as audio or film.
+    pub fn takes_finish(self) -> bool {
+        matches!(self, Self::Wav | Self::Aiff | Self::Flac | Self::M4a | Self::Mp3 | Self::Video)
+    }
 }
 /// The heights a film may be (16:9: 1920 x 1080 or 1280 x 720).
 pub const FILM_HEIGHTS: [u32; 2] = [1080, 720];
@@ -76,7 +97,7 @@ pub struct FilmJob {
 /// Export a song (`desktop_export`): the open one, or another song by id,
 /// which is read from its file without opening it. NOTE asks where to save
 /// it (`name` is the file's default name, without the extension).
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExportRequest {
@@ -103,6 +124,42 @@ pub struct ExportRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub range: Option<[f64; 2]>,
+    /// The mastering it leaves with, for audio and video (absent: as is;
+    /// ignored by the other kinds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub finish: Option<ExportFinish>,
+}
+/// What is asked of Listen… (`desktop_finish_listen`): the finishes heard
+/// on the loudest stretch of the song before it is exported.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+pub enum ListenRequest {
+    /// Open the Export window on this export-to-be and render its excerpts.
+    Open { request: ExportRequest },
+    /// Choose a feel; one sounding carries on in it.
+    Choose { finish: ExportFinish },
+    /// Sound the chosen feel's excerpt.
+    Play,
+    Stop,
+    Close,
+}
+/// Listen…, as the Export window reads it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ExportListen {
+    /// The export it comes before; its `finish` is the feel chosen.
+    pub request: ExportRequest,
+    /// The excerpts are rendered and can be played.
+    pub ready: bool,
+    /// How much of them is rendered, 0 to 1.
+    pub fraction: f64,
+    /// The chosen excerpt is sounding.
+    pub playing: bool,
+    /// Why there is nothing to hear, in a sentence.
+    pub message: Option<String>,
 }
 /// A finished export (`null` from `desktop_export`: the save was cancelled).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -142,6 +199,10 @@ pub struct ExportProgress {
     pub kind: ExportKind,
     /// The song's name (the file's default name).
     pub name: String,
+    /// The finish it wears (absent: as is).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub finish: Option<ExportFinish>,
     pub phase: ExportPhase,
     /// How much of the song is rendered, 0 to 1 (`null` until it renders).
     pub fraction: Option<f64>,
@@ -178,6 +239,9 @@ pub struct ExportEnded {
     pub kind: ExportKind,
     /// The song's name.
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub finish: Option<ExportFinish>,
     pub outcome: ExportOutcome,
     /// Finished: what was written.
     pub receipt: Option<ExportReceipt>,
@@ -203,6 +267,7 @@ mod tests {
             export: Some(ExportProgress {
                 kind: ExportKind::Flac,
                 name: "Night drive".into(),
+                finish: None,
                 phase: ExportPhase::Rendering,
                 fraction: Some(0.42),
                 renders: None,
@@ -210,13 +275,14 @@ mod tests {
             }),
             ended: None,
             export_window: true,
+            listen: None,
             files_waiting: 0,
             instruments_waiting: 0,
         };
         let value = serde_json::to_value(&state).unwrap();
         assert_eq!(
             value,
-            serde_json::json!({"opening": null, "exporting": true, "ended": null, "exportWindow": true, "filesWaiting": 0, "instrumentsWaiting": 0,
+            serde_json::json!({"opening": null, "exporting": true, "ended": null, "exportWindow": true, "listen": null, "filesWaiting": 0, "instrumentsWaiting": 0,
                 "export": {"kind": "flac", "name": "Night drive", "phase": "rendering", "fraction": 0.42, "renders": null, "started": 1_762_800_000_000.0}})
         );
         let back: ExportProgress = serde_json::from_value(value["export"].clone()).unwrap();
@@ -237,6 +303,7 @@ mod tests {
         let now = ExportProgress {
             kind: ExportKind::Stems,
             name: "Night drive".into(),
+            finish: None,
             phase: ExportPhase::Rendering,
             fraction: Some(0.4),
             renders: Some(ExportRenders { done: 2, total: 5 }),
@@ -250,6 +317,22 @@ mod tests {
         assert!(serde_json::from_value::<ExportRequest>(serde_json::json!({"kind": "wav", "name": "Song", "hz": 1})).is_err());
     }
 
+    /// A finish and Listen… read as the page sends them; as is goes unsaid.
+    #[test]
+    fn finishes_and_listening_round_trip() {
+        let asked: ExportRequest = serde_json::from_value(serde_json::json!({"kind": "wav", "name": "Song", "finish": "warm"})).unwrap();
+        assert_eq!(asked.finish, Some(ExportFinish::Warm));
+        let plain: ExportRequest = serde_json::from_value(serde_json::json!({"kind": "wav", "name": "Song"})).unwrap();
+        assert_eq!(plain.finish, None);
+        assert_eq!(serde_json::to_value(ExportFinish::AsIs).unwrap(), "asis");
+        let play: ListenRequest = serde_json::from_value(serde_json::json!({"action": "choose", "finish": "loud"})).unwrap();
+        assert_eq!(play, ListenRequest::Choose { finish: ExportFinish::Loud });
+        let open = serde_json::json!({"action": "open", "request": {"kind": "flac", "name": "Song", "finish": "asis"}});
+        assert_eq!(serde_json::to_value(serde_json::from_value::<ListenRequest>(open.clone()).unwrap()).unwrap(), open);
+        assert!(ExportKind::Video.takes_finish() && ExportKind::Mp3.takes_finish());
+        assert!(!ExportKind::Stems.takes_finish() && !ExportKind::Midi.takes_finish() && !ExportKind::DawProject.takes_finish());
+    }
+
     /// How the last export ended reads the same in every window: finished
     /// with its receipt, failed with its sentence, or stopped.
     #[test]
@@ -258,6 +341,7 @@ mod tests {
             id: 3,
             kind: ExportKind::Wav,
             name: "Night drive".into(),
+            finish: None,
             outcome: ExportOutcome::Finished,
             receipt: Some(ExportReceipt { kind: ExportKind::Wav, path: "/Users/you/Desktop/Night drive.wav".into(), folder: "Desktop".into(), seconds: 12.5, missing_takes: None }),
             message: None,

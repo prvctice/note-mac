@@ -303,6 +303,14 @@ export function createOptics(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Per
   function pass(material:T.ShaderMaterial,dest:T.WebGLRenderTarget|null){quad.material=material;renderer.setRenderTarget(dest);renderer.render(screen,ortho);}
   return {
     waves:final.uniforms.waves.value,
+    dispose(){
+      glare.dispose();
+      solidGlass.dispose();
+      for(const rt of [target,backdrop,diffusionBuffer,volumeBuffer,atmosphere,a,b,historyA,historyB,lensBuffer])rt.dispose();
+      for(const material of [back,volume,copyBackground,compose,accumulate,bright,blur,final,diffuse,finish])material.dispose();
+      quad.geometry.dispose();
+      screen.clear();
+    },
     reset(){for(const rt of [historyA,historyB]){renderer.setRenderTarget(rt);renderer.clear();}renderer.setRenderTarget(null);previousTime=0;},
     loadEnvironment(texture:T.Texture){solidGlass.loadEnvironment(texture);},
     resize(w:number,h:number){backdrop.setSize(Math.max(1,Math.round(w*backdropScale)),Math.max(1,Math.round(h*backdropScale)));diffusionBuffer.setSize(Math.max(1,w>>1),Math.max(1,h>>1));diffuse.uniforms.resolution.value.set(w,h);glare.resize(w,h);finish.uniforms.resolution.value.set(w,h);renderWidth=w;renderHeight=h;resizeLens();solidGlass.resize(w,h);target.setSize(w,h);atmosphere.setSize(w,h);volumeBuffer.setSize(Math.max(1,w>>1),Math.max(1,h>>1));a.setSize(Math.max(1,w>>3),Math.max(1,h>>3));b.setSize(Math.max(1,w>>3),Math.max(1,h>>3));historyA.setSize(Math.max(1,w>>2),Math.max(1,h>>2));historyB.setSize(Math.max(1,w>>2),Math.max(1,h>>2));final.uniforms.resolution.value.set(w,h);back.uniforms.aspect.value=w/h;},

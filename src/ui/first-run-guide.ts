@@ -1,5 +1,4 @@
-/* The first-run guide (docs/ui-pass/DIRECTION.md, The guide; approved mocks docs/ui-pass/first-run-mock/ and, its look,
-   first-run-mock-2/): a short start that teaches by doing. One small plate from the kit, a solid flat plate of the deal's
+/* The first-run guide: a short start that teaches by doing. One small plate from the kit, a solid flat plate of the deal's
    plate ink (kit.ts plateInk: --deal-plate, its type --deal-plate-pair), with the panel display printed straight on it
    (the step, its one sentence and its hint), four step lamps over a printed "First steps" (Done at the finish), and at
    its top right the kit's close key with the skip key (an arrow) under it, floats on the scene's lower edge over the
@@ -50,7 +49,7 @@ import {h, display, key, iconKey, keycap, dealKit, type DisplayPart, type PanelD
 type StepId = 'play' | 'sound' | 'record' | 'drums' | 'done';
 interface Words4 { value: string; hint: Words }
 
-/** The approved wording (docs/ui-pass/first-run-mock/README.md). */
+/** The guide's wording. */
 export const GUIDE_WORDS = {
   play: {value: 'Play a note.', hint: ['keys A–K, a click or a MIDI keyboard', 'A–K, a click or MIDI', 'A–K or a click']},
   playTouch: {value: 'Play a note.', hint: ['touch the keys or the scene', 'touch the keys']},
@@ -147,7 +146,7 @@ export function connectGuide(o: GuideOptions): Guide {
       case 'record': return {w: stage === 'recording' ? GUIDE_WORDS.recording : stage === 'kept' ? GUIDE_WORDS.kept : GUIDE_WORDS.record};
       case 'drums': return {w: stage === 'open' ? GUIDE_WORDS.drumsOpen : GUIDE_WORDS.drums};
       default: {
-        // A host without Home (the play-only web host: no songs, files or help): the visuals are what is left to find.
+        // A host without Home (the web host): the visuals are what is left to find.
         if (o.desktop && !desktopCapabilities.home) return {parts: [{label: 'scenes', value: 'visual'}]};
         // The desktop: Home holds the songs, Help (and this guide), Settings and the assistant.
         if (o.desktop) return {parts: [{label: 'songs, help, settings, assistant', value: $('#home-key') ? 'Home' : 'Home ⇧⌘H'}, {label: 'export', value: 'File ⇧⌘E'}]};

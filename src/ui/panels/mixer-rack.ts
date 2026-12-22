@@ -1,10 +1,9 @@
-/* The Mixer's racks (docs/mixer-rack/PROTOCOL.md; the approved design: ui/mixer-effects-mock 5a3a2c4f, pictures B1 and B2;
-   the rules: docs/ui-pass/DIRECTION.md, Racks). Every Mixer strip (Track 1–6, Drums, Master) has its own rack of up to
+/* The Mixer's racks (docs/mixer-rack/PROTOCOL.md). Every Mixer strip (Track 1–6, Drums, Master) has its own rack of up to
    eight effect units. This module draws the chosen strip's rack in two forms, both from the engine's state alone
    (snapshot.racks, or a newer reply), so an undo, a song opened or a track removed redraws them as they are:
 
-     slim   the Mix page, under the strips (B1): one row per unit, compact knobs with their values
-     big    the Effects page (B2): the strips listed at the left, the chosen strip's units as larger plates, top to
+     slim   the Mix page, under the strips: one row per unit, compact knobs with their values
+     big    the Effects page: the strips listed at the left, the chosen strip's units as larger plates, top to
             bottom in signal order, standing knobs, the unit's option choosers under its name
 
    A unit: its name key with its lamp (a press switches it off and on; dragged, it moves), its front controls (at most
@@ -29,6 +28,7 @@ import {h, key, iconKey, knob, picker, openMenu, contextMenu, field, inked, resu
 import type {MenuItem, Words} from '../kit.js';
 import {desktopRack, snapshot as desktopSnapshot, subscribe as desktopSubscribe} from '../../desktop/client.js';
 import {nextGesture} from '../../drums/drum-client.js';
+import {whenLetGo} from '../hand.js';
 import {toast, confirm as notifyConfirm} from '../notify.js';
 import {exportChain, importChain, renameChain, deleteChain, libraryFilesHere} from '../../desktop/library-files.js';
 import {formsText} from '../message-line.js';
@@ -164,7 +164,7 @@ const EFFECT_HELP: Record<string, string> = {
 const optionLabel = (o: RackOption): string => o.name.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const SAID: Record<string, string> = {rms: 'RMS'};
 const choiceLabel = (v: number | string | boolean): string => typeof v === 'boolean' ? (v ? 'On' : 'Off') : SAID[String(v)] ?? String(v).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
-/** A refusal in its forms (DIRECTION.md: hints are shortened, never cut): as said, its first sentence, its words before a colon. */
+/** A refusal in its forms (hints are shortened, never cut): as said, its first sentence, its words before a colon. */
 export function refusal(text: string): Words {
   const forms = [text], first = text.split(/(?<=[.!?])\s/)[0];
   if (first !== text) forms.push(first);
@@ -210,6 +210,14 @@ export function connectRack(host: RackHost): RackView {
     const lane = lanes.get(k) ?? {busy: false, queued: null, gesture, strip, unit, param};
     lanes.set(k, lane); lane.queued = value; lane.gesture = gesture;
     if (!lane.busy) pump(k);
+    // The engine holds a drag over recorded movement until it lets go.
+    if (strip.kind === 'track') { turned.add(gesture); whenLetGo(letGo); }
+  }
+  const turned = new Set<number>();
+  function letGo() {
+    if ([...lanes.values()].some(lane => lane.queued != null)) { setTimeout(letGo, 16); return; }
+    for (const gesture of turned) void desktopRack({kind: 'letGo'}, gesture).then(took, refuse);
+    turned.clear();
   }
   function pump(k: string) {
     const lane = lanes.get(k); if (!lane) return;
@@ -354,8 +362,15 @@ export function connectRack(host: RackHost): RackView {
       lamp: () => !!rackOf(host.chosen().strip)?.changed, items: chainItems, ...(door ? {open: door, hint: ['saved chains: the desktop app', 'the desktop app']} : {})});
     chainPick.el.classList.add('rk-chain');
     function saveAs() {
-      const r = rackOf(host.chosen().strip), base = r?.name ? r.name + ' 2' : host.chosen().name + ' chain';
-      nameField('Save chain as', base, name => void act({kind: 'saveAs', strip: host.chosen().strip, name}).then(() => { if (rackOf(host.chosen().strip)?.name === name) host.say(result(`Saved the chain “${name}”`, `Saved “${name}”`)); }));
+      const strip = host.chosen().strip, names = new Set((racks()?.chains ?? []).map(c => c.name)), base = rackOf(strip)?.name ?? host.chosen().name + ' chain';
+      let start = base;
+      for (let n = 2; names.has(start); n++) start = base.replace(/ \d+$/, '') + ' ' + n;
+      // The engine never saves over a chain: a name that is taken comes back numbered.
+      nameField('Save chain as', start, name => void desktopRack({kind: 'saveAs', strip, name}).then(state => {
+        took(state);
+        const kept = rackOf(strip)?.name ?? name;
+        host.say(result(`Saved the chain “${kept}”`, `Saved “${kept}”`));
+      }, refuse));
     }
     /** A name typed in place of the picker (Save as…, Rename…): Return keeps it, Esc puts the picker back. */
     function nameField(label: string, start: string, done: (name: string) => void) {
@@ -445,7 +460,7 @@ export function connectRack(host: RackHost): RackView {
         shape = s; syncs = []; meters.length = 0;
         units.replaceChildren(...(r?.units.length ? r.units.map((u, i) => unitEl(info.strip, u, i, r.units.length)) : [h('div', 'rk-empty',
           master && !door ? 'Choose a mastering preset or add an effect.' : 'No effects on ' + info.name)]));
-        // Quiet motion (DIRECTION.md, Racks: at most 150 ms): a unit that moved slides from where it was, a new one fades in.
+        // Quiet motion (at most 150 ms): a unit that moved slides from where it was, a new one fades in.
         if (before.size && sameStrip) for (const el of units.querySelectorAll<HTMLElement>('.rk-unit')) {
           const was = before.get(el.dataset.unit!), now = el.getBoundingClientRect().top;
           if (was == null) el.animate?.([{opacity: 0}, {opacity: 1}], {duration: MOTION_MS - 20, easing: 'ease-out'});

@@ -11,6 +11,7 @@ import {writePianoBank} from '../fixtures/piano-bank.mjs';
 import {dspTarget}from'../../scripts/rust-target.mjs';
 const root=resolve(fileURLToPath(new URL('../../',import.meta.url))),out=resolve(process.argv[2]||'artifacts/sample-source-v1');
 mkdirSync(out,{recursive:false});
+mkdirSync(join(root,'artifacts'),{recursive:true});
 const inputDirectory=relative(root,out).startsWith('..')?mkdtempSync(join(root,'artifacts/sample-source-input-')):out;
 const binary=join(dspTarget,'release/examples/sample-source-render'),wasm=join(dspTarget,'wasm32-unknown-unknown/release/note_dsp.wasm');
 const hash=b=>createHash('sha256').update(b).digest('hex');

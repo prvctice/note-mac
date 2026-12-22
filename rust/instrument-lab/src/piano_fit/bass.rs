@@ -1,4 +1,4 @@
-//! The bass (BASS.md): what made the engine's low notes sound like a
+//! The bass: what made the engine's low notes sound like a
 //! synth next to the recordings, fitted as two whole-keyboard laws on the
 //! fitted keys.
 //!
@@ -87,7 +87,7 @@ pub struct Options {
     pub radiation: bool,
     pub longitudinal: bool,
     /// Apply the ring's law too (fitted and reported either way): off by
-    /// default, as it moves the band distances the wrong way (BASS.md).
+    /// default, as it moves the band distances the wrong way.
     pub ring: bool,
 }
 

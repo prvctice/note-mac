@@ -1,4 +1,4 @@
-//! Alerts (docs/ui-pass/DIRECTION.md, Alerts and toasts): anything that failed, was refused or needs a decision is a
+//! Alerts: anything that failed, was refused or needs a decision is a
 //! native macOS alert attached to the window that asked (a sheet-like NSAlert with that window as its parent), its
 //! sentence as the message and what to do next as the informative text, with the standard OK. The page asks for one
 //! through `desktop_alert` (src/ui/notify.ts) and the call resolves once it is dismissed. Short news that needs no answer

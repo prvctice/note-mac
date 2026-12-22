@@ -127,7 +127,7 @@ export function createRustReadoutBackend(exports: WebAssembly.Exports): ReadoutB
               const tag = references[field(0)] as ElementLike;
               tag.style.left = field(1) + 'px'; tag.style.top = field(2) + 'px'; break;
             }
-            // The first-run prompt (#hint) is gone from the page (2026-11-11); the first note still counts as played (the
+            // The first-run prompt (#hint) is gone from the page; the first note still counts as played (the
             // first-run guide's step 1 hears session.played).
             case 13: (getDocument().getElementById('hint') as ElementLike | null)?.classList.add('gone'); break;
             case 14: gone?.(); break;

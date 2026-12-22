@@ -7,6 +7,7 @@
 //     effects and still shows the chain's name. Export as file… says where the file went; File → Import chain… adds it
 //     back; again: there already.
 //   - Drum kits: File → Import kit… adds a kit (a toast), again: there already; your kit's Menu has Export kit….
+//   - A second import while one runs says so.
 //   - Files from Finder of the library's kinds (a kit file) are added by themselves.
 //   - A track's ⋯ → Save sound as instrument… opens a sheet named for it, its field holding the instrument's name;
 //     Return saves it: a new instrument in your library (the Sound panel's Custom folder), the track unchanged.
@@ -93,6 +94,11 @@ await withDesktopPage(async ({page, fake}) => {
   await sleep(700);
   await menu('import-kit-file');
   await said('“Basement samples” is in your kits already.');
+  // A second one while the first still runs is not started, and says so.
+  await sleep(700);
+  await read(`NoteDesktop.menu('import-chain-file'), NoteDesktop.menu('import-kit-file'), true`);
+  await said('NOTE is still busy with another file. Try again when it is done.');
+  await sleep(700);
   // From Finder: a kit file joins by itself.
   await fake.set({libraryFiles: {files: {'/Users/me/Desktop/Dusty.notekit': {kind: 'kit', name: 'Dusty', sound: {kit: 'note-kit-dust', voices: []}}}},
     instrumentFiles: {waiting: ['/Users/me/Desktop/Dusty.notekit']}});

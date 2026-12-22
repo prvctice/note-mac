@@ -33,10 +33,12 @@
    that is armed or recording: selecting a MIDI track closes it. While a take records, Arm and the input's device
    cannot change (the engine would refuse; the controls are disabled instead). Monitor refuses the built-in microphone
    through the built-in speakers (audio-feedback.ts). */
-import type {AudioState, AudioTake, AudioPeaks, AudioSource, AudioRecoveredTake, TrackKind, MeterReading} from '../platform/protocol.generated.js';
+import type {AudioState, AudioTake, AudioPeaks, AudioSource, AudioRecoveredTake, AudioTempoAnswer, TrackKind, MeterReading} from '../platform/protocol.generated.js';
+import type {FileDrag, DropLane} from '../desktop/client.js';
 import {h, key, latch, picker, selector, windowed, section, labelled} from './kit.js';
 import type {DisplayPart, Words} from './kit.js';
 import {feedbackRisk} from './audio-feedback.js';
+import {question} from './notify.js';
 import {createFrameCap} from '../core/frame-loop.js';
 
 /** The host's audio tracks: native state, its commands and the take overviews. */
@@ -68,6 +70,17 @@ export interface AudioTracks {
   take(id: string): AudioTake | null;
   /** A take's overview, cached per its peaksRevision (a recording take's refreshes at most 4× a second); null until it arrives. */
   peaks(id: string): AudioPeaks | null;
+  // Audio files brought onto tracks. Only names reach the page: paths stay on the native side.
+  /** Files held over this window (dragged from Finder), and dropped. */
+  onFileDrag(fn: (e: FileDrag) => void): () => void;
+  /** Where on the lanes a drop would land, told to the native side as the pointer moves (null: not over them). */
+  dropLane(target: DropLane | null): void;
+  /** The system's chooser; what is chosen comes onto this place. */
+  chooseFiles(target: DropLane): void;
+  cancelImport(id: number): void;
+  /** The part (its regions() layer) follows the song's tempo at its own pitch, or keeps its own speed. */
+  follow(layer: number, on: boolean): void;
+  answerTempo(answer: AudioTempoAnswer): void;
   /** State changes and arriving overviews. */
   subscribe(fn: () => void): () => void;
   onError(fn: (text: string) => void): () => void;
@@ -310,7 +323,7 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     if (i.open && i.sampleRate) rest.push({label: 'rate', value: i.sampleRate / 1000 + ' kHz' + (channels ? ' ' + channels : '')});
     rest.push({label: 'latency', value: measured == null ? '—' : fmtMs(measured)});
     const line = noteLine(t), drops = i.xruns + i.droppedFrames;
-    // The line, then its first sentence alone, for a narrower display (never cut: DIRECTION.md, Short panels).
+    // The line, then its first sentence alone, for a narrower display (never cut).
     const first = line.split(/(?<=[.!?…])\s/)[0];
     return {rest, hint: i.open && line === openLine() ? (drops > 0 ? (i.xruns || i.droppedFrames) + ' dropouts' : '') : first !== line ? [line, first] : line};
   }
@@ -357,6 +370,8 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     }
     const ids = new Set((s.recovered || []).map(r => r.id));
     const cut = [...s.takes].reverse().find(take => take.truncated && !ids.has(take.id) && !heardTakes.has('t:' + take.id));
+    // A file brought in is marked the same way when its own end was missing: it came in as far as it could be read.
+    if (cut?.imported) return {key: 't:' + cut.id, text: 'That file was cut off at ' + clock(cut.seconds) + '. What could be read is on the track.'};
     if (cut) {
       const full = !cut.error || /space|full/i.test(cut.error);
       return {key: 't:' + cut.id, text: 'Take ' + takeNumber(cut.id) + ' stopped at ' + clock(cut.seconds) + (full ? ': the disk is full' : ': the disk stopped taking audio')};
@@ -529,6 +544,30 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     if (i.open) { endPrepared(); p.start(); }
   }
 
+  // ===== The question about tempo, after a file lands whose own differs from the song's. The engine holds it back
+  // while anything plays or records and drops it when its part goes; the sheet follows. Tempos print as the display does.
+  const bpm = (v: number) => String(Math.round(v * 10) / 10);
+  let asking: {id: string; close(): void} | null = null, answered = '';
+  function syncQuestion() {
+    const offer = state()?.tempoOffer ?? null, id = offer ? [offer.files.map(bpm).join(), bpm(offer.song), offer.canUse].join('|') : '';
+    if (!offer) answered = '';
+    if (asking && asking.id !== id) { asking.close(); asking = null; }
+    if (!offer || asking || id === answered) return;
+    const files = offer.files.map(bpm), many = files.length > 1;
+    const listed = many ? files.slice(0, -1).join(', ') + ' and ' + files[files.length - 1] : files[0];
+    const message = (many ? 'These files are ' : 'This file is ') + listed + ' BPM. The song is ' + bpm(offer.song) + ' BPM.';
+    const detail = offer.canUse ? 'The song can take ' + (many ? 'the first file’s' : 'the file’s') + ' tempo. The audio stays as it is.'
+      : 'Matching changes the speed, not the pitch.';
+    const q = question(message, detail, offer.canUse ? (many ? 'Use ' + files[0] + ' BPM' : 'Use its tempo') : 'Match the song', 'Keep as is');
+    const mine = asking = {id, close: q.close};
+    void q.answer.then(yes => {
+      if (asking === mine) asking = null;
+      if (yes == null) return;
+      answered = id;
+      audio.answerTempo(yes ? offer.canUse ? 'use' : 'match' : 'keep');
+    });
+  }
+
   // ===== State
   let lastNotice: string | null = null, lastError: string | null = null;
   const unmonitoring = new Set<number>(); // tracks whose monitoring the feedback guard has asked to stop
@@ -544,6 +583,7 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     lastNotice = notice; lastError = error;
     sayAlerts();
     settlePrepared();
+    syncQuestion();
     // The output became the built-in speakers while the built-in microphone is monitored: monitoring stops.
     const risk = s ? feedback() : null;
     s?.tracks.forEach((track, t) => {

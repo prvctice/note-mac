@@ -1,4 +1,4 @@
-// The web host's audio unlock (src/web/host.js, docs/state-machines/web-scenes.md B1): one phase that follows the
+// The web host's audio unlock (src/web/host.js, docs/architecture.md, "State and phases"): one phase that follows the
 // AudioContext's real state, locked → unlocking → running, and interrupted when the browser suspends a running context
 // later. A resume the browser refuses (a key pressed while the engine loaded, a first key that is not a user
 // activation, Safari outside a gesture) is asked again on the next gesture; a context the browser interrupts is

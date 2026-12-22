@@ -1,4 +1,4 @@
-// A video export's picture, made by the main window's page (docs/files/VIDEO.md): while a video export runs, the page asks
+// A video export's picture, made by the main window's page: while a video export runs, the page asks
 // for its film (desktop_film_job: the size, the frames and the song's visual events at the times they sound, once the sound
 // is bounced), plays the visual on screen to the film's clock (src/core/film.ts), encodes every frame to H.264 with the
 // system's encoder (WebCodecs, hardware on a Mac) and sends the frames to the native side (desktop_film_frames, a binary
@@ -84,10 +84,12 @@ export async function filmJob(job: FilmJob): Promise<void> {
     const key = Math.max(1, job.fps * 2);
     try {
         await stage.run({width: job.width, height: job.height, fps: job.fps, frames: job.frames, events: job.events as unknown as FilmEvent[]}, {
-            draw(canvas, index, lit) {
-                g.fillStyle = background; g.fillRect(0, 0, out.width, out.height);
+            draw(canvas, index, lit, held) {
                 if (flash) { g.fillStyle = lit ? '#fff' : '#000'; g.fillRect(0, 0, out.width, out.height); }
-                else g.drawImage(canvas, 0, 0, out.width, out.height);
+                else if (!held) {
+                    g.fillStyle = background; g.fillRect(0, 0, out.width, out.height);
+                    g.drawImage(canvas, 0, 0, out.width, out.height);
+                }
                 const frame = new VideoFrame(out, {timestamp: Math.round(index * 1e6 / job.fps), duration: Math.round(1e6 / job.fps)});
                 try { encoder.encode(frame, {keyFrame: index % key === 0}); } finally { frame.close(); }
             },

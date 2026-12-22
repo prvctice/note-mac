@@ -1,9 +1,8 @@
 /* NoteDisplay — the instrument's readout: a flat offblack screen with a dot-matrix face printed
-   in La Duelle's poster inks (NoteDisplay, an ES module). The face is drawn on a canvas from bitmaps
-   defined here; it is the one place that is not Helvetica. Flat by direction (BRIEF.md,
-   revisions 1 and 4): no glow, bevel, gradient, tile or box. Styles: note-display.css.
+   in NOTE's poster inks (NoteDisplay, an ES module). The face is drawn on a canvas from bitmaps
+   defined here; it is the one place that is not Helvetica. Flat by design: no glow, bevel, gradient, tile or box. Styles: note-display.css.
 
-   The Display shows information, and each part of it is a way in (BRIEF.md, revision 4): the
+   The Display shows information, and each part of it is a way in: the
    host lays real buttons over zones() and the face only prints, never takes the pointer.
 
    Parts, left to right, with a faint dot column between them:
@@ -144,13 +143,16 @@ export const STATUS_SEP = '\u001f';
 
 /** The Display's state: what it shows. */
 export interface DisplayState {
-  scene: string; look: string; sound: string; time: number; bpm: number; key: string; note: string; click: boolean;
+  scene: string; look: string; sound: string; soundTrack: number; time: number; bpm: number; key: string; note: string; click: boolean;
   recordDisabled: boolean; recording: boolean; playing: boolean; armed: boolean; loop: boolean; canPlay: boolean;
   /** The speaker controls local monitoring. With MIDI Out on, its cap names the current mode. */
   soundOn: boolean;
   monitorMode: string;
   /** What the selection reads (the selected notes' velocity), in the key's place: forms as a status's, '' for none. */
   reading: string;
+  /** Why what is played cannot be heard ('no volume', 'muted', 'solo on'; '' when it can): the sound part says it in the
+      attention ink, as it says sound is off, which comes first (src/ui/unheard-notice.ts). */
+  silent: string;
   /** A state that lasts before a take (the count-in, waiting for the first note), shown in the time code's place while it
       lasts: its forms, longest first, joined by STATUS_SEP, each a label and a value joined by a newline
       ('count in\n3 · 2 · 1'); '' while there is none. */
@@ -179,12 +181,11 @@ export interface DisplayOptions {
   markFine?: number;
   markTune?: number | null;
   markSoft?: number | null;
-  /** The parts this host has (default: every one). A host without a transport (the play-only web host: no tracks, no
-      recording) leaves out the time code, the tempo's bpm (the key stays, its part alone), the click and the transport's
+  /** The parts this host has (default: every one). A host without a transport leaves out the time code, the tempo's bpm (the key stays, its part alone), the click and the transport's
       caps; the sound key always stays. The layout is then that of the parts there are: no gaps where the others were. */
   parts?: Partial<Record<'time' | 'bpm' | 'click' | 'rec' | 'play' | 'loop', boolean>>;
   /** Under 960 (the Display on its own row), names whole before anything is cut (the desktop app, whose window goes down
-      to 640: DIRECTION.md, The narrow window): sound comes back to the rail first, as ever, then the time code takes the
+      to 640): sound comes back to the rail first, as ever, then the time code takes the
       small figures and the click and then the tempo go back to the rail as their caps; only then does the visual's name
       shorten. Without it (the website's tablets and phones) the name shortens before the time code steps down. */
   wholeNames?: boolean;
@@ -199,12 +200,14 @@ export interface DisplayIconValue { text: string; lit: boolean }
 /** display.icon()'s options. */
 export interface DisplayIconOptions {
   on?: () => unknown;
+  /** Something is wrong behind this key: its glyph in the attention ink, as the sound key's when off. */
+  alert?: () => boolean;
   value?: () => DisplayIconValueInput;
   reserve?: string;
 }
 /** What display.icon() returns: the icon's state and its frame. */
 export interface DisplayIcon {
-  on: boolean | null; value: DisplayIconValue | null; since: number; k: number; to: number; p: number; hover: boolean; dirty: boolean;
+  on: boolean | null; alert: boolean; value: DisplayIconValue | null; since: number; k: number; to: number; p: number; hover: boolean; dirty: boolean;
   frame(now: number, dt: number): boolean;
   sync(): void;
   stop(): void;
@@ -240,7 +243,7 @@ export interface AnimState extends DisplayState {
 export interface LogoSeqPlaying { name: LogoName; at: number }
 /** The icon animator's input. */
 export interface IconAnimState {
-  on: boolean | null; since: number; p: number; name: IconName; inks: Record<Role, string>; still: boolean;
+  on: boolean | null; alert: boolean; since: number; p: number; name: IconName; inks: Record<Role, string>; still: boolean;
   value: DisplayIconValue | null; reserve: string; clock: DisplayClock;
 }
 export interface FaceAnimator {
@@ -308,8 +311,8 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
   const has = {time: true, bpm: true, click: true, rec: true, play: true, loop: true, ...opts.parts};
   const capIds = CAPS.filter(c => c === 'out' || has[c]); // the caps this host has
   const markFine = opts.markFine || MARK_FINE, markGlyph = () => mark(17 * markFine, opts.markTune == null ? MARK_TUNE : opts.markTune, opts.markSoft == null ? MARK_SOFT : opts.markSoft);
-  const state: DisplayState = {scene: '', look: '', sound: '', time: 0, bpm: 120, key: '', note: '', click: false,
-    recordDisabled: false, recording: false, playing: false, armed: false, loop: true, canPlay: false, soundOn: true, monitorMode: '', status: '', reading: '', chord: '', hover: null, press: null, open: null};
+  const state: DisplayState = {scene: '', look: '', sound: '', soundTrack: 0, time: 0, bpm: 120, key: '', note: '', click: false,
+    recordDisabled: false, recording: false, playing: false, armed: false, loop: true, canPlay: false, soundOn: true, monitorMode: '', silent: '', status: '', reading: '', chord: '', hover: null, press: null, open: null};
   // The deal's inks by role: RGB for the fields, CSS for the animators. The one place a role becomes an ink.
   const deal = Deal.deal(opts.deal), inkRGB: Record<string, number[]> = Object.fromEntries(Deal.ROLES.map(r => [r, rgb(deal.ink(r))])), inks = Object.fromEntries(Deal.ROLES.map(r => [r, deal.ink(r)])) as Record<Role, string>;
   el.dataset.deal = deal.id;
@@ -417,11 +420,15 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     const shown = fd ? formFor(state.reading, fd).join(' ').trim() : '';
     if (shown) el.dataset.reading = shown; else delete el.dataset.reading;
   }
-  // The sound part while sound is off: its forms, longest first, the longest that fits its part.
+  // The sound part while sound is off, or what is played cannot be heard: its forms, longest first, the longest that
+  // fits its part.
   const soundOffForms = () => [state.sound ? 'off · ' + state.sound : '', 'sound off', 'off'].filter(Boolean);
+  const SHORT_SILENT: Record<string, string> = {'no volume': 'no vol', muted: 'mute', 'solo on': 'solo'};
+  const silentForms = () => [state.sound ? state.silent + ' · ' + state.sound : '', state.silent, SHORT_SILENT[state.silent] || ''].filter(Boolean);
+  const soundAlert = () => !state.soundOn || !!state.silent;
   function soundText(fd: DisplayField): string {
-    if (state.soundOn) return state.sound;
-    const forms = soundOffForms();
+    if (!soundAlert()) return state.sound;
+    const forms = state.soundOn ? silentForms() : soundOffForms();
     return forms.find(f => measure(fd.f, f) <= fd.cols) || forms[forms.length - 1];
   }
   function write(name: FieldName) {
@@ -435,8 +442,12 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
       }
       case 'sceneLabel': return line('visual', LEVEL.label);
       case 'scene': return line(s.scene, LEVEL.full);
-      case 'soundLabel': return line('sound', LEVEL.label);
-      case 'sound': { const text = soundText(fd); if (s.soundOn) delete el.dataset.soundShown; else el.dataset.soundShown = text; return line(text, LEVEL.full); }
+      case 'soundLabel': {
+        // Use only the space already reserved for the instrument name.
+        const label = s.soundTrack ? 'sound · track ' + s.soundTrack : 'sound';
+        return line(measure(fd.f, label) <= fd.cols ? label : 'sound', LEVEL.label);
+      }
+      case 'sound': { const text = soundText(fd); if (!soundAlert()) delete el.dataset.soundShown; else el.dataset.soundShown = text; return line(text, LEVEL.full); }
       case 'key': if (s.chord) return line(chordForm(fd), LEVEL.full);
         return line(s.note ? keyText(s.note) : keyReading() ? formFor(s.reading, fd)[1] : keyText(s.key), LEVEL.full);
       case 'keyLabel': if (s.chord) return line('chord', LEVEL.label);
@@ -634,7 +645,15 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     host.dispatchEvent(new CustomEvent('note-display-zones', {detail: z}));
   }
 
-  // Flat printing: every dot a solid disc (dotR). Dots that share a level share one path.
+  // At two pixels the four samples of a disc are identical. For batched
+  // paths use its area directly. Some rasterizers halve the ink on each
+  // edge instead, making the tiny labels much darker than the icon sprites.
+  // Labels already have their final tint from the palette.
+  function addDot(path: Path2D, cx: number, cy: number, r: number) {
+    if (r === 1 || r === .5) path.rect(cx - r, cy - r, 2 * r, 2 * r);
+    else { path.moveTo(cx + r, cy); path.arc(cx, cy, r, 0, Math.PI * 2); }
+  }
+  // Dots that share a level share one path.
   function dots(fd: DisplayField, alpha: (i: number) => number, color: string, from = 0, to = fd.cols) {
     const groups = new Map<number, Path2D>(), r = dotR(fd.p);
     for (let row = 0; row < fd.f.rows; row++) for (let c = from; c < to; c++) {
@@ -642,9 +661,10 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
       const q = Math.round(v * 64) / 64;
       let path = groups.get(q); if (!path) groups.set(q, path = new Path2D());
       const cx = fd.x + c * fd.p + fd.p / 2, cy = fd.y + row * fd.p + fd.p / 2;
-      path.moveTo(cx + r, cy); path.arc(cx, cy, r, 0, Math.PI * 2);
+      addDot(path, cx, cy, r);
     }
-    for (const [a, path] of groups) { ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = color; ctx.fill(path); }
+    const coverage = (fd.p === 2 || fd.p === 1) && fd.role !== 'label' ? Math.PI / 4 : 1;
+    for (const [a, path] of groups) { ctx.globalAlpha = Math.min(1, a) * coverage; ctx.fillStyle = color; ctx.fill(path); }
   }
   // A value field under its hover animation (ANIMATORS.hover[part]): each dot moved (whole dots) and dimmed.
   const HOV: HoverOut = {dc: 0, dr: 0, a: 1, clip: false};
@@ -658,9 +678,10 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
       v *= HOV.a; const q = Math.round(v * 64) / 64;
       let path = groups.get(q); if (!path) groups.set(q, path = new Path2D());
       const cx = fd.x + cc * fd.p + fd.p / 2, cy = fd.y + rr * fd.p + fd.p / 2;
-      path.moveTo(cx + r, cy); path.arc(cx, cy, r, 0, Math.PI * 2);
+      addDot(path, cx, cy, r);
     }
-    for (const [a, path] of groups) { ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = color; ctx.fill(path); }
+    const coverage = (fd.p === 2 || fd.p === 1) && fd.role !== 'label' ? Math.PI / 4 : 1;
+    for (const [a, path] of groups) { ctx.globalAlpha = Math.min(1, a) * coverage; ctx.fillStyle = color; ctx.fill(path); }
   }
   // A selected part's plate: a flat tint of its ink under it (a panel open from it, the metronome on).
   function plate(id: PartId, ink: string) {
@@ -693,7 +714,7 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
       const fd = fields[name]!, k = strength[fd.part];
       if (name === 'mark' && (seq || now < audibleUntil) && !still()) continue; // a sequence or the breath prints the mark (ANIMATORS.mark)
       const quiet = fd.role === 'label';
-      const role = fd.role === 'logo' ? WHITE : name === 'sound' && !state.soundOn ? ATTENTION_RGB : inkRGB[quiet ? 'labels' : fd.role];
+      const role = fd.role === 'logo' ? WHITE : name === 'sound' && soundAlert() ? ATTENTION_RGB : inkRGB[quiet ? 'labels' : fd.role];
       // Values print at the part's strength; labels keep their own tint at rest and brighten in
       // proportion, so a hovered part's label lifts with it.
       const scale = quiet ? k / STRENGTH.rest * labelLift : Math.min(1, k), p = hov[fd.part];
@@ -792,13 +813,13 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     face.className = 'note-icon'; face.setAttribute('aria-hidden', 'true'); words.className = 'note-icon-label';
     words.textContent = button.textContent.trim(); face.append(canvas); button.replaceChildren(face, words); button.classList.add('has-icon');
     const c2 = canvas.getContext('2d')!;
-    const it = {on: null, value: null, since: -1e9, k: STRENGTH.rest, to: STRENGTH.rest, p: 0, hover: false, dirty: true} as DisplayIcon;
-    const s: IconAnimState = {on: false, since: -1e9, p: 0, name, inks, still: false, value: null, reserve: o.reserve || '', clock}; // the icon animator's state, refreshed per frame
+    const it = {on: null, alert: false, value: null, since: -1e9, k: STRENGTH.rest, to: STRENGTH.rest, p: 0, hover: false, dirty: true} as DisplayIcon;
+    const s: IconAnimState = {on: false, alert: false, since: -1e9, p: 0, name, inks, still: false, value: null, reserve: o.reserve || '', clock}; // the icon animator's state, refreshed per frame
     it.frame = (now, dt) => {
       const instant = still();
       if (it.k !== it.to) { it.k = instant ? it.to : approach(it.k, it.to, dt / FADE * (STRENGTH.full - STRENGTH.press)); it.dirty = true; }
       const hto = it.hover && !instant ? 1 : 0; if (it.p !== hto) { it.p = instant ? hto : approach(it.p, hto, dt / HOVER_MS); it.dirty = true; }
-      s.on = it.on; s.since = it.since; s.p = it.p; s.still = instant; s.value = it.value; s.clock = clock;
+      s.on = it.on; s.alert = it.alert; s.since = it.since; s.p = it.p; s.still = instant; s.value = it.value; s.clock = clock;
       const moves = ANIMATORS.icon.moving(now, s);
       if (!it.dirty && !moves) return false;
       const box = face.getBoundingClientRect(), Wi = Math.round(box.width * dpr), Hi = Math.round(box.height * dpr);
@@ -818,9 +839,9 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     // A change of light or value presses it in, as a Display cap whose glyph changes.
     const sync = () => {
       const next = !!o.on?.(), v = o.value ? o.value() : null, value = v == null ? null : typeof v === 'string' ? {text: v, lit: false} : {text: String(v.text), lit: !!v.lit};
-      const changed = next !== it.on || JSON.stringify(value) !== JSON.stringify(it.value);
+      const alert = !!o.alert?.(), changed = next !== it.on || alert !== it.alert || JSON.stringify(value) !== JSON.stringify(it.value);
       if (it.on !== null && changed) it.since = performance.now();
-      if (changed) { it.on = next; it.value = value; mark(); }
+      if (changed) { it.on = next; it.alert = alert; it.value = value; mark(); }
     };
     it.sync = sync;
     const to = (v: number) => () => { it.to = v; wake(); };
@@ -837,7 +858,7 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
   function label() {
     const s = state, parts = [s.scene, s.look].filter(Boolean).join(', ');
     const pitch = (s.chord ? ', chord ' + s.chord.split(STATUS_SEP)[0] : s.note ? ', note ' + keyText(s.note) : s.key ? ', ' + keyText(s.key) : '') + (s.reading ? ', ' + s.reading.split(STATUS_SEP)[0].replace('\n', ' ') : '');
-    const extra = (s.sound ? 'Sound ' + s.sound + '. ' : '') + (s.monitorMode ? s.monitorMode + '. ' : s.soundOn ? '' : 'Sound off. ');
+    const extra = (s.sound ? 'Sound ' + s.sound + '. ' : '') + (s.soundTrack ? 'Track ' + s.soundTrack + '. ' : '') + (s.monitorMode ? s.monitorMode + '. ' : s.soundOn ? '' : 'Sound off. ') + (s.silent && s.soundOn ? s.silent[0].toUpperCase() + s.silent.slice(1) + '. ' : '');
     const clockText = (has.time ? timeText(s.time) + '. ' : '') + (has.bpm ? Math.round(s.bpm) + ' BPM' : '');
     el.setAttribute('aria-label', `${parts ? parts + '. ' : ''}${extra}${clockText}${clockText ? pitch : pitch.replace(/^, /, '')}${s.click ? '. Click on' : ''}${s.recording ? '. Recording' : ''}${s.status ? '. ' + s.status.split(STATUS_SEP)[0].replace('\n', ' ') : ''}`);
   }
@@ -852,7 +873,8 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     const outgrown = (['scene', 'look', 'sound'] as const).some(k => changed(k) && state[k] && !(reserve[k] || []).some(n => measure(FACE_S, n) >= measure(FACE_S, state[k])));
     if ((outgrown || !!state.monitorMode !== !!was.monitorMode || (changed('time') && (state.time >= 600) !== (was.time >= 600))) && W && H) layout(); // ten minutes: one more figure
     if (changed('scene')) { write('scene'); if (started) sweep(fields.scene); }
-    if (changed('sound') || changed('soundOn')) write('sound');
+    if (changed('soundTrack')) write('soundLabel');
+    if (changed('sound') || changed('soundOn') || changed('silent')) write('sound');
     if (changed('time')) { write('time'); if (fields.time) fields.time.cur.set(fields.time.tgt); } // a clock: no fade between tenths
     if (changed('status')) {
       for (const n of ['time', 'timeLabel', 'statusLabel', 'status'] as const) write(n);
@@ -864,7 +886,7 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     if (changed('reading') && !fields.key) for (const n of ['time', 'timeLabel', 'statusLabel', 'status'] as const) write(n);
     if (changed('chord')) { if (state.chord) el.dataset.chord = state.chord.split(STATUS_SEP)[0]; else delete el.dataset.chord; }
     if (changed('reading') || changed('note') || changed('status')) markReading();
-    if ((['scene', 'look', 'sound', 'soundOn', 'monitorMode', 'bpm', 'key', 'note', 'chord', 'reading', 'click', 'recording', 'playing', 'status'] as const).some(changed) || (changed('time') && !state.playing && !state.recording)) label();
+    if ((['scene', 'look', 'sound', 'soundTrack', 'soundOn', 'silent', 'monitorMode', 'bpm', 'key', 'note', 'chord', 'reading', 'click', 'recording', 'playing', 'status'] as const).some(changed) || (changed('time') && !state.playing && !state.recording)) label();
     // A cap whose glyph changes presses in (and record's travelling dot starts from the top).
     const t = performance.now();
     for (const id of Object.keys(capKey) as CapId[]) if (capKey[id](state) !== capKey[id](was)) since[id] = started ? t : -1e9;

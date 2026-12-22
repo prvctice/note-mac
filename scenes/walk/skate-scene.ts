@@ -1,5 +1,5 @@
-/* The walk renderer: the Dance Floor stage, with Tim's cast or the disco balls. (Nature, its other stage, was taken
-   out on 2026-11-19; the internal Skate names stay for saved settings and the scene table.) */
+/* The walk renderer: the Dance Floor stage, with the dancer cast or the disco balls. (The internal Skate names stay
+   for saved settings and the scene table.) */
 import type * as THREE from '../shared-pool/vendor/three.module.js';
 import type {Note,OverflowStats} from '../overflow/overflow-scene.js';
 type Three=typeof import('../shared-pool/vendor/three.module.js');

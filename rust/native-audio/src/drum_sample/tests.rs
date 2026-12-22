@@ -213,12 +213,19 @@ fn user_kits_save_list_load_rename_and_delete() {
     assert_eq!(kits.get("user-1").unwrap().sound, sound);
     kits.rename("user-1", "Boom room").unwrap();
     assert_eq!(kits.get("user-1").unwrap().name, "Boom room");
-    kits.delete("user-1").unwrap();
-    assert!(kits.get("user-1").is_none());
-    assert!(kits.delete("user-1").is_err());
-    assert!(dir.join("drum-kits/trash/user-1.json").is_file(), "kept in the trash");
-    // Ids are never reused.
+    let trash = |file: &Path| crate::trash::move_to_trash(file, Some(&dir.join("bin")));
+    assert!(kits.delete("user-2", |_| Err(std::io::Error::other("no Trash"))).is_err());
+    assert!(kits.get("user-2").is_some(), "the Trash refused: the kit stays");
+    kits.delete("user-2", trash).unwrap();
+    assert_eq!(kits.delete("user-1", trash).unwrap(), "Boom room");
+    assert!(kits.list().is_empty());
+    assert!(kits.delete("user-1", trash).is_err());
+    assert!(dir.join("bin/user-1.json").is_file(), "in the Trash");
+    // Ids are never reused, not even when the highest is in the Trash; and a
+    // kit put back from there is listed again.
     assert_eq!(kits.save("Again", sound).unwrap().id, "user-3");
+    std::fs::rename(dir.join("bin/user-1.json"), dir.join("drum-kits/user-1.json")).unwrap();
+    assert_eq!(kits.get("user-1").unwrap().name, "Boom room");
     assert!(!valid_user_kit("note-kit-dust") && !valid_user_kit("user-") && valid_user_kit("user-12"));
     // A broken file is skipped, not fatal.
     std::fs::write(dir.join("drum-kits/user-9.json"), "{nope").unwrap();

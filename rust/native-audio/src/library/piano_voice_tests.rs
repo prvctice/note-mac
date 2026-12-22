@@ -1,6 +1,6 @@
 //! A library instrument on the stock Piano's own voice (the resonator
 //! family, `note-piano`'s fitted tables): a copy of the stock definition
-//! under a new id, as the owner's assistant starts one, loads from its
+//! under a new id, as an assistant starts one, loads from its
 //! folder and plays live through the session path like the stock Piano (at
 //! pitch across the keyboard, its pedal and its damper alike); it may carry
 //! its own tone (hammer, felt, voice filters) and its own attitude and
@@ -114,6 +114,8 @@ struct Reading {
     keys: Vec<(u8, f64, f64)>,
     /// A3 released: the tail after the damper (0.4..1.2 s after the key up), dB.
     damped: f64,
+    /// Same release at the stock Pedal control's neutral position.
+    factory_damped: f64,
     /// The same with the sustain pedal down, dB.
     pedalled: f64,
 }
@@ -146,7 +148,13 @@ fn read_piano(rig: &mut Rig, id: &str) -> Reading {
     let pedalled = tail(&strike(rig, 57, 0.7, 0.3, 1.5));
     rig.host.set_sustain(false).unwrap();
     quiet(rig);
-    Reading { keys, damped, pedalled }
+    // The stock Piano alone has the extra damper return curve. At the
+    // factory Pedal setting it is neutral (see instrument/tests/piano_return.rs).
+    controls(rig, &[("k2", 0.4)]);
+    quiet(rig);
+    let factory_damped = tail(&strike(rig, 57, 0.7, 0.3, 1.5));
+    quiet(rig);
+    Reading { keys, damped, factory_damped, pedalled }
 }
 
 /// (a) A copy of the stock Piano's definition under a new id, written as
@@ -178,7 +186,9 @@ fn a_library_piano_on_the_resonator_voice_plays_live_like_the_stock_piano() {
     );
     assert!(stock.pedalled - stock.damped > 10.0, "the stock Piano's pedal holds the note: {stock:?}");
     assert!(own.pedalled - own.damped > 10.0, "the library piano's pedal holds the note: {own:?}");
-    assert!((own.damped - stock.damped).abs() < 2.0, "the damper as the stock Piano's: {own:?} {stock:?}");
+    println!("factory A3 tail: stock {:.1} dB, library {:.1} dB", stock.factory_damped, own.factory_damped);
+    assert!((own.factory_damped - stock.factory_damped).abs() < 2.0, "factory release: {own:?} {stock:?}");
+    assert!(own.damped - stock.damped > 3.0, "the stock damper closes faster at zero: {own:?} {stock:?}");
     assert!((own.pedalled - stock.pedalled).abs() < 2.0, "the pedal as the stock Piano's: {own:?} {stock:?}");
     assert_eq!(faults(&rig), 0);
     rig.drain();
@@ -360,8 +370,8 @@ fn felt_piano_hard_c_sharp_keeps_the_four_khz_partial_under_the_note() {
 }
 
 /// The key can come up in the same MIDI batch, before its strings arrive.
-/// A burst in that gap used to drive the limiter into tens of dB of gain
-/// reduction even with the transport stopped. Check the actual live path.
+/// A burst in that gap must not drive the limiter into tens of dB of gain
+/// reduction, even with the transport stopped. Check the actual live path.
 #[test]
 fn a_short_hard_piano_tap_does_not_overload_the_live_mix() {
     use crate::control::MidiPlayer;

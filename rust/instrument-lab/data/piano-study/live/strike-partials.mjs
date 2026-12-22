@@ -1,4 +1,4 @@
-// LIVE.md pass 11, the owner's ping: each partial's strike against what
+// Each partial's strike against what
 // follows, render against recording. Per sampled key and partial (the
 // recording's partials, resolved where their spacing exceeds 3 bins of a
 // 1024-sample frame, 47 Hz), both strike-aligned (bands.mjs strike), both
@@ -34,7 +34,7 @@ if (process.argv[1]?.endsWith('strike-partials.mjs') && !process.argv[2]?.starts
     tot += bad.length; if (bad.length) console.log(`${nm(k).padEnd(4)} ${bad.join('  ')}`); }
   console.log(`${tag}: ${tot} partials whose strike the render makes over ${EX} dB louder (against their own 30-100 ms) than the recording does`);
 }
-// --guard <tag> (pass 11, the ping's guard; runs with the lab checks): every
+// --guard <tag> (the ping's guard; runs with the lab checks): every
 // fitted key's partial over -40 dB at the strike must not be more than
 // BOUND (10 dB) louder in the render's strike frame, against the key's
 // strongest partial there, than in the recording's own first frame. The
@@ -43,7 +43,7 @@ if (process.argv[1]?.endsWith('strike-partials.mjs') && !process.argv[2]?.starts
 // known and open. Known and open: Gb6 n2 (+12.9; +7.8 before the decay
 // refit): the whole partial is too loud (its 30-100 ms too), no fast mode,
 // a level, not a strike artefact.
-// --guard-felt <felt tag> <bare tag> (the felt strip, pass 11): a strip
+// --guard-felt <felt tag> <bare tag> (the felt strip): a strip
 // softens the blow; it must not make any partial's strike louder than the
 // bare hammer's by more than BOUND dB (absolute power in the strike frame,
 // same key, same velocity), at any partial within 40 dB of the key's

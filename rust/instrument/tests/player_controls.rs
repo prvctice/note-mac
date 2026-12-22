@@ -35,7 +35,10 @@ fn eight() -> Value {
 #[test]
 fn eight_macros_with_player_metadata_compile() {
     assert_eq!(MAX_MACROS, 8);
-    assert_eq!(CONTROL_NAMES, ["pad_x", "pad_y", "k1", "k2", "k3"]);
+    assert_eq!(
+        CONTROL_NAMES,
+        ["pad_x", "pad_y", "k1", "k2", "k3", "glide"]
+    );
     let def = compile_value(&eight()).unwrap();
     assert_eq!(def.macros().len(), 8);
     let pad_x = &def.macros()[0];

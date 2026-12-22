@@ -1,7 +1,6 @@
-// Dance Floor at its cap (DIRECTION.md, The visuals' choices; the owner, 2026-11-14: "the dance floor note is right", the
-// decision "fix the behaviour at the cap so every note shows"): on the real desktop page and the fake host, muted
+// Dance Floor at its cap, where every note still shows: on the real desktop page and the fake host, muted
 // headless Chrome, no app window, no sound.
-//   - Dancers (Tim): the floor holds 36; past that every note still drops a new dancer at once (the oldest one standing
+//   - Dancers ('tim'): the floor holds 36; past that every note still drops a new dancer at once (the oldest one standing
 //     tumbles off), and the count stays bounded (36 standing, at most 12 rolling away).
 //   - Disco balls: every note drops a ball, bounded by 128 on the floor and at most 16 shrinking away (the oldest leaves
 //     past the cap; balls roll off and age out, so a person's pace does not reach it).

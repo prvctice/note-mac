@@ -1,4 +1,4 @@
-// LIVE.md pass 11: what a law can predict at a key it never saw, before any
+// What a law can predict at a key it never saw, before any
 // engine render. The decay guard's measure (decay-guard.mjs, per channel,
 // weights the recording's first-0.4 s energy share, windows WIN, early /
 // middle / late) applied to MODEL trajectories: decay-fit.json's per-mic
@@ -18,7 +18,7 @@
 // Huber), never across BREAKS (A2's trichords, the last damper). At a fitted
 // key the law is the fit through its neighbours AND itself (LOO=1: leave the
 // key out, as for a held-out key).
-// Also (pass 11, second part): traj* sets, the law carried as the
+// Also: traj* sets, the law carried as the
 // beat-free TRAJECTORY (each fitted key's own envelope in the windows, a
 // robust local fit in key at the partial's frequency, then (s1, s2, r)
 // fitted to it): trajBF without a beat, traj with the law's beat,

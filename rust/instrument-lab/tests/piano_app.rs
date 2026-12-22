@@ -1,6 +1,6 @@
-//! The stock Piano as the app plays it (versions 4 and 5,
-//! `docs/piano/M9.md`, `docs/piano/M10.md`): at rest, without its room, it
-//! is the bare fitted voice the owner blind-tested. Its notes stop where
+//! The stock Piano as the app plays it (versions 4 and 5):
+//! at rest, without its room, it
+//! is the bare fitted voice of the listening tests. Its notes stop where
 //! the voice's dampers stop them (no open-strings halo) and its tone, image
 //! and level are the voice's. Version 5's room is the website's, measured
 //! (`tools/site-piano`): at rest about its Grand's, toward Muffled its
@@ -24,14 +24,13 @@ fn without_its_room_at_rest_it_is_the_tested_voice() {
     // A staccato C4: as clear as the bare voice, and gone as soon.
     let p = probe();
     let bare = clarity(&voice(tables, &p));
-    // The felts resting (Pedal 0): the unpedalled voice (problem 12).
+    // The felts resting (Pedal 0): the unpedalled voice.
     let rest = clarity(&app(&def, &p, &[("k2", 0.0)], &options).unwrap());
     assert!(
         (f(&rest, "c80_db") - f(&bare, "c80_db")).abs() < 1.5,
         "{bare} {rest}"
     );
-    // Gone 40 dB within a second (the fitted felt, LIVE.md problem 11:
-    // the reference's own C4 and D#4 take over 2 s with their room).
+    // Gone 40 dB within a second (the fitted felt: the reference's own C4 and D#4 take over 2 s with their room).
     assert!(f(&rest, "fall_40db_s") < 1.0, "{rest}");
     // A melody with staccato: the same tone and image, quiet after the
     // last key up.
@@ -48,16 +47,15 @@ fn without_its_room_at_rest_it_is_the_tested_voice() {
         (f(&rest, "mono_loss_db") - f(&bare, "mono_loss_db")).abs() < 1.0,
         "{bare} {rest}"
     );
-    // The fitted felt (LIVE.md problem 11) lets a note die over a few
+    // The fitted felt lets a note die over a few
     // tenths of a second, as the reference's key ups do.
     assert!(f(&rest, "tail_db") < -32.0, "{rest}");
 }
 
 #[test]
 fn its_room_is_one_you_hear_from_small_to_big() {
-    // The room the owner asked for ("it's just a dry piano"; LIVE.md,
-    // night-10 and 11): the website's rooms are no longer the reference. A
-    // small, tight room at the bottom of the pad (about 0.5 s), a live room
+    // The room is there so the piano does not sound dry, and is not matched to the website's rooms. A small, tight
+    // room at the bottom of the pad (about 0.5 s), a live room
     // at rest (a little over a second), a big room at the top (near 3 s);
     // what it adds to a passage of chords at rest controls rises evenly
     // from bottom to top.
@@ -102,7 +100,7 @@ fn its_room_is_one_you_hear_from_small_to_big() {
 }
 /// The room against the direct sound at rest controls with pad y at 0, 0.5
 /// and 1 (dB, `piano_felt::room`'s added_db on the keyboard chords: the
-/// reverberant part against the direct), as measured on night-11's room.
+/// reverberant part against the direct), as measured on this room.
 const ROOM_ADDED: [f64; 3] = [-9.4, -5.0, 0.0];
 
 #[test]
@@ -153,7 +151,7 @@ fn band_power(x: &[f64], a: usize, b: usize, lo: f64, hi: f64) -> f64 {
 }
 
 /// The loudest 30 ms of the 80-300 Hz band in the strike's first 150 ms,
-/// dB (LIVE.md section 27's onset figure).
+/// dB (the onset figure).
 fn low_onset_db(x: &[f64]) -> f64 {
     // two 2nd-order high-passes at 80 Hz and two low-passes at 300 Hz
     let biquad = |x: &[f64], hp: bool, f: f64| -> Vec<f64> {
@@ -186,13 +184,12 @@ fn low_onset_db(x: &[f64]) -> f64 {
 
 #[test]
 fn c3_speaks_without_a_tom_in_front_of_it() {
-    // The owner: "the first hit of the note is so hard, it sounds like
-    // there's a drum attached to it ... Especially on C3" (LIVE.md section
-    // 27). It was C3's body ring at 162 and 165 Hz, 2 dB under its own
-    // fundamental, swelling in the first 30 ms and dying in a second: a
-    // pitched thump between the fundamental and the octave that the
-    // recording does not have (there, 35-150 ms after the strike, 157-170
-    // Hz is 19-20 dB under the fundamental; with the ring it was +3 dB).
+    // Without this C3's first hit is so hard it sounds as if a drum is attached
+    // to it: a body ring at 162 and 165 Hz, 2 dB under its own fundamental,
+    // swelling in the first 30 ms and dying in a second. It is a pitched thump
+    // between the fundamental and the octave that the recording does not have
+    // (there, 35-150 ms after the strike, 157-170 Hz is 19-20 dB under the
+    // fundamental; with the ring it is +3 dB).
     let c3 = struck(48.0, 0.7);
     let (a, b) = (4800 + 1680, 4800 + 7200); // 35-150 ms after the strike
     let ring = band_power(&c3, a, b, 158.0, 170.0);
@@ -200,7 +197,7 @@ fn c3_speaks_without_a_tom_in_front_of_it() {
     let between = 10.0 * (ring / fundamental).log10();
     assert!(between < -12.0, "C3 at 158-170 Hz {between:.1} dB re its fundamental");
     // And its onset in the low band is no louder than its neighbours'
-    // (it was 3.8 dB over the mean of B2 and D-flat 3).
+    // (with the ring it is 3.8 dB over the mean of B2 and D-flat 3).
     let (b2, db3) = (low_onset_db(&struck(47.0, 0.7)), low_onset_db(&struck(49.0, 0.7)));
     let own = low_onset_db(&c3);
     assert!(

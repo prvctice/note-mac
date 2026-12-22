@@ -19,8 +19,8 @@ export function createDesktopInstruments(host: InstrumentsHost): InstrumentSelec
     // own name, as nameOf words it.
     nameHostInstruments(host.Instruments);
     // The settings as the page opened with them: a preference that differs from these when the engine's first arrive
-    // was changed by the player while the session loaded. The first projection keeps it and sends it (README pass 4,
-    // ts-ui #14: an edit before the first projection is never dropped).
+    // was changed by the player while the session loaded. The first projection keeps it and sends it (an edit
+    // before the first projection is never dropped).
     const opened = JSON.parse(JSON.stringify(host.settings())) as Record<string, unknown>;
     const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
     const nested = (key: string) => key === 'mixer' || key === 'instrumentSounds';
@@ -49,6 +49,7 @@ export function createDesktopInstruments(host: InstrumentsHost): InstrumentSelec
             }
         }
         selected = audio.instrument; preferencesKey = key; previousSound = soundKey;
+        const strips = JSON.stringify(settings.mixer);
         // The player's changes since the page opened (first projection only), at the depth the projection writes.
         const edits: [string, string | null, unknown][] = [];
         if (!preferencesReady()) for (const name of Object.keys(values)) {
@@ -80,6 +81,7 @@ export function createDesktopInstruments(host: InstrumentsHost): InstrumentSelec
         });
         // Writes are open now: the save sends what the player changed (and nothing the engine just published).
         host.save();host.refreshControls();
+        if (JSON.stringify(settings.mixer) !== strips) host.publishMixer?.();
     }
     async function choose(track: number | null, id: string): Promise<boolean> {
         const own = !builtin(id);

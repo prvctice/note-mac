@@ -13,8 +13,8 @@ connection, discovers tool schemas with `tools/list`, and invokes tools with
 
 ## The shared language
 
-An MCP client, the player and NOTE describe a sound through three fields, which Tim
-calls "vibes of truth":
+An MCP client, the player and NOTE describe a sound through three fields, called
+"vibes of truth":
 
 - **Instrument**: what it is.
 - **Attitude**: how it is treated: x clean ↔ worn, y gentle ↔ pushed.
@@ -109,7 +109,7 @@ For “build a groove with my kit using this MP3 as a guide”:
    `edit_song_drum_steps` for follow-up changes to its hits. Each successful
    write is acknowledged after saving and participates in NOTE's undo history.
 
-`get_song_arrangement` also exposes the tempo, tracks, notes, regions and take
+`get_song_arrangement` also exposes the tempo, tracks, notes, parts and take
 identifiers. `edit_song_arrangement` accepts the same session guard and a
 timeline action, for example `{"kind":"place","track":0,"at":4,"notes":[{"midi":60,"beat":0,"duration":1,"velocity":0.7}]}`.
 Track indices and beats start at zero. The available actions are described
@@ -177,9 +177,15 @@ Use absolute beats starting at zero. A whole-lane replacement has up to 512 stri
   and an instrument folder may be symbolic links (a library or an instrument
   on an external drive) and are followed; inside an instrument folder the server
   refuses links for reads and writes.
-- **Removal** moves the folder, in one rename, into `instruments/.note-mcp-trash/`
-  (a linked folder moves as the link; its files stay where they are). The newest
-  20 are kept there for recovery by hand.
+- **An id that is taken** is refused unless the call gives `overwrite: true`
+  (`put_instrument`, `save_as`, a capture, `put_chain`, `put_character`).
+- **The Mac's Trash** takes what the server removes or replaces, so the person can
+  put it back: a removed instrument's folder (a linked folder moves as the link; its
+  files stay where they are), a copy of a replaced instrument, a replaced chain or
+  character. Before the first change in place to an instrument it did not make itself
+  (`patch_instrument`, `apply_character` without `save_as`), a server puts a copy of
+  it there too. When the Trash refuses, nothing is changed. `--trash <dir>` names a
+  folder that stands in for it (tests).
 - **Captures** are fitted into a hidden `instruments/.note-mcp-staging/<pid>-<n>/`
   folder, which holds a lock while its server runs (a server starting up removes
   only staging folders whose lock it can take, so two servers never clean up each
@@ -200,7 +206,7 @@ Use absolute beats starting at zero. A whole-lane replacement has up to 512 stri
 | `put_instrument` | validate, then write atomically, with recordings (copied from a path or base64) |
 | `validate_instrument` | `put_instrument`'s every check, nothing written |
 | `patch_instrument` | a JSON Patch (RFC 6902) or merge patch (RFC 7396) on a library instrument, checked, then written atomically; `validate_only` previews |
-| `remove_instrument` | move a library instrument to the trash |
+| `remove_instrument` | move a library instrument to the Mac's Trash |
 | `describe_parameters` | every chain parameter (`ChainControls::describe`) at given axes, macros and overrides, plus fields, macros and variations |
 | `list_characters` / `get_character` / `put_character` | shipped and library characters |
 | `apply_character` | replace or append into one field; a built-in needs `save_as`; `write: false` previews |
@@ -218,9 +224,9 @@ Use absolute beats starting at zero. A whole-lane replacement has up to 512 stri
 | `get_song_drums` | inspect the open song’s kit, pattern slots, bar assignments and steps |
 | `put_song_drums` | place a new editable pattern in the open song, optionally at a specified bar |
 | `edit_song_drum_steps` | add, remove, move or adjust hits in an existing pattern |
-| `get_song_arrangement` | read the open song’s tracks, tempo, regions, takes and MIDI notes |
-| `edit_song_arrangement` | apply a native timeline edit, including volume keyframes, fades, ducking, notes, regions, takes, loop range or song length |
-| `sequence_song_copy` | arrange an editable MIDI and drum copy with optional volume automation |
+| `get_song_arrangement` | read the open song’s tracks, tempo, parts, takes and MIDI notes |
+| `edit_song_arrangement` | apply a native timeline edit, including volume keyframes, fades, ducking, notes, parts, takes, loop range or song length |
+| `sequence_song_copy` | arrange an editable MIDI and drum copy, each part with its knob movement, wheel moves and takes, with optional volume automation |
 
 Every tool's arguments are checked against the JSON Schema it publishes. Problems come
 back as tool errors (`isError: true`) with the document and JSON path, for example
@@ -298,7 +304,7 @@ file-zone instrument) and apply the same steps to it.
 
 The app picks `instruments/worn-upright/` up as soon as it is written. The numbers
 only show the direction of each change. Whether it sounds like a warm, worn upright
-is for Tim's ears: the low shelf that makes it boxier also keeps its centroid above
+is for the player's ears: the low shelf that makes it boxier also keeps its centroid above
 the cassette-only render.
 
 Capturing from a recording follows the same path. `analyze_audio` says what the take

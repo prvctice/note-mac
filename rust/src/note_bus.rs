@@ -45,6 +45,9 @@ pub enum Owner {
     /// never enter the bus's pitch groups (a kick is not a held C2); the
     /// owner names their voices, lights and mixer destination.
     Drums,
+    /// The bass that follows the chords (desktop host). Its notes never enter
+    /// the bus's pitch groups either: the player's are left as they are.
+    Bass,
 }
 impl Owner {
     fn number(self) -> u32 {
@@ -54,6 +57,7 @@ impl Owner {
             Self::Loop(None) => 2,
             Self::Loop(Some(t)) => t + 3,
             Self::Drums => u32::MAX,
+            Self::Bass => u32::MAX - 1,
         }
     }
     fn from_number(n: u32) -> Self {
@@ -62,6 +66,7 @@ impl Owner {
             1 => Self::Demo,
             2 => Self::Loop(None),
             u32::MAX => Self::Drums,
+            0xffff_fffe => Self::Bass,
             _ => Self::Loop(Some(n - 3)),
         }
     }
@@ -395,8 +400,8 @@ impl Operation {
 /// made, as before: nothing is refused.
 const SPARE_CELLS: usize = 8;
 /// Owners one pitch's group holds before its storage grows (the player,
-/// the song's tracks, an audition).
-const GROUP_VOICES: usize = 4;
+/// the song's tracks, Recall and an audition).
+const GROUP_VOICES: usize = crate::config::TRACK_COUNT + 3;
 
 /// Shared cells (`Rc<RefCell<T>>`) kept for reuse: a cell nothing else
 /// holds (its count is one, the pool's) is free. An operation that still
@@ -431,6 +436,7 @@ pub struct NoteBus {
     pulses: Vec<Pulse>,
     destinations: Vec<DestinationId>,
     max_voices: usize,
+    protect_player: bool,
     next: u32,
     order: u64,
     /// Lights and groups made ahead ([`SPARE_CELLS`]).
@@ -467,12 +473,72 @@ impl NoteBus {
             pulses: Vec::new(),
             destinations: Vec::new(),
             max_voices,
+            protect_player: false,
             next: 1,
             order: 0,
             lights,
             groups: Cells::new(cells, group),
             unused,
         }
+    }
+    /// Desktop and web playback share the same limit. When the player and
+    /// song compete for a slot, release one backing voice through its normal
+    /// envelope. Keep the usual oldest-pitch rule for song-only, player-only
+    /// or no eligible backing voice. Never take the incoming pitch.
+    pub fn for_playback(max_voices: usize) -> Self {
+        let mut bus = Self::new(max_voices);
+        bus.protect_player = true;
+        bus
+    }
+    /// Called only at the cap. Prefer the most doubled pitch, so the note
+    /// remains audible on its other parts. Ties go to the oldest lit pitch,
+    /// then its earliest remaining backing voice. A pedal-held key is still
+    /// owned by the player. Scan the bounded registry without a scratch list.
+    fn backing_voice(&self, incoming: Note) -> Option<(f64, Owner)> {
+        if !self.protect_player {
+            return None;
+        }
+        match incoming.owner {
+            Owner::Player => {}
+            Owner::Loop(Some(_))
+                if self.held.values().any(|lit| {
+                    lit.borrow()
+                        .group
+                        .borrow()
+                        .voices
+                        .iter()
+                        .any(|v| v.owner == Owner::Player)
+                }) => {}
+            _ => return None,
+        }
+        let mut best = None;
+        let mut layers = 0;
+        for light in self.held.values() {
+            let pitch = light.borrow();
+            let group = pitch.group.borrow();
+            if pitch.midi != incoming.midi && group.voices.len() > layers {
+                if let Some(v) = group.voices.iter().find(|v| {
+                    matches!(v.owner, Owner::Loop(Some(_)))
+                        && incoming.voice != Some(v.id)
+                        && !self.shared_voice(pitch.midi, v)
+                }) {
+                    best = Some((pitch.midi, v.owner));
+                    layers = group.voices.len();
+                }
+            }
+        }
+        best
+    }
+    /// Mono legato can put several keys, including the player's, on one
+    /// renderer voice. Releasing such a voice would cut them all.
+    fn shared_voice(&self, midi: f64, voice: &Voice) -> bool {
+        self.held.values().any(|lit| {
+            let pitch = lit.borrow();
+            let group = pitch.group.borrow();
+            group.voices.iter().any(|other| {
+                other.id == voice.id && (other.owner != voice.owner || pitch.midi != midi)
+            })
+        })
     }
     /// An operation whose storage holds what a command of this bus needs
     /// (a release of every lit pitch, each subscriber's call): keep it and
@@ -685,6 +751,15 @@ impl NoteBus {
                 Step::Cap(cursor) => {
                     let n = op.note.unwrap();
                     let next = if self.held_voices() >= self.max_voices {
+                        if let Some((midi, owner)) = self.backing_voice(n) {
+                            // End that voice only. As for a forced pitch release,
+                            // do not emit a physical key-up to the recorder.
+                            op.prepend([
+                                Step::ReleaseLookup(midi, owner, false, None),
+                                Step::Cap(cursor),
+                            ]);
+                            continue;
+                        }
                         self.held.after(Ticket(cursor)).map(|e| e.value.clone())
                     } else {
                         None
@@ -1413,6 +1488,97 @@ mod tests {
         assert_eq!(b.held_voices(), 1);
         assert_eq!(b.voice_at(60.0, Owner::Player), None);
     }
+    #[test]
+    fn a_live_entry_costs_only_one_doubled_backing_voice() {
+        use Owner::{Loop, Player};
+        let mut b = NoteBus::for_playback(4);
+        b.subscribe(1);
+        let mut v = 0;
+        for (key, owner) in [
+            (36., Loop(Some(0))),
+            (60., Loop(Some(1))),
+            (60., Loop(Some(2))),
+            (67., Loop(Some(3))),
+        ] {
+            run(&mut b, note(key, owner), &mut v);
+        }
+        let on = run(&mut b, note(67., Player), &mut v);
+        assert!(!on
+            .iter()
+            .any(|a| matches!(a, Action::Call(_, _, Event::Release { .. }))));
+        assert_eq!(b.held_voices(), 4);
+        assert_eq!(b.voice_at(36., Loop(Some(0))), Some(1));
+        assert_eq!(b.voice_at(60., Loop(Some(1))), None);
+        assert_eq!(b.voice_at(60., Loop(Some(2))), Some(3));
+        assert_eq!(b.voice_at(67., Loop(Some(3))), Some(4));
+        assert_eq!(b.voice_at(67., Player), Some(5));
+
+        // The sacrificed part's later key-up cannot cut the surviving part.
+        // A player retrigger at capacity reuses its slot; a subsequent
+        // backing key-up on that pitch must leave the new live key alone.
+        let off = |midi, track| Command::Off {
+            midi,
+            owner: Loop(Some(track)),
+            at: None,
+        };
+        run(&mut b, off(60., 1), &mut v);
+        run(&mut b, note(67., Player), &mut v);
+        assert_eq!(b.held_voices(), 4);
+        run(&mut b, off(67., 3), &mut v);
+        assert_eq!(b.voice_at(60., Loop(Some(2))), Some(3));
+        assert_eq!(b.voice_at(67., Player), Some(6));
+        run(
+            &mut b,
+            Command::ReleaseAll {
+                keep_playback: false,
+            },
+            &mut v,
+        );
+        assert_eq!(b.held_voices(), 0);
+    }
+
+    #[test]
+    fn the_cap_skips_a_backing_key_sharing_a_legato_voice_with_the_player() {
+        let mut b = NoteBus::for_playback(4);
+        let mut v = 0;
+        run(&mut b, note(36., Owner::Player), &mut v);
+        // A mono track took the player's voice over for another pitch.
+        let mut slide = note(38., Owner::Loop(Some(0)));
+        if let Command::On(n) = &mut slide {
+            n.voice = Some(1);
+        }
+        run(&mut b, slide, &mut v);
+        run(&mut b, note(39., Owner::Loop(None)), &mut v); // Recall
+        run(&mut b, note(60., Owner::Loop(Some(1))), &mut v);
+        let on = run(&mut b, note(72., Owner::Loop(Some(2))), &mut v);
+        assert!(!on.iter().any(|a| matches!(a, Action::ReleaseVoice(1))));
+        assert_eq!(b.voice_at(36., Owner::Player), Some(1));
+        assert_eq!(b.voice_at(38., Owner::Loop(Some(0))), Some(1));
+        assert_eq!(b.voice_at(39., Owner::Loop(None)), Some(2));
+        assert_eq!(b.voice_at(60., Owner::Loop(Some(1))), None);
+        assert_eq!(b.held_voices(), 4);
+    }
+
+    #[test]
+    fn playback_keeps_the_original_cap_for_player_only_and_song_only() {
+        for player in [false, true] {
+            let mut b = NoteBus::for_playback(32);
+            let mut v = 0;
+            for i in 0..33 {
+                let (key, owner) = if player {
+                    (36. + f64::from(i), Owner::Player)
+                } else {
+                    (36. + f64::from(i / 2), Owner::Loop(Some(i % 2)))
+                };
+                run(&mut b, note(key, owner), &mut v);
+            }
+            // The oldest pitch is one live voice, or two song voices.
+            assert_eq!(b.held_voices(), if player { 32 } else { 31 });
+            assert!(b.light(36.).is_none());
+            assert!(b.light(37.).is_some());
+        }
+    }
+
     #[test]
     fn hooks_have_forward_setup_reverse_teardown() {
         let mut b = NoteBus::new(32);

@@ -37,12 +37,12 @@ await withDesktopPage(async ({page, fake, errors}) => {
     await settle();
   };
   await sleep(1200);
-  // The keys hidden, as in the approved pictures (with them showing, the panel is shorter and its body scrolls).
+  // The keys hidden (with them showing, the panel is shorter and its body scrolls).
   await page.clickOn('#kb-collapse'); await sleep(600);
-  await page.clickOn('#drums-toggle'); await sleep(600);
-  assert.ok(await read(`!!document.querySelector('#side-panel .dm .dm-grid')`), 'the drum machine mounts in the panel');
+  await page.clickOn('#drums-toggle');
+  await page.waitFor(`!!document.querySelector('#side-panel .dm .dm-grid')`, {what: 'the drum machine in the panel'}); await sleep(600);
   assert.deepEqual(await read(`['side-panel-pop-out', 'side-panel-close'].map(id => (b => !!b && !b.hidden && b.getAttribute('aria-label'))(document.getElementById(id)))`), ['Pop out', 'Close'],
-    'the faceplate\'s head: pop out and close as icon keys (docs/ui-pass/mock/drums-screens.png)');
+    'the faceplate\'s head: pop out and close as icon keys');
   assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel [aria-label="Drums pages"] > [role=radio]')].map(b => b.textContent)`), ['Pattern', 'Song']);
   assert.equal(await read(`document.querySelectorAll('#side-panel [role=radiogroup][aria-label="Bank"] > [role=radio]').length`), 8, 'banks A–H');
 
@@ -206,7 +206,8 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.ok(await read(`!!document.getElementById('side-panel-put-back') && !document.getElementById('side-panel-pop-out')`), 'Put back, not Pop out');
   assert.equal(await read(`document.querySelectorAll('#side-panel [role=radiogroup][aria-label="Bank"] > [role=radio]').length`), 8);
   const fh = (await fake.messages('drumHit')).length;
-  await page.key('a', 0, 40); await page.key('w', 0, 40); await sleep(200);
+  await page.key('a', 0, 40); await page.key('w', 0, 40);
+  for (let i = 0; i < 40 && (await fake.messages('drumHit')).length < fh + 2; i++) await sleep(100);
   assert.deepEqual((await fake.messages('drumHit')).slice(fh).map(m => m.pad), [36, 37], 'keys play pads in the floating window');
   await drag([0, 0], [0, 2], {mods: ALT});
   assert.deepEqual(await at(0, 0), [0, 1, 2], 'and ⌥-drag paints');

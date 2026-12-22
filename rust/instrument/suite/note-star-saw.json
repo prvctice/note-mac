@@ -63,6 +63,16 @@
         "to": 100,
         "unit": "%"
       }
+    },
+    {
+      "name": "glide",
+      "label": "Glide (one note at a time)",
+      "default": 0,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
     }
   ],
   "voice": {
@@ -118,6 +128,8 @@
     "chain": [
       {
         "type": "ladder",
+        "glide": "0.4 * glide * glide",
+        "mono": "clamp(glide * 1000, 0, 1)",
         "cutoff": "clamp((1.5 * hz + 100 * pow(110, pad_x) * pow(hz / 261.63, 0.5)) * (0.96 + 0.08 * rand3), 20, 20000)",
         "env_octaves": "lerp(3.2, 2.2, pad_y) * (0.22 + 1.09 * pow(v, 1.32))",
         "resonance": "4.2 * k1",

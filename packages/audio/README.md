@@ -1,6 +1,6 @@
 # NOTE Audio
 
-The NOTE Audio JavaScript module lets you use NOTE’s audio engine in your own projects. It gives you one playable track with twelve stock instruments, sustain, volume, pan and three-band EQ. The engine runs in WebAssembly for both live playback through an AudioWorklet and offline rendering. Studio Piano (`note-overtone`) is the default. Select `note-piano` to play the original Piano.
+The NOTE Audio JavaScript module lets you use NOTE’s audio engine in your own projects. It gives you one playable track with fifteen stock instruments, sustain, volume, pan and three-band EQ. The engine runs in WebAssembly for both live playback through an AudioWorklet and offline rendering. Studio Piano (`note-overtone`) is the default. Select `note-piano` to play the original Piano.
 
 The piano is synthesized. You don't need separate samples, a NOTE project, external hardware or microphone access.
 

@@ -252,7 +252,7 @@ pub struct MacroSpec {
 impl MacroSpec {
     /// Whether this is one of the player controls ([`expr::CONTROL_NAMES`]).
     pub fn is_player_control(&self) -> bool {
-        expr::CONTROL_NAMES.contains(&self.name.as_str())
+        expr::CONTROL_NAMES.contains(&self.name.as_str()) && self.min == 0.0 && self.max == 1.0
     }
     /// The spec as the definition writes it (name, label, range, default,
     /// poles, readout), for listings (MCP, the desktop protocol's source).
@@ -423,6 +423,15 @@ pub(crate) enum VoicePlan {
     Resonator(resonator::Plan),
     Percussion(percussion::Plan),
 }
+/// Part of the voice definition so saving a sound under another id keeps
+/// the model. A custom instrument's name alone never changes its physics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Interaction {
+    ReedMemory,
+    CoupledBridge,
+    FreeRunning,
+}
+
 /// The renderer family a compiled instrument plays through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
@@ -477,6 +486,7 @@ pub struct CompiledInstrument {
     /// The voice's velocity clamp, applied before expressions read `v`.
     velocity: (f64, f64),
     voice: VoicePlan,
+    interaction: Option<Interaction>,
     attack: usize,
     release: usize,
     release_inverse: usize,
@@ -845,7 +855,12 @@ pub fn compile_with_budget(value: &serde_json::Value, budget: u32) -> Result<Com
             if min >= max {
                 return Err(obj.error(ErrorKind::Range, "macro min must be below max"));
             }
-            if expr::CONTROL_NAMES.contains(&name.as_str()) && (min != 0.0 || max != 1.0) {
+            // A definition written before `glide` was a control may use the
+            // name over another range: it stays a macro of its own.
+            if expr::CONTROL_NAMES.contains(&name.as_str())
+                && name != "glide"
+                && (min != 0.0 || max != 1.0)
+            {
                 return Err(obj.error(
                     ErrorKind::Range,
                     format!("'{name}' is a player control: its range is 0..1"),
@@ -1047,7 +1062,7 @@ pub fn compile_with_budget(value: &serde_json::Value, budget: u32) -> Result<Com
     // The instrument scope: modulators voice parameters may follow by name.
     let scope = blocks::scope(&root, &compiler.named)?;
     let voice_node = root.req("voice")?;
-    let (velocity, ignored, mut voice) = voice_plan(&mut compiler, voice_node.node(), &scope)?;
+    let (velocity, ignored, mut voice, interaction) = voice_plan(&mut compiler, voice_node.node(), &scope)?;
     if ignored {
         if let Some(p) = compiler.params.iter().find(|p| p.expr.reads(slot::V)) {
             return Err(DefinitionError::new(
@@ -1071,7 +1086,15 @@ pub fn compile_with_budget(value: &serde_json::Value, budget: u32) -> Result<Com
             builder.section(field, section.node())?;
         }
     }
-    let chain = builder.finish(&meta.id, crate::chain::bus_cost::MAX_BUS, "$")?;
+    // Keep the modulation and tape noise identical to the voices the suite shipped with.
+    // These are seed strings only. The old Builder IDs remain user-owned.
+    let chain_seed = match meta.id.as_str() {
+        "note-reed-71" => "reed-71-ii",
+        "note-pocket-bass" => "pocket-bass-ii",
+        "note-parlor-poly" => "parlor-poly-ii",
+        id => id,
+    };
+    let chain = builder.finish(chain_seed, crate::chain::bus_cost::MAX_BUS, "$")?;
     match (&mut voice, cabinet) {
         (VoicePlan::Tonewheel(plan), cabinet) => plan.set_cabinet(cabinet.map(|(c, _)| c)),
         (_, Some((_, path))) => return Err(tonewheel::refuse_cabinet(path)),
@@ -1102,6 +1125,7 @@ pub fn compile_with_budget(value: &serde_json::Value, budget: u32) -> Result<Com
         params: compiler.params,
         velocity,
         voice,
+        interaction,
         attack,
         release,
         release_inverse,
@@ -1127,9 +1151,10 @@ fn voice_plan(
     c: &mut Compiler,
     node: Node,
     scope: &blocks::ScopePlan,
-) -> Result<((f64, f64), bool, VoicePlan)> {
+) -> Result<((f64, f64), bool, VoicePlan, Option<Interaction>)> {
     let obj = node.object(&[
         "velocity",
+        "interaction",
         "sources",
         "chain",
         "envelope",
@@ -1209,7 +1234,23 @@ fn voice_plan(
         Family::Resonator => VoicePlan::Resonator(resonator::plan(c, &obj)?),
         Family::Percussion => VoicePlan::Percussion(percussion::plan(c, &obj)?),
     };
-    Ok((velocity, ignored, plan))
+    let interaction = if let Some(field) = obj.get("interaction") {
+        let kind = field.node().choice(&["reed_memory", "coupled_bridge", "free_running"])?;
+        Some(match (kind, &plan) {
+            ("reed_memory", VoicePlan::Tine(_)) => Interaction::ReedMemory,
+            ("coupled_bridge", VoicePlan::Modal(p)) if p.can_couple_bridge() => {
+                Interaction::CoupledBridge
+            }
+            ("free_running", VoicePlan::Modal(p)) if p.can_free_run() => Interaction::FreeRunning,
+            _ => return Err(field.node().error(
+                ErrorKind::Unsupported,
+                format!("'{kind}' is incompatible with these voice sources"),
+            )),
+        })
+    } else {
+        None
+    };
+    Ok((velocity, ignored, plan, interaction))
 }
 
 /// `voice.parameter_start`: when the host supplies no parameter
@@ -1466,6 +1507,21 @@ thread_local! {
 pub fn key_hash(midi: f64) -> f64 {
     let hash = (midi * 12.9898 + 7.0 * 78.233).sin() * 43758.5453;
     hash - hash.floor()
+}
+
+/// Parlor Poly has slightly different RC time constants on each key. The
+/// slow thermal term is sampled as the key opens; moving a live control
+/// reuses this gate time so the voice keeps its original component offsets.
+fn parlor_card(parts: &mut note_dsp::instrument::ProfileParts, p: &VoiceParams) {
+    if let Some(filter) = parts.synth.as_mut() {
+        let card = key_hash(p.midi + 37.0);
+        let thermal = (std::f64::consts::TAU * (0.19 * p.start_time + card)).sin();
+        let tolerance = (0.052 * (2.0 * card - 1.0) + 0.029 * thermal) as f32;
+        filter.cutoff *= 1.0 - tolerance;
+        filter.filter_env.attack *= 1.0 + tolerance;
+        filter.filter_env.decay *= 1.0 + 1.4 * tolerance;
+        filter.amp_env.attack *= 1.0 + 0.55 * tolerance;
+    }
 }
 
 impl CompiledInstrument {
@@ -1790,7 +1846,14 @@ impl CompiledInstrument {
         match &self.voice {
             VoicePlan::Modal(plan) => plan
                 .evaluate(self, sample_rate, params, controls, false)
-                .map(InstrumentProfile::from_parts)
+                .map(|mut parts| {
+                    if self.interaction == Some(Interaction::FreeRunning) {
+                        parlor_card(&mut parts, params);
+                        InstrumentProfile::running_poly(parts, sample_rate, params)
+                    } else {
+                        InstrumentProfile::from_parts(parts)
+                    }
+                })
                 .map_err(Failure::into_dsp),
             _ => Err(DspError::InvalidParameter),
         }
@@ -1813,6 +1876,28 @@ impl CompiledInstrument {
             _ => Ok(false),
         }
     }
+    /// The lowpass and level of a note at `params`, which a legato note
+    /// slides a held voice to; `None` for a voice that follows its key some
+    /// other way (a ladder's live fields). Allocation-free.
+    pub fn legato_tone(
+        &self,
+        sample_rate: f64,
+        params: &VoiceParams,
+        controls: &ControlValues,
+    ) -> std::result::Result<Option<note_dsp::LegatoTone>, DspError> {
+        match &self.voice {
+            VoicePlan::Modal(plan) if plan.glides() => {
+                let parts = plan
+                    .evaluate(self, sample_rate, params, controls, false)
+                    .map_err(Failure::into_dsp)?;
+                Ok(Some(note_dsp::LegatoTone {
+                    cutoff: parts.filter_sweep.map_or(parts.cutoff as f32, |s| s.to),
+                    level: parts.level as f32,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
     /// A held note's live values at new `controls` (the fields its
     /// definition marks `live`), evaluated in the note's own context
     /// (`params`). `None` when nothing is live. Allocation-free.
@@ -1824,9 +1909,12 @@ impl CompiledInstrument {
     ) -> std::result::Result<Option<note_dsp::LiveValues>, DspError> {
         match &self.voice {
             VoicePlan::Modal(plan) if plan.has_live() => {
-                let parts = plan
+                let mut parts = plan
                     .evaluate(self, sample_rate, params, controls, false)
                     .map_err(Failure::into_dsp)?;
+                if self.interaction == Some(Interaction::FreeRunning) {
+                    parlor_card(&mut parts, params);
+                }
                 Ok(Some(plan.live_values(&parts)))
             }
             _ => Ok(None),
@@ -2387,5 +2475,88 @@ impl CompiledInstrument {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod parlor_tests {
+    use super::*;
+    const STOCK: &str = include_str!("../../suite/note-parlor-poly.json");
+
+    #[test]
+    fn parlor_clock_is_scoped_to_parlor_poly_and_uses_scheduled_time() {
+        let at = |id: &str, time: f64, velocity: f64| {
+            let mut def: serde_json::Value = serde_json::from_str(STOCK).unwrap();
+            def["id"] = id.into();
+            if id != "note-parlor-poly" {
+                def["voice"].as_object_mut().unwrap().remove("interaction");
+            }
+            let inst = compile(&def.to_string()).unwrap();
+            let controls = inst.default_controls();
+            let p = VoiceParams {
+                start_time: time,
+                velocity,
+                ..Default::default()
+            };
+            let profile = inst.profile(48_000.0, &p, &controls).unwrap().parts();
+            let live = inst.live_values(48_000.0, &p, &controls).unwrap().unwrap();
+            assert_eq!(profile.synth.unwrap().cutoff, live.synth.cutoff);
+            profile
+        };
+        let stock = at("note-synth", 0.136, 0.7);
+        let other = at("parlor-poly", 0.399, 0.7);
+        assert_eq!(stock.synth, other.synth);
+        for i in 0..4 {
+            assert_eq!(stock.modes[i].phase, other.modes[i].phase);
+        }
+        let a = at("note-parlor-poly", 0.136, 0.7);
+        let b = at("note-parlor-poly", 0.399, 0.7);
+        let replay = at("note-parlor-poly", 0.136, 0.3);
+        assert_ne!(a.synth.unwrap().cutoff, stock.synth.unwrap().cutoff);
+        for i in 0..4 {
+            assert_eq!(a.modes[i].phase, replay.modes[i].phase);
+            assert_ne!(a.modes[i].phase, b.modes[i].phase);
+            assert!((0.0..1.0).contains(&b.modes[i].phase));
+        }
+    }
+}
+
+#[cfg(test)]
+mod interaction_tests {
+    use super::*;
+
+    #[test]
+    fn saving_a_stock_sound_as_a_custom_instrument_keeps_its_interaction() {
+        for (id, legacy, model) in [
+            ("note-reed-71", "reed-71-ii", Interaction::ReedMemory),
+            ("note-pocket-bass", "pocket-bass-ii", Interaction::CoupledBridge),
+            ("note-parlor-poly", "parlor-poly-ii", Interaction::FreeRunning),
+        ] {
+            let json = crate::suite(id).unwrap();
+            let stock = compile(json).unwrap();
+            let mut source: serde_json::Value = serde_json::from_str(json).unwrap();
+            source["id"] = legacy.into();
+            let saved = compile(&source.to_string()).unwrap();
+            assert_eq!(stock.interaction, Some(model));
+            assert_eq!(saved.interaction, stock.interaction);
+            assert_eq!(saved.chain().unwrap().seed(), stock.chain().unwrap().seed());
+            source["voice"].as_object_mut().unwrap().remove("interaction");
+            assert_eq!(compile(&source.to_string()).unwrap().interaction, None);
+        }
+    }
+
+    #[test]
+    fn reject_an_interaction_on_a_voice_that_cannot_play_it() {
+        for (id, interaction) in [
+            ("note-reed-71", "free_running"),
+            ("note-parlor-poly", "coupled_bridge"),
+            ("note-pocket-bass", "reed_memory"),
+        ] {
+            let mut source: serde_json::Value =
+                serde_json::from_str(crate::suite(id).unwrap()).unwrap();
+            source["voice"]["interaction"] = interaction.into();
+            let err = compile(&source.to_string()).err().unwrap();
+            assert!(err.to_string().contains("$.voice.interaction"));
+        }
     }
 }

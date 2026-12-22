@@ -52,7 +52,10 @@ impl WebControl {
         // The desktop's reader can repair malformed parts. When exchanging
         // current files, refuse a section this build would silently discard.
         // All file checks precede the load, which stops playing and clears undo.
-        if source["version"].as_f64() == Some(f64::from(loop_format::LATEST_VERSION)) {
+        if source["version"]
+            .as_f64()
+            .is_some_and(|v| v >= f64::from(loop_format::MOVES_VERSION - 1))
+        {
             let normalized = serde_json::to_value(&data).map_err(|e| e.to_string())?;
             for &key in &["sound", "racks", "drums", "layers", "instruments"] {
                 if let Some(path) = unread_field(&source[key], &normalized[key]) {
@@ -83,6 +86,7 @@ impl WebControl {
             .and_then(Option::as_deref)
             .unwrap_or("note-piano") // Preserve the sound of older files without an instrument.
             .to_owned();
+        self.follow_mutes(false);
         self.follow_drums();
         self.refresh_click()?;
         self.mixer.load_json(&source["mix"]["mixer"]);
@@ -112,7 +116,13 @@ impl WebControl {
             .as_object_mut()
             .unwrap()
             .extend(self.song_properties.clone());
-        value["version"] = json!(loop_format::LATEST_VERSION);
+        // Only a song with movement says 9, so an older NOTE still opens the rest.
+        let moves = document.layers.iter().any(|l| !l.moves.is_empty());
+        value["version"] = json!(if moves {
+            loop_format::MOVES_VERSION
+        } else {
+            loop_format::MOVES_VERSION - 1
+        });
         value["bpm"] = json!(self.tempo);
         if let Some(time) = saved_at {
             value["savedAt"] = json!(time);

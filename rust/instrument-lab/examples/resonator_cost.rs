@@ -1,5 +1,4 @@
-//! What one resonator piano voice costs, piece by piece (the piano budget
-//! pass, docs/piano/BUDGET.md): the strike's setup per key, the
+//! What one resonator piano voice costs, piece by piece: the strike's setup per key, the
 //! per-frame render by live modes, and twenty voices rendered frame by
 //! frame (as the engine does) against voice by voice. Nothing is played.
 //!

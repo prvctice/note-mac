@@ -85,12 +85,9 @@ fn switch_off(chain: &mut Chain, field: Option<crate::chain::Field>) {
     }
 }
 /// The desktop's make-up gain after the master strip, into the output
-/// limiter (gain staging, 2026-11-12). The owner: "the app in general is
-/// really quiet". The only output stage used to be a soft clipper whose
-/// knee starts at -3.1 dBFS, so the whole mix was cut 4.5 dB to stay under
-/// it (his song of November 7 on the stock Piano at rest: -18.1 LUFS, true
-/// peak -6.7 dBTP). With a true-peak limiter at the end instead, the mix
-/// plays 5.5 dB louder: +1 dB is the most that leaves the limiter idle on
+/// limiter (gain staging). With only a soft clipper (knee at -3.1 dBFS) the whole mix would have to be cut 4.5
+/// dB to stay under it (a song on the stock Piano at rest: -18.1 LUFS, true peak -6.7 dBTP). With a true-peak
+/// limiter at the end, the mix plays 5.5 dB louder: +1 dB is the most that leaves the limiter idle on
 /// that song at rest (now -12.6 LUFS, -1.2 dBTP), and the worst
 /// single-instrument cases (Piano open, hardest Hammer, full Pedal; forte
 /// chords) take 0.8 to 1.6 dB of limiting. One number for the whole mix,
@@ -266,8 +263,13 @@ impl Pad {
     }
     #[inline]
     fn tap(&self, delay: usize) -> Stereo {
-        let len = self.line.len();
-        self.line[(self.write + len - delay) % len]
+        // retarget and jump keep delay < line.len(), so one wrap suffices.
+        let index = if self.write >= delay {
+            self.write - delay
+        } else {
+            self.line.len() - (delay - self.write)
+        };
+        self.line[index]
     }
     #[inline]
     fn process(&mut self, x: Stereo, span: u32) -> Stereo {
@@ -346,6 +348,9 @@ struct Bus {
     /// plays its input without the look-ahead (the compressor still runs,
     /// so a live swap can move between the two).
     bypass: bool,
+    /// Frames left of a turn from the other way out (`own_environment`),
+    /// when an old and a new chain leave the strip's rack as one.
+    turn: u32,
 }
 /// Most note-ons a bus holds before their frame arrives.
 const ONSETS: usize = 32;
@@ -459,6 +464,7 @@ impl Bus {
             onsets: Onsets::EMPTY,
             idle: FRESH,
             bypass: false,
+            turn: 0,
         })
     }
     /// Check `profile` at `rate`: its lowpass, if any.
@@ -483,6 +489,7 @@ impl Bus {
         self.backing = [0.0; 2];
         self.onsets = Onsets::EMPTY;
         self.idle = FRESH;
+        self.turn = 0;
     }
     /// Take `profile` while sounding: the compressor keeps its look-ahead
     /// and envelopes (new settings from its next control quantum), the
@@ -592,7 +599,7 @@ const RACK_BIT: u32 = BUSES as u32;
 pub const RACKS: usize = INPUT_BUSES + 2;
 const _: () = assert!(RACK_BIT as usize + RACKS <= 63);
 /// Where a strip's insert chain (its rack, a chain of effect units the
-/// owner builds on the Mixer) plays.
+/// player builds on the Mixer) plays.
 ///
 /// - `Track(t)`: after track `t`'s sound slot (its input bus: the bus head,
 ///   the track's attitude and environment), before the song environment.
@@ -794,6 +801,9 @@ struct Drain {
     order: u64,
     /// Aligned mode: it hears its bus without the look-ahead.
     bypass: bool,
+    /// Its strip had a rack when it left: it goes on through the rack (and
+    /// the bus's pad) with the live path, never around it.
+    racked: bool,
 }
 impl Drain {
     const FREE: Self = Self {
@@ -807,6 +817,7 @@ impl Drain {
         fade: 0,
         order: 0,
         bypass: false,
+        racked: false,
     };
     fn feed(&self, span: u32) -> f32 {
         if self.phase == Phase::Running && self.left > 0 {
@@ -831,6 +842,8 @@ struct Drained {
     shared: Stereo,
     /// Past the song environment (buses with their own environment).
     own: Stereo,
+    /// Into the strip's rack, with the live path (`Drain::racked`).
+    racked: Stereo,
     /// The longest a drain still rings (frames).
     remaining: u64,
     /// A drain finished.
@@ -856,6 +869,7 @@ fn run_drains(
         live: 1.0,
         shared: [0.0; 2],
         own: [0.0; 2],
+        racked: [0.0; 2],
         remaining: 0,
         changed: false,
     };
@@ -875,7 +889,7 @@ fn run_drains(
             None => input,
         };
         let mut tail = d.chain.as_ref().map_or(0, |c| c.tail_frames().min(cap));
-        if let Some(pad) = pads.get_mut(i) {
+        if let Some(pad) = pads.get_mut(i).filter(|_| !d.racked) {
             // What is still in its pad plays out too.
             tail += pad.longest() as u64;
             y = pad.process(y, span);
@@ -894,7 +908,9 @@ fn run_drains(
                 d.elapsed += 1;
             }
         }
-        let target = if d.own_environment {
+        let target = if d.racked {
+            &mut out.racked
+        } else if d.own_environment {
             &mut out.own
         } else {
             &mut out.shared
@@ -968,6 +984,8 @@ pub struct Mixer {
     /// The buses in processing order: keyed buses after their sources.
     exec: [usize; BUSES],
     exec_dirty: bool,
+    /// Any active bus consumes a track sidechain. Rebuilt with exec.
+    track_keys: bool,
     /// Per track (below `MAX_KEY_TRACKS`), a bit per bus it has sounded
     /// through since that bus was last configured.
     fed: [u32; MAX_KEY_TRACKS],
@@ -979,7 +997,9 @@ pub struct Mixer {
     /// Per key track and bus, the frame until which the bus still sounds
     /// the track (its look-ahead and chain tail after the track's last
     /// sound there): then its `fed` bit ages out.
-    fed_until: [[u64; BUSES]; MAX_KEY_TRACKS],
+    /// The web suite keeps every stock bus active. Allocate this matrix
+    /// once at construction so adding buses stays within the export stack budget.
+    fed_until: Box<[[u64; BUSES]; MAX_KEY_TRACKS]>,
     /// Outgoing chains ringing out after live swaps (`set_sound`,
     /// `set_environment`).
     drains: [Drain; DRAINS],
@@ -1279,11 +1299,12 @@ impl Mixer {
             next_beat: f64::INFINITY,
             exec: [0; BUSES],
             exec_dirty: true,
+            track_keys: false,
             fed: [0; MAX_KEY_TRACKS],
             key_cut: 0,
             chained: 0,
             own_buses: 0,
-            fed_until: [[0; BUSES]; MAX_KEY_TRACKS],
+            fed_until: Box::new([[0; BUSES]; MAX_KEY_TRACKS]),
             drains: std::array::from_fn(|_| Drain::FREE),
             drain_mask: 0,
             room_drain: None,
@@ -1440,7 +1461,7 @@ impl Mixer {
         }
         for i in 0..DRAINS {
             let d = &self.drains[i];
-            if let (Phase::Running, Path::Bus(bus)) = (d.phase, d.path) {
+            if let (Phase::Running, Path::Bus(bus), false) = (d.phase, d.path, d.racked) {
                 let pad = target.saturating_sub(self.drain_latency(d, bus));
                 self.drain_pads[i].retarget(pad, span);
             }
@@ -1648,6 +1669,10 @@ impl Mixer {
         }
         let path = Path::Bus(bus);
         let share = self.share(path);
+        if self.racked & (1 << bus) != 0 && had_own != self.buses[bus].own_environment {
+            // Old and new leave the rack as one: that turns to the new way.
+            self.buses[bus].turn = self.crossfade - self.buses[bus].turn;
+        }
         let cut = self.push_drain(path, old, had_own, share, had_bypass);
         self.realign();
         Ok(cut)
@@ -1705,6 +1730,7 @@ impl Mixer {
                     .expect("drains")
             });
         let evicted = self.drains[index].chain.take();
+        let racked = matches!(path, Path::Bus(bus) if self.racked & (1 << bus) != 0);
         self.swaps += 1;
         self.drains[index] = Drain {
             phase: Phase::Running,
@@ -1717,8 +1743,10 @@ impl Mixer {
             fade: 0,
             order: self.swaps,
             bypass,
+            racked,
         };
-        if let (true, Path::Bus(bus)) = (self.aligned, path) {
+        // (Into a rack, the bus's pad comes after and carries both on.)
+        if let (true, Path::Bus(bus), false) = (self.aligned, path, racked) {
             // The outgoing path keeps the bus's pad, with what it still
             // holds, at the delay it had; the live path starts a silent one
             // (it fades in from silence).
@@ -2038,6 +2066,7 @@ impl Mixer {
         for &i in active {
             keys[i] = self.buses[i].chain.as_ref().and_then(|c| c.key_track());
         }
+        self.track_keys = keys.iter().any(Option::is_some);
         for _ in 0..=BUSES {
             match key_order(active, &self.fed, &keys, &mut self.exec) {
                 Ok(_) => return,
@@ -2244,6 +2273,7 @@ impl Mixer {
         self.refresh_drain_mask();
         let b = &mut self.buses[bus];
         b.active = false;
+        b.turn = 0;
         b.backing = [0.0; 2];
         b.onsets = Onsets::EMPTY;
         if self.aligned {
@@ -2584,6 +2614,12 @@ impl Mixer {
         } else {
             0.0
         };
+        // Sidechain taps feed only keyed chains, not strip or rack meters.
+        // Keep tracking bus lifetimes regardless, so adding a key mid-note
+        // hears all producers, including a ringing or fading predecessor.
+        let need_post = self.track_keys
+            || self.drain_mask != 0
+            || self.environment.as_ref().is_some_and(|c| c.key_track().is_some());
         let mut post = [[0.0_f32; 2]; MAX_KEY_TRACKS];
         // A track with a rack: what its slot plays after the rack (its
         // meter and spectrum read that).
@@ -2640,6 +2676,8 @@ impl Mixer {
                     .max(self.frame.saturating_add(self.source_tail + 1));
             }
             let cut = self.key_cut & (1 << index) != 0;
+            // Outgoing chains that go on through the strip's rack.
+            let mut leaving = [0.0_f32; 2];
             if self.drain_mask & (1 << index) != 0 {
                 // A live swap: the outgoing chains hear their crossfading
                 // share and ring out; the live path hears the rest.
@@ -2671,6 +2709,7 @@ impl Mixer {
                     self.chain_cap,
                 );
                 sample = [sample[0] * d.live, sample[1] * d.live];
+                leaving = d.racked;
                 drains_changed |= d.changed;
                 if d.remaining > 0 {
                     self.tail_until = self.tail_until.max(
@@ -2719,6 +2758,9 @@ impl Mixer {
                         &keys,
                     )
                 };
+                if leaving != [0.0; 2] {
+                    sample = [sample[0] + leaving[0], sample[1] + leaving[1]];
+                }
                 if self.racked & (1 << index) != 0 {
                     let r = if index >= input_bus(0) {
                         index - input_bus(0)
@@ -2773,13 +2815,15 @@ impl Mixer {
                         .tail_until
                         .max(self.frame.saturating_add(self.source_tail + tail + 1));
                 }
-                for (track, fed) in self.fed.iter().enumerate() {
-                    if fed & (1 << index) != 0 {
-                        post[track][0] += sample[0];
-                        post[track][1] += sample[1];
+                if need_post {
+                    for (track, fed) in self.fed.iter().enumerate() {
+                        if fed & (1 << index) != 0 {
+                            post[track][0] += sample[0];
+                            post[track][1] += sample[1];
+                        }
                     }
                 }
-                if bus.own_environment {
+                if bus.own_environment && bus.turn == 0 {
                     if self.aligned {
                         sample = self.bus_pads[index].process(sample, self.crossfade);
                     }
@@ -2790,6 +2834,9 @@ impl Mixer {
                     continue;
                 }
             } else {
+                if leaving != [0.0; 2] {
+                    sample = [sample[0] + leaving[0], sample[1] + leaving[1]];
+                }
                 if self.racked & (1 << index) != 0 {
                     let r = if index >= input_bus(0) {
                         index - input_bus(0)
@@ -2836,7 +2883,7 @@ impl Mixer {
                     sample = self.fader.process(sample, self.frame, self.rate);
                     sample = self.volume_lanes.apply(FADER_RACK, sample, self.frame);
                 }
-                if self.chained != 0 || self.racked != 0 {
+                if need_post && (self.chained != 0 || self.racked != 0) {
                     for (track, fed) in self.fed.iter().enumerate() {
                         if fed & (1 << index) != 0 {
                             post[track][0] += sample[0];
@@ -2849,6 +2896,16 @@ impl Mixer {
                 // Held back to the slowest path (sidechain keys hear it
                 // before its pad).
                 sample = self.bus_pads[index].process(sample, self.crossfade);
+            }
+            if bus.turn > 0 {
+                let old = bus.turn as f32 / self.crossfade as f32;
+                bus.turn -= 1;
+                let past = if bus.own_environment { 1.0 - old } else { old };
+                if reaches {
+                    own[0] += sample[0] * past;
+                    own[1] += sample[1] * past;
+                }
+                sample = sample.map(|x| x * (1.0 - past));
             }
             if reaches {
                 combined[0] += sample[0];
@@ -2888,7 +2945,7 @@ impl Mixer {
             }
             [room[0] + external[0], room[1] + external[1]]
         };
-        if self.own_buses != 0 || self.drain_mask != 0 {
+        if self.own_buses != 0 || self.drain_mask != 0 || own != [0.0; 2] {
             sum[0] += own[0];
             sum[1] += own[1];
         }

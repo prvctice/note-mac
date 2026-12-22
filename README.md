@@ -1,6 +1,6 @@
 # NOTE
 
-Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience with intuitive controls, great-sounding instruments, and immersive graphics. I made the instrument I always wanted: easy to use, open to a variety of playing styles, and something you can make your own. With 12 interactive scenes, 11 crafted instruments, and tools to build chords, sequence ideas, and never lose what you just played, NOTE is a unique experience that works on its own or connects to your current workflow.
+NOTE is a music app for Mac with 15 synthesized instruments and 15 visuals that respond to what you play. Play with chords, record up to six tracks and a drum part, add effects, and export the result. NOTE works on its own or alongside a DAW. The same engine plays in the browser and in the NOTE Instruments plug-in.
 
 [**Download NOTE and NOTE Instruments**](https://prvctice.com/note/download/) · [Play in your browser](https://prvctice.com/note/) · [Build from source](#build-from-source) · [Explore the toolkit](packages/README.md)
 
@@ -10,26 +10,37 @@ Prvctice NOTE is a new kind of music app for Mac. Get lost in the experience wit
 
 | To… | Start here |
 | --- | --- |
-| Record and arrange a song | [NOTE for Mac](#install-on-mac) supports up to six tracks plus drums. |
-| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md) brings twelve instruments and the Constellation visual to VST3 on Mac and Windows x64, and Audio Units on Mac. |
+| Record and arrange a song | [NOTE for Mac](#install-on-mac) |
+| Play NOTE inside a DAW | The [NOTE Instruments preview](plugins/instrument/README.md), VST3 on Mac and Windows x64 and Audio Units on Mac |
 | Build a control panel | [NOTE UI](packages/ui/README.md) includes knobs, faders, switches, meters and dot-matrix displays. |
 | Generate a readable palette | [NOTE Color](packages/color/README.md) offers eight presets, seeded variations and contrast checks. |
 | Play or render sound from JavaScript | The [NOTE Audio JavaScript module](packages/audio/README.md) runs the instruments in WebAssembly, live or offline. |
-| Work on NOTE itself | Read the [architecture guide](docs/architecture.md), [repository structure](#repository-structure) and [contribution terms](CONTRIBUTING.md#license-of-contributions). |
+| Work on NOTE itself | Read the [architecture guide](docs/architecture.md), the [documentation index](docs/README.md) and the [contribution terms](CONTRIBUTING.md#license-of-contributions). |
 
 [Build the offline toolkit gallery](packages/README.md#building-from-the-note-source-tree) and open `dist/parts/index.html` in Chrome. Try a control, change the palette or play a note, then choose **Code** to copy the example into your own page.
 
+## What NOTE does
+
+- **Instruments.** Studio Piano, Piano, Phase 77, Electric piano, Organ, Clav, Reed 71, Bells, Waves, Bass, Pocket Bass, Analog synth, Parlor Poly, Strings and [Star Saw](docs/instruments/star-saw.md). All are synthesized as you play. **Sound → Presets** saves three sounds for each.
+- **Chords.** Choose **Play → Chords**, or use the chord plate at the left end of the keyboard. In a major or minor key, one key plays a chord, which can be held, strummed, arpeggiated or played as a pattern. On Mac, **Edit** on the plate also adds a bass that follows the chords: roots, fifths or a walking line, recorded on a track of its own.
+- **Tracks and drums.** Six tracks of notes or audio, plus a drum machine with four kits. Record loops and passes, choose takes, move, trim and copy parts. On Mac, knob, pad and wheel moves are recorded with the take, and recordings follow the song's tempo. Undo covers recordings, edits, instruments, sounds, the Mixer, tempo and Clear all.
+- **Recall.** NOTE keeps up to the last three minutes of the notes you played. Click the clock beside Mixer (⇧⌘R) to hear them and keep them on a track or save them as MIDI. It records no microphone audio.
+- **Effects.** On Mac, every Mixer strip (each track, the drums and the master) has a rack of up to eight effects, with saved chains.
+- **Mastering in Export.** Audio and video exports can take a finish: **As is**, **Warm** or **Loud**. **Listen…** compares them before you export.
+- **Visuals.** Fifteen scenes, including video, camera and street-camera sources in [Signal and Shimmer](scenes/README.md). **Video Out** shows the scene on another screen.
+- **A local assistant.** The [assistant server](rust/note-mcp/README.md) lets an assistant you connect build instruments, edit the drum part and arrangement, and master exports.
+
 ## Install on Mac
 
-The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 11 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications.
+The signed and notarized universal DMG runs on Intel and Apple silicon Macs with macOS 13.3 or later. Save your work and quit any previous copy. Open the DMG, drag **NOTE** into **Applications**, eject the disk image and open NOTE from Applications. Keep the app in a writable Applications folder so it can update itself.
 
-The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release. NOTE for Mac 0.9.25 adds per-keyboard response presets and a Custom curve alongside [MIDI Learn and MiniLab 37 controls](docs/midi-controllers.md). NOTE remembers your keyboard, channel and instrument settings before you record. Use **Sound → Presets** to save three sounds per instrument. In a track’s **⋯** menu, duplicate the track with or without its content. Find [Star Saw](docs/instruments/star-saw.md) under **Sound → System**. Universal folder export and the revised MIDI Only recording controls are included. NOTE Instruments is a separate 0.1.2 preview.
+The [download page](https://prvctice.com/note/download/) lists matching source archives and checksums for each release.
 
 ## Install the plug-in
 
-Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. The [plug-in source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.1.2-source.zip) includes the license and third-party notices for 0.1.2. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
+Quit your DAW and use the separate [NOTE Instruments installer](https://prvctice.com/note/download/). Choose AU for Logic Pro or GarageBand, or VST3 for hosts such as Ableton Live. The Windows x64 preview is unsigned. Rescan plug-ins in your DAW and load **NOTE Instruments** on an instrument track. The plug-in runs independently of the Mac app.
 
-See the [plug-in guide](plugins/instrument/README.md) for installation, controls, source builds and verification.
+The plug-in in this source plays all 15 instruments, and instruments made in NOTE, which travel inside the DAW project. The published 0.1.3 preview was built before that and has twelve; its [source ZIP](https://prvctice.com/note/download/NOTE-Instruments-0.1.3-source.zip) includes the matching license and third-party notices. See the [plug-in guide](plugins/instrument/README.md) for controls, source builds and verification.
 
 ## Make a first recording
 
@@ -37,28 +48,33 @@ See the [plug-in guide](plugins/instrument/README.md) for installation, controls
 2. Press **Record**, play a phrase and stop. Open **Tracks** to see your take. You can layer six tracks and a drum part.
 3. Export WAV, MP3, MIDI or a [universal folder](#move-a-song-to-ableton-live-logic-pro-or-reason), or [play into a DAW](#connect-to-a-daw-on-a-mac).
 
-Click the tempo display to open **Play**. Set **Click volume** before turning on **Click**. It controls the metronome and count-in together. The default is 25% of the level in 0.9.21. Set it to 0% for a silent count-in with the beat lights still visible. NOTE remembers the level across songs and restarts.
+Click the tempo display to open **Play**. Set **Click volume** before turning on **Click**. It controls the metronome and count-in together. It starts at 25%. Set it to 0% for a silent count-in with the beat lights still visible. NOTE remembers the level across songs and restarts.
 
 ## Privacy and connections
 
 NOTE keeps songs on your Mac. The app contains no usage analytics or automatic crash reporter.
-Release builds check for updates at prvctice.com at most once a day. Turn off **Check for updates** under **Settings → General → Updates** to check manually. The update server can see the IP address used for the request.
+Release builds check for updates at prvctice.com when they open and every few hours, and download a new release while NOTE is quiet. Turn off **Download updates** under **Settings → General** to download only when you choose, or **Check for updates** to check manually. The update server can see the IP address used for the request.
+Choosing **Live** in Signal or Shimmer connects to the camera provider (Keelung, Taichung or Statens vegvesen), which can see your IP address.
 
 MIDI Out, Link and Link Audio start off. MIDI Out sends notes to local apps. Link shares timing, and Link Audio can share the stereo mix and monitored inputs with listeners on your network. Enable only the connections you want. When you connect a local assistant, review the permissions and data handling of that assistant.
 
 ## Updates and backups
 
-Use the [downloads page](https://prvctice.com/note/download/) for current installers. The in-app updater verifies the signed release before installation. Choose **Settings → General → Updates → Check now**. If an update is available, NOTE shows the release notes.
-An automatic check puts **Update** in the title bar. Click it to see the same notes. Choose **Update & Restart** when you’re ready.
-Keep the app in a writable Applications folder.
+NOTE checks for a new release when it opens and every few hours, and downloads it while nothing is playing or recording. Once it is ready, **Update** appears in the title bar. Click it to save your song, back up the Library and restart in the new version; the key beside it shows what changed. NOTE never restarts by itself. **Settings → General → Updates** turns automatic downloads or checks off. The [download page](https://prvctice.com/note/download/) has current installers.
 
 Library backups are in `~/Library/Application Support/NOTE Backups/`. In Finder, press **Shift-Command-G**
 and paste that folder path. Each `Library-…` snapshot includes songs, recordings, instruments and settings.
 See [recovery instructions](docs/release/BUILD.md#recover-a-library) if you need an older Library.
 
+## MIDI keyboards
+
+NOTE has [MIDI Learn and MiniLab 37 controls](docs/midi-controllers.md) and a response setting for each keyboard. Open **Settings → MIDI**, select your keyboard and, under **Key response**, start with **Normal**. For the same keystroke, **Soft** plays quieter and **Hard** plays louder. **Custom…** opens a live graph with a single adjustment. The response applies to new notes and recordings. Drum pads and existing recordings keep their original velocities.
+
 ## Playing and exporting a song
 
-In Tracks, drag **End** to change the song length. Drag the colored bar above the ruler to set a loop.
+**File → Export audio…** writes WAV, AIFF, FLAC, M4A or MP3. The File menu also exports MIDI, video, a universal folder and DAWproject.
+
+In Tracks, drag **End** to change the song length. Drag the colored bar above the ruler to set a loop. Click it to turn the loop on or off.
 Hold a part at the edge of the timeline to scroll, or choose **Add 8 bars** from the Tracks menu.
 Hold **Option** before dragging a part’s top strip or empty area to copy it. To copy an entire song, open
 the song’s **…** menu in the Library and choose **Duplicate song**. The original stays open.
@@ -78,13 +94,16 @@ On an empty track, click the instrument dropdown (for example, **Studio Piano �
 select your microphone or interface and input, then press **Record**. Choose **MIDI** on an
 empty track to play an instrument again. If a track already has parts, use another empty track.
 
-## Adjust a MIDI keyboard
+### Bring in an audio file
 
-Open **Settings → MIDI** and select your keyboard. Under **Key response**, start with **Normal**.
-For the same keystroke, **Soft** plays quieter and **Hard** plays louder. NOTE remembers the
-choice for each keyboard. **Custom…** opens a live graph with a single adjustment. The response
-applies to new notes and recordings. Drum pads and existing
-recordings keep their original velocities.
+Drag WAV, AIFF, FLAC, MP3 or M4A files from Finder onto a track, or choose **Import audio file…** from the
+**⋯** menu in Tracks.
+
+Recordings and imported files follow the song's tempo with their pitch kept, from about 25% slower to 33%
+faster. Beyond that a part plays at its own speed. To keep a part at its own speed at any tempo, turn off
+**Follow tempo** in the track's **⋯** menu while the part is selected.
+
+Songs that hold recorded knob moves, or an audio part with its own tempo setting, do not open in NOTE 0.9.30 or older.
 
 ## Move a song to Ableton Live, Logic Pro or Reason
 
@@ -148,7 +167,7 @@ Press Space again to cancel. Without a peer, Play works immediately.
 Turn on **Sync Start/Stop** in both apps to share playback commands. Leave it off for independent
 transport. Neither switch is saved when you quit. Join only sessions you trust. If the peer leaves,
 NOTE keeps its last tempo and continues playing. Each app keeps its own song position and recording controls.
-Recorded audio keeps its original speed when the tempo changes.
+Recordings follow a tempo change made in either app, within the same range as in NOTE alone.
 
 ## Build from source
 
@@ -161,21 +180,22 @@ You can build locally without an Apple developer account or publisher credential
 npm ci
 rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
 sh scripts/setup.sh --universal
-npm run fetch:media      # optional: the scenes' footage, about 700 MB from prvctice.com
+npm run fetch:media      # optional: the scenes' footage, about 820 MB from prvctice.com
 npm run check            # type-check the interface
 npm run release:mac -- --universal  # add --without-media if you skipped fetch:media
 ```
 
 The universal build includes the app, MCP helper, and MP3 library for Intel and Apple silicon.
 It signs the app locally and writes `dist/release-universal/NOTE-mac-universal.zip`. Unzip it and open `NOTE.app`.
-If you built with `--without-media`, Signal and Shimmer use stills for missing footage.
+If you built with `--without-media`, Signal and Shimmer use stills for missing footage, and Blue Hour does not open.
+
 Rust build output goes to `$CARGO_TARGET_DIR` if set or to your temporary folder otherwise.
 See the [build and test guide](docs/release/BUILD.md) for verification steps.
 
 | Command | Purpose |
 |---|---|
 | `npm run dev` | Build the web version and serve it at http://127.0.0.1:8882 |
-| `npm run test:quick` | Check interface logic, compare rendered audio with the baseline, and run engine tests |
+| `npm test` | Check interface logic, compare rendered audio with the baseline, and run engine tests |
 | `npm run notices` | Regenerate `THIRD_PARTY_NOTICES.md` from the Cargo lockfiles |
 
 ## Repository structure
@@ -192,7 +212,7 @@ See the [build and test guide](docs/release/BUILD.md) for verification steps.
 | `src-tauri/` | Tauri 2 macOS host, windows, storage and native commands. |
 | `plugins/instrument/`, `rust/note-plugin/` | [NOTE Instruments](plugins/instrument/README.md) host integration, editor and instrument processing from NOTE Audio. |
 | `scripts/`, `tests/`, `tools/` | Builds, packaging, test fixtures and instrument analysis. |
-| `docs/` | [Architecture](docs/architecture.md), [system boundaries](docs/SYSTEMS.md), [audio](AUDIO_SUITE.md) and [testing](docs/testing.md). |
+| `docs/` | [Documentation index](docs/README.md). |
 | `site/download/` | README screenshot. |
 
 ## Contributing and security
@@ -201,7 +221,7 @@ Small, focused pull requests are welcome. Read the [contribution terms](CONTRIBU
 
 ## Credits
 
-Thanks to Marco Arment for [FLAME](https://github.com/marcoarment/flame), whose audio comparison tools helped us fine-tune Electric piano and Bells and check our exports.
+Thanks to Marco Arment for [FLAME](https://github.com/marcoarment/flame), whose audio comparison tools helped fine-tune Electric piano and Bells and check exports.
 
 ## License
 
@@ -214,4 +234,4 @@ and data are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 The same GPL terms apply to the standalone toolkit and the five [character models](assets/walk/cast/README.md). NOTE Instruments uses JUCE 7 under its GPLv3 option. See the [plug-in guide](plugins/instrument/README.md) for dependencies.
 
-Tim Moore reserves the rights to his films. The films are optional downloads (`npm run fetch:media`). The included poster frames have [separate terms for NOTE and its forks](scenes/signal/assets/CREDITS.md).
+Tim Moore reserves the rights to his films. The Signal and Shimmer films are optional downloads (`npm run fetch:media`). Blue Hour’s eight clips were generated with AI from Tim Moore’s art direction. The included poster frames have [separate terms for NOTE and its forks](scenes/signal/assets/CREDITS.md).

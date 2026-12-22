@@ -2,7 +2,7 @@
 // muted headless Chrome, its own $TMPDIR profile, no app window, no sound, no mic.
 //   - The rail's Drums cap docks the panel left of the scene; the scene's opening (the rim, every scene canvas, the
 //     playing surface) moves right of it and keeps the whole of what is left; the cap closes it again; ⌘B does both.
-//   - A mode, not a layer: About (an older layer) opening leaves it open, and Esc does not close it.
+//   - The desktop logo is artwork. Clicking it or pressing Esc leaves the docked panel alone.
 //   - A touch is a fraction of the scene's opening wherever the panel puts it.
 //   - Keys: inside a panel that declares keys they go to the panel first, and one it takes stops there; the rest play
 //     what the keys play (the instrument here: focus never changes it, src/input/keys-target.ts); outside, as before.
@@ -10,7 +10,7 @@
 //   - Pop out: the scene goes back to full width, the rail cap focuses the window (no second copy), its Put back docks
 //     the panel, its close closes it; the floating window's own page (panel.html?panel=drums) boots the panel alone,
 //     with Put back, and no piano.
-//   - Narrow windows (the frame's budget, DIRECTION.md): at 960 (the desktop's minimum) the panel takes the room less a
+//   - Narrow windows (the frame's budget): at 960 (the desktop's minimum) the panel takes the room less a
 //     400 px scene; at 1100 the default 620; under 480 + 360 of room (800) the panel covers the frame.
 //   node tests/desktop-ui/side-panel.mjs        (needs a build: npm run build)
 import assert from 'node:assert/strict';
@@ -41,8 +41,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.equal(await read(`document.body.classList.contains('side-open')`), true);
   assert.equal(await read(`document.getElementById('drums-toggle').getAttribute('aria-expanded')`), 'true');
   const panel = await box('#side-panel'), rim = await box('#instrument-rim'), surface = await box('#light-canvas'), scene = await box('#passage-canvas');
-  // The frame's top edge on the desktop is 6 under the page's 32 px title strip (the strip parts the page from the screen;
-  // DIRECTION.md, The frame's budget).
+  // The frame's top edge on the desktop is 6 under the page's 32 px title strip (the strip parts the page from the screen).
   assert.equal(full[1], STRIP + 6, 'the desktop frame\'s top edge');
   assert.deepEqual([panel[0], panel[1], panel[3]], [14, full[1], full[3]], 'the panel runs from the top of the frame to the rail');
   assert.equal(panel[2], s.width);
@@ -61,18 +60,23 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.ok(Math.abs(on.x - .25) < .01 && Math.abs(on.y - .8) < .01, 'x and y are fractions of the opening (' + on.x + ', ' + on.y + ')');
   ok('a touch a quarter across the opening is x 0.25 (not a fraction of the window)');
 
-  // ---- A mode, not a layer: an older layer over the scene (About) leaves it open, Esc does not close it.
-  await page.clickOn('#about-toggle');
-  await page.waitFor(`__vizi.store.get().session.panel === 'about'`, {what: 'About'});
-  assert.equal((await state()).kind, 'docked', 'About leaves the side panel open');
+  // ---- Click the painted logo at its actual position, even though it has no button.
+  const [x, y, interactive] = await read(`(() => {
+    const r = document.getElementById('rail-display').getBoundingClientRect(), z = __vizi.display.zones().about;
+    const x = r.left + z.x + z.w / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+    return [x, y, !!hit.closest('button,a,[tabindex],[role=button]') || getComputedStyle(hit).cursor === 'pointer'];
+  })()`);
+  assert.equal(interactive, false, 'no button, focus target or pointer on the logo');
+  await page.click(x, y); await rest();
+  assert.equal(await read(`!!document.querySelector('#about-toggle,#about-dialog,#web-about,dialog[open]')`), false);
+  assert.equal(await read(`__vizi.store.get().session.panel`), null, 'the logo opens no layer');
   assert.deepEqual(await box('#side-panel'), panel, 'the side panel stays where it was');
   await page.key('Escape'); await sleep(300);
-  assert.equal(await read(`__vizi.store.get().session.panel`), null, 'Esc closes About');
-  assert.equal((await state()).kind, 'docked', 'and not the side panel');
+  assert.equal((await state()).kind, 'docked', 'Escape leaves the panel open');
   await page.eval(`document.getElementById('side-panel').focus()`);
   await page.key('Escape'); await sleep(200);
   assert.equal((await state()).kind, 'docked', 'Esc inside the panel does not close it either');
-  ok('a layer (About) opens over the scene beside it and Esc closes the layer, never the side panel');
+  ok('the logo opens nothing and Esc leaves the panel docked');
 
   // ---- Keys: a panel that declares keys gets them first; the ones it leaves play the instrument (focus in a panel never
   // changes what the keys play), the one it takes plays nothing.

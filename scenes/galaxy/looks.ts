@@ -1,4 +1,4 @@
-/* Galaxy's looks: the duelle poster inks, the colour modes a note's light is dealt from, the Depth/Range shaping, and
+/* Galaxy's looks: the poster inks, the colour modes a note's light is dealt from, the Depth/Range shaping, and
    the presets (Flow, Pop, Neon, Deep, …). Moved from main.js unchanged. A preset still applies through main.js
    (applyPreset), which owns the settings object; the panel and the scene shell read PRESETS from here. */
 
@@ -38,9 +38,8 @@ export function hsv2rgb(h: number, s: number, v: number): RGB {
   }
 }
 
-// ===== COLOR: the duelle poster inks =====
-// From Tim's duelle project (soleil/src/palette.ts) — distilled from his
-// reference posters. As LIGHT these are used at full chroma; pitch classes
+// ===== COLOR: the poster inks =====
+// As LIGHT the inks are used at full chroma; pitch classes
 // walk the wheel by fifths so harmonically close notes sit on neighboring
 // inks. Octave shifts brightness of the light, never its purity.
 export const INKS = ['#e44a1f', '#e9822d', '#e8a33d', '#f5e345', '#3e9b41', '#1f5e46',
@@ -56,7 +55,7 @@ export function noteBrightness(midi: number): number {
 
 // ===== COLOR MODES =====
 // 'spectrum' maps pitch->ink by fifths — but that strands reds/blues on keys a
-// given piece never touches (Tim's note). Rotation modes instead DEAL the next
+// given piece never touches. Rotation modes instead DEAL the next
 // ink from a curated list on every note-on, so a preset's whole color family
 // shows up regardless of what's played. Re-striking a note draws a fresh ink —
 // the color belongs to the moment, not the key.
@@ -114,8 +113,8 @@ export function createInkDealer(settings: () => ColorSettings): (midi: number) =
 // ===== PRESETS =====
 // A preset is a starting point (color x intensity x shape x ground); every
 // slider stays live afterward — tweaking never deselects your instrument.
-// Each preset argues for a different edge of the instrument. Flow and Pop are
-// Tim's; the rest push one limit hard: strobe, abyss, fire, lens, void, storm,
+// Each preset argues for a different edge of the instrument. Flow and Pop are the
+// defaults; the rest push one limit hard: strobe, abyss, fire, lens, void, storm,
 // riso-on-paper. Presets set everything a look depends on — color depth and
 // range, print, weather, ground — not just the light sliders.
 export interface Preset {

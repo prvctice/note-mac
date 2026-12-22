@@ -1,17 +1,16 @@
 /* The one panel system: every surface that opens over the instrument (the Sound / Play / Library / Audio & MIDI / Mixer
-   panel, the record menu, About, the Tracks band's menus, the take player, the Library's selection
+   panel, the record menu, the Tracks band's menus, the take player, the Library's selection
    mode) is a layer here. A surface opens and closes itself as before, then says so (layer.changed()); this controller
    keeps the stack and does what every layer shares:
 
    - Esc closes the most recently opened open layer, once, with close(true) (close and return focus to whatever opened
-     it). Fields, value edits and disclosures inside a layer handle Esc first and stop it. A layer with escape: false
-     (About, a modal dialog that closes itself) is left out.
+     it). Fields, value edits and disclosures inside a layer handle Esc first and stop it. A layer with escape: false is left out.
    - exclusive (default): opening one closes every other open exclusive layer with close(false) (quietly: focus stays
      with what just opened).
    - A press outside: a layer with inside(target) closes (outside(), else close(false)) on a pointerdown whose target
      is not inside it, on one capturing listener, before the press reaches anything else.
    - Which panel is open is one session field, `session.panel`: the name (spec.panel()) of the most recently opened open
-     layer that names one ('sound', 'play', 'library', 'devices', 'mixer', 'record', 'about'), else null.
+     layer that names one ('sound', 'play', 'library', 'devices', 'mixer', 'record'), else null.
 
    changed() takes effect in a microtask, as the MutationObservers it replaces did, so a surface that opens and then
    moves focus in the same task is closed over by the others afterwards, exactly as before.

@@ -4,7 +4,7 @@
 //! build, for a four-track song driven by the page's song control as
 //! `host.js` drives it, against one instrument. The worklet's budget is
 //! 2.67 ms at 48 kHz; WebAssembly in a browser costs about 1.5-2x the
-//! native time (docs/web/WEB-HOST.md, stage 10).
+//! native time (docs/web/WEB-HOST.md, "Performance").
 use note_core::web_control::{Op, WebControl};
 use note_web_session::{WebSession, BLOCK, SUITE};
 use std::time::Instant;
@@ -65,6 +65,7 @@ fn measure(muted: bool, light: bool, seconds: f64) -> (Vec<f64>, usize) {
         let t = Instant::now();
         for op in ops.drain(..) {
             match op {
+                Op::MuteGates { mask, deferred } => s.set_mute_gates(mask, deferred).unwrap(),
                 Op::NoteOn { midi, velocity, when, track } => {
                     s.song_on(track, midi, velocity, when).unwrap()
                 }

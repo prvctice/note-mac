@@ -1,7 +1,7 @@
 //! Every decaying mode of the stock Piano's voice has its pole inside the
 //! unit circle by construction (`resonator_piano::inside`): f32 rounding of
 //! a slow aftersound mode's pole once carried it 1-6e-7 past 1, and a held
-//! note's slowest mode grew about 0.1 dB/s (docs/piano/LIVE.md, 14).
+//! note's slowest mode grew about 0.1 dB/s.
 use note_dsp::resonator_piano::Voice;
 
 #[test]

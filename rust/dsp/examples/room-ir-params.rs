@@ -1,5 +1,4 @@
-//! A `reverb` block's impulse response at any parameter values
-//! (docs/piano/LIVE.md, 13. The room): one unit sample in both channels,
+//! A `reverb` block's impulse response at any parameter values: one unit sample in both channels,
 //! after a second for the parameters to settle. Writes raw stereo f32
 //! frames: `<out-wet.f32>` at mix 1 (the room alone) and `<out-mix.f32>` at
 //! the given `mix` (dry and room as the app hears them). No device.

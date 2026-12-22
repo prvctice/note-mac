@@ -10,14 +10,17 @@
 //! - `progress.rs`: the one export at a time, where it is and how the last
 //!   one ended, as every window reads them.
 //! - `stems.rs`: a folder of stems, in a folder NOTE asks for.
+//! - `listen.rs`: Listen…, the finishes heard before an export.
 //! - `video.rs`: a film of the open song (its sound and the visual), the
 //!   picture made by the main window's page.
+pub mod listen;
 pub mod progress;
 mod stems;
 pub mod video;
 
 use note_desktop_protocol::{self as wire, ExportKind};
 use note_native_audio::bounce::{self, Format, Setup, Song};
+use note_native_window::session::PreviewAction;
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri_plugin_dialog::DialogExt;
@@ -29,6 +32,7 @@ pub async fn recall_midi(
     phrase: std::sync::Arc<note_core::recall::Phrase>,
     tempo: f64,
     name: String,
+    wheels: Vec<note_core::loop_format::WheelPoint>,
 ) -> Result<(), String> {
     let dialog = app.dialog().file()
         .set_title("Save recalled MIDI")
@@ -42,7 +46,7 @@ pub async fn recall_midi(
             .is_some_and(|ext| ext.eq_ignore_ascii_case("mid") || ext.eq_ignore_ascii_case("midi")) {
             return Err("Choose a filename ending in .mid or .midi.".into());
         }
-        note_native_window::export::publish(&path, &phrase.midi(tempo, name))
+        note_native_window::export::publish(&path, &phrase.midi_with_wheels(tempo, name, &wheels))
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -113,16 +117,86 @@ fn render_rate(asked: Option<u32>, device: u32, kind: ExportKind) -> Result<u32,
 /// (600) in "choosing", then answers that folder (a file export takes
 /// `<dir>/<name>`); the rest is the real path. A normal launch gets `None`.
 pub(crate) async fn qa_folder() -> Result<Option<PathBuf>, String> {
-    let Some(dir) = std::env::var_os("NOTE_DESKTOP_QA_EXPORT_DIR")
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    let Some(dir) = crate::qa::var("NOTE_DESKTOP_QA_EXPORT_DIR")
+        .filter(|_| crate::qa::in_qa_bundle() || crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some())
     else {
         return Ok(None);
     };
-    let ms = std::env::var("NOTE_DESKTOP_QA_EXPORT_SHEET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(600);
+    let ms = crate::qa::text("NOTE_DESKTOP_QA_EXPORT_SHEET_MS").and_then(|v| v.parse().ok()).unwrap_or(600);
     tauri::async_runtime::spawn_blocking(move || std::thread::sleep(Duration::from_millis(ms)))
         .await
         .map_err(|e| e.to_string())?;
     Ok(Some(PathBuf::from(dir)))
+}
+
+/// The song an export (or Listen…) reads, its range applied, and what
+/// renders it; and whether it is the open song. Refused while the session
+/// loads or records.
+async fn capture(
+    request: &wire::ExportRequest,
+    desktop: &crate::Desktop,
+    songs: &crate::songs::State,
+) -> Result<(Song, Setup, bool), String> {
+    let status = desktop.handle.snapshot();
+    // Still loading (storage, preferences): the published phase says so.
+    if crate::delivery::phase(desktop.handle.lifecycle().phase(), &status) == wire::SessionPhase::Starting {
+        return Err("Your session is still loading. Try again in a moment.".into());
+    }
+    songs.admit(note_native_window::songs::Act::Export, &status)?;
+    let audio = status.audio.ok_or("The native music owner is unavailable.")?;
+    // The session's song and preferences, in one ordered read, together
+    // with which song is open (no open can finish in between). Another
+    // song's music comes from its file; the open song's from the session.
+    let (captured, saved) = {
+        let songs = songs.clone();
+        let id = request.song.clone();
+        let handle = desktop.handle.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            songs.export_music(id.as_deref(), || {
+                handle
+                    .request_music_capture()?
+                    .recv_timeout(Duration::from_secs(5))
+                    .map_err(|_| "The session did not answer. Try exporting again.".to_owned())?
+            })
+        })
+        .await
+        .map_err(|e| e.to_string())??
+    };
+    let view = captured.arrangement.arrangement;
+    if bounce::recording(&view) {
+        return Err("Stop recording before exporting.".into());
+    }
+    let open = saved.is_none();
+    let mut song = match saved {
+        None => Song::from_session(&view, captured.song_mix.apply(&captured.preferences), audio.choice.clone())?,
+        Some(None) => return Err("This song is empty: record something first.".into()),
+        Some(Some(value)) => Song::from_saved(&value, &view, captured.preferences, audio.choice.clone())?,
+    };
+    let kind = request.kind;
+    if let Some(range) = request.range {
+        if !open || matches!(kind, ExportKind::Midi | ExportKind::DawProject | ExportKind::Stems) {
+            return Err("Choose a range for audio or video of the open song.".into());
+        }
+        song.select_range(range)?;
+    }
+    let mut rate = render_rate(request.rate, audio.sample_rate, kind)?;
+    // A film's sound is AAC at the bounce's own rate (44.1 or 48 kHz).
+    if kind == ExportKind::Video {
+        rate = video::sound_rate(rate);
+    }
+    let setup = Setup {
+        rate,
+        instruments: desktop.instruments.clone(),
+        library: Some(note_native_audio::library::Paths::resolve(&desktop.data_dir)),
+        takes: Some(desktop.data_dir.join("audio")),
+        // One take budget for the session and the bounce: the bounce holds
+        // what the session's leaves.
+        clip_budget: audio
+            .audio_tracks
+            .as_ref()
+            .map(|t| t.budget_bytes.saturating_sub(t.loaded_bytes) as usize),
+    };
+    Ok((song, setup, open))
 }
 
 /// Returns `None` when the save was cancelled.
@@ -142,89 +216,36 @@ pub async fn desktop_export(
     if !lifecycle.admits_commands() {
         return Err("NOTE is saving before closing.".into());
     }
-    let status = desktop.handle.snapshot();
-    // Still loading (storage, preferences): the published phase says so.
-    if crate::delivery::phase(lifecycle, &status) == wire::SessionPhase::Starting {
-        return Err("Your session is still loading. Try again in a moment.".into());
-    }
-    songs.admit(note_native_window::songs::Act::Export, &status)?;
-    let audio = status.audio.ok_or("The native music owner is unavailable.")?;
     // One export at a time; the page reads that it runs, and where it is once
     // its save sheet opens (progress::Exports).
-    let busy = songs.exports.begin(request.kind, &request.name)?;
-    let result: Result<Option<wire::ExportReceipt>, String> = async {
-        // The session's song and preferences, in one ordered read, together
-        // with which song is open (no open can finish in between). Another
-        // song's music comes from its file; the open song's from the session.
-        let (captured, saved) = {
-            let songs = songs.inner().clone();
-            let id = request.song.clone();
-            let handle = desktop.handle.clone();
-            tauri::async_runtime::spawn_blocking(move || {
-                songs.export_music(id.as_deref(), || {
-                    handle
-                        .request_music_capture()?
-                        .recv_timeout(Duration::from_secs(5))
-                        .map_err(|_| "The session did not answer. Try exporting again.".to_owned())?
-                })
-            })
-            .await
-            .map_err(|e| e.to_string())??
-        };
-        let view = captured.arrangement.arrangement;
-        if bounce::recording(&view) {
-            return Err("Stop recording before exporting.".into());
+    let mut busy = songs.exports.begin(request.kind, &request.name)?;
+    busy.wears(request.finish.filter(|_| request.kind.takes_finish()));
+    // Listen… has had its say: silent now. An audio export keeps its window
+    // as it was until the file is chosen (a cancelled sheet goes back to it).
+    if codec(request.kind, false).is_some() {
+        let _ = desktop.handle.request_preview(PreviewAction::Stop);
+    } else {
+        listen::close(&desktop.handle, &songs.exports);
     }
-        let open = saved.is_none();
-        let mut song = match saved {
-            None => Song::from_session(&view, captured.song_mix.apply(&captured.preferences), audio.choice.clone())?,
-            Some(None) => return Err("This song is empty: record something first.".into()),
-            Some(Some(value)) => {
-                Song::from_saved(&value, &view, captured.preferences, audio.choice.clone())?
-            }
-        };
-
+    let result: Result<Option<wire::ExportReceipt>, String> = async {
+        let (song, setup, open) = capture(&request, &desktop, &songs).await?;
         let kind = request.kind;
-        if let Some(range) = request.range {
-            if !open || matches!(kind, ExportKind::Midi | ExportKind::DawProject | ExportKind::Stems) {
-                return Err("Choose a range for audio or video of the open song.".into());
-            }
-            song.select_range(range)?;
-        }
-        let mut rate = render_rate(request.rate, audio.sample_rate, kind)?;
-        // A film's picture is checked before its save sheet; its sound is
-        // AAC at the bounce's own rate (44.1 or 48 kHz).
-        let film = if kind == ExportKind::Video {
-            rate = video::sound_rate(rate);
-            Some(video::film_size(request.film)?)
-        } else {
-            None
-        };
+        // A film's picture is checked before its save sheet.
+        let film = (kind == ExportKind::Video).then(|| video::film_size(request.film)).transpose()?;
         // MP3 needs the add-on beside the app (Contents/Frameworks): without it,
         // say so before the save sheet; every other format works as before.
         if kind == ExportKind::Mp3 {
             bounce::Mp3Addon::shared()?;
     }
         let instruments = desktop.instruments.clone();
-        let setup = Setup {
-            rate,
-            instruments: instruments.clone(),
-            library: Some(note_native_audio::library::Paths::resolve(&desktop.data_dir)),
-            takes: Some(desktop.data_dir.join("audio")),
-            // One take budget for the session and the bounce: the bounce holds
-            // what the session's leaves.
-            clip_budget: audio
-                .audio_tracks
-                .as_ref()
-                .map(|t| t.budget_bytes.saturating_sub(t.loaded_bytes) as usize),
-        };
+        let finish = listen::finish(request.finish.filter(|_| kind.takes_finish()));
         let float = request.float == Some(true);
         if kind == ExportKind::Stems {
             let format = if float { Format::Float32 } else { Format::Pcm24 };
             return stems::export(&app, &request.name, song, setup, format, &busy, &songs.exports).await;
         }
         if let Some(size) = film {
-            let Some((path, receipt)) = video::export(&app, &request.name, song, setup, size, open, &busy, &films).await? else {
+            let Some((path, receipt)) = video::export(&app, &request.name, song, setup, size, finish, open, &busy, &films).await? else {
                 return Ok(None);
             };
             songs.exports.exported(path);
@@ -259,6 +280,7 @@ pub async fn desktop_export(
             path.as_mut_os_string().push(format!(".{}", extension(kind)));
         }
 
+        listen::close(&desktop.handle, &songs.exports);
         let title = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).to_owned();
         let codec = codec(kind, float);
         let target = path.clone();
@@ -280,7 +302,7 @@ pub async fn desktop_export(
                     return Ok((rendered.seconds(), rendered.missing_takes));
                 }
                 match codec {
-                    Some(codec) => bounce::write_audio_stoppable(song, &setup, codec, &target, Some(stop), &mut |stage| {
+                    Some(codec) => bounce::write_audio_finished(song, &setup, codec, finish, &target, Some(stop), &mut |stage| {
                         match stage {
                             bounce::Stage::Rendering(done) => progress.rendering(done),
                             bounce::Stage::Finishing => progress.phase(wire::ExportPhase::Finishing),

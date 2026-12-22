@@ -11,7 +11,7 @@
 use note_dsp::biquad::Kind;
 use note_dsp::strip::{Band, Parameters, Specification, Strip};
 use note_instrument_lab::Audio;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 fn bands() -> [Band; 3] {
     note_core::mixer::BANDS.map(|b| Band {
@@ -85,18 +85,14 @@ pub fn apply(audio: &mut Audio, post: &Value) -> Result<(), String> {
     let mut master = strip(rate, &post["master"], false)?;
     let makeup = 10f32.powf(post["makeup_db"].as_f64().unwrap_or(0.0) as f32 / 20.0);
     let mut limiter = match post["limiter"].as_object() {
-        Some(l) => {
-            let doc = json!({"format": "note.character/1", "field": "attitude", "id": "output-limiter",
-                "name": "Output", "description": "The desktop's output limiter.", "words": ["output"],
-                "chain": [{"type": "limiter", "id": "output",
-                           "ceiling_db": l.get("ceiling_db").and_then(Value::as_f64).unwrap_or(-1.0),
-                           "release": l.get("release").and_then(Value::as_f64).unwrap_or(0.2)}]});
-            let c = note_instrument::chain::compile_character_value(&doc).map_err(|e| format!("post: {e}"))?;
-            Some(
-                c.prepare(rate, c.info().axes, &note_instrument::chain::NoFiles)
-                    .map_err(|e| format!("post: limiter {e:?}"))?,
+        Some(l) => Some(
+            note_native_audio::bounce::limiter(
+                rate,
+                l.get("ceiling_db").and_then(Value::as_f64).unwrap_or(-1.0),
+                l.get("release").and_then(Value::as_f64).unwrap_or(0.2),
             )
-        }
+            .map_err(|e| format!("post: {e}"))?,
+        ),
         None => None,
     };
     let latency = limiter.as_ref().map_or(0, |l| l.latency())
@@ -137,6 +133,7 @@ pub fn apply(audio: &mut Audio, post: &Value) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     fn sine(db: f64) -> Audio {
         let a = 10f64.powf(db / 20.0);
         let x: Vec<f32> = (0..48000).map(|i| (a * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / 48000.0).sin()) as f32).collect();

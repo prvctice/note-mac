@@ -1,5 +1,4 @@
-//! What a listener would hear differ between a render and its recording
-//! (BASS2.md): a small auditory model, so the remaining differences are
+//! What a listener would hear differ between a render and its recording: a small auditory model, so the remaining differences are
 //! ranked by how audible they are, not by how many dB they are off.
 //!
 //! - **Filterbank**: 4th-order gammatone filters one ERB wide, one per

@@ -215,7 +215,7 @@ impl Host {
         }
         self.prepare_live_audition(velocity)?;
         let sound = self.pad_sound(voice);
-        let at = self.now() + self.live_lead();
+        let at = self.live_start();
         let built = self.start_drum_voice(pad, velocity, &sound, at)?;
         self.schedule_drum(
             Some(self.now()),

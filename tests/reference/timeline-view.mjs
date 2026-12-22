@@ -1,7 +1,7 @@
 import { NoteDeal } from './note-deal.js';
 import { Edit, LANES, lane, clamp, fn, EPS } from './timeline-edit.js';
 export const NoteTimeline = (function (root) {
-    // The La Duelle poster inks and this load's deal (note-deal.js): each track is a curated pair, a block ink and
+    // The poster inks and this load's deal (note-deal.js): each track is a curated pair, a block ink and
     // its letter ink; the cycle bar wears the deal's loop ink, as the Display's ↻ does.
     const POSTER = NoteDeal.INK;
     const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'], SHARP = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];

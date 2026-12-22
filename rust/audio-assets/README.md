@@ -1,49 +1,13 @@
-# Shared audio asset preparation
+# Audio asset preparation
 
-`decode_flac(encoded_bytes, target_rate)` prepares an immutable
-`note_dsp::sample::Pcm` for the host's actual sample rate. This crate runs outside
-the audio callback and is shared by native Rust and WebAssembly. Hosts supply
-encoded bytes; decoding performs no network/file access or playback commands.
-The separate `cache` module owns shared ordinary-thread metadata and loading policy.
+`decode_flac(encoded_bytes, target_rate)` prepares an immutable `note_dsp::sample::Pcm` at the host's sample rate. It runs outside the audio callback and builds for native code and WebAssembly. Hosts supply the bytes; decoding reads no files and plays nothing.
 
-Claxon 0.4.3 decodes bounded, known-length mono/stereo FLAC with 4–24-bit samples.
-Input is limited to 16 MiB and input/output PCM to 8,000,000 frames per channel.
-Rates range from 8 to 384 kHz. Metadata geometry, decoded length, frame CRC errors
-and truncation are checked before returning a complete recording. Unsupported or
-failed input never returns partial PCM. The limits are preparation bounds, not a
-claim about total asynchronous loader/cache residency.
+Claxon decodes known-length mono or stereo FLAC with 4 to 24-bit samples. Input is limited to 16 MiB and PCM to 8,000,000 frames per channel, at rates from 8 to 384 kHz. Geometry, length, frame CRCs and truncation are checked before a complete recording is returned; failed input never returns partial audio. These are preparation limits, not a bound on the cache.
 
-At the original rate, conversion preserves the browser decoder's integer sample
-policy, including asymmetric positive/negative scaling for signed 16-bit data.
-Other rates use a zero-padded 32-tap, 32-phase windowed-sinc converter with the
-original browser's cutoff, output length and bounded phase accumulation. Channels
-remain independent. No alignment, fitting, level normalization or recording trimming
-is applied. [Third-party notices](THIRD-PARTY.md) identify the algorithm reference.
+At the file's own rate, conversion keeps the browser decoder's integer sample policy, including asymmetric scaling of signed 16-bit data. Other rates use a zero-padded 32-tap, 32-phase windowed-sinc converter. Channels stay independent, with no alignment, normalization or trimming. [Third-party notices](THIRD-PARTY.md) name the algorithm reference.
 
-The scalar `note_asset_*` ABI is an isolated preparation interface. One exclusive
-host owns a handle and writable encoded scratch. Decode can retry after failure;
-successful preparation is immutable and cannot be replaced. Channel pointers are
-read-only and invalid after free. All handles and buffers must be freed outside
-the audio callback. The website does not yet select this decoder.
+The `cache` module tracks LRU order, four concurrent preparations, generation checks, pending-note holds, entry and byte limits and ownership return. It holds no PCM and does no I/O. The [native piano host](../native-audio/src/control/piano_host.rs) supplies the workers and the ordered handoff to the renderer.
 
-`npm run test:audio-assets` runs Rust unit/error/lifecycle checks, strict lint and
-native/WASM/browser comparisons on original mono and stereo FLAC fixtures at the
-configured sample rates. It keeps one native PCM file at
-a time, records complete output hashes and metrics, and retains full failed
-vectors. Set `NOTE_ASSET_ARTIFACTS` to retain reports. `NOTE_ASSET_FILES` and
-`NOTE_ASSET_RATES` select focused runs. Fixture authoring uses
-`tests/dsp/audio-assets-fixtures.mjs`; ffmpeg is unnecessary for the tests.
+The scalar `note_asset_*` ABI is a preparation interface: one host owns a handle and its encoded scratch buffer, decode may be retried after a failure, a successful result is immutable, and every handle is freed outside the callback.
 
-The shared `cache` module tracks LRU order, four concurrent preparations, generation
-checks, pending-note holds, entry/byte limits and actual ownership return. It does
-not own PCM or perform I/O. The [native Piano/Felt integration](../native-audio/src/control/piano_host.rs)
-supplies worker/file services and the ordered renderer handoff. Website adoption
-remains work. Prepared sound graphs are described in [Piano/Felt](../../docs/rust/PIANO-FELT.md).
-## Browser worker services
-
-The [reserved preparation service](../../docs/rust/AUDIO-PREPARATION-SERVICES.md)
-uses this decoder/resampler in four browser workers, sized by the exported Rust
-preparation bound. Each job receives an actual renderer reservation first; decode
-failure/cancellation settles before that credit is released. Fetch/worker glue
-contains no LRU or resampling policy. Shared cache/pending application adoption,
-readiness and media acceptance still precede selecting the website's Rust backend.
+`node scripts/test-audio-assets.mjs` runs unit checks, lint and native, WebAssembly and browser comparisons on FLAC fixtures. `NOTE_ASSET_ARTIFACTS`, `NOTE_ASSET_FILES` and `NOTE_ASSET_RATES` keep reports or narrow a run.

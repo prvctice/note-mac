@@ -1,4 +1,4 @@
-// LIVE.md pass 3, problem 7 (the top keys ring too long): corrections to
+// Corrections to
 // the top keys' two stages, from top-two-stage.json:
 //   { key: { prompt: s, after_db: d } }  for recorded (fitted) keys,
 // `prompt` scaling the decay rate of each partial's strongest (prompt)

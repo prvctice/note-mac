@@ -4,8 +4,7 @@
 //! be cleaned, the drums' strip on the kit's bus, and installing the kit a
 //! song wants. The desktop host (`rust/native-audio`, `control/drum_host.rs`)
 //! and the web session (`rust/web-session`) both call these, so a hit
-//! sounds the same on both (docs/web/WEB-DRUMS.md). Moved from the desktop
-//! host without a change in what it does.
+//! sounds the same on both (docs/web/WEB-DRUMS.md).
 //!
 //! Nothing here allocates once made ([`DrumVoices::new`] makes its storage
 //! for the cap), except [`kits`] (once) and [`sync_kit`] (it installs a

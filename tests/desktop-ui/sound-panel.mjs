@@ -1,4 +1,4 @@
-// The Sound panel (src/ui/panels/sound-panel.ts; docs/ui-pass/PLAN.md stage 6) on the real desktop page and the fake
+// The Sound panel (src/ui/panels/sound-panel.ts) on the real desktop page and the fake
 // desktop host, then on the website (no host): muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - Its door: the rail's Sound (the Display's sound part) docks it, focus on the chosen instrument's row; again, it
 //     closes and its view is parked. It has the pop-out key (its window: pop-windows.mjs).
@@ -45,7 +45,14 @@ const center = sel => read(`(r => r && r.width ? {x: r.left + r.width / 2, y: r.
 const row = name => `#instrument-buttons button[aria-label=${J(name)}]`;
 const rows = () => read(`[...document.querySelectorAll('#instrument-buttons .kit-row > button.main')].map(b => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed'), b.disabled])`);
 // The list scrolls in its column: a row is brought into its view first, as a player scrolls to it.
-const choose = async name => { await read(`document.querySelector(${J(row(name))})?.scrollIntoView({block: 'nearest'}), true`); await sleep(100); const b = await center(row(name)); assert.ok(b, 'the row ' + name + ' shows'); await page.click(b.x, b.y); await settle(); };
+const choose = async name => {
+  const family = await read(`document.querySelector(${J(row(name))})?.closest('.family-group')?.querySelector('[aria-expanded=false]')?.dataset.family`);
+  if (family) { await page.clickOn(`#instrument-buttons [data-family="${family}"]`); await settle(); }
+  await read(`document.querySelector(${J(row(name))})?.scrollIntoView({block: 'nearest'}), true`);
+  await sleep(100);
+  const b = await center(row(name)); assert.ok(b, 'the row ' + name + ' shows');
+  await page.click(b.x, b.y); await settle();
+};
 const knob = label => `#side-panel .panel-row:not([hidden]) [role=slider][aria-label=${J(label)}]`;
 // The knobs that show, by their names, with what they print.
 const knobs = () => read(`[...document.querySelectorAll('#side-panel .sound-dials > .panel-row:not([hidden]) [role=slider]')].map(k => k.getAttribute('aria-label') + ' ' + k.getAttribute('aria-valuetext'))`);
@@ -63,6 +70,17 @@ async function typeValue(label, text, finish = 'Enter') {
 }
 
 try {
+  // ---- The first opening after launch stands where later ones do, its family's drawing in view: the layout settles
+  // around the reveal, and it once stayed scrolled past the drawing.
+  await browser(1440, 868);
+  {
+    const first = await installFakeDesktop(page);
+    await first.boot(); await sleep(1200);
+    await read(`__vizi.sidePanel.show('sound'), true`); await sleep(1500);
+    assert.equal(await read(`(() => { const a = [...document.querySelectorAll('#side-panel .family-art')].find(a => a.offsetHeight), s = a.closest('.scroll').getBoundingClientRect(), r = a.getBoundingClientRect(); return r.top >= s.top - 1 && r.bottom <= s.bottom + 1; })()`), true, 'the first opening shows the family\'s drawing');
+    ok('the first opening after launch shows the chosen family\'s drawing and its row');
+  }
+
   // ======================================================================== desktop, on the fake host
   await browser();
   const fake = await installFakeDesktop(page);
@@ -88,11 +106,51 @@ try {
   ok('the door: Sound docks it, focus on the chosen row, again closes it; it parks; the pop-out key');
 
   // ---- The instrument: the suite, the armed track's lit; a row chooses.
-  const suite = suiteLibrary().map(i => i.name);
-  assert.deepEqual(suite.slice(0, 3), ['Studio Piano', 'Piano', 'Phase 77']);
+  const suite = ['Studio Piano', 'Piano', 'Organ', 'Phase 77', 'Electric piano', 'Reed 71', 'Clav',
+    'Analog synth', 'Star Saw', 'Parlor Poly', 'Waves', 'Strings', 'Bass', 'Pocket Bass', 'Bells'];
+  assert.deepEqual([...suite].sort(), suiteLibrary().map(i => i.name).sort(), 'all stock instruments');
+  assert.deepEqual(await read(`[...document.querySelectorAll('#instrument-buttons .family-name')].map(h => h.dataset.family)`),
+    ['Pianos', 'Electric', 'Synth', 'Strings', 'Percussion']);
+  const artwork = async (target, name) => {
+    const geometry = await target.eval(`(() => {
+      const art = document.querySelector('#instrument-buttons .family-choices:not([hidden]) > .family-art');
+      if (!art) return null;
+      const a = art.getBoundingClientRect(), rail = art.closest('.family-rail').getBoundingClientRect();
+      const heading = art.parentElement.previousElementSibling.getBoundingClientRect(), first = art.nextElementSibling.getBoundingClientRect();
+      return {label: art.dataset.label, height: a.height, offset: a.x + a.width / 2 - rail.x - rail.width / 2,
+        between: a.top >= heading.bottom - 1 && a.bottom <= first.top + 1};
+    })()`);
+    assert.equal(geometry?.label, name);
+    assert.ok(geometry.between && geometry.height >= 42 && geometry.height <= 50, 'compact drawing between heading and names: ' + J(geometry));
+    assert.ok(Math.abs(geometry.offset - 21) <= 1, 'centered over the choices, excluding the ruler');
+  };
+  await artwork(page, 'Studio Piano');
+  // The ruler: every name on a mark (6px apart), the chosen one's dot centred on the ruler's edge and on its line.
+  const ruler = await read(`(() => {
+    const rail = document.querySelector('#instrument-buttons .family-rail'), box = rail.getBoundingClientRect(), dot = rail.querySelector('.kit-row.lit .lamp');
+    const mid = e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }, d = dot.getBoundingClientRect();
+    return {off: [...rail.querySelectorAll('.family-name, .kit-row > .main')].filter(e => e.offsetHeight && (mid(e) - box.top - 2) % 6).map(e => e.textContent.trim()),
+      across: d.left + d.width / 2 - box.left - 20.5, down: mid(dot) - mid(dot.parentElement) - .5};
+  })()`);
+  assert.deepEqual(ruler, {off: [], across: 0, down: 0}, 'names on the marks, the dot on the edge');
+  const pianos = '#instrument-buttons [data-family=Pianos]';
+  const expanded = () => read(`document.querySelector(${J(pianos)}).getAttribute('aria-expanded')`);
+  const y = (await center(pianos)).y;
+  await page.clickOn(pianos); await settle();
+  assert.equal(await expanded(), 'false', 'clicking the open heading collapses it');
+  assert.equal(await center('#instrument-buttons .family-art'), null, 'the drawing collapses with its rows');
+  assert.equal((await center(pianos)).y, y, 'the heading stays under the pointer');
+  assert.equal(await center(row('Studio Piano')), null, 'the current instrument can stay hidden');
+  await page.key('Enter'); await settle();
+  assert.equal(await expanded(), 'true', 'Enter opens the family');
+  await page.key('ArrowLeft'); await settle();
+  assert.equal(await expanded(), 'false', 'Left closes the family');
+  await page.key('ArrowRight'); await settle();
+  assert.equal(await read(`document.activeElement.getAttribute('aria-label')`), 'Studio Piano', 'Right enters the family');
   assert.deepEqual((await rows()).filter(([, lit]) => lit === 'true').map(([n]) => n), ['Studio Piano']);
   assert.deepEqual(await read(`[1, 2, 3].map(i => document.getElementById('set-k' + i + '-val').textContent)`), ['26%', '59%', '34%']);
   await choose('Electric piano');
+  await artwork(page, 'Electric piano');
   let list = await rows();
   assert.deepEqual(list.map(([n]) => n), suite, 'the stock suite, in its order');
   assert.deepEqual(list.filter(([, p]) => p === 'true').map(([n]) => n), ['Electric piano'], 'the armed track\'s instrument is lit');
@@ -108,13 +166,14 @@ try {
   // Up and Down between the rows.
   await read(`document.body.classList.add('keyboard-navigation'), document.querySelector(${J(row('Organ'))}).focus(), true`);
   await page.key('ArrowDown'); await sleep(100);
-  assert.equal(await read(`document.activeElement.getAttribute('aria-label')`), 'Clav', 'Down moves to the next row');
+  assert.equal(await read(`document.activeElement.dataset.family`), 'Electric', 'Down from Organ moves to the next family');
   await page.key('ArrowUp'); await page.key('ArrowUp'); await sleep(100);
-  assert.equal(await read(`document.activeElement.getAttribute('aria-label')`), 'Electric piano', 'Up to the one before');
+  assert.equal(await read(`document.activeElement.getAttribute('aria-label')`), 'Piano', 'Up to the one before');
   ok('the suite as rows, the chosen one lit; a row asks the engine, and the Display, the title and the display follow; Up/Down move');
 
   // ---- Each instrument's own controls.
-  const own = {'Studio Piano': ['Hammer', 'Pedal', 'Wood'], Piano: ['Hammer', 'Pedal', 'Tape'], 'Electric piano': ['Tone', 'Pedal', 'Amp'], Organ: ['Percussion', 'Drive', 'Room'], Clav: ['Wah', 'Mute', 'Room'], Bells: ['Mallet', 'Decay', 'Space'], Waves: ['Swell', 'Drift', 'Space']};
+  const own = {'Studio Piano': ['Hammer', 'Pedal', 'Wood'], Piano: ['Hammer', 'Pedal', 'Tape'], 'Electric piano': ['Tone', 'Pedal', 'Amp'], Organ: ['Percussion', 'Drive', 'Room'], Clav: ['Wah', 'Mute', 'Room'], Bells: ['Mallet', 'Decay', 'Space'], Waves: ['Swell', 'Drift', 'Space', 'Glide'],
+    'Reed 71': ['Ring', 'Pedal', 'Amp'], 'Pocket Bass': ['Pickup', 'Body', 'Drive'], 'Parlor Poly': ['Motion', 'Resonance', 'Drive', 'Glide']};
   for (const [name, labels] of Object.entries(own)) {
     await choose(name);
     assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel .sound-dials > .panel-row:not([hidden]) [role=slider]')].map(k => k.getAttribute('aria-label'))`), [...labels, 'Level'], name + ': its own knobs by name, then Level');
@@ -214,7 +273,20 @@ try {
   await typeValue('Section', '3');
   assert.match(await read(`document.getElementById('set-k2-val').textContent`), /^3\.0 +players$/, 'a typed 3 is 3 players on its own scale');
   assert.ok((await controls()).filter(v => v.k2 != null).length >= 2, 'the engine told');
+  // Every synth has Glide, and in the same place: the last knob before Level. No other instrument shows one.
+  const shownKnobs = () => read(`[...document.querySelectorAll('.sound-dials > .panel-row')].filter(r => r.offsetHeight).map(r => r.querySelector('label').textContent)`);
+  for (const name of ['Analog synth', 'Star Saw', 'Parlor Poly', 'Waves']) {
+    await choose(name);
+    assert.deepEqual((await shownKnobs()).slice(-2), ['Glide', 'Level'], name);
+    assert.equal((await shownKnobs()).length, name === 'Analog synth' ? 4 : 5, name);
+    const own = name === 'Analog synth' ? 'k2' : 'glide';
+    assert.equal(await read(`+document.getElementById('set-${own}').value`), 0, name + ' plays chords until Glide is turned up');
+    await typeValue('Glide', '40');
+    assert.equal((await controls()).at(-1)?.[own], .4, name + ' tells the engine');
+    assert.deepEqual(await read(`(() => { const d = document.querySelector('.sound-dials'), v = document.querySelector('.sound-view'); return [v.dataset.layout, d.scrollWidth <= d.clientWidth + 1, new Set([...d.children].filter(r => r.offsetHeight).map(r => r.offsetTop)).size]; })()`), ['under', true, 1], name + ': its knobs stand in one row');
+  }
   await choose('Electric piano');
+  assert.deepEqual(await shownKnobs(), ['Tone', 'Pedal', 'Amp', 'Level']);
   const listeningGain = await read(`__vizi.store.get().settings.volume`);
   await typeValue('Level', '-12');
   assert.equal(await read(`__vizi.mixer.get('track0').level`), -12);
@@ -262,23 +334,23 @@ try {
     [null, 'none', 'none', 'none'], 'the pad is flat');
   await sleep(300);
   {
-    // The list-before-graphic rule (DIRECTION.md, Sound in its own window; kit.ts, data-want): the list takes the room
+    // The list-before-graphic rule (kit.ts, data-want): the list takes the room
     // first, always. Its column runs the body's full height (to the display row, whatever the pad and knobs beside it
     // take); the display is one line unless the whole list shows and room is left, which the graphic grows into; where
     // the whole list cannot show even over a one-line display, the display stays one line and the list scrolls in all
     // the rest with its More cue. Never a tall graphic over a cut list, never a cut list beside or over an empty band.
     // Tested as the rule, not as a count of instruments: each page measures whether the whole list fits at a one-line
     // display (the list's rows plus what the page spends besides its column, against the body with a one-line display).
-    // On the real pages (the keys shown), nine instruments, docked with the Tracks band closed and open, and in its
+    // On the real pages (the keys shown), the stock suite, docked with the Tracks band closed and open, and in its
     // own window (720 x 760).
-    const FOOT_LINE = 52;
+    const FOOT_LINE = 52, FOOT_CAP = 256;
     const MEASURE = `(() => {
       const d = document.querySelector('#side-panel .kit-display'), row = d.parentElement, v = document.querySelector('.sound-view'), body = document.getElementById('side-panel-body'),
         box = document.querySelector('.sound-list-col > .kit-scroller'), sc = box.querySelector(':scope > .scroll'), inst = document.getElementById('instrument-buttons'),
         cue = box.querySelector(':scope > .kit-more'), own = document.querySelector('.sound-own');
       const cs = getComputedStyle(sc), graphic = d.dataset.graphic || '', whole = v.clientHeight - box.clientHeight + inst.offsetHeight + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
       const room = body.clientHeight + (graphic ? d.offsetHeight - ${FOOT_LINE} : 0);
-      const view = sc.getBoundingClientRect(), lines = [...inst.querySelectorAll('.kit-row, .sound-folder-head, .sound-folder-empty')].map(e => e.getBoundingClientRect()).filter(r => r.height && r.top >= view.top - 1 && r.bottom <= view.bottom + 1);
+      const view = sc.getBoundingClientRect(), lines = [...inst.querySelectorAll('.kit-row, .family-name, .family-art, .sound-folder-head, .sound-folder-empty')].map(e => e.getBoundingClientRect()).filter(r => r.height && r.top >= view.top - 1 && r.bottom <= view.bottom + 1);
       const cueShown = !!cue && !cue.hidden, rowTop = row.getBoundingClientRect().top;
       const listEnd = Math.max(lines.length ? Math.max(...lines.map(r => r.bottom)) : view.top, cueShown ? cue.getBoundingClientRect().bottom : 0);
       return {graphic, displayH: d.offsetHeight, fits: whole <= room + 1, whole: Math.round(whole), room, listScrolls: sc.scrollHeight > sc.clientHeight + 1, cueShown,
@@ -286,7 +358,7 @@ try {
     })()`;
     const judge = (r, why) => {
       console.log('·', why, J(r));
-      assert.ok(r.rows >= 9, why + ': the whole suite is listed (' + r.rows + ' rows)');
+      assert.equal(r.rows, suite.length, why + ': the whole suite is listed (' + r.rows + ' rows)');
       if (r.fits) {
         assert.equal(r.listScrolls, false, why + ': the whole list fits at a one-line display, so the list is whole: ' + J(r));
         assert.equal(r.cueShown, false, why + ': a whole list has no More cue: ' + J(r));
@@ -301,8 +373,8 @@ try {
         assert.ok(r.gap < 24, why + ': the list (its last row or its cue) ends within 24 px of the display row: ' + J(r));
         assert.ok(r.band <= 40, why + ': no empty band over 40 px under the pad and knobs while the list is cut: ' + J(r));
       }
-      // The graphic shows only over a whole list; then the list ends near the display (the graphic took the rest).
-      if (r.graphic) { assert.equal(r.listScrolls, false, why + ': the graphic shows only when the list is whole: ' + J(r)); assert.ok(r.gap < 24, why + ': the graphic took the room under the whole list: ' + J(r)); }
+      // The graphic takes the space left by the open family up to the kit display cap.
+      if (r.graphic) { assert.equal(r.listScrolls, false, why + ': the graphic shows only when the list is whole: ' + J(r)); assert.ok(r.gap < 24 + Math.max(0, r.room - r.whole + FOOT_LINE - FOOT_CAP), why + ': the graphic took the room under the whole list up to the cap: ' + J(r)); }
     };
     const bandOpen = async open => {
       for (let i = 0; i < 3 && await read(`document.body.classList.contains('tracks-open')`) !== open; i++) { await page.clickOn('#tracks-toggle'); await sleep(900); }
@@ -316,7 +388,7 @@ try {
       [1280, 800, true, 'the 1280 x 800 window\'s page, band open'],
       [1728, 1117, false, 'the 1728 x 1117 window\'s page, band closed'],
       [1440, 1300, false, 'a 1440-wide page 1300 high, band closed'],
-      [1440, 1400, false, 'room for all twelve instruments and the level graphic']]) {
+      [1440, 1600, false, 'room for the entire suite and the level graphic']]) {
       await page.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false}); await sleep(900);
       await bandOpen(band); await sleep(900);
       const r = await read(MEASURE); seen.push({why, fits: r.fits, graphic: !!r.graphic});
@@ -339,6 +411,12 @@ try {
     await bandOpen(false);
     await page.clickOn('#kb-collapse'); await sleep(500);
     await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1300, deviceScaleFactor: 1, mobile: false}); await sleep(1500);
+    // The family list fits here with room for the history over the display.
+    const compact = await read(MEASURE);
+    judge(compact, '1300 high, keys collapsed');
+    assert.ok(compact.fits && compact.graphic, 'the family list leaves room for the history');
+    await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1440, deviceScaleFactor: 1, mobile: false}); await sleep(1500);
+    judge(await read(MEASURE), '1440 high, keys collapsed');
     // The screen: the level over the last four seconds across its whole width (no pad square: the pad shows its own dot).
     const scr = await read(`(d => ({graphic: d.dataset.graphic || '', zone: d.dataset.zone || ''}))(document.querySelector('#side-panel .kit-display'))`);
     const m = /^level samples [1-9]\d* last \S+ width (\d+)$/.exec(scr.graphic);
@@ -363,6 +441,9 @@ try {
 
   // ---- Kept across a reload.
   await choose('Bells');
+  await artwork(page, 'Bells');
+  assert.equal(await read(`document.querySelector('#family-sound-Percussion button.main').dataset.value`), 'note-bells');
+  assert.equal(await read(`document.querySelectorAll('#family-sound-Percussion button.main').length`), 1);
   await fake.boot({query: 'deal=sunny', mute: false}); await sleep(1200);
   assert.equal(await shows(), 'docked', 'Sound is docked again after the reload');
   assert.deepEqual((await rows()).filter(([, p]) => p === 'true').map(([n]) => n), ['Bells'], 'the instrument kept');
@@ -377,7 +458,7 @@ try {
   assert.equal(await read(`(p => p.scrollWidth <= p.clientWidth + 1)(document.getElementById('side-panel-body'))`), true, 'nothing wider than the panel');
   const many = Array.from({length: 14}, (_, i) => ({...porch, id: 'own-' + i, name: 'Own sound ' + (i + 1)}));
   await fake.set({library: {revision: 4, instruments: [...suiteLibrary(), ...many]}}); await settle(); await sleep(300);
-  // Stacked, the list is whole and the body is the one scroller (usability B1: no list scrolling inside a body that
+  // Stacked, the list is whole and the body is the one scroller (no list scrolling inside a body that
   // also scrolls), its cue saying there is more.
   const box = await read(`(s => { const b = document.getElementById('side-panel-body'); return {list: getComputedStyle(s).overflowY, body: b.scrollHeight > b.clientHeight + 1,
     cue: !document.querySelector('#side-panel .kit-shell > .body > .kit-more').hidden}; })(document.querySelector('.sound-list-col .kit-scroller > .scroll'))`);
@@ -412,7 +493,7 @@ try {
     assert.equal(await read(`${radio(group, name)}.getAttribute('aria-checked')`), 'true');
   }
   assert.equal(await read(`document.getElementById('sound-pad').hidden && document.getElementById('sound-square').hidden`), true, 'no pad and no square on the website');
-  // Typed values, as the old card's value entry had them.
+  // Typed values.
   await typeValue('Reverb', '42%'); assert.ok(Math.abs(await read(`+document.getElementById('set-reverb').value`) - .42) < .001, 'percent entry is percent, not the raw 0–1');
   await typeValue('Level', '-6');
   assert.equal(await read(`+document.getElementById('set-volume').value`), -6);
@@ -441,8 +522,8 @@ try {
   assert.deepEqual(await kept(), before, 'the instrument, the level and the registration kept');
   assert.equal((await rows()).filter(([, p]) => p === 'true').length, 1, 'one row lit');
   ok('the website keeps Sound docked, the instrument, the level and the registration across a reload');
-  // A phone: the panel covers the frame; stacked, the list is whole and the body is the one scroller (usability B1).
-  await page.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true}); await sleep(900);
+  // A small phone: the panel covers the frame; stacked, the list is whole and the body is the one scroller.
+  await page.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 700, deviceScaleFactor: 2, mobile: true}); await sleep(900);
   assert.equal(await read(`document.body.classList.contains('side-cover')`), true, 'at 390 the panel covers the frame');
   const phone = await read(`(s => { const b = document.getElementById('side-panel-body'); return {list: getComputedStyle(s).overflowY, body: b.scrollHeight > b.clientHeight + 1, wide: b.scrollWidth <= b.clientWidth + 1}; })(document.querySelector('.sound-list-col .kit-scroller > .scroll'))`);
   assert.deepEqual(phone, {list: 'visible', body: true, wide: true}, 'the list whole, the body the one scroller, nothing wider than the panel: ' + J(phone));

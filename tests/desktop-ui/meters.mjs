@@ -12,7 +12,7 @@
 //     side (a selector: Stereo · Left only · Right only); choosing Inputs 3–4, then Stereo, sends the pair (firstChannel
 //     2), its display reads the input and the header says it. Esc closes the picker's Menu, then the sheet. No second door.
 //   - The scene's status line is 14/400, flat (no halo), and reads at 4.5:1 or more on the Prism scene and on the
-//     dark Galaxy scene (Ink, the pale one, was taken out 2026-11-14) (measured against the scene's own pixels behind it).
+//     dark Galaxy scene  (measured against the scene's own pixels behind it).
 //
 //   node tests/desktop-ui/meters.mjs [--shots <dir>]      (needs a build: npm run build)
 import assert from 'node:assert/strict';
@@ -66,7 +66,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await page.waitFor(`window.NoteDesktop.snapshot().audioTracks?.input.open`, {what: 'the input open'});
   assert.deepEqual((await fake.messages('audioArm')).map(m => m.enabled), [true]);
 
-  // ---- The meter (stage C, finding 14): dots 8 px tall under the input's key, the hold a column of the track's ink.
+  // ---- The meter: dots 8 px tall under the input's key, the hold a column of the track's ink.
   await fake.set({levels: [null, -30], holds: [null, -6]});
   await page.waitFor(`Math.abs(+document.querySelector(${J(head(1) + ' .tracks-level')}).dataset.hold - .9) < .04`, {what: 'the hold at -6 dB'});
   const meter = await read(`(m => { const r = m.getBoundingClientRect(); return {h: Math.round(r.height), level: +m.dataset.level, hold: +m.dataset.hold}; })(document.querySelector(${J(head(1) + ' .tracks-level')}))`);

@@ -77,6 +77,9 @@ impl AudioTracks {
     pub(in crate::control) fn note_start(&mut self, number: f64, track: usize, at: f64, bpm: f64) {
         let Ok(dir) = self.store() else { return };
         let id = format!("take-{}", number as u64);
+        if let Some(recording) = self.recording.as_mut().filter(|r| r.id == id) {
+            recording.bpm = bpm;
+        }
         let mut note = json!({"version": 1, "id": id, "track": track, "at": at, "bpm": bpm});
         if let Some(source) = &self.song_source {
             // A missing desktop owner is deliberately not a legacy take.
@@ -99,8 +102,13 @@ impl AudioTracks {
             .chain(&self.closing)
             .map(|r| r.id.as_str())
             .collect();
+        let importing: Vec<String> = self.imports.live().map(str::to_owned).collect();
+        crate::audio_import::sweep(dir, &importing);
         let found = audio_input::recover_partials(dir, &live);
         for r in &found {
+            if let Some(start) = read_start(dir, &r.id) {
+                crate::audio_follow::count_at(dir, &r.id, start.bpm);
+            }
             self.recovered.push(RecoveredTake {
                 id: r.id.clone(),
                 seconds: r.frames as f64 / f64::from(r.rate.max(1)),
@@ -201,10 +209,7 @@ fn with_part(
     doc.layers.push(loop_format::Layer {
         track: track as f64,
         span: Some([start, end]),
-        audio: Some(loop_format::AudioClip {
-            id: id.to_owned(),
-            at,
-        }),
+        audio: Some(loop_format::AudioClip::new(id.to_owned(), at)),
         ..Default::default()
     });
     if end > doc.length {

@@ -96,7 +96,7 @@ pub struct Life {
     pub initial_db: f64,
     pub early: Option<f64>,
     pub late: Option<f64>,
-    /// The late decay read above the take's own floor (M3; absent in
+    /// The late decay read above the take's own floor (absent in
     /// earlier analyses).
     pub late_floor: Option<f64>,
     pub slope: Option<f64>,
@@ -210,7 +210,7 @@ pub struct PartialObs {
     /// Median measured frequency over the layers that found it.
     pub hz: Option<f64>,
     /// Level at the reference velocity (dB) and dB per unit velocity (a
-    /// line through the layers: M1's reading, kept for reports).
+    /// line through the layers: the plain reading, kept for reports).
     pub level: Option<(f64, f64)>,
     /// Level at the reference velocity under the key's excitation law.
     pub lref: Option<f64>,

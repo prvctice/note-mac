@@ -1,9 +1,21 @@
 // Exercise a packaged Play build on a private simulated Web MIDI input.
+// node tests/web/midi-response.mjs [play build folder]; with none, it makes one after npm run build.
 import assert from 'node:assert/strict';
-import {resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {launch, serve} from '../lib/browser.mjs';
 
-const server = await serve(resolve(process.argv[2]), 0, {prefix: '/note/'});
+let site = process.argv[2], built = null;
+if (!site) {
+  built = mkdtempSync(join(tmpdir(), 'note-midi-response-'));
+  execFileSync(process.execPath, [fileURLToPath(new URL('../../scripts/build-release.mjs', import.meta.url)),
+    '--play', '--base=/note/', '--without-media', '--out=' + built], {stdio: 'inherit'});
+  site = join(built, 'site');
+}
+const server = await serve(resolve(site), 0, {prefix: '/note/'});
 let browser;
 try {
   browser = await launch({root: null, width: 1280, height: 800});
@@ -49,4 +61,5 @@ try {
 } finally {
   if (browser) await browser.close();
   await new Promise(r => server.server.close(r));
+  if (built) rmSync(built, {recursive: true, force: true});
 }

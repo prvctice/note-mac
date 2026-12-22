@@ -4,7 +4,7 @@
 // library folder plays and records from a track; this runner changes it on
 // disk while the app runs and adds a broken one; the song saves the
 // instrument's id. A second process reopens the song without the instrument:
-// the id stays and the track falls back without an error.
+// the track plays the stock Piano, its notes kept, and NOTE says so.
 //   node scripts/test-desktop-library.mjs [--app=<NOTE QA.app>] [--out=artifacts/...]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +103,8 @@ try {
     for(const key of ['heldVoices','leases','lights','renderVoices','releasingVoices'])assert(native.cleanup[key]===0,`${phase}: remaining ${key}`);
     assert(native.clock.callbackFault===0 && native.device.nonzeroOutputSamples===0,`${phase}: audio fault or non-silent output`);
     const saved=read(path.join(data,'current-loop.json'));
-    assert(saved.instruments[0]==='plucked',`${phase}: the song keeps the library id`);
+    assert(saved.layers.flatMap(l=>l.notes).length===3,`${phase}: the song keeps its notes`);
+    if(phase==='record')assert(saved.instruments[0]==='plucked','The song stores the library id');
     summary.cases.push({phase,success:true,stages:result.stages});
     fs.writeFileSync(path.join(output,'summary.json'),JSON.stringify(summary,null,2)+'\n');console.log(phase+' passed');
   }

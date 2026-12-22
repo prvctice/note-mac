@@ -210,6 +210,156 @@ fn a_pattern_keeps_the_ruler_range_before_the_first_instrument_take() {
     assert!(doc.layers.is_empty());
 }
 
+/// The loop shown on the ruler: (start, end).
+fn ruler(host: &mut Host, looper: &Looper) -> (f64, f64) {
+    match host.run(looper, Command::Query(Query::Cycle)) {
+        Response::Cycle(c) => (c.start, c.end),
+        _ => panic!("cycle"),
+    }
+}
+/// A take of one key held to just before `bars` bars from its first note.
+fn record_bars(host: &mut Host, looper: &Looper, bars: f64) {
+    host.run(looper, Command::Record);
+    host.run(looper, super::recording_tests::capture(true, 60.0, None));
+    host.tick_to(looper, host.time + bars * 2.0 - 0.5);
+    host.run(looper, super::recording_tests::capture(false, 60.0, None));
+    host.run(looper, Command::Stop(String::new()));
+}
+
+/// Deleting the last recording takes the loop bar with it, however the song
+/// came by it and however the recording is deleted. Undo and Redo move both.
+#[test]
+fn the_loop_leaves_the_ruler_with_the_last_recording() {
+    let kit = || DrumEdit::SetKit { kit: "note-kit-dust".into() };
+    for blank_kit in [false, true] {
+        for by_hand in ["never", "end", "cycle", "drawn first"] {
+            for delete in ["part", "notes", "track's parts", "track", "last track"] {
+                let case = format!("{blank_kit} {by_hand} {delete}");
+                let looper = Looper::new(Config { variable_tracks: true, ..config() });
+                let mut host = Host::new();
+                if blank_kit {
+                    host.drum(&looper, kit());
+                    assert_eq!(ruler(&mut host, &looper), (0.0, 0.0), "{case}: a kit alone has no loop");
+                }
+                host.run(&looper, Command::AddTrack);
+                if delete == "last track" {
+                    host.run(&looper, Command::Arm(1.0));
+                }
+                if by_hand == "drawn first" {
+                    host.run(&looper, Command::SetCycle(Some(4.0), Some(16.0)));
+                }
+                record_bars(&mut host, &looper, 3.0);
+                match by_hand {
+                    "end" => drop(host.run(&looper, Command::SetLength(24.0))),
+                    "cycle" => drop(host.run(&looper, Command::SetCycle(Some(4.0), Some(24.0)))),
+                    _ => {}
+                }
+                let song = host.document(&looper).unwrap();
+                let range = ruler(&mut host, &looper);
+                let expected = match by_hand {
+                    "never" => (0.0, 12.0),
+                    "end" => (0.0, 24.0),
+                    "cycle" => (4.0, 24.0),
+                    _ => (4.0, 16.0),
+                };
+                assert_eq!(range, expected, "{case}");
+                host.run(
+                    &looper,
+                    match delete {
+                        "part" => Command::RegionDelete(0.0),
+                        "notes" => Command::DeleteNotes(
+                            song.layers.iter().flat_map(|l| l.notes.iter().map(|n| n.id)).collect(),
+                        ),
+                        "track's parts" => Command::ClearTrack(0.0),
+                        "track" => Command::RemoveTrackAt(0.0),
+                        _ => Command::RemoveTrack,
+                    },
+                );
+                let gone = |host: &mut Host| {
+                    assert_eq!(ruler(host, &looper), (0.0, 0.0), "{case}");
+                    assert_eq!(host.length(&looper), 0.0, "{case}");
+                    let view = host.publication().unwrap();
+                    assert_eq!((view.beats, view.cycle.end, view.playable), (0.0, 0.0, false), "{case}");
+                    assert_eq!(host.document(&looper).is_some(), blank_kit, "{case}");
+                };
+                gone(&mut host);
+                host.run(&looper, Command::Undo);
+                assert_eq!(ruler(&mut host, &looper), range, "{case}");
+                let back = host.document(&looper).unwrap();
+                assert_eq!((back.length, back.end_set, back.cycle), (song.length, song.end_set, song.cycle), "{case}");
+                assert_eq!(back.layers, song.layers, "{case}");
+                host.run(&looper, Command::Redo);
+                gone(&mut host);
+                // What was kept opens the same way, and the next take makes
+                // the song its own length.
+                if let Some(doc) = host.document(&looper) {
+                    assert!(doc.length >= 1.0, "{case}: a length the format reads");
+                    let opened = host.run(&looper, Command::Load(doc, String::new()));
+                    assert!(matches!(opened, Response::Bool(true)), "{case}");
+                    assert_eq!(ruler(&mut host, &looper), (0.0, 0.0), "{case}");
+                }
+                host.run(&looper, Command::Arm(0.0));
+                record_bars(&mut host, &looper, 2.0);
+                assert_eq!(ruler(&mut host, &looper), (0.0, 8.0), "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loop_stays_while_the_song_has_music_or_gets_some_back() {
+    // The drums' own beat goes on without the recording.
+    let looper = Looper::new(config());
+    let mut host = Host::new();
+    record_bars(&mut host, &looper, 3.0);
+    host.drum(&looper, toggle(0, 0, 0));
+    host.run(&looper, Command::RegionDelete(0.0));
+    assert_eq!(ruler(&mut host, &looper), (0.0, 4.0));
+    // Its last step taken out, stopped, leaves nothing to loop. Undo brings
+    // the step and its bar back. While it plays, the bar stays under it.
+    host.drum(&looper, toggle(0, 0, 0));
+    assert_eq!(ruler(&mut host, &looper), (0.0, 0.0));
+    host.run(&looper, Command::Undo);
+    assert_eq!(ruler(&mut host, &looper), (0.0, 4.0));
+    host.run(&looper, Command::Play);
+    host.tick_to(&looper, host.time + 0.5);
+    host.drum(&looper, toggle(0, 0, 0));
+    assert_eq!(ruler(&mut host, &looper), (0.0, 4.0));
+    host.run(&looper, Command::Stop(String::new()));
+    assert_eq!(ruler(&mut host, &looper), (0.0, 0.0));
+
+    // One edit that takes the last note out and puts another in keeps the
+    // end and the loop set by hand; one that only takes it out does not.
+    for back in [true, false] {
+        let looper = Looper::new(config());
+        let mut host = Host::new();
+        record_bars(&mut host, &looper, 1.0);
+        host.run(&looper, Command::SetCycle(Some(4.0), Some(24.0)));
+        host.run(&looper, Command::BatchBegin);
+        host.run(&looper, Command::RegionDelete(0.0));
+        if back {
+            let note = AddedNote { beat: Some(1.0), midi: Some(64.0), duration: Some(1.0), velocity: Some(0.8) };
+            host.run(&looper, Command::AddNote(0.0, note));
+        }
+        host.run(&looper, Command::BatchEnd);
+        let expected = if back { (4.0, 24.0) } else { (0.0, 0.0) };
+        assert_eq!(ruler(&mut host, &looper), expected);
+        assert_eq!(host.publication().unwrap().cycle.end, expected.1);
+        host.run(&looper, Command::Undo);
+        assert_eq!(ruler(&mut host, &looper), (4.0, 24.0));
+    }
+
+    // A song saved with a loop left over nothing opens without it.
+    let left = serde_json::json!({"version": 4, "length": 148, "cycle": [0, 148], "endSet": true, "layers": [],
+        "drums": {"kit": "note-kit-basement", "mode": "pattern", "selected": 0, "patterns": []}});
+    let looper = Looper::new(Config { audio: true, ..config() });
+    let mut host = Host::new();
+    let doc = loop_format::sanitize_audio(&left, 2).expect("valid document");
+    assert!(matches!(host.run(&looper, Command::Load(Document::from(doc), String::new())), Response::Bool(true)));
+    assert_eq!(ruler(&mut host, &looper), (0.0, 0.0));
+    assert!(host.drums(&looper).is_some(), "the kit stays");
+}
+
 #[test]
 fn a_song_of_drums_alone_plays_its_hits_on_the_one_clock() {
     let looper = Looper::new(config());
@@ -299,9 +449,9 @@ fn locate_and_edits_while_playing_withdraw_and_reschedule_hits() {
     assert!(whens(&host, 2).is_empty());
 }
 
-/// A2 (second audit): the song's drums name the kit they were loaded or
+/// The song's drums name the kit they were loaded or
 /// saved as, with their sound then; the song keeps it, undoes it, and
-/// another song does not inherit it (the drums panel kept it globally).
+/// another song does not inherit it.
 #[test]
 fn the_song_names_its_saved_kit_and_whether_its_pads_moved_since() {
     use crate::drum_machine::{KitSource, VoiceChange};
@@ -561,8 +711,8 @@ fn a_free_take_over_playing_drums_starts_at_their_bar_line() {
 
 #[test]
 fn pads_record_in_the_phases_that_take_them_read_from_the_one_phase() {
-    // C7 (second audit): `records_drums` decoded the phase from the legacy
-    // `state`/`waiting`/`count_in` views again (rust-recording #5).
+    // `records_drums` reads the one phase, not the legacy
+    // `state`/`waiting`/`count_in` views.
     use crate::song_control::records_drums;
     let looper = Looper::new(config());
     let mut host = Host::new();
@@ -985,8 +1135,8 @@ fn a_pattern_switched_in_beside_layers_starts_at_the_switch_and_counts_from_ther
 
 #[test]
 fn a_pattern_queued_when_the_transport_stops_takes_over_at_once() {
-    // C1 (second audit): a switch queued in transport beats outlived Stop,
-    // and after Play waited for as many loops as had played before it.
+    // A switch queued in transport beats must not outlive Stop, or after Play
+    // it waits for as many loops as had played before it.
     let looper = Looper::new(config());
     let mut host = Host::new();
     four_on_the_floor(&mut host, &looper);
@@ -1216,10 +1366,9 @@ fn a_song_of_drums_alone_marks_its_tracks_sound_and_instruments_changed() {
 /// A song of drums alone is a document (it saves and is published), so
 /// every change to what the document keeps beside its layers (a track's
 /// mute, solo, quantize grid and instrument, and the song's sound: the
-/// player's pad and knobs) tells the host it changed. They used to tell it
-/// only when the song had layers: the host never saw the new document, so
-/// the session put its last sound back over the player's pad every pump,
-/// and nothing saved.
+/// player's pad and knobs) tells the host it changed, with layers or
+/// without: a host that never sees the new document puts its last sound
+/// back over the player's pad every pump, and nothing saves.
 #[test]
 fn a_song_of_drums_alone_announces_every_change_to_its_document() {
     let looper = Looper::new(config());

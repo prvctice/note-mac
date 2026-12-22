@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md passes 6-7: every sampled key's own fit, four at a time.
+# Every sampled key's own fit, four at a time.
 # usage: hammer-fit-all.sh <kind>...   (phys, old, stulov)
 # Results in artifacts/piano-live/p6/fit/; log on stdout.
 cd "$(dirname "$0")"

@@ -18,13 +18,13 @@
    and closes it again with its own close control. Per surface it writes <vp>-<surface>.png, the rects of every
    rendered element (.rects.json) and the interactive accessibility nodes (.ax.json) to artifacts/ui-shots/<label>/. */
 import {spawn, execFileSync} from 'node:child_process';
-import {createServer} from 'node:http';
-import {createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
-import {dirname, extname, join, normalize, relative, sep} from 'node:path';
+import {existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {crc32, deflateSync, inflateSync} from 'node:zlib';
-import {chromeProfile} from '../tests/lib/chrome-profile.mjs';
+import {chromeProfile, chromeFlags} from '../tests/lib/chrome-profile.mjs';
 import {testChrome} from '../tests/lib/test-chrome.mjs';
+import {serve} from '../tests/lib/browser.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let OUT = join(ROOT, 'artifacts', 'ui-shots');
@@ -59,7 +59,7 @@ const TAKE = `(async () => { const t = {id:'ui-shot-take', createdAt:17613000000
 const SURFACES = [
   {id: 'rest', scene: 'cloud', open: ''}, // the first-run hint shows: storage is clear
   {id: 'sound', scene: 'cloud', open: `$('audio-toggle').click()`},
-  // The Sampler lost its door with the Sound card (docs/ui-pass/PLAN.md stage 6; DIRECTION.md: not rebuilt): no state.
+  // The Sampler has no door: no state.
   {id: 'play-key', scene: 'cloud', open: `$('play-toggle').click(); tab('Key & tempo')`},
   {id: 'play-song', scene: 'cloud', open: `$('play-toggle').click(); tab('Song')`},
   {id: 'hud-play', scene: 'cloud', open: `$('hud').click()`},
@@ -75,22 +75,21 @@ const SURFACES = [
   {id: 'tracks-instrument', scene: 'cloud', open: `$('tracks-toggle').click(); document.querySelector('.tracks-head[data-track="1"] .tracks-instrument').click()`},
   {id: 'tracks-quantize', scene: 'cloud', open: `$('tracks-toggle').click(); document.querySelector('.tracks-head[data-track="1"] .tracks-quantize').click()`},
   {id: 'tracks-shortcuts', scene: 'cloud', open: `$('tracks-toggle').click(); document.querySelector('.tracks-head[data-track="0"] .tracks-more').click(); document.querySelector('.kit-pop [role=menu] [data-label="Keyboard shortcuts…"]').click()`},
-  {id: 'about', scene: 'cloud', open: `$('about-toggle').click()`},
   {id: 'visual-galaxy', scene: 'cloud', open: `$('scene-browse').click()`},
   {id: 'key-pressed', scene: 'cloud', open: `__vizi.noteOn(60, .8)`},
   {id: 'keys-hidden', scene: 'cloud', open: `$('kb-collapse').click()`},
   // The click's weight flips its ink on each beat (reduced motion): at 40 BPM, shot early in an even beat.
   {id: 'metronome-on', scene: 'cloud', open: `__vizi.setTempo(40); $('rail-metronome').click();
     for (let i = 0; i < 400; i++) { const b = __vizi.clickBeat; if (b != null && Math.floor(b) % 2 === 0 && b - Math.floor(b) < .15) break; await new Promise(r => setTimeout(r, 10)); }`},
-  // Armed (owner note 17): lit and still after ■. The click on while the tracks play, then ■; its clock stops.
+  // Armed: lit and still after ■. The click on while the tracks play, then ■; its clock stops.
   {id: 'metronome-armed', scene: 'cloud', open: `window.__vizi.looper.load(${LOOP}); $('rail-metronome').click(); $('display-play').click();
     for (let i = 0; i < 300 && __vizi.looper.state !== 'playing'; i++) await new Promise(r => setTimeout(r, 10)); $('display-play').click();
     for (let i = 0; i < 300 && (__vizi.looper.state === 'playing' || __vizi.clickBeat != null); i++) await new Promise(r => setTimeout(r, 10));`},
   ...INSTRUMENTS.map(id => ({id: 'sound-' + id, scene: 'cloud', open: `$('audio-toggle').click(); $('instrument-buttons').querySelector('button[data-value="${id}"]').click()`})),
-  // The recovery screen (startup.js); ViziRecovery is its name in builds before Phase 6b, which --root can serve.
+  // The recovery screen (startup.js); ViziRecovery is its name in older builds, which --root can serve.
   {id: 'recovery', scene: 'cloud', open: `(window.NoteRecovery || window.ViziRecovery).show('The instrument could not finish loading or drawing. Download any available takes, then reload to retry.')`, last: true},
-  // Plan fix 3 (Phase 4): a loop save the browser refuses says so while the band is closed: no line is laid out on the scene
-  // any more, so the shot waits for what it said (notify.ts's log: the alert or the toast that shows it).
+  // A loop save the browser refuses says so while the band is closed: no line is laid out on the scene, so the shot waits
+  // for what it said (notify.ts's log: the alert or the toast that shows it).
   {id: 'loop-save-failed', scene: 'cloud', fresh: true, last: true, open: `const put = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function (value) { if (value && value.id === 'note:current-loop') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); return put.apply(this, arguments); };
     window.__vizi.looper.load(${LOOP}); for (let i = 0; i < 100 && !(window.__noteLast?.() ?? ''); i++) await new Promise(r => setTimeout(r, 20));`},
@@ -106,7 +105,6 @@ const SURFACES = [
 ];
 // Close whatever is open with its own control, release notes and drop focus, so the next surface starts at rest.
 const RESET = `(() => { const $ = id => document.getElementById(id);
-  if ($('about-dialog')?.open) $('about-dialog').close();
   __vizi.sidePanel?.close?.();
   if ($('record-menu')?.classList.contains('open')) $('record-close').click();
   if (document.body.classList.contains('tracks-open')) $('tracks-toggle').click();
@@ -241,31 +239,6 @@ td{vertical-align:top;padding:6px;border-top:1px solid #222}img{width:100%;displ
   process.exit(differ.length ? 1 : 0);
 }
 
-// ---------- static server
-const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4a': 'audio/mp4',
-  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.woff2': 'font/woff2', '.bin': 'application/octet-stream',
-  '.ktx2': 'image/ktx2', '.txt': 'text/plain', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json'};
-function serve(port) {
-  const server = createServer((req, res) => {
-    let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (!path.startsWith(opt.base)) { res.writeHead(404).end(); return; }
-    path = path.slice(opt.base.length - 1);
-    if (path.endsWith('/')) path += 'index.html';
-    const file = normalize(join(SERVE, path));
-    if (!file.startsWith(SERVE + sep)) { res.writeHead(403).end(); return; }
-    let st; try { st = statSync(file); } catch { res.writeHead(404).end('not found'); return; }
-    if (!st.isFile()) { res.writeHead(404).end(); return; }
-    const head = {'Content-Type': MIME[extname(file).toLowerCase()] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store'};
-    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-    if (m) {
-      let start = m[1] ? +m[1] : st.size - +m[2], end = m[1] && m[2] ? Math.min(+m[2], st.size - 1) : st.size - 1;
-      if (start >= st.size || start > end) { res.writeHead(416, {'Content-Range': `bytes */${st.size}`}).end(); return; }
-      res.writeHead(206, {...head, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1}); createReadStream(file, {start, end}).pipe(res);
-    } else { res.writeHead(200, {...head, 'Content-Length': st.size}); req.method === 'HEAD' ? res.end() : createReadStream(file).pipe(res); }
-  });
-  return new Promise((ok, fail) => { server.on('error', fail); server.listen(port, '127.0.0.1', () => ok(server)); });
-}
 function cdp(ws) {
   let id = 0; const pending = new Map(), listeners = [];
   ws.onmessage = e => { const m = JSON.parse(e.data);
@@ -307,12 +280,12 @@ const DOM = `(() => { const out = []; const walk = (el, depth) => { for (const c
 async function main() {
   const label = opt.label || 'ui-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19), out = join(OUT, label);
   mkdirSync(out, {recursive: true});
-  const server = await serve(opt.port), base = `http://127.0.0.1:${opt.port}${opt.base}`, port = opt.port + 1000;
+  const server = await serve(resolve(SERVE), opt.port, {prefix: opt.base}), base = server.base, port = opt.port + 1000;
   // The profile is removed when the run ends, however it ends (tests/lib/chrome-profile.mjs).
   const temp = chromeProfile('note-ui-'), profile = temp.dir;
-  const chrome = temp.own(spawn(opt.chrome, ['--headless=new', '--disable-features=MacAppCodeSignClone', '--mute-audio', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-    '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--hide-scrollbars', '--font-render-hinting=none', '--disable-gpu-rasterization', '--disable-gpu-compositing', '--disable-lcd-text', '--window-size=1440,900', 'about:blank'], {stdio: 'ignore'}));
-  const cleanup = () => { temp.remove(); server.close(); };
+  const chrome = temp.own(spawn(opt.chrome, [...chromeFlags(['--headless=new', '--mute-audio', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+    '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--hide-scrollbars', '--font-render-hinting=none', '--disable-gpu-rasterization', '--disable-gpu-compositing', '--disable-lcd-text', '--window-size=1440,900']), 'about:blank'], {stdio: 'ignore'}));
+  const cleanup = () => { temp.remove(); server.server.close(); };
   process.on('SIGINT', () => { cleanup(); process.exit(130); });
   let wsUrl;
   for (let i = 0; i < 100 && !wsUrl; i++) { try { wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page')?.webSocketDebuggerUrl; } catch (_) {} if (!wsUrl) await sleep(150); }

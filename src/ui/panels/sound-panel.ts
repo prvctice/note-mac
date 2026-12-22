@@ -1,4 +1,4 @@
-/* The Sound panel (docs/ui-pass/PLAN.md stage 6): the instrument, and beside it that instrument's own controls, docked in
+/* The Sound panel: the instrument, and beside it that instrument's own controls, docked in
    the split view (side-panel.ts) on the desktop and the website, and popped out into a window of its own on the desktop.
    Its state is the main window's: in a window the same view is built in that window's page and driven by the same
    controller over the main window's served state (src/ui/panels/controls-bridge.ts).
@@ -10,10 +10,10 @@
      #instrument-buttons   the choice of instrument (sound-controls' segmented() hands it to kitChoice): a list of kit
                            rows, the stock suite (or the website's built-ins) first, then the library's own; the lit row
                            is the one chosen. Each row's button keeps data-value, aria-label and aria-pressed.
-     #set-attack, #set-release, #set-brightness, #set-reverb, #set-k1, #set-k2, #set-k3, #set-volume
+     #set-attack, #set-release, #set-brightness, #set-reverb, #set-k1, #set-k2, #set-k3, #set-glide, #set-volume
                            the native ranges, each kept inside a standing knob (knobForRange) in a .panel-row that
                            sound-controls hides when the instrument has no such control; their -val readouts (hidden)
-                           are the knobs' printed values, and k1..k3 take their names from the row's <label>.
+                           are the knobs' printed values, and k1..k3 and glide take their names from the row's <label>.
      #organ-registration-row, #organ-chorus-row, #rotary-row and their -buttons
                            selectors, shown only for an instrument that has them.
      #sound-pad (#sound-pad-surface), #sound-square (#sound-square-plane)
@@ -26,11 +26,14 @@
    (the pad reads both axes). */
 import type {SidePanel, PanelContext} from '../side-panel.js';
 import {webKeyResponse} from './controller-settings.js';
-import {h, key, iconKey, latch, selector, knobForRange, section, row, scroller, reports, icon, openMenu} from '../kit.js';
+import {h, key, iconKey, latch, selector, knobForRange, section, row, scroller, reports, openMenu} from '../kit.js';
+import {listFolder, type ListFolder} from '../list-folder.js';
+import {familyMenu, navigateFamilies, type FamilyMenu} from '../family-menu.js';
 import {instrumentItems} from '../../desktop/instrument-files.js';
 import {chooseRecording} from '../../desktop/make.js';
 import {settingsBridge} from '../../desktop/settings.js';
 import {NoteStorage} from '../../core/storage.js';
+import {toast, dismiss} from '../notify.js';
 import {desktop, desktopStatus} from '../../desktop/client.js';
 import {desktopCapabilities} from '../../desktop/capabilities.js';
 import type {DisplayPart, MenuItem, Option} from '../kit.js';
@@ -41,7 +44,7 @@ import type {GraphicPainter} from '../kit.js';
 import {footLive, ticker, fill, hline, word, dbShare} from './foot-live.js';
 import {trackChannel} from '../../core/tracks.js';
 
-// ===== The foot screen (the foot pass): the instrument's level over the last four seconds, from the armed track's
+// ===== The foot screen: the instrument's level over the last four seconds, from the armed track's
 // strip meter (the mixer's RMS, sampled twenty times a second while Sound is docked), a lamp column a sample in the
 // sound ink over a faint fill, the loudest of them held as a line. The four seconds run the whole width of the screen,
 // each sample a column or a few (the pad's position is on the pad itself; the touched control's line names it).
@@ -123,7 +126,7 @@ function choiceSelector(id: string, label: string, changed: () => void): HTMLEle
   return el;
 }
 
-/** Typed text to a range's value, in the units its readout prints (the value-entry rules the old Sound card had). */
+/** Typed text to a range's value, in the units its readout prints (the value-entry rules of a typed readout). */
 function fromDisplay(input: HTMLInputElement, text: string, instrument: () => string): number {
   // An instrument's own knob (k1..k3) reads its own readout (sound-controls.ts sets it from the instrument).
   if (input.dataset.readout) { try { return readoutValue({name: '', label: '', value: 0, default: 0, readout: JSON.parse(input.dataset.readout)}, text); } catch (_) { return NaN; } }
@@ -145,7 +148,7 @@ function fromDisplay(input: HTMLInputElement, text: string, instrument: () => st
 let openSetup: (() => void) | null = null;
 /** An assistant is set up: Settings → Assistant shows a Connect done (an assistant's link lit) or a Last used line (an
     assistant has started the engineer, note-mcp's assistant-used.json). The key then reads Edit…: it still opens that
-    page (… : a window follows, DIRECTION.md). Read again when the window comes back to the front or shows, and every
+    page (…: a window follows). Read again when the window comes back to the front or shows, and every
     10 s while it shows, so a Connect in the Settings window is followed. */
 let assistantSetUp = false;
 const setupKey = desktop && desktopCapabilities.assistant ? key('Set up…', {compact: true, hint: () => assistantSetUp ? ['change or check the assistant that builds instruments', 'the assistant'] : ['connect an AI assistant to build instruments', 'connect an assistant'], run: () => openSetup?.()}) : null;
@@ -196,8 +199,10 @@ function readPresets(): Record<string, Slots> {
 export function savedPositions(id: string, controls: PlayerControlView[], bank = readPresets()): Slots {
   return [0, 1, 2].map(i => {
     const slot = bank[id]?.[i];
-    if (!slot || !controls.length || !controls.every(c => Number.isFinite(slot[c.name]) && slot[c.name] >= 0 && slot[c.name] <= 1)) return null;
-    return Object.fromEntries(controls.map(c => [c.name, slot[c.name]]));
+    if (!slot || !controls.some(c => c.name in slot)) return null;
+    // A control the instrument gained since the preset was saved rests.
+    const values = controls.map(c => [c.name, slot[c.name] ?? c.default] as const);
+    return values.every(([, v]) => Number.isFinite(v) && v >= 0 && v <= 1) ? Object.fromEntries(values) : null;
   });
 }
 
@@ -227,15 +232,31 @@ function presetKeys(surface: HTMLElement & {kitPresets?: (p: SoundPadModel) => v
     if (JSON.stringify(fresh[instrument]?.[i]) !== JSON.stringify(bank[instrument]?.[i])) {
       bank = fresh; sync(); return;
     }
-    const slots: Slots = indices.map(n => fresh[instrument]?.[n] ?? null);
-    slots[i] = clear ? null : Object.fromEntries(controls.map(c => [c.name, c.value]));
-    const next = {...fresh, [instrument]: slots};
-    if (!NoteStorage.write('soundPresets', JSON.stringify(next))) {
-      notice.textContent = 'Could not save presets.'; desktopStatus(notice.textContent); return;
-    }
-    bank = next; last = clear ? -1 : i;
-    notice.textContent = 'Preset ' + (i + 1) + (clear ? ' cleared' : ' saved');
+    const id = instrument, before = position(i, controls) && fresh[id][i], beforeLast = last;
+    const saved = clear ? null : Object.fromEntries(controls.map(c => [c.name, c.value]));
+    if (!write(id, i, saved)) return;
+    last = clear ? -1 : i;
+    const word = 'Preset ' + (i + 1) + (clear ? ' cleared' : before ? ' replaced' : ' saved');
+    notice.textContent = word;
     sync();
+    // A preset that was there comes back with Undo, unless the slot has been written again since.
+    if (before) toast(word, {quiet: true, key: 'sound-preset', action: {label: 'Undo', run: () => {
+      if (JSON.stringify(readPresets()[id]?.[i] ?? null) !== JSON.stringify(saved) || !write(id, i, before)) return;
+      if (instrument === id) last = beforeLast;
+      notice.textContent = 'Preset ' + (i + 1) + ' is back';
+      sync();
+    }}});
+    else dismiss('sound-preset');
+  };
+  /** Slot `i` of instrument `id` as saved from now on (null: empty); false when it could not be saved. */
+  const write = (id: string, i: number, value: Position | null): boolean => {
+    const fresh = readPresets();
+    const next = {...fresh, [id]: indices.map(n => n === i ? value : fresh[id]?.[n] ?? null)};
+    if (!NoteStorage.write('soundPresets', JSON.stringify(next))) {
+      notice.textContent = 'Could not save presets.'; desktopStatus(notice.textContent); return false;
+    }
+    bank = next;
+    return true;
   };
   const buttons = indices.map(i => {
     const b = key(String(i + 1), {compact: true, run: () => recall(i), hint: () => b.title});
@@ -292,7 +313,8 @@ export function buildSoundView(_doc: Document): SoundView {
   const watch = (el: Node) => new MutationObserver(changed).observe(el, {childList: true, characterData: true, subtree: true});
 
   // ===== The instrument: a list of rows in a column of its own, scrolling inside it.
-  const list = scroller({lines: '.kit-row, .sound-folder-head, .sound-folder-empty'});
+  let families: FamilyMenu | undefined;
+  const list = scroller({lines: '.kit-row, .family-name, .family-art, .sound-folder-head, .sound-folder-empty'});
   const rows = h('div', 'kit-list sound-list'); rows.setAttribute('role', 'list'); rows.setAttribute('aria-label', 'Instruments'); rows.dataset.kit = 'list';
   const instruments = h('div', 'sound-instruments', rows) as ChoiceHost; instruments.id = 'instrument-buttons';
   list.body.append(instruments);
@@ -305,10 +327,11 @@ export function buildSoundView(_doc: Document): SoundView {
     if (marked === row) return;
     marked?.classList.remove('browsing');
     marked = row;
-    if (!row) return;
+    if (!row) { families?.reveal(String(current)); return; }
+    families?.reveal(id);
     row.classList.add('browsing');
     const folder = row.closest<HTMLElement>('.sound-folder-group')?.dataset.folder as FolderId | undefined;
-    if (folder && row.parentElement?.hidden) toggle(folder, true);
+    if (folder && row.closest<HTMLElement>('.sound-folder-body')?.hidden) toggle(folder, true);
     requestAnimationFrame(reveal);
   }
   // Keep focus and the page position still. The compact layout scrolls
@@ -354,9 +377,11 @@ export function buildSoundView(_doc: Document): SoundView {
         return r;
       });
       rows.replaceChildren(...folderRows(given));
+      families?.sync(String(now));
       browse(candidate);
       requestAnimationFrame(() => list.fit());
     }
+    families?.sync(String(now));
     for (const r of drawn) r.sync();
     lightHeads();
     changed();
@@ -375,32 +400,27 @@ export function buildSoundView(_doc: Document): SoundView {
     {id: 'custom', name: 'Custom', empty: 'Drop a NOTE instrument or recording here'},
     {id: 'builder', name: 'Builder', empty: 'Instruments your assistant builds appear here.'}];
   const closedNow = (): Partial<Record<FolderId, true>> => { try { return JSON.parse(NoteStorage.readText('soundFolders') || '{}') || {}; } catch (_) { return {}; } };
-  const heads: {id: FolderId; el: HTMLElement; values: unknown[]}[] = [];
+  const folders: {id: FolderId; folder: ListFolder; values: unknown[]}[] = [];
   // (The website has no Custom folder: anything that is not Builder's lists under System.)
   function folderOf(o: ChoiceOption<unknown>): FolderId { return o.group !== 'library' ? 'system' : o.origin === 'builder' ? 'builder' : web ? 'system' : 'custom'; }
   function folderRows(given: ChoiceOption<unknown>[]): HTMLElement[] {
-    heads.length = 0;
+    folders.length = 0;
+    families = undefined;
     // One plain list without folders on a page with no host, and on a desktop host with no library of the player's own
     // (the website has its two folders: System and Builder).
     if (!desktop || (!desktopCapabilities.userLibrary && !web)) return drawn.map(r => r.el);
     const closed = closedNow(), out: HTMLElement[] = [];
     for (const f of FOLDERS) {
       const mine = drawn.filter((_, i) => folderOf(given[i]) === f.id), values = given.filter(o => folderOf(o) === f.id).map(o => o.value);
-      const head = h('button', 'sound-folder'); head.type = 'button'; head.dataset.folder = f.id;
-      const shut = !!closed[f.id];
-      head.setAttribute('aria-expanded', String(!shut));
-      head.append(icon('chevron', head), h('i', 'lamp'), h('span', 'name', f.name), h('span', 'count', String(mine.length)));
-      head.addEventListener('click', () => toggle(f.id));
-      const line = h('div', 'sound-folder-head', head);
-      if (f.id === 'builder' && setupKey) line.append(setupKey);
-      if (f.id === 'builder' && getKey) line.append(getKey);
-      if (f.id === 'custom' && addKey) line.append(addKey);
-      const body = h('div', 'sound-folder-body'); body.hidden = shut;
-      if (mine.length) body.append(...mine.map(r => r.el));
+      const folder = listFolder({id: f.id, name: f.name, toggle: () => toggle(f.id), keys: f.id === 'builder' ? [setupKey, getKey] : f.id === 'custom' ? [addKey] : []}), {body} = folder;
+      folder.count(mine.length); folder.open(!closed[f.id]);
+      if (f.id === 'system' && !web && mine.length) {
+        families = familyMenu(mine.map((r, index) => ({id: String(values[index]), el: r.el})), () => requestAnimationFrame(() => list.fit()));
+        body.append(families.el);
+      } else if (mine.length) body.append(...mine.map(r => r.el));
       else if (f.empty) { const e = h('div', 'sound-folder-empty', f.empty); body.append(e); }
-      const group = h('div', 'sound-folder-group', line, body); group.dataset.folder = f.id; group.setAttribute('role', 'group'); group.setAttribute('aria-label', f.name);
-      heads.push({id: f.id, el: head, values});
-      out.push(group);
+      folders.push({id: f.id, folder, values});
+      out.push(folder.el);
     }
     return out;
   }
@@ -408,24 +428,13 @@ export function buildSoundView(_doc: Document): SoundView {
     const closed = closedNow(), shut = open == null ? !closed[id] : !open;
     if (shut) closed[id] = true; else delete closed[id];
     NoteStorage.write('soundFolders', Object.keys(closed).length ? JSON.stringify(closed) : '');
-    const g = rows.querySelector<HTMLElement>(`.sound-folder-group[data-folder="${id}"]`);
-    if (g) { (g.querySelector('.sound-folder-body') as HTMLElement).hidden = shut; g.querySelector('.sound-folder')!.setAttribute('aria-expanded', String(!shut)); }
+    folders.find(f => f.id === id)?.folder.open(!shut);
     lightHeads(); requestAnimationFrame(() => list.fit());
   }
   // A closed folder holding the chosen instrument lights its header's lamp.
-  function lightHeads() { for (const f of heads) f.el.classList.toggle('holds', f.el.getAttribute('aria-expanded') === 'false' && f.values.includes(current)); }
-  rows.addEventListener('keydown', e => {
-    // Up and Down travel the rows and the folders' headers that show; Left/Right (or Enter) close and open a header.
-    const t = e.target as HTMLElement;
-    if (t.matches('.sound-folder')) {
-      const id = t.dataset.folder as FolderId, open = t.getAttribute('aria-expanded') === 'true';
-      if ((e.key === 'ArrowLeft' && open) || (e.key === 'ArrowRight' && !open) || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggle(id, !open); return; }
-    }
-    const mains = [...rows.querySelectorAll<HTMLButtonElement>('.sound-folder, .kit-row > button.main:not(:disabled)')].filter(b => b.getClientRects().length), at = mains.indexOf(t as HTMLButtonElement);
-    if (at < 0) return;
-    const to = e.key === 'ArrowDown' ? Math.min(mains.length - 1, at + 1) : e.key === 'ArrowUp' ? Math.max(0, at - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? mains.length - 1 : -1;
-    if (to < 0) return; e.preventDefault(); e.stopPropagation(); mains[to].focus(); mains[to].scrollIntoView({block: 'nearest'});
-  });
+  function lightHeads() { for (const {folder, values} of folders) folder.head.classList.toggle('holds', folder.body.hidden && values.includes(current)); }
+  // Up and Down travel the rows and the folders' headers that show.
+  rows.addEventListener('keydown', e => { navigateFamilies(rows, e); });
   const name = () => String(options.find(o => o.value === current)?.label || '');
   const listSection = section('Instruments', list.el); listSection.classList.add('sound-list-col');
 
@@ -467,15 +476,15 @@ export function buildSoundView(_doc: Document): SoundView {
     const knob = knobForRange(input, {label, ...(id === 'set-volume' ? {
       step: .5, target: () => input.dataset.channel, hint: 'Armed track level · double-click for 0 dB',
       reset: () => { input.value = '0'; input.dispatchEvent(new Event('input', {bubbles: true})); },
-    } : /^set-k[123]$/.test(id) ? {
+    } : /^set-(k[123]|glide)$/.test(id) ? {
       target: () => String(current) + ':' + input.ownerDocument.getElementById('set-volume')?.dataset.channel,
-      hint: 'Double-click to reset this knob',
+      hint: () => input.dataset.note || 'Double-click to reset this knob',
       reset: () => { input.dispatchEvent(new Event('note-knob-reset')); },
     } : {}), format: () => value.textContent || '', parse: text => fromDisplay(input, text, () => String(current ?? ''))});
     new MutationObserver(() => { knob.sync(); changed(); }).observe(value, {childList: true, characterData: true, subtree: true});
     new MutationObserver(() => { knob.rename(name.textContent || label); changed(); }).observe(name, {childList: true, characterData: true, subtree: true});
     const r = h('div', 'panel-row sound-dial' + extra, name, knob.el, value);
-    if (/^set-k[123]$/.test(id) || id === 'set-volume') r.dataset.midiTarget = id === 'set-volume' ? 'level' : id.slice(4);
+    if (/^set-(k[123]|glide)$/.test(id) || id === 'set-volume') r.dataset.midiTarget = id === 'set-volume' ? 'level' : id.slice(4);
     new MutationObserver(changed).observe(r, {attributes: true, attributeFilter: ['hidden']});
     dials.push({row: r, label: name, value, name: () => name.textContent || label});
     return r;
@@ -489,8 +498,9 @@ export function buildSoundView(_doc: Document): SoundView {
     dial('set-k1', null, 'k1', [0, 1, 0.005], ' sound-pad-knob'),
     dial('set-k2', null, 'k2', [0, 1, 0.005], ' sound-pad-knob'),
     dial('set-k3', null, 'k3', [0, 1, 0.005], ' sound-pad-knob'),
+    dial('set-glide', null, 'Glide', [0, 1, 0.005], ' sound-pad-knob'),
     dial('set-volume', null, 'Level', [LEVEL_FLOOR_DB, LEVEL_TOP_DB, .1], ' sound-level'));
-  for (const id of ['set-k1', 'set-k2', 'set-k3']) (knobs.querySelector('#' + id)!.closest('.panel-row') as HTMLElement).hidden = true;
+  for (const id of ['set-k1', 'set-k2', 'set-k3', 'set-glide']) (knobs.querySelector('#' + id)!.closest('.panel-row') as HTMLElement).hidden = true;
 
   const choiceRow = (id: string, label: string, buttons: string) => {
     const r = h('div', 'kit-ctl sound-switch', h('span', 'lab', label), choiceSelector(buttons, label, changed)); r.id = id; r.hidden = true;
@@ -534,13 +544,13 @@ export function buildSoundView(_doc: Document): SoundView {
     muteLatch.sync(); changed();
   };
 
-  // Credits wait here for Help (docs/ui-pass/PLAN.md stage 4): never shown in this panel.
+  // Credits wait here for Help: never shown in this panel.
   const credits = h('p', 'audio-credit'); credits.id = 'sound-credits'; credits.hidden = true;
   credits.innerHTML = '<a href="help.html" target="_blank" rel="noopener">Playing, keeping your song &amp; privacy</a>';
 
   const cols = h('div', 'sound-cols', listSection, h('i', 'col-rule'), own);
   const el = h('div', 'pg sound-view', cols, credits);
-  // ===== The layout (DIRECTION.md, Short panels; the owner: "this being so narrow is weird"). The pad is the hero: never
+  // ===== The layout. The pad is the hero: never
   // narrower than it is tall, at most 1.6 times as wide, at least PAD_MIN on its short side where the panel has it.
   //   stack   a narrow panel (under TWO_FROM inside): the list (whole: the body is its one scroller), then the pad at the
   //           panel's width and its knobs in a row beneath.
@@ -572,20 +582,23 @@ export function buildSoundView(_doc: Document): SoundView {
     const n = Math.max(1, dials.filter(d => !d.row.hidden).length), {line: lw, word: ww} = labelWidth();
     const swH = [...switches.children].some(c => !(c as HTMLElement).hidden) ? switches.offsetHeight + 16 : 0;
     const compactW = 36 + 8 + lw;
-    // A standing knob's column: its label on one line; or, where that would take the knobs a second row and wrapping
-    // them would not, every label in a two-line box (wrap).
-    const fits = (w: number, sw: number) => Math.floor((w + 4) / (sw + 4)) >= n;
+    // A standing knob's column: its label on one line; or, where that would take the knobs a second row, the first of
+    // these that would not: every label in a two-line box (wrap), closer together, both.
     let standW = Math.max(64, lw + 12), wrap = false;
+    const stand = (w: number) => {
+      for (const [sw, two] of [[standW, false], [Math.max(64, ww + 12), true], [Math.max(56, lw + 4), false], [Math.max(56, ww + 4), true]] as const)
+        if (Math.floor((w + 4) / (sw + 4)) >= n) { standW = sw; wrap = two; return; }
+    };
     const two = W >= TWO_FROM;
     let layout: 'stack' | 'under' | 'beside', listW = 0, padW: number, padH: number, kcols: number, tall = 0, beside: [number, number] | null = null;
     const knobRows = (w: number) => { const c = Math.max(1, Math.min(n, Math.floor((w + 4) / (standW + 4)))); const r = Math.ceil(n / c); return {c, h: r * (wrap ? KNOB_H + 16 : KNOB_H) + (r - 1) * 16}; };
     if (!two) {
-      if (!fits(W, standW) && fits(W, Math.max(64, ww + 12))) { standW = Math.max(64, ww + 12); wrap = true; }
+      stand(W);
       layout = 'stack'; padW = W - POLE; padH = padW / 1.25; kcols = knobRows(W).c;
     } else {
       listW = W >= 600 ? LIST_W : shortShell ? LIST_LEAST : Math.max(LIST_LEAST, Math.min(LIST_W, Math.round(W * .3)));
       const ownTall = W - listW - 49, ownNow = W - listW - (shortShell ? 25 : 49), head = shortShell ? 0 : HEAD;
-      if (!fits(ownNow, standW) && fits(ownNow, Math.max(64, ww + 12))) { standW = Math.max(64, ww + 12); wrap = true; }
+      stand(ownNow);
       const kt = knobRows(ownTall);
       tall = Math.ceil(44 + HEAD + (ownTall - POLE) / 1.6 + WORDS + 16 + kt.h + swH);
       const k = knobRows(ownNow), fullW = ownNow - POLE, underH = H - head - WORDS - 16 - k.h - swH;
@@ -596,7 +609,7 @@ export function buildSoundView(_doc: Document): SoundView {
         // Under, its width narrowed to 1.6 times what height it has; or beside, the knobs' column at its right.
         const uH = underH, uW = Math.min(fullW, 1.6 * uH), bWa = ownNow - compactW - 12 - POLE, bHa = H - head - WORDS;
         const bH = Math.min(bHa, bWa), bW = Math.min(bWa, 1.6 * bH); beside = [bW, bH];
-        if (uH >= PAD_MIN && uW * uH >= bW * bH) { layout = 'under'; padW = uW; padH = uH; kcols = Math.max(1, Math.min(n, Math.floor((uW + POLE + 4) / (standW + 4)))); }
+        if (uH >= PAD_MIN && uW * uH >= bW * bH) { layout = 'under'; padW = uW; padH = uH; kcols = k.c; }
         else { layout = 'beside'; padW = bW; padH = bH; kcols = 1; }
       }
     }
@@ -607,15 +620,18 @@ export function buildSoundView(_doc: Document): SoundView {
     // where it cannot be had whole the display stays one line and the list scrolls in all the rest, with its cue.
     // Measured on the column's box (list.el), not its view: the view is trimmed to a whole row and the cue's room only
     // while it scrolls, which a whole list does not.
+    families?.recolor();
     const lcs = getComputedStyle(list.body);
     const listNeed = two && list.el.clientHeight ? Math.ceil(el.clientHeight - list.el.clientHeight + instruments.offsetHeight + parseFloat(lcs.paddingTop) + parseFloat(lcs.paddingBottom)) : 0;
-    const key = [layout, listW, padW, padH, kcols, compactW, tall, wrap && layout !== 'beside', listNeed].join(' ');
+    // Never narrower than its columns: a pad narrowed to its height does not cost the knobs a second row.
+    const rowW = (pad: number) => Math.max(pad + POLE, kcols * (standW + 4) - 4);
+    const key = [layout, listW, padW, padH, kcols, standW, compactW, tall, wrap && layout !== 'beside', listNeed].join(' ');
     if (key !== laidOut) {
       laidOut = key;
       el.dataset.layout = layout; el.classList.toggle('two', two); el.toggleAttribute('data-wrap', wrap && layout !== 'beside');
-      for (const [k, v] of [['--sound-list-w', listW], ['--pad-w', padW], ['--pad-h', padH], ['--knob-cols', kcols], ['--knob-w', compactW]] as const) el.style.setProperty(k, k === '--knob-cols' ? String(v) : v + 'px');
+      for (const [k, v] of [['--sound-list-w', listW], ['--pad-w', padW], ['--pad-h', padH], ['--dials-w', rowW(padW)], ['--knob-cols', kcols], ['--knob-w', compactW]] as const) el.style.setProperty(k, k === '--knob-cols' ? String(v) : v + 'px');
       if (tall) el.dataset.tall = String(tall); else delete el.dataset.tall;
-      // The display grows only past what the pad could use up to 1.25:1 (finding 22: a tall, mostly empty level screen).
+      // The display grows only past what the pad could use up to 1.25:1 (past that it is a tall, mostly empty level screen).
       el.dataset.natural = String(tall ? Math.round(tall + (W - listW - 49 - POLE) * (1 / 1.25 - 1 / 1.6)) : 0);
       if (listNeed) el.dataset.want = String(listNeed); else delete el.dataset.want;
     }
@@ -626,7 +642,7 @@ export function buildSoundView(_doc: Document): SoundView {
       const over = el.scrollHeight - el.clientHeight;
       if (over > 1) {
         const h2 = Math.floor(padH - over), w2 = Math.floor(Math.min(padW, 1.6 * h2));
-        if (h2 >= PAD_MIN && w2 >= h2) { el.style.setProperty('--pad-h', h2 + 'px'); el.style.setProperty('--pad-w', w2 + 'px'); laidOut += ' fitted ' + h2; }
+        if (h2 >= PAD_MIN && w2 >= h2) { el.style.setProperty('--pad-h', h2 + 'px'); el.style.setProperty('--pad-w', w2 + 'px'); el.style.setProperty('--dials-w', rowW(w2) + 'px'); laidOut += ' fitted ' + h2; }
         else if (beside) {
           el.dataset.layout = 'beside'; laidOut += ' beside';
           el.style.setProperty('--pad-w', Math.floor(beside[0]) + 'px'); el.style.setProperty('--pad-h', Math.floor(beside[1]) + 'px'); el.style.setProperty('--knob-cols', '1');
@@ -641,13 +657,40 @@ export function buildSoundView(_doc: Document): SoundView {
   new ResizeObserver(() => { requestAnimationFrame(fit); if (marked) requestAnimationFrame(reveal); }).observe(instruments);
   // The knobs an instrument shows (sound-controls hides the rest) change what the layout needs.
   for (const e of [...dials.map(d => d.row), pad, square, ...switches.children]) new MutationObserver(() => requestAnimationFrame(fit)).observe(e, {attributes: true, attributeFilter: ['hidden']});
+  // A list that must scroll to its lit row goes on to that family's name at the top: the drawing and the instruments
+  // after it show too.
+  const showLit = () => {
+    const row = rows.querySelector<HTMLElement>('.kit-row.lit'), box = list.body; row?.scrollIntoView({block: 'nearest'});
+    const head = row?.closest('.family-group')?.querySelector('.family-name');
+    if (head && box.scrollTop > 0) box.scrollTop = Math.max(box.scrollTop, box.scrollTop + head.getBoundingClientRect().top - box.getBoundingClientRect().top);
+    list.thumbs();
+  };
+  // The first opening after launch lays the panel out around that reveal: the list has no height yet, so it scrolls
+  // past the family's drawing and stays there. While this opening settles, each new size of the list reveals the row
+  // again from the top, as a later opening does; the player's own touch ends it at once.
+  let settled = false;
+  const settle = () => {
+    settled = true;
+    const again = new ResizeObserver(() => { list.body.scrollTop = 0; list.fit(); showLit(); list.fit(); });
+    const done = () => { again.disconnect(); clearTimeout(timer); for (const e of TOUCH) el.removeEventListener(e, done, true); };
+    const TOUCH = ['pointerdown', 'wheel', 'keydown'], timer = setTimeout(done, 1000);
+    for (const e of TOUCH) el.addEventListener(e, done, {capture: true, passive: true});
+    again.observe(list.body);
+  };
   const presets = desktop && desktopCapabilities.desktopApp ? presetKeys(pad) : null;
   return {el, mute, presets, reset: squareReset, browse, fit, onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    reveal() { rows.querySelector<HTMLElement>('.kit-row.lit')?.scrollIntoView({block: 'nearest'}); list.thumbs(); },
+    reveal() {
+      // The parked panel can still have its fallback ink. Resolve the
+      // mounted panel's colour before its artwork is seen for the first time.
+      families?.recolor();
+      families?.reveal(candidate || String(current));
+      showLit();
+      if (!settled) settle();
+    },
     rest: () => [{label: 'sound', value: name()},
       ...dials.filter(d => !d.row.hidden && d.value.textContent).map(d => ({label: d.name(), value: d.value.textContent || ''})),
       ...(muted ? [{label: 'mute', value: 'on', ink: 'on'}] : [])],
-    hint: () => ''};   // the instrument's description is no hint: a sentence the display could only cut (2026-11-10)
+    hint: () => ''};   // the instrument's description is no hint: a sentence the display could only cut
 }
 
 /** The view, built as this module is evaluated (before ./core/main.js), parked until Sound mounts. */
@@ -688,7 +731,10 @@ export function soundPanel(_doc: Document, o: {devices?: (() => void) | null; se
       offChange = soundView.onChange(show);
       show();
       heard.length = 0; soundRedraw = () => ctx?.display?.redraw(); listen.start();
-      requestAnimationFrame(() => { soundView.fit(); soundView.reveal(); });
+      // Reveal before accepting the first click. A deferred reveal could undo
+      // a quick press on the already-open family while the panel enters.
+      soundView.reveal();
+      requestAnimationFrame(() => { if (ctx) soundView.fit(); });
     },
     unmount() {
       listen.stop(); soundRedraw = () => {}; ctx?.display?.graphic(null);

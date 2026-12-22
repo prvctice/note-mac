@@ -1,4 +1,4 @@
-//! The engineer's first real session (mcp-feedback-2026-11-14): renders
+//! What a session with an assistant needs: renders
 //! that say what they leave out and can play a live track as the app does
 //! (its Sound panel fields, strip, master and output stage), the song's
 //! sound read and never written, validate and patch before anything
@@ -233,6 +233,18 @@ fn validate_and_patch_check_before_anything_is_written() {
     assert_eq!(m["definition"]["attitude"]["axes"], json!({"x": 0.6, "y": 0.1}));
     let still: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(still["attitude"]["axes"]["y"], 0.5, "validate_only writes nothing");
+    // An instrument the person already had: a copy of it goes to the Trash
+    // before the first change, and only then.
+    assert!(!s.trash().exists(), "the server made this one itself");
+    let theirs = s.instruments().join("their-glass/definition.json");
+    std::fs::create_dir_all(theirs.parent().unwrap()).unwrap();
+    std::fs::write(&theirs, clean_glass("their-glass").to_string()).unwrap();
+    let first = std::fs::read(&theirs).unwrap();
+    for x in [0.6, 0.7] {
+        s.ok("patch_instrument", json!({"id": "their-glass", "patch": {"attitude": {"axes": {"x": x}}}}));
+    }
+    assert_eq!(std::fs::read(s.trash().join("their-glass/definition.json")).unwrap(), first);
+    assert_eq!(std::fs::read_dir(s.trash()).unwrap().count(), 1);
     // Built-ins and the id stay put.
     s.fails("patch_instrument", json!({"id": "glass", "patch": {"name": "x"}}));
     let e = s.fails("patch_instrument", json!({"id": "my-glass", "patch": {"id": "other"}}));

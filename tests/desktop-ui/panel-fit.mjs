@@ -1,4 +1,4 @@
-// Panels fit the room they are given (docs/ui-pass/DIRECTION.md, Short panels; usability stages B1 and B2): on the real desktop
+// Panels fit the room they are given: on the real desktop
 // page and the fake desktop host, muted headless Chrome, one window size at a time, no app window, no sound. At the real
 // pages (the whole window, its own 32 px title strip at the top: tests/lib/page-sizes.mjs) of the 960x680 window (the desktop's minimum),
 // 1280x800, 1440x900 (the default), a zoomed 14-inch MacBook's, 1728x1117 and 2560x1440, with the Tracks band open (two
@@ -98,12 +98,12 @@ const PANELS = [
       [least + ' instrument rows visible', s.rows >= least, J(s)],
       ['the list the one scroller in its column, and it says it scrolls', !s.bodyScrolls && s.listSays, J(s)]];
   }},
-  // The Visual panel (DIRECTION.md, The Visual panel): the list first in its own column, the lit row in view, at least
+  // The Visual panel: the list first in its own column, the lit row in view, at least
   // four rows (five at the 960 window with the band open), the list the one scroller in its column and saying so; Look
   // and the subject reachable. On Constellation (a look and a subject), the boot's Galaxy given back after.
   {id: 'visual', checks: ALL, rules: c => visualRules(c),
     before: c => c.page.eval(`__vizi.shell.visual.choose('constellation'), true`), after: c => c.page.eval(`__vizi.shell.visual.choose('cloud'), true`)},
-  // Stage B2's panels.
+  // The panels.
   {id: 'drums', page: 'pattern', checks: ALL, rules: c => drumRules(c)},
   // The Song page with a twelve-bar chain (two lines of bars; the song then has its Drums lane in the band), taken away
   // after.
@@ -126,7 +126,7 @@ async function visualRules(c) {
     return {layout: view.dataset.layout, rows: rows.length, seen, lit: !!litRow && (two ? L.visible(litRow) : L.reachable(litRow)), bodyScrolls: two && L.scrolls(L.scroll),
       says: !scrolls || list.scrollTop + list.clientHeight >= list.scrollHeight - 1 || (L.shown(cue) && !cue.hidden)}; })()`);
   const least = c.pop ? (c.width < 480 ? 3 : 8) : 4;
-  return [['every scene listed', v.rows === 10, J(v)], ['the lit row in view', v.lit, J(v)], [least + ' rows in view', v.seen >= least, J(v)],
+  return [['every scene listed', v.rows === 15, J(v)], ['the lit row in view', v.lit, J(v)], [least + ' rows in view', v.seen >= least, J(v)],
     ['side by side, the list the one scroller in its column, and it says it scrolls', !v.bodyScrolls && v.says, J(v)],
     // Docked on Constellation (the windows show the boot's Galaxy: its Look).
     ...(c.pop ? await named(c.page, [['Look', '#side-panel .vis-look']], ['Look'])
@@ -230,7 +230,7 @@ for (const pg of SIZES) {
       await read(`__vizi.sidePanel.close?.(), true`); await sleep(500);
       await page.waitFor(`!__vizi.sidePanel.state.docked && !document.querySelector('#side-panel.side-leaving')`, {what: 'the panel closed'}); await sleep(400);
     }
-    // ---- Four tracks (DIRECTION.md, Lanes for one to four tracks): with a panel docked and the band open, the panel's row
+    // ---- Four tracks: with a panel docked and the band open, the panel's row
     // is what it is with two (the claim is the panel's first; the band never grows past the budget, its lanes scroll).
     if (!ONLY) {
       for (let i = 0; i < 3 && !(await read(`document.body.classList.contains('tracks-open')`)); i++) { await page.clickOn('#tracks-toggle'); await sleep(900); }
@@ -264,6 +264,8 @@ for (const [width, height] of POPS) {
       if (ONLY && !ONLY.includes(id)) continue;
       await page.goto(page.url(`panel.html?desktop=1&panel=${id}&test&mute=1`));
       await page.waitFor(`!!document.querySelector('#side-panel .kit-shell')`, {what: id + ' popped out', timeout: 20000});
+      // The Library shell opens before the native list arrives. Measure the populated row.
+      if (id === 'library') await page.waitFor("!!document.querySelector('#side-panel .lib-row .row-keys > .kit-key')", {what: 'a song and its Export key'});
       await sleep(1500);
       for (const pg of pages) {
         const p = PANELS.find(x => x.id === id && (x.page || null) === pg);

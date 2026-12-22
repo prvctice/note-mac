@@ -1,7 +1,7 @@
 // A clip (a MIDI part) selects and deletes from its own body, headless: the real desktop page on the fake desktop host
 // (tests/lib/fake-desktop.mjs), in muted headless Chrome with its own $TMPDIR profile. No app window, no sound, no mic.
-// Trusted pointer and key events only. The owner's report: "I can't select the yellow part and delete it; I have to
-// select the track." The part did select (its ring showed), but a press on the band's canvas left the keyboard focus
+// Trusted pointer and key events only. Selecting a part and deleting it must not need the track selected.
+// The part did select (its ring showed), but a press on the band's canvas left the keyboard focus
 // where it was: in the docked drum panel, whose keys are its own (transport-ui.ts PANEL_KEYS), so Delete went there and
 // never reached the band. A press anywhere on the band now takes the keys.
 //   1. With focus in the drum panel (a step clicked), a click on the clip's body selects the clip and the band takes the

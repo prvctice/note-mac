@@ -5,8 +5,9 @@
 //! CUSTOM_BUSES`), and only those hold their recordings.
 //!
 //! - **Used** ([`Host::used_instruments`]): the instruments of the open
-//!   song's tracks, the player's selection, the song's drum kit and
-//!   whatever is pinned for a moment (an audition, a test, a preview).
+//!   song's tracks, the player's selection, the song's drum kit, the bass
+//!   under the chords while it is on (`bass_host.rs`) and whatever is pinned
+//!   for a moment (an audition, a test, a preview).
 //! - **Loaded on use**, here on the control thread: a parked definition
 //!   with no files loads at once (its plan published through the same
 //!   ordered queue as any put); one with recordings or impulse files is
@@ -65,8 +66,12 @@ impl Host {
             }
         }
         add(self.selected_choice().id());
+        if let Some(r) = &self.recall.review { add(r.choice.id()); }
         if let Some(kit) = self.wanted_drum_kit() {
             add(kit);
+        }
+        for id in self.bass_instruments() {
+            add(id);
         }
         for (id, until) in &self.residency.pinned {
             if *until >= self.wall {

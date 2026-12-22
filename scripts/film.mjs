@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Film the transitions (DIRECTION.md, How we work: motion is checked on film, not from a picture of the settled state).
+// Film the transitions: motion is checked on film, not from a picture of the settled state.
 // Each transition runs on its own fresh desktop page (index.html?desktop=1 on the fake desktop host, the 1440 × 900
 // window's page; the Export window's own page for its states), in muted headless Chrome, its own $TMPDIR profile. No
 // app window, no sound.
@@ -22,13 +22,13 @@
 //          frame that changed)
 //
 //   node scripts/film.mjs [--only name,name]        contact sheets and film.json in artifacts/usability/film/
-// tests/desktop-ui/film.mjs (npm run test:ui-film) runs the same and judges it.
+// tests/desktop-ui/film.mjs (npm run test:ui -- film) runs the same and judges it.
 import {mkdirSync, writeFileSync, rmSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {sleep} from '../tests/lib/browser.mjs';
 import {openExportWindow} from '../tests/lib/fake-desktop.mjs';
-import {SONG, withDesktopPage} from './desktop-ui-shots.mjs';
+import {acceptWholeSong, SONG, withDesktopPage} from './desktop-ui-shots.mjs';
 import {pageOf} from '../tests/lib/page-sizes.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\/]+$/, '');
@@ -99,7 +99,7 @@ export const TRANSITIONS = [
   {name: 'panel-close', fades: ['contents'], what: 'Sound closing (its close key)', ms: 700, setup: s => dock(s, 'sound'), act: click('#side-panel-close'), track: PANEL, moving: ['panel', 'shell', 'contents'], still: {rail: 'xw', keys: 'xw'}},
   {name: 'panel-swap', fades: ['contents'], blank: 60, what: 'Play docked, swapped for Sound (the rail\'s Sound)', ms: 700, setup: s => dock(s, 'play'), act: click('#audio-toggle'), track: PANEL, moving: ['panel', 'shell', 'contents'], still: {rail: 'xw', keys: 'xw'}},
   {name: 'pop-out', fades: ['contents'], what: 'Sound popping out (the main window\'s side)', ms: 700, setup: s => dock(s, 'sound'), act: click('#side-panel-pop-out'), track: PANEL, moving: ['panel', 'shell', 'contents'], still: {rail: 'xw', keys: 'xw'}},
-  // The Visual panel (DIRECTION.md, The Visual panel): its door is the Display's visual word; a choice switches the scene
+  // The Visual panel: its door is the Display's visual word; a choice switches the scene
   // beside it, the panel itself standing still (no flash, nothing moving but the lit row and the choices).
   {name: 'visual-open', what: 'Visual opening docked (the Display\'s visual word)', ms: 700, act: click('#scene-browse'), track: PANEL, moving: ['panel', 'shell', 'contents'], still: {rail: 'xw', keys: 'xw'}},
   {name: 'visual-close', fades: ['contents'], what: 'Visual closing (its close key)', ms: 700, setup: s => dock(s, 'visual'), act: click('#side-panel-close'), track: PANEL, moving: ['panel', 'shell', 'contents'], still: {rail: 'xw', keys: 'xw'}},
@@ -109,7 +109,7 @@ export const TRANSITIONS = [
     act: click('#side-panel .vis-row[data-scene-id=pool] > button.main'),
     track: {panel: '#side-panel', shell: '#side-panel .kit-shell', contents: '#side-panel .kit-shell > .body', list: '#side-panel .vis-list', rail: '#instrument-rail'},
     moving: ['contents', 'list'], still: {panel: 'xywh', shell: 'xywh', rail: 'xywh'}},
-  // The Play panel (DIRECTION.md, The Play panel): a scale chosen lights its notes on the octave in place (the lamps
+  // The Play panel: a scale chosen lights its notes on the octave in place (the lamps
   // switch; the panel and the octave never move or flash); Tap pulses on a press, nothing else moving.
   {name: 'play-scale', what: 'Play docked in key, Minor chosen in the scale\'s Menu (the octave relit)', ms: 500,
     setup: async s => { await dock(s, 'play'); await s.page.eval(`[...document.querySelectorAll('#scalemode-buttons [role=radio]')].find(b => b.textContent.trim() === 'In key').click(), true`); await sleep(500); },
@@ -137,7 +137,7 @@ export const TRANSITIONS = [
     track: {band: '#tracks-band', rail: '#instrument-rail', keys: '#console'}, moving: ['band', 'rail'], still: {rail: 'xw', keys: 'xw'}},
   {name: 'band-close', what: 'The Tracks band closing', ms: 700, setup: async s => { await song(s); await band(s); }, act: click('#tracks-toggle'),
     track: {band: '#tracks-band', rail: '#instrument-rail', keys: '#console'}, moving: ['band', 'rail'], still: {rail: 'xw', keys: 'xw'}},
-  // One to four tracks (DIRECTION.md, Lanes for one to four tracks): a track added with the Add key (two to three: the
+  // One to four tracks: a track added with the Add key (two to three: the
   // band grows by --lane-more and the lanes are laid out once at each end) and one removed from the last track's ⋯ (three
   // to two). The headers that stay and the lanes' well must never blank; the keys stay put.
   {name: 'track-add', what: 'A third track added (the Add track key)', ms: 700, setup: async s => { await song(s); await band(s); },
@@ -159,7 +159,7 @@ export const TRANSITIONS = [
     act: click('.kit-pop [role=menu] [data-label="Remove Track 2"]'),
     track: {band: '#tracks-band', well: '#tracks-band .tracks-well', first: '#tracks-band .tracks-head[data-track="0"]', second: '#tracks-band .tracks-head[data-track="1"]', removed: '#tracks-band .tracks-head[data-track="2"]', toast: '#note-toasts .note-toast', rail: '#instrument-rail', keys: '#console'},
     moving: ['band', 'well', 'first', 'second', 'toast'], still: {keys: 'xywh'}},
-  // The band's top edge (DIRECTION.md, The band's height): dragged up 120 px, the pointer 8 px a frame (the band, the rail
+  // The band's top edge: dragged up 120 px, the pointer 8 px a frame (the band, the rail
   // and the headers follow it at once, no lag and no easing; the keys stay put), and a double-click on it going back to the
   // automatic height (easing over --note-dur-frame, as the band does when it opens).
   {name: 'band-drag', what: 'The band\'s top edge dragged up 120 px', ms: 300, setup: async s => { await song(s); await band(s); },
@@ -315,7 +315,7 @@ export async function filmAll({only = null, log = console.log} = {}) {
         // The Export window's own page: its states stepping as the export runs (the main window's fake drives it).
         await fake.set({loop: SONG}); await sleep(600);
         await fake.set({exportMs: 6000, exportHold: .1, exportSheetMs: 0});
-        await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
+        await page.eval(`window.NoteDesktop.menu('export-audio'), true`); await acceptWholeSong(page);
         await page.waitFor(`(d => !!d && d.open)(__fakeDesktop.state().dialogs.export)`, {what: 'the Export window asked for', timeout: 10000});
         const win = await openExportWindow(launched);
         await win.waitFor(`document.getElementById('export-screen')?.dataset.percent === '10%'`, {what: 'rendering 10 %', timeout: 10000}); await sleep(600);

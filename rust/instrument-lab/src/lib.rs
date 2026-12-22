@@ -356,7 +356,7 @@ pub struct Comparison {
     pub reference: Analysis,
     pub render: PhraseRender,
 }
-/// Analyze `reference` (a clip the owner supplies, playing `phrase`) and a
+/// Analyze `reference` (a clip the caller supplies, playing `phrase`) and a
 /// render of `definition` playing `phrase` at the clip's rate (library form
 /// of the MCP tool `compare_to_reference`).
 pub fn compare_to_reference(

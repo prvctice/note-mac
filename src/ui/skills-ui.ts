@@ -1,5 +1,4 @@
-/* What Settings → Skills, a skill's own window and the add pop-up share (docs/ui-pass/skills-mock/, approved
-   2026-12-01; docs/skills/PLAN.md, Stage B): a skill's pictogram on its tile, the ink it wears, its phrase on a screen,
+/* What Settings → Skills, a skill's own window and the add pop-up share: a skill's pictogram on its tile, the ink it wears, its phrase on a screen,
    its step numbers, and when it last ran in plain words.
 
    - **Each skill wears one of the deal's four poster pairs** (`NoteDeal.current.tracks`, never a written ink), by its

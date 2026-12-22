@@ -1,5 +1,4 @@
-//! Null tests for engine changes that may move bits (the piano budget pass,
-//! docs/piano/BUDGET.md): render the same phrases from two builds and
+//! Null tests for engine changes that may move bits: render the same phrases from two builds and
 //! subtract them. Nothing is played.
 //!
 //! `null_test render <dir>`: the stock Piano and the bundled piano on long

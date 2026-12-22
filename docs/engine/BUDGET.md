@@ -1,16 +1,10 @@
-# The engine's real-time budget (2026-11-16)
+# The engine's real-time budget
 
-The whole engine (every voice family, the tracks' chains, the racks, the
-mixer) made cheaper per callback without changing a sample. Branch
-`engine/block-render`, on `tracks/four-ui` 1946efab. The piano-only pass
-before it is `docs/piano/BUDGET.md`; its measuring method is the one used
-here.
+How the engine (every voice family, the tracks' chains, the racks, the mixer) was made cheaper per callback without changing a sample, where the time goes, and how to measure it. Current measurements of the whole app are in [performance](PERFORMANCE.md).
 
 ## How to measure
 
-`rust/native-audio/examples/callback_cost.rs`, release build, always with a
-workgroup (without one the figures read about 3.3 times too slow; see the
-piano budget):
+`rust/native-audio/examples/callback_cost.rs`, release build, always with an audio workgroup (without one the figures read about 3.3 times too slow):
 
 ```text
 cargo build --release --manifest-path rust/native-audio/Cargo.toml --example callback_cost
@@ -21,36 +15,16 @@ PACED=1 RT=1 WORKGROUP=1 FRAMES=256 RACKS=max $B band 15        # every rack ful
 PACED=1 RT=1 WORKGROUP=1 FRAMES=256 PATTERN=dense $B pianos 1 solo:note-organ 15
 ```
 
-- `band` (new): four tracks of non-piano stock instruments and the drums
-  at 100 bpm: Electric piano chords every half bar, Strings chords a bar
-  long, a Bass line in eighths, an Analog synth line in sixteenths, the
-  kit's kick, hat and snare. `RACKS=max` fills every strip (four tracks,
-  drums, master) with its share of the session ceiling, dearest units
-  first: amp, saturation, spring and delay on each, 480 of 480.
-- `pianos 1 solo:<suite id>` (new): the dense pattern on one track of any
-  stock instrument.
-- Each figure: three 15-second runs, median and 99.9 % averaged, worst the
-  worst of the three; 1-minute load under 6 (noted).
-- `HASH=1` (new, unpaced): seeds the host's noise and prints a hash of
-  every output sample's bits. Comparing two builds' hashes on the same
-  songs is how this pass proved itself in the callback path (49 songs and
-  settings: every rack unit type alone, racks max / full / full-off /
-  typical, meters and spectrum on, the four buffer sizes 97, 128, 256 and
-  512 frames, every stock instrument alone, library pianos, all identical).
-- For comparing two builds' cost, unpaced runs back to back are far
-  steadier than paced shares (the scheduler moves the clock with the
-  slack): `FRAMES=256 $B band 8`, its mean ms per callback, alternating the
-  two builds three times each. Every change below was kept or dropped on
-  that comparison.
-- Where the time goes: `sample <pid> 12` on a paced run, the callback
-  thread's self time per function; build once with the chain units'
-  `process` marked `#[inline(never)]` to see them separately, and with
-  `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` plus `atos -i` on the
-  sampled addresses for lines inside inlined code.
+- `band`: four tracks of non-piano stock instruments and the drums at 100 bpm: Electric piano chords every half bar, Strings chords a bar long, a Bass line in eighths, an Analog synth line in sixteenths, the kit's kick, hat and snare. `RACKS=max` fills every strip (the four tracks, drums, master) with its share of the session ceiling, dearest units first: amp, saturation, spring and delay on each, 480 of 480.
+- `pianos 1 solo:<suite id>`: the dense pattern on one track of any stock instrument.
+- Each figure below: three 15-second runs, median and 99.9 % averaged, worst the worst of the three, at a 1-minute load under 6.
+- `HASH=1` (unpaced): seeds the host's noise and prints a hash of every output sample's bits. Comparing two builds' hashes on the same songs shows a change left the sound alone (49 songs and settings here: every rack unit type alone, racks max / full / full-off / typical, meters and spectrum on, buffers of 97, 128, 256 and 512 frames, every stock instrument alone, library pianos).
+- To compare two builds' cost, unpaced runs back to back are far steadier than paced shares (the scheduler moves the clock with the slack): `FRAMES=256 $B band 8`, its mean ms per callback, alternating the two builds three times each.
+- Where the time goes: `sample <pid> 12` on a paced run gives the callback thread's self time per function. Build once with the chain units' `process` marked `#[inline(never)]` to see them separately, and with `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` plus `atos -i` on the sampled addresses for lines inside inlined code.
 
-## Where the time went (before)
+## Where the time goes
 
-Share of the callback thread's busy time, 256 frames.
+Share of the callback thread's busy time at 256 frames, before the changes below.
 
 Four Pianos, repeated chords:
 
@@ -62,7 +36,7 @@ Four Pianos, repeated chords:
 | Tracks' chains (saturation 2x, reverb, tape, compressor, EQ) | 15 % |
 | Mixer, strips, bus compressors, volume targets | 7 % |
 
-Four tracks + drums, every rack full:
+Four tracks and drums, every rack full:
 
 | Part | Share |
 |---|---|
@@ -72,11 +46,9 @@ Four tracks + drums, every rack full:
 | Volume / strip targets (`Target::value`) | 3 % |
 | `powf`, `exp10`, `fmod`, `sin`, `log` called per frame on values that had not changed | about 6 % |
 
-## What changed (all bit-identical)
+## What made it cheaper
 
-`render_hashes` prints the same 152 lines; the 49 `HASH=1` songs above are
-identical; the unit tests below null each change against the code it
-replaced.
+All bit-identical: `render_hashes` prints the same lines, the `HASH=1` songs are identical, and unit tests null each change against the code it replaced.
 
 1. **Oversampling convolutions in pairs** (`waveshaper.rs`). Each 2x stage
    is two 128-tap convolutions per sample; the loop was bound by its two
@@ -109,18 +81,11 @@ replaced.
    `the_phase_wrap_is_rem_euclid_bit_for_bit`. Gain (3 and 4 together):
    pianos -1.5 %, band + racks -3 %, band -5 %.
 
-Tried and dropped (bit-identical, but slower): rendering each resonator
-voice's final output ahead in blocks (envelope, volume, routing; it was the
-same work moved, +3 % on four Pianos: the frame loop's cost is the open
-strings, not the voices' bookkeeping); interleaving convolutions in a
-plain Rust loop (the compiler scattered it, +10 %); widened kernels without
-explicit vector code (+3 %); an indexed open-strings loop (no change).
+Tried and dropped (bit-identical, but slower): rendering each resonator voice's final output ahead in blocks (envelope, volume, routing; it was the same work moved, +3 % on four Pianos, because the frame loop's cost is the open strings, not the voices' bookkeeping); interleaving convolutions in a plain Rust loop (the compiler scattered it, +10 %); widened kernels without explicit vector code (+3 %); an indexed open-strings loop (no change).
 
 ## Before and after
 
-Share of the callback's real-time duration with a workgroup (median / 99.9
-% / worst). Before: 1946efab. After: engine/block-render. Load averages
-0.8-5.6 before, 0.8-3.0 after.
+Share of the callback's real-time duration with a workgroup (median / 99.9 % / worst), on an Apple silicon Mac. Load averages 0.8–5.6 before, 0.8–3.0 after.
 
 | Pattern | Frames | Before | After |
 |---|---|---|---|
@@ -141,53 +106,19 @@ Share of the callback's real-time duration with a workgroup (median / 99.9
 | Band, no racks | 256 | 38.5 / 48.5 / 49.0 | 37.7 / 46.2 / 47.9 |
 | Band, racks max | 256 | 65.5 / 77.7 / 78.7 | 52.2 / 62.2 / 65.2 |
 
-Each stock instrument alone, dense, 128 / 256 frames (worst before → after):
-Piano 26.6 → 25.5 / 36.8 → 36.0; Electric piano 45.0 → 42.4 / 46.9 → 45.2;
-Organ 27.8 → 22.4 / 38.9 → 30.7; Clav 28.7 → 25.3 / 40.8 → 34.5; Bells
-25.2 → 22.0 / 34.3 → 29.6; Waves 44.8 → 39.1 / 41.7 → 41.4; Bass 19.9 →
-19.0 / 25.0 → 22.5; Analog synth 28.0 → 24.8 / 38.5 → 32.6; Strings 24.0 →
-21.6 / 29.9 → 26.9; Phase 77 35.5 → 30.4 / 46.8 → 40.7.
+Each stock instrument alone, dense, 128 / 256 frames (worst, before → after): Piano 26.6 → 25.5 / 36.8 → 36.0; Electric piano 45.0 → 42.4 / 46.9 → 45.2; Organ 27.8 → 22.4 / 38.9 → 30.7; Clav 28.7 → 25.3 / 40.8 → 34.5; Bells 25.2 → 22.0 / 34.3 → 29.6; Waves 44.8 → 39.1 / 41.7 → 41.4; Bass 19.9 → 19.0 / 25.0 → 22.5; Analog synth 28.0 → 24.8 / 38.5 → 32.6; Strings 24.0 → 21.6 / 29.9 → 26.9; Phase 77 35.5 → 30.4 / 46.8 → 40.7.
 
-The two worst-callback figures that read higher after (four Pianos dense
-and ballad at 256) are single callbacks; their medians and 99.9 % are the
-same or lower, and the unpaced comparison of the two builds is lower on
-every song.
+The two worst-callback figures that read higher after (four Pianos dense and ballad at 256) are single callbacks; their medians and 99.9 % are the same or lower, and the unpaced comparison of the two builds is lower on every song.
 
-## Against the targets
+## What the rest is made of
 
-- Four Pianos repeated, under 85 %: 256 frames 81.5 % (met); 128 frames
-  87.0 % (not met; 90.0 before).
-- Four tracks + drums, every rack full, under 60 %: 65.2 % at 256 and
-  72.4 % at 128 (not met; 78.7 and 85.4 before). Without racks 47.9 / 48.8 %.
+- Four Pianos: the resonator strings and knock (over half the callback, already vectorized), and the open strings (every bank's resonators every frame while any string sounds: about 13 %). Their arithmetic is the sound; it can only be reordered where the order is free, and it is not (each resonator's recursion, each lane's sum).
+- Band and racks: the oversampling convolutions are still about a fifth (128 taps, each product and sum fixed), then the voices (tines, oscillators, bowed strings: per-sample recursions), then the amp, spring, reverb and delay units, each per-sample recursive.
 
-What the rest is made of, and why it does not go bit-identically:
+## Changes that would alter the sound
 
-- Four Pianos: the resonator strings and knock (over half the callback,
-  already vectorized in the piano pass), and the open strings (every
-  bank's resonators every frame while any string sounds: about 13 %).
-  Their arithmetic is the sound; it can only be reordered where the order
-  is free, and it is not (each resonator's recursion, each lane's sum).
-- Band + racks: the oversampling convolutions are still about a fifth (128
-  taps, each product and sum fixed), then the voices (tines, oscillators,
-  bowed strings: per-sample recursions), then the amp, spring, reverb and
-  delay units, each per-sample recursive.
+Each of these changes samples, so none is in the engine:
 
-## Options for the owner's ears (not done)
-
-None was tried in this pass: each changes samples, so each needs
-listening, not a hash.
-
-1. A shorter or true half-band oversampling kernel (every other tap zero:
-   half the convolution work; a different filter, so different aliasing
-   and a different latency).
-2. Fused multiply-adds in the convolutions and resonators (one rounding
-   instead of two per tap: residual around -140 dBFS, inaudible, but not a
-   null).
-3. Sleeping the open strings while the bank is far below audibility instead
-   of at exact silence.
-
-## Unverified
-
-Nobody has listened: every change is bit-identical (hashes, the songs'
-output hashes, the unit nulls). The app was not opened. Measurements are on
-this Mac only.
+1. A shorter or true half-band oversampling kernel (every other tap zero: half the convolution work; a different filter, so different aliasing and latency).
+2. Fused multiply-adds in the convolutions and resonators (one rounding instead of two per tap: a residual around -140 dBFS, inaudible, but not a null).
+3. Sleeping the open strings while the bank is far below audibility instead of at exact silence.

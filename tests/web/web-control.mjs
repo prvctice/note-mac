@@ -31,9 +31,10 @@ const left = new Float32Array(QUANTUM), right = new Float32Array(QUANTUM);
 let frame = 0, quanta = 0;
 const queue = [], batches = [], refused = [];
 const now = () => frame / RATE;
-// host.js's settle: the ops as one batch (the call's frame), applied at the next quantum.
+// host.js's settle: the ops as one batch (the call's frame), applied at the next quantum (`voice` and `songSound` are the page's own).
 function settle(out) {
-  if (out.ops.length) { const m = {type: 'batch', call: Math.floor(now() * RATE), ops: out.ops}; queue.push(m); batches.push({frame, ops: out.ops}); }
+  const ops = out.ops.filter(op => op.type !== 'voice' && op.type !== 'songSound');
+  if (ops.length) { const m = {type: 'batch', call: Math.floor(now() * RATE), ops}; queue.push(m); batches.push({frame, ops}); }
   return out;
 }
 function message(m) {
@@ -172,20 +173,46 @@ let out = loop('arm', 1);
 assert.equal(out.armed, 1);
 assert.equal(out.selection, 'note-organ', 'the player\'s instrument follows the armed track');
 message({type: 'renameTrack', track: 1, name: 'Chords'});
-loop('mute', 1, 1);
+const gates = out => out.ops.filter(op => op.type === 'muteGates');
+const gate = (mask, deferred = false) => ({type: 'muteGates', mask, deferred});
+assert.deepEqual(gates(loop('mute', 1, 1)), [gate(2)]);
+assert.deepEqual(gates(loop('mute', 1, 1)), [], 'an unchanged mix needs no new command');
 l = lanes();
 assert.equal(l.transport.state.tracks[1].name, 'Chords');
 assert.equal(l.transport.state.tracks[1].muted, true);
 assert.equal(l.transport.answered, t - 1);
-loop('removeTrack', 1);
+assert.deepEqual(gates(loop('removeTrack', 1)), [gate(0, true)]);
 assert.equal(lanes().transport.state.tracksInUse, 1);
-loop('undo');
+// The track comes back as it was, muted, though nothing is recorded yet.
+assert.deepEqual(gates(loop('undo')), [gate(2)]);
 assert.equal(lanes().transport.state.tracksInUse, 2);
-loop('redo');
+assert.equal(lanes().transport.state.tracks[1].muted, true);
+assert.deepEqual(gates(loop('redo')), [gate(0)]);
 assert.equal(lanes().transport.state.tracksInUse, 1);
 out = loop('arm', 0);
 assert.equal(out.armed, 0);
 report.push('tracks: added (on Studio Piano), its instrument chosen, armed (the player follows), renamed, muted, removed, undone, redone');
+
+// What a hand sets is in the same undo history as on the desktop, a drag one step, and the engine hears it put back.
+{
+  const strips = out => out.ops.filter(op => op.type === 'strip').map(op => [op.strip, op.value]);
+  for (const strip of [0, TRACKS]) { // a track's fader, the Master's
+    for (const value of [-3, -6, -9]) assert.deepEqual(strips(message({type: 'mixer', strip, key: 'level', value, gesture: 70 + strip})), [[strip, value]]);
+    assert.deepEqual(strips(loop('undo')), [[strip, 0]], 'the whole drag undone at once');
+    assert.deepEqual(strips(loop('redo')), [[strip, -9]]);
+    loop('undo');
+  }
+  const was = lanes().transport.tempo;
+  message({type: 'tempo', bpm: 91}); run(0.6); message({type: 'tempo', bpm: 77});
+  loop('undo'); assert.equal(lanes().transport.tempo, 91, 'one step per typed tempo');
+  loop('undo'); assert.equal(lanes().transport.tempo, was);
+  const voice = release => ({attack: .01, release, brightness: .7, reverb: .2});
+  message({type: 'voice', id: 'note-organ', before: voice(.5), after: voice(1.5)});
+  const back = loop('undo').ops.find(op => op.type === 'voice');
+  assert(back.id === 'note-organ' && back.release === .5, 'the page is told the Release to put back');
+  run(0.02);
+  report.push('undo: a fader drag and the Master one step each, typed tempos one each, an instrument\'s own Release handed back to the page');
+}
 
 // A song (the page cannot make one yet: loaded directly) played: the transport advances with the renderer's frames.
 const song = {version: 2, length: 8, layers: [{track: 0, span: [0, 8], notes: [{id: 1, beat: 0, midi: 60, duration: 1, velocity: 0.7}]}]};
@@ -367,6 +394,32 @@ loop('stop');
 run(0.3);
 report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)} dBFS peak), the master's spectrum heard, its fader to off (peak ${(20 * Math.log10(fullPeak)).toFixed(1)} dBFS, then silence), its pan refused, the drums' strip off reads silence, a track's pan and EQ in the lane`);
 
+// The drum strip meter is before the gate. Listen to the output of an isolated
+// groove after the room decays, and check the sequencer keeps advancing.
+{
+  loop('clear');
+  message({type: 'tempo', bpm: 120});
+  loop('loop', null, 1);
+  paint(0, [0, 4, 8, 12]);
+  // Keep the preceding piano's long release out of the measurement.
+  assert.deepEqual(gates(loop('mute', 0, 1)), [gate(1)]);
+  const muteDrums = mute => message({type: 'drum', edit: {kind: 'setStrip', change: {mute}}, gesture: 2});
+  loop('play');
+  run(0.5);
+  assert.deepEqual(gates(muteDrums(true)), [gate(1 | (1 << TRACKS), true)]);
+  run(2);
+  const mutedFrom = pcm.length, hitsFrom = hitsSeen.length;
+  run(1);
+  assert(hitsSeen.length > hitsFrom, 'the muted groove is still playing');
+  assert(peakOf(mutedFrom) < 1e-5, 'the output is silent under mute: ' + peakOf(mutedFrom));
+  assert.deepEqual(gates(muteDrums(false)), [gate(1, true)]);
+  const resumed = pcm.length;
+  run(1);
+  assert(peakOf(resumed) > 0.05, 'unmuting the drums opens the strip');
+  loop('stop');
+  report.push('mute gates: removing a track clears its mute, drums mute and resume in the renderer');
+}
+
 // Pattern A1 supplies the visible bar even when the player has never touched the ruler.
 {
   loop('clear');
@@ -465,7 +518,13 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
   assert.deepEqual(bytes, desktopBytes, 'the MIDI file is the desktop\'s, byte for byte');
   const portable = song.saveSong(0).result;
   assert.equal(portable.version, 8);
+  assert.deepEqual(gates(song.message({type: 'loop', action: 'mute', track: 3, value: 0}, 1)), [gate(0)]);
   const opened = song.openSong(portable, 1);
+  assert.deepEqual(gates(opened), [gate(1 << 3)], 'opening a file restores its saved mutes');
+  // On a recorded song Undo restores the removed part and its strip together.
+  const editSong = action => song.message({type: 'loop', action, track: 3}, 1);
+  assert.deepEqual(gates(editSong('removeTrack')), [gate(0, true)]);
+  assert.deepEqual(gates(editSong('undo')), [gate(1 << 3)]);
   assert.equal(opened.error, null);
   assert.equal(opened.result, true);
   assert.equal(opened.tempo, portable.bpm);
@@ -505,7 +564,7 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
   const invalid = structuredClone(saved);
   invalid.layers.at(-1).audio.id = '../asset';
   assert.match(song.openSong(invalid, 3).error, /invalid/);
-  assert.match(song.openSong({...saved, version: 9}, 3).error, /unsupported/);
+  assert.match(song.openSong({...saved, version: 10}, 3).error, /unsupported/);
   assert.match(song.openSong({...saved, layers: [{...saved.layers[0], foreignEdit: 'future'}]}, 3).error, /unsupported field/);
   const retained = song.saveSong(3).result;
   assert.deepEqual({...retained, savedAt: saved.savedAt}, saved);
@@ -524,5 +583,12 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
 
 assert.deepEqual(refused, [], 'nothing refused');
 assert.equal(session.refused, 0, 'the engine refused nothing');
+// Reject malformed controls before numeric conversion can turn them into a valid, unintended routing.
+for (const mask of [-1, 0.5, NaN, '1', 2 ** 32, 1 << (TRACKS + 1)]) assert.equal(session.apply(gate(mask)), false);
+assert.equal(session.apply(gate(0, 1)), false);
+assert.equal(session.apply(gate(1 << (TRACKS - 1))), true, 'the last track is valid');
+assert.equal(session.apply(gate(0)), true);
+assert.throws(() => new EngineSession({exports: {}}, RATE), /out of date/, 'an older engine cannot play muted tracks aloud');
+report.push('mute gates: invalid masks refused and incompatible engines stopped before playback');
 control.free(); session.free();
 for (const line of report) console.log('PASS ' + line);

@@ -1,4 +1,4 @@
-//! The Mixer display's live spectrum (docs/ui-pass/DIRECTION.md, The Mixer's live levels): one strip's signal in
+//! The Mixer display's live spectrum: one strip's signal in
 //! third-octave bands, 25 Hz to 16 kHz (the ISO centres), as each band's RMS in dBFS over the meter's interval.
 //!
 //! A tap, never in the signal path: it reads the strip's output (the meters' mono downmix, after its EQ and fader)

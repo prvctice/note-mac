@@ -22,19 +22,18 @@
 //! piano-study release-listen --tables <tables.json> --out <dir>
 //! ```
 //!
-//! `fit` ends with the dampers (M5.md): laws, not fits, since the
-//! recordings have no key ups (`--damper off` bakes PARTIALS' tables bit
-//! for bit); `damper` gives tables already baked the same dampers.
+//! `fit` ends with the dampers: laws, not fits, since the recordings have no key ups (`--damper off` bakes the tables without
+//! them bit for bit); `damper` gives tables already baked the same dampers.
 //! `release` renders each key held 1 s and released, and prints the
 //! damped T60s the render shows against the laws, the fall 250-350 ms
 //! after the key up (modelled and plain damper) and the thump and buzz.
-//! `release-listen` writes the M5 listening set: short phrases with the
+//! `release-listen` writes the damper listening set: short phrases with the
 //! modelled dampers against the plain damper, for the listening page's
 //! preference mode.
 //!
-//! `fit` ends with the strings' phases (BASS2.md): bass keys without a
+//! `fit` ends with the strings' phases: bass keys without a
 //! recording start each partial at a drawn phase, not in step (`--phase
-//! off` leaves it out, ATTACK's tables bit for bit). `hear` ranks what a
+//! off` leaves it out, and the tables bake as without it, bit for bit). `hear` ranks what a
 //! listener would hear differ (`piano_study::hearing`); every scoring
 //! command takes `--align threshold|first|xcorr`; `fit --leave-out <keys>`
 //! holds fitted keys out as well (the leave-one-key-out renders) and
@@ -42,23 +41,23 @@
 //! `fit --laws-only` writes the bake straight from the laws (no attack,
 //! image, bass, arrival or phase passes: a 20 s look at the partial
 //! laws), and `--as-law <keys>` bakes fitted keys as if they had no
-//! recording, from laws that saw them (PARTIALS.md). The bass keys
+//! recording, from laws that saw them. The bass keys
 //! without a recording take their own level law (the board's radiation in
 //! frequency) and, above partial 40, a decay law in frequency and the
-//! share of power a recording shows (PARTIALS.md): `--bass-levels off`
-//! bakes BASS2's tables bit for bit, `--bass-share off` leaves the share
+//! share of power a recording shows: `--bass-levels off`
+//! bakes the tables without that law bit for bit, `--bass-share off` leaves the share
 //! out.
 //!
-//! Before it, the arrival (ATTACK.md): in the bass the strings arrive
+//! Before it, the arrival: in the bass the strings arrive
 //! in order (high partials first, the fundamental's wave last) and the
 //! board's thump is split between the lead-in and the fundamental's
 //! arrival, one law for the bass, the bass knock retuned to it;
-//! `--arrival off` leaves it out (BASS's tables bit for bit).
+//! `--arrival off` leaves it out (the tables without it, bit for bit).
 //! `arrival-grid` prints each fitted key's attack cost over the arrival's
 //! grids on baked tables; `knock-bands` the analysis' knock octave bands,
 //! recording against render.
 //!
-//! `fit` ends with the bass (BASS.md): the board's low radiation and the
+//! `fit` ends with the bass: the board's low radiation and the
 //! strings' longitudinal motion, `--bass off` (or `--radiation off`,
 //! `--longitudinal off`) to leave them out; `bass` does that step alone on
 //! tables already baked. `diagnose` writes what each take holds besides
@@ -127,8 +126,7 @@ fn main() {
     };
     let has = |flag: &str| args.iter().any(|a| a == flag);
     // `--align threshold|first|xcorr`: how renders line up with their
-    // recordings in every comparison (BASS2.md; threshold by default, so
-    // the earlier scorecards reproduce).
+    // recordings in every comparison (threshold by default, so the earlier scorecards reproduce).
     if let Some(a) = get("--align") {
         match compare::Align::parse(a) {
             Some(a) => compare::set_align(a),
@@ -277,29 +275,26 @@ fn main() {
             };
             let attack = get("--attack").is_none_or(|a| a != "off");
             // Partial levels stay the analyser's; `--levels modes` takes
-            // them from the mode fits (knock-free), which M3 tried and
-            // dropped (docs/piano/M3.md).
+            // them from the mode fits (knock-free), which was tried and dropped.
             let knock_free = attack && get("--levels").is_some_and(|l| l == "modes");
             // `--late floor`: late decays read above the recordings' floor.
             let late_floor = get("--late").is_some_and(|l| l == "floor");
-            // `--leave-out 24,30`: fitted keys held out as well (the
-            // leave-one-key-out renders, BASS2.md).
+            // `--leave-out 24,30`: fitted keys held out as well (the leave-one-key-out renders).
             if let Some(keys) = list(get("--leave-out")) {
                 piano_fit::fit::set_leave_out(&keys);
             }
-            // `--bass-levels off`: no bass law-key level law (PARTIALS.md),
-            // BASS2's tables bit for bit.
+            // `--bass-levels off`: no bass law-key level law,
+            // the tables without it bit for bit.
             if get("--bass-levels").is_some_and(|b| b == "off") {
                 piano_fit::fit::set_bass_levels(false);
             }
             // `--bass-share off`: the bass law keys' partials above the
-            // tracked ones all at the law (PARTIALS.md).
+            // tracked ones all at the law.
             if get("--bass-share").is_some_and(|b| b == "off") {
                 piano_fit::levels::SHARE.store(false, std::sync::atomic::Ordering::Relaxed);
             }
             // `--as-law 24,30`: bake these fitted keys as keys without a
-            // recording, from laws that saw them (PARTIALS.md's in-sample
-            // law floor; a diagnostic, never scored as fitted).
+            // recording, from laws that saw them (the in-sample law floor; a diagnostic, never scored as fitted).
             if let Some(keys) = list(get("--as-law")) {
                 piano_fit::fit::set_as_law(&keys);
             }
@@ -312,8 +307,8 @@ fn main() {
                 character: get("--character").is_none_or(|c| c != "off"),
                 coupled: get("--coupled").is_none_or(|c| c != "off"),
                 ring_build: attack,
-                // BASS2: `--borrowed off` leaves the bass law keys' borrowed
-                // unisons timed by their strongest mode alone (ATTACK's).
+                // `--borrowed off` leaves the bass law keys' borrowed
+                // unisons timed by their strongest mode alone.
                 calibrate_borrowed_top: if get("--borrowed").is_some_and(|b| b == "off") {
                     0
                 } else {
@@ -323,7 +318,7 @@ fn main() {
             let mut keys = piano_fit::fit::bake(&result, options);
             // `--laws-only`: the bake straight from the laws, before the
             // attack, image, bass, arrival and phase passes (a quick look
-            // at the partial laws alone; PARTIALS.md's harness).
+            // at the partial laws alone).
             if has("--laws-only") {
                 let tables = piano_fit::tables::to_json(
                     "laws only",
@@ -350,10 +345,10 @@ fn main() {
                 return Ok(());
             }
             let mut knock_report = String::new();
-            // The spaced pair's image (M4): its laws first, then baked into
+            // The spaced pair's image: its laws first, then baked into
             // every pass, so the knock and the strings' onset are fitted
             // against the voice as it will play, in both channels.
-            // `--stereo off` bakes M3's mono tables bit for bit.
+            // `--stereo off` bakes the mono tables bit for bit.
             let stereo = get("--stereo").is_none_or(|s| s != "off");
             let image_fit = if stereo {
                 let knocks = piano_fit::image::read_knocks(&analysis)?;
@@ -368,7 +363,7 @@ fn main() {
                         piano_fit::image::bake(keys, im, &result, options.character, vref);
                     }
                 };
-            // Experiments (M4): bake the image only after the attack passes,
+            // Experiments: bake the image only after the attack passes,
             // and fit the strings' onset once more at the end.
             let in_passes = get("--image-passes").is_some_and(|v| v == "all");
             let final_onset = stereo && get("--final-onset").is_some_and(|v| v == "on");
@@ -445,9 +440,9 @@ fn main() {
                 knock_report.push_str(&im.report);
                 laws_json["image"] = im.json.clone();
             }
-            // The bass (BASS.md): the board's low radiation, then the
+            // The bass: the board's low radiation, then the
             // strings' longitudinal motion, on the tables as baked.
-            // `--bass off` bakes M4's tables bit for bit.
+            // `--bass off` bakes the tables without this pass bit for bit.
             let bass_on = get("--bass").is_none_or(|b| b != "off");
             let bass = piano_fit::bass::Options {
                 radiation: bass_on && get("--radiation").is_none_or(|b| b != "off"),
@@ -460,11 +455,10 @@ fn main() {
                 laws_json["bass"] = bf.json;
                 eprintln!("bass done");
             }
-            // How the strings arrive (ATTACK.md), last: in the bass the
-            // dispersive arrival and the board's late thump replace M3's
-            // delay and ramp, on the tables as baked (their knock); every
-            // other key is untouched. `--arrival off` bakes BASS's tables
-            // bit for bit.
+            // How the strings arrive, last: in the bass the
+            // dispersive arrival and the board's late thump replace the plain delay and ramp, on the tables as baked (their
+            // knock); every
+            // other key is untouched. `--arrival off` bakes the tables without this pass bit for bit.
             let arrival = attack && get("--arrival").is_none_or(|a| a != "off");
             if arrival {
                 let strings = |m: u8| piano_fit::fit::strings_f0_b(&result, m);
@@ -481,10 +475,9 @@ fn main() {
                 laws_json["arrival"] = json;
                 eprintln!("arrival done");
             }
-            // The strings' starting phases (BASS2.md): bass keys without a
+            // The strings' starting phases: bass keys without a
             // recording take a uniformly drawn turn per partial in place
-            // of the image laws' phase-locked start. `--phase off` bakes
-            // ATTACK's tables bit for bit.
+            // of the image laws' phase-locked start. `--phase off` bakes the tables without this pass bit for bit.
             if get("--phase").is_none_or(|p| p != "off") {
                 let moved = piano_fit::phase::apply(&mut keys);
                 knock_report.push_str(&piano_fit::phase::report(&modes, &result.roles));
@@ -492,8 +485,8 @@ fn main() {
                     serde_json::json!({ "top": piano_fit::phase::PHASE_TOP, "keys": moved });
                 eprintln!("phase done");
             }
-            // The dampers (M5), last: laws, not fits (the recordings have no
-            // key ups). `--damper off` bakes PARTIALS' tables bit for bit.
+            // The dampers, last: laws, not fits (the recordings have no
+            // key ups). `--damper off` bakes the tables without dampers bit for bit.
             let dampers = get("--damper").is_none_or(|d| d != "off");
             if dampers {
                 // Set by level on the keys as the file will hold them (their
@@ -606,7 +599,7 @@ fn main() {
             Ok(())
         }
         "hear" => {
-            // BASS2.md: what a listener would hear differ, per take, window
+            // What a listener would hear differ, per take, window
             // and band group (`hear.csv`), the render lined up by
             // `--align` (xcorr unless given).
             if get("--align").is_none() {
@@ -759,13 +752,13 @@ fn main() {
             let scored = piano_fit::score::score_set(&tables, &takes, &refs, wavs.as_deref())?;
             study::write_scores(&out, &label, &scored)?;
             let mut card = piano_fit::score::scorecard(&label, &scored, &roles);
-            // M4's table follows M3's, which reads as it did.
+            // The image's table follows the knock's.
             card.push_str(&piano_fit::score::image_card(&scored, &roles));
-            // BASS's table follows M4's.
+            // The bass table follows the image's.
             card.push_str(&piano_fit::score::bass_card(&scored, &roles));
             std::fs::write(out.join("bass.csv"), piano_fit::score::bass_csv(&scored))
                 .map_err(|e| e.to_string())?;
-            // ATTACK's table follows BASS's.
+            // The arrival table follows the bass table.
             card.push_str(&piano_fit::score::attack_card(&scored, &roles));
             std::fs::write(
                 out.join("attack.csv"),
@@ -789,7 +782,7 @@ fn main() {
         }
         "knock-bands" => {
             // The analysis' knock octave bands, recording and render, per
-            // take (ATTACK.md's diagnosis).
+            // take (to diagnose the arrival).
             let (tables, _) = piano_fit::score::read_tables(&PathBuf::from(
                 get("--tables").unwrap_or_else(|| usage()),
             ))?;
@@ -826,7 +819,7 @@ fn main() {
             Ok(())
         }
         "arrival-grid" => {
-            // ATTACK.md: each fitted key's front cost over the arrival's
+            // Each fitted key's front cost over the arrival's
             // grids, on tables as baked (their knock), for the doc.
             let (tables, roles) = piano_fit::score::read_tables(&PathBuf::from(
                 get("--tables").unwrap_or_else(|| usage()),
@@ -911,7 +904,7 @@ fn main() {
             }
             Ok(())
         }
-        // M5: give baked tables their dampers (the same pass `fit` ends
+        // Give baked tables their dampers (the same pass `fit` ends
         // with), measure the key up, and write its listening set.
         "damper" => {
             let input = PathBuf::from(get("--tables").unwrap_or_else(|| usage()));
@@ -1085,7 +1078,7 @@ fn main() {
             Ok(())
         }
         "bass" => {
-            // BASS.md on tables already baked: what `fit` does last, alone
+            // The bass pass on tables already baked: what `fit` does last, alone
             // (the same tables as a full fit from the same input).
             let out = PathBuf::from(get("--out").unwrap_or_else(|| usage()));
             let path = PathBuf::from(get("--tables").unwrap_or_else(|| usage()));
@@ -1138,7 +1131,7 @@ fn main() {
             Ok(())
         }
         "diagnose" => {
-            // BASS.md: what each take holds besides its transverse
+            // What each take holds besides its transverse
             // partials, recording against render.
             let out = PathBuf::from(get("--out").unwrap_or_else(|| usage()));
             let (tables, _) = piano_fit::score::read_tables(&PathBuf::from(

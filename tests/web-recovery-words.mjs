@@ -1,5 +1,4 @@
-// The recovery screen's words on the web (src/desktop/client.ts recoveryWords; docs/state-machines/web-scenes.md B2,
-// left there): the website's own plain line, not the desktop's "Native audio stopped. Reload NOTE to reconnect.". The
+// The recovery screen's words on the web (src/desktop/client.ts recoveryWords; docs/architecture.md, "State and phases"): the website's own plain line, not the desktop's "Native audio stopped. Reload NOTE to reconnect.". The
 // client runs against a stand-in web host whose health says the boot failed; the reason stays in the details.
 // No browser, nothing plays.
 //   node tests/web-recovery-words.mjs

@@ -1,4 +1,4 @@
-/* Sound and Play in windows of their own (DIRECTION.md, the desktop rule: every panel pops out). The two panels share one
+/* Sound and Play in windows of their own (every desktop panel pops out). The two panels share one
    controller, sound-controls.ts, which renders their views (sound-panel.ts and play-panel.ts build them, with the ids it
    reads) from a host: the state and the actions of the instrument's choice, its character, its pad, Mute, the key, the
    tempo and the click. That host is the split:
@@ -16,6 +16,7 @@
    a knob or the tempo keeps the value it was given until the main window has it, or for a moment), and reaches the main
    window as an ask at most once a frame (the latest value), so the engine follows as directly as it does docked. */
 import {soundView} from './sound-panel.js';
+import {asGesture, handGesture} from '../hand.js';
 import {serveBridge, bridgeClient} from '../panel-bridge.js';
 import {createSoundControls} from '../sound-controls.js';
 import type {TrackLevel, SoundControlsHost, SoundControls, ControlSettings, PlayerControlView, Instrument, Doc$} from '../sound-controls.js';
@@ -93,11 +94,13 @@ export function serveControls(o: {
       muted: (on: boolean) => { host.setMuted(!!on); host.refresh(); },
       // A gesture's moves carry the instrument they were made on (sound-controls.ts): the pad model drops one made on
       // another instrument's control than the track now plays.
-      pad: (values: Record<string, number>, forInstrument?: string) => { if (values && typeof values === 'object') host.pad?.set(values, typeof forInstrument === 'string' ? forInstrument : undefined); },
-      squareMove: (x: number, y: number) => { host.square?.move(Number(x), Number(y)); },
-      squareRelease: () => { host.square?.release(); },
+      pad: (values: Record<string, number>, forInstrument: string | undefined, channel: string, held?: boolean) => { if (channel === host.trackLevel().channel && values && typeof values === 'object') host.pad?.set(values, typeof forInstrument === 'string' ? forInstrument : undefined, held === true); },
+      padLetGo: () => { host.pad?.letGo?.(); },
+      squareMove: (x: number, y: number, channel: string, instrument: string) => {
+        if (channel === host.trackLevel().channel && instrument === host.settings().instrument) host.square?.move(Number(x), Number(y));
+      },
       squareReset: () => { host.square?.reset(); },
-      settings: (patch: Record<string, unknown>) => {
+      settings: (patch: Record<string, unknown>, gesture?: number) => asGesture(gesture, () => {
         const s = host.settings(); let now = false;
         for (const [k, v] of Object.entries(patch || {})) {
           if (!PATCHED.has(k) || s[k] === v || (k === 'volume' && v !== 1)) continue;
@@ -111,7 +114,7 @@ export function serveControls(o: {
         host.save();
         // A choice renders at once; a knob's turn renders (the docked view, parked) once it rests.
         if (now) host.refresh(); else refreshSoon();
-      },
+      }),
       open: (id: string, page?: string) => { if (id === 'settings') o.open(id, typeof page === 'string' ? page : undefined); },
     }),
   });
@@ -131,10 +134,14 @@ export function serveControls(o: {
       clickTap: () => { host.click.tap(); },
       tapTempo: () => { host.click.tapTempo(); },
       /** The tempo's drag: a request, shown at once (as the docked drag's). */
-      tempo: (bpm: number) => { if (Number.isFinite(Number(bpm))) host.click.requestTempo(host.clampTempo(Math.round(Number(bpm)))); },
+      tempo: (bpm: number, gesture?: number) => {
+        if (Number.isFinite(Number(bpm))) asGesture(gesture, () => host.click.requestTempo(host.clampTempo(Math.round(Number(bpm)))));
+      },
       clickVolume: (percent: number) => o.setClickVolume(percent),
       /** A typed tempo, or the window's arrows. */
-      setTempo: (bpm: number) => { if (Number.isFinite(Number(bpm))) o.setTempo(host.clampTempo(Math.round(Number(bpm)))); },
+      setTempo: (bpm: number, gesture?: number) => {
+        if (Number.isFinite(Number(bpm))) asGesture(gesture, () => o.setTempo(host.clampTempo(Math.round(Number(bpm)))));
+      },
       save: () => { host.save(); },
     }),
   });
@@ -200,7 +207,7 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
     sent = {...local};
     if (!Object.keys(patch).length) return;
     const w = waiting.get('settings');
-    later(sb, 'settings', 'settings', [{...(w?.args[0] as object || {}), ...patch}]);
+    later(sb, 'settings', 'settings', [{...(w?.args[0] as object || {}), ...patch}, handGesture()]);
   }
 
   // ===== The pad and the square: the served controls, a value this window gave standing until the main window has it.
@@ -208,35 +215,38 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
   // controls (padChoices), never the previous instrument's under its name while the main window catches up; a move made
   // on one instrument's control is sent as that instrument's, and dropped here and there should it no longer play.
   const padHeld = new Map<string, {v: number; at: number}>(), padFns = new Set<() => void>(), squareFns = new Set<() => void>();
-  let squareHeld: {p: [number, number]; at: number} | null = null, heldFor: string | null = null;
+  const channel = () => sound()?.level.channel ?? '';
+  let squareHeld: {channel: string; instrument: unknown; p: [number, number]; at: number} | null = null, heldFor: string | null = null;
   /** The instrument whose controls show: the one chosen here while the main window has not served it, else the served one. */
   const padInstrument = (): string | null => held.has('instrument') ? String(local.instrument) : sound()?.padFor ?? null;
+  const padTarget = () => channel() + ':' + padInstrument();
   const pad = {
     controls(): PlayerControlView[] | null {
       const s = sound(); if (!s) return null;
       const id = padInstrument(), c = id === (s.padFor ?? null) ? s.pad : id ? s.padChoices?.[id] ?? null : null;
       if (!c) return null;
-      if (heldFor !== id) { padHeld.clear(); heldFor = id; }
+      if (heldFor !== padTarget()) { padHeld.clear(); heldFor = padTarget(); }
       return c.map(k => padHeld.has(k.name) ? {...k, value: padHeld.get(k.name)!.v} : k);
     },
     instrument: () => padInstrument() ?? '',
     controlsFor: (id: string) => sound()?.padChoices?.[id] ?? null,
-    set(values: Record<string, number>, forInstrument?: string) {
+    set(values: Record<string, number>, forInstrument?: string, down?: boolean) {
       const id = padInstrument();
       if (forInstrument && id && forInstrument !== id) return;
-      if (heldFor !== id) { padHeld.clear(); heldFor = id; }
+      if (heldFor !== padTarget()) { padHeld.clear(); heldFor = padTarget(); }
       const t = now(); for (const [k, v] of Object.entries(values)) padHeld.set(k, {v, at: t});
-      const w = waiting.get('pad'), same = w && w.args[1] === (id ?? undefined);
-      later(sb, 'pad', 'pad', [{...(same ? w!.args[0] as object : {}), ...values}, id ?? undefined]);
+      const w = waiting.get('pad'), same = w && w.args[1] === (id ?? undefined) && w.args[2] === channel();
+      later(sb, 'pad', 'pad', [{...(same ? w!.args[0] as object : {}), ...values}, id ?? undefined, channel(), down === true]);
       for (const fn of [...padFns]) fn();
     },
+    letGo() { ask(sb, 'padLetGo'); },
     onChange(fn: () => void) { padFns.add(fn); },
   };
   const square = {
     position: (): [number, number] | null => squareHeld?.p ?? sound()?.square?.position ?? null,
-    move(x: number, y: number) { squareHeld = {p: [x, y], at: now()}; later(sb, 'squareMove', 'square', [x, y]); },
+    move(x: number, y: number) { squareHeld = {p: [x, y], at: now(), channel: channel(), instrument: local.instrument};
+      later(sb, 'squareMove', 'square', [x, y, squareHeld.channel, squareHeld.instrument]); },
     ownRoom: () => !!sound()?.square?.ownRoom,
-    release() { ask(sb, 'squareRelease'); },
     moved: () => !!sound()?.square?.moved,
     reset() { ask(sb, 'squareReset'); },
     onChange(fn: () => void) { squareFns.add(fn); },
@@ -306,7 +316,7 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
       tap: () => { ask(pb, 'clickTap'); },
       tapTempo: () => { ask(pb, 'tapTempo'); },
       showTempo: paintTempo,
-      requestTempo: bpm => { tempoHeld = {v: bpm, at: now()}; paintTempo(); later(pb, 'tempo', 'tempo', [bpm]); },
+      requestTempo: bpm => { tempoHeld = {v: bpm, at: now()}; paintTempo(); later(pb, 'tempo', 'tempo', [bpm, handGesture()]); },
       tempo,
     },
     clampTempo: clamp,
@@ -314,13 +324,13 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
   const ready = () => !!sound() && !!play();
   const controls = createSoundControls(host);
   const padEl = doc.getElementById('sound-pad');
-  if (padEl) createSoundPad(padEl, pad);
+  if (padEl) createSoundPad(padEl, pad, channel);
 
   // Play's own half: Tap, the tempo's typed entry (Return or a click on the window), its arrows, and the figure's beat and
   // sounding notes (a bus of its own, fed from the served pitches).
   const lights = new Set<NoteDestination>();
   connectPlay({tapTempo: () => { ask(pb, 'tapTempo'); }, get tempo() { return tempo(); },
-    setTempo: bpm => { tempoHeld = {v: clamp(Math.round(bpm)), at: now()}; paintTempo(); ask(pb, 'setTempo', bpm); },
+    setTempo: bpm => { tempoHeld = {v: clamp(Math.round(bpm)), at: now()}; paintTempo(); ask(pb, 'setTempo', bpm, handGesture()); },
     get metronomeVolume() { return volume(); },
     set metronomeVolume(percent: number) {
       volumeHeld = {v: percent, at: now()};
@@ -348,8 +358,8 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
     mergeSettings();
     if (heldLevel && (s.level.channel !== heldLevel.channel || Math.abs(s.level.db - heldLevel.db) < 1e-5 || t - heldLevel.at >= HOLD_MS)) heldLevel = null;
     controls.renderLevel();
-    for (const [k, h] of padHeld) { const v = s.padFor === heldFor ? s.pad?.find(c => c.name === k)?.value : undefined; if (v === h.v || t - h.at > HOLD_MS) padHeld.delete(k); }
-    if (squareHeld && (t - squareHeld.at > HOLD_MS || (s.square?.position && Math.abs(s.square.position[0] - squareHeld.p[0]) < 1e-6 && Math.abs(s.square.position[1] - squareHeld.p[1]) < 1e-6))) squareHeld = null;
+    for (const [k, h] of padHeld) { const v = s.level.channel + ':' + s.padFor === heldFor ? s.pad?.find(c => c.name === k)?.value : undefined; if (v === h.v || t - h.at > HOLD_MS) padHeld.delete(k); }
+    if (squareHeld && (squareHeld.channel !== s.level.channel || squareHeld.instrument !== local.instrument || t - squareHeld.at > HOLD_MS || (s.square?.position && Math.abs(s.square.position[0] - squareHeld.p[0]) < 1e-6 && Math.abs(s.square.position[1] - squareHeld.p[1]) < 1e-6))) squareHeld = null;
     if (mutedHeld && s.muted === mutedHeld.v) mutedHeld = null;
     if (volumeHeld && (p.clickVolume === volumeHeld.v || t - volumeHeld.at > HOLD_MS)) volumeHeld = null;
     if (volume() !== lastVolume) { lastVolume = volume(); for (const fn of volumeListeners) fn(); }
@@ -361,9 +371,9 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
     const key = JSON.stringify([Object.fromEntries(Object.entries(s.settings).filter(([k]) => !PATCHED.has(k))), held.size, s.muted, s.instruments, s.library, s.padFor, s.pad?.map(c => [c.name, c.label, c.poles, c.readout, c.default]) ?? null, s.square?.ownRoom, !!s.square?.position,
       p.scales, p.rootNames]);
     if (key !== drawnKey) { drawnKey = key; controls.render(); }
-    const pk = JSON.stringify(s.pad?.map(c => c.value) ?? null);
+    const pk = JSON.stringify([s.level.channel, s.padFor, s.pad?.map(c => c.value) ?? null]);
     if (pk !== padKey) { padKey = pk; for (const fn of [...padFns]) fn(); }
-    const sk = JSON.stringify([s.square?.position ?? null, !!s.square?.moved]);
+    const sk = JSON.stringify([s.level.channel, s.settings.instrument, s.square?.position ?? null, !!s.square?.moved]);
     if (sk !== squareKey) { squareKey = sk; for (const fn of [...squareFns]) fn(); }
     paintTempo(); paintClick();
     // The figure's sounding notes, as the bus lights them.

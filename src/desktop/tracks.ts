@@ -3,12 +3,12 @@ import type { LooperHost, LooperHostOptions, Looper, LooperState } from '../reco
 import { snapshot, subscribe, fail, desktopEnsure, desktopSend, desktopSave, desktopEdit, desktopStatus, desktopCaptureLoop, desktopLoadLoop, desktopFresh } from './client.js';
 import type {TimelineAction,EditReceipt} from '../platform/protocol.generated.js';
 import {desktopSongs} from './songs.js';
-import {phaseOf, editGate, INTENT_MS, type TransportIntent} from '../record/transport-phase.js';
+import {phaseOf, editGate, INTENT_MS, PASS_REFUSAL, type TransportIntent} from '../record/transport-phase.js';
 import {desktopCapabilities} from './capabilities.js';
 const FRESH_MS=15000, STILL_UPDATING='The timeline is still updating. Check it before trying again.';
 // A refused edit, in the engine's reason (EditReceipt.refusal): made against another revision, a pass under way, or the
 // engine's own limit. A receipt without a reason is read as a stale revision (the engine's first refusal).
-const REFUSED={revision:'This part changed while you were editing. Try that edit again.',pass:'Stop recording to edit.',
+const REFUSED={revision:'This part changed while you were editing. Try that edit again.',pass:PASS_REFUSAL,
     engine:'That edit does not fit in the song.'} as const;
 export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
     const initial: LooperState = { state: 'empty', layers: 0, beats: 0, beat: 0, cycle: { start: 0, end: 0 }, waiting: false, countIn: false, message: '', armed: 0, loop: true, playable: false, tracks: Array.from({length: o.tracks || snapshot.configuration.tracks}, (_, i) => i).map(() => ({ notes: 0, layers: 0, muted: false, soloed: false })) };
@@ -34,9 +34,9 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         }
         return combinedNotes;
     };
-    // The song-level undo (songs.ts): Clear all and a deleted song are undone by the same Undo as an edit, the most
-    // recent first; the band says how while ⌘Z takes it, and only until the looper's state moves on (a count-in, a
-    // take, play or stop are said in their own words, never replaced by the song's undo).
+    // The song-level undo (songs.ts): a deleted song is undone by the same Undo as an edit, the most recent first; the
+    // band says how while ⌘Z takes it, and only until the looper's state moves on (a count-in, a take, play or stop
+    // are said in their own words, never replaced by the song's undo).
     const songs = desktopSongs(), mac = /Mac|iP/.test(navigator.platform);
     let hint: {label: string; at: string; spent: boolean} | null = null;
     const stateKey = (s: LooperState) => [phaseOf(s), s.layers, s.armed].join(' ');
@@ -49,7 +49,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         if (hint.at !== stateKey(s)) hint.spent = true;
         return !s.message && !hint.spent ? {...s, message: undo + ' · ' + (mac ? '⌘Z' : 'Ctrl+Z') + ' to undo'} : s;
     };
-    // ===== Requested: a transport press the engine has not answered yet (README pass 3). Each loop command carries a
+    // ===== Requested: a transport press the engine has not answered yet. Each loop command carries a
     // ticket; the engine answers it on the transport state (`answered`) once it ran or refused it, whichever. Until then
     // the request stands in for the engine's state where a press is decided (the record target, the loop, the caps), so
     // a second press does exactly one thing and matches what the screen shows. A request the engine never answers
@@ -172,6 +172,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         regionDuplicate: layer=>{submit({kind:'regionDuplicate',layer});return null;}, regionSplit: (layer,at)=>submit({kind:'regionSplit',layer,at}),
         regionLoop: (layer,times)=>submit({kind:'regionLoop',layer,times:Number(times)}), regionTrim: (layer,start,end)=>submit({kind:'regionTrim',layer,start,end}),
         deleteTake: (group,take)=>submit({kind:'deleteTake',group,take}),
+        clearMovement: layer => command('clearMovement', undefined, layer),
         // Region copies come back on the edit's receipt (the timeline's copy); there is no synchronous clipboard here.
         regionsCopy: () => null, regionsPaste: (clip,{track,beat}={})=>{if(clip==null||track==null||beat==null)return null;submit({kind:'regionPaste',clip,track,at:beat});return null;},
         get cycle() { return state().cycle; }, muted: t => { const a = asked('mute', t); return a ? !!a.value : !!state().tracks[t]?.muted; }, soloed: t => { const a = asked('solo', t); return a ? !!a.value : !!state().tracks[t]?.soloed; }, quantized: t => view()?.quantize[t] || 0, instrument: t => view()?.instruments[t] || null,

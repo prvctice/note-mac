@@ -1,4 +1,4 @@
-// One to six tracks (docs/ui-pass/DIRECTION.md, Lanes for one to six tracks), headless on the real desktop page and the
+// One to six tracks, headless on the real desktop page and the
 // fake desktop host (muted, no app window), at every real page (tests/lib/page-sizes.mjs):
 //   - A new song shows one large track: one header, one lane the whole lanes' height, no divider; Add track is a kit key
 //     at the head of the headers; Track 1's ⋯ offers Add track and no Remove (the song's only track).
@@ -117,7 +117,7 @@ for (const pg of pages) {
     assert.ok(b.lanes.heights.every(h => h >= 63), `${tag} ${what}: every lane at least --lane-min: ${J(b.lanes)}`);
     // Whole lanes: none partly in view.
   };
-  // The Add key (the owner, 2026-11-12: "a colored button and a little smaller"): a flat key in the next track's block
+  // The Add key, coloured and smaller: a flat key in the next track's block
   // ink with that pair's letters, the type a step down (12 px), narrower than its 104 px of before, its hit height the
   // compact key's 28 inside a slot of the kit's target.
   const rgb = hex => 'rgb(' + [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ') + ')';
@@ -191,6 +191,28 @@ for (const pg of pages) {
     if (b.lanes.max > 0) assert.ok(b.heads.every(h => h.whole || h.track !== b.armed), `${tag} six tracks: whole lanes, the armed one in view`);
     console.log('ok', tag, 'added to six:', J({lanes: b.lanes.heights, scroll: b.lanes.max, compact: b.heads.map(h => h.compact)}));
 
+    // A browser can scroll a clipped header column when Tab reaches a hidden
+    // button. The notes beside the focused header must follow it, both ways.
+    if (b.lanes.max > 0) {
+      const first = b.heads.find(h => h.whole).track;
+      assert.ok(first > 0, 'the top lane has scrolled away');
+      await read(`document.querySelector('.tracks-head[data-track="${first}"] .tracks-name').focus(), true`);
+      for (const [modifier, t] of [[8,first-1],[0,first]]) {
+        await page.key('Tab',modifier);
+        await read('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+        const focus = await read(`(() => {
+          const h = document.activeElement.closest('.tracks-head'), b = h.getBoundingClientRect();
+          const box = document.querySelector('.note-timeline-canvas').getBoundingClientRect();
+          return {header:+h.dataset.track, lane:__vizi.timeline.hit(20,b.top + b.height/2 - box.top)?.track,
+            difference:Math.abs(h.parentElement.scrollTop - __vizi.timeline.lanes.offset)};
+        })()`);
+        const now = await band();
+        assert.ok(focus.header === t && focus.lane === t && focus.difference < 1 && now.heads[t].whole, `${tag} focus stays aligned: ${J(focus)}`);
+        assert.equal(now.armed, b.armed, 'Tab leaves the record target alone');
+      }
+      console.log('ok', tag, 'Tab and Shift+Tab keep focused headers and clips aligned');
+    }
+
     // ---- Remove with Undo: a four-track song with notes on each.
     await fake.set({loop: song(4)}); await counted(4); await sleep(700);
     const notesOn = t => read(`__vizi.looper.notes().filter(n => n.track === ${t}).length`);
@@ -214,7 +236,7 @@ for (const pg of pages) {
     b = await band();
     assert.ok(b.add.shown && b.heads.length === 1 && b.strips.join() === 'track0,master', `${tag} back to one: one header, Track 1's strip, the Add key: ${J(b)}`);
 
-    // ---- Remove any track (the owner, 2026-11-13: "you can't delete an empty track above another track"): first,
+    // ---- Remove any track, an empty one above another included: first,
     // middle and last of two, three and four, every track with its part and its own Mixer level. Every track's ⋯ has
     // Remove <name>; the tracks after it move up with their parts and strips; the toast's Undo puts all back.
     if (['1440x900', '960x680'].includes(pg.window)) {

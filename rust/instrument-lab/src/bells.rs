@@ -3,7 +3,7 @@
 //! Claude cannot listen, so Bells is checked by numbers measured on renders
 //! through the app's own engine path ([`render_phrase`]), against what the
 //! real instruments and the best libraries do (see
-//! `docs/rust/STOCK-BELLS.md`), and against the four built-ins it replaces
+//! `docs/instruments/bells.md`), and against the four built-ins it replaces
 //! (`glass`, `vibraphone`, `ice`, and the signature `dream-glass`) on the
 //! same phrase:
 //!

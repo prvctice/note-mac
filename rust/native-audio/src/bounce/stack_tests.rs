@@ -97,7 +97,7 @@ fn a_stems_export_fits_the_same_stack() {
 }
 
 /// An export whose tracks play library pianos (the stock Piano's voice
-/// under the owner's own ids, loaded from the library folder: the
+/// under the player's own ids, loaded from the library folder: the
 /// resonator voices, about 40 KiB each, built on the heap) keeps to the
 /// same budget.
 #[test]

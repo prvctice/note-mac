@@ -1,5 +1,5 @@
-// The panels between the listed sizes (usability stage E: a window is resized freely, and a 1280×800 PAGE with the
-// band open put a scroller inside Sound's body that none of the six listed sizes showed). On the real desktop page and
+// The panels between the listed sizes (a window is resized freely, and a scroller can appear inside Sound's body at a
+// size between the listed ones). On the real desktop page and
 // the fake desktop host, muted headless Chrome, no app window, no sound: at page widths 960, 1280 and 1440, every page
 // height from 680 to 1117 in steps of 32 (the page with its own 32 px title strip), band open (two tracks and the Drums lane) and closed, every panel page docked,
 // the page resized in place (no reload): the structural checks only (tests/lib/panel-checks.mjs: no sideways scroll, no
@@ -23,7 +23,7 @@ const WIDTHS = (flag('widths') || '960,1280,1440').split(',').map(Number);
 const ONLY = flag('only')?.split(',') || null;
 const HEIGHTS = []; for (let h = 680; h <= 1117; h += 32) HEIGHTS.push(h);
 const CHECKS = ['sideways', 'nested', 'labels', 'selectors', 'cue', 'head', 'edge'];
-const PAGES = [['play', null], ['sound', null], ['visual', null], ['mixer', null], ['drums', 'pattern'], ['drums', 'song'], ['library', null],
+const PAGES = [['play', null], ['chords', null], ['sound', null], ['visual', null], ['mixer', null], ['drums', 'pattern'], ['drums', 'song'], ['library', null],
   // Settings is a window only (never docked): not swept in the dock.
   ['help', 'playing'], ['help', 'shortcuts']];
 /** Failures that need a panel's layout reworked: `panel page: check text start` (none known). */
@@ -41,6 +41,8 @@ for (const width of WIDTHS) {
     const fake = await installFakeDesktop(page);
     await fake.boot({scene: 'cloud'}); await sleep(1200);
     await fake.set({tempo: 100, loop: SONG}); await sleep(900);
+    // Chords at its tallest: with the bass on, its Sound row shows.
+    await read(`(__vizi.store.get().settings.chords = {bass: 'walking'}, true)`);
     await fake.send({type: 'drum', edit: {kind: 'paint', pattern: 0, voice: 0, steps: [0, 4, 8, 12], on: true}, gesture: null});
     await page.waitFor(`document.body.classList.contains('tracks-drums')`, {what: 'the Drums lane'});
     for (const band of [true, false]) {

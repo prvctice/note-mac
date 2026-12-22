@@ -1,4 +1,4 @@
-// LIVE.md pass 10: the owner's song (light, twangy) measured.
+// A song's piano (light, twangy) measured.
 //   balance <wav> ...                  long-term octave balance 63 Hz-8 kHz, dB re the take's total
 //   composite <song.json> <out.wav>    the reference composite of the song's piano notes at
 //                                      layer 11: each note from the nearest sampled key's
@@ -51,7 +51,7 @@ if (cmd === 'chords') {
   // a window counts only while the chord's keys are all down and before the next chord
   // (after a key up the reference has the harness's made-up damper, not a measurement)
   const until = onsets.map((t, oi) => Math.min(onsets[oi + 1] ?? 1e9, ...notes.filter(n => Math.abs(n.at - t) <= 0.03).map(n => n.at + n.dur)));
-  // pass 11 (the song judge): ONSETS=sampled scores only the onsets whose
+  // The song judge: ONSETS=sampled scores only the onsets whose
   // notes all land on sampled keys (each its own recording in the composite,
   // not a re-pitched neighbour); the other onsets still bound the windows
   if (process.env.ONSETS === 'sampled') { const smp = k => k >= 21 && k <= 105 && (k - 21) % 3 === 0; const keep = onsets.map(t => notes.filter(n => Math.abs(n.at - t) <= 0.03).every(n => smp(n.k)));

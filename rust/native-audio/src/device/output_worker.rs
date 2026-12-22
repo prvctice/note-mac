@@ -2,7 +2,7 @@
 //! worker or replace its bus, looper, history, sample cache or render clock.
 #[cfg(target_os = "macos")]
 mod workgroup;
-use super::{renderer_owner, Condition, Notice, OutputInfo, Renderer, StreamNotices};
+use super::{renderer_owner, timing, Condition, Notice, OutputInfo, Renderer, StreamNotices};
 use cpal::traits::StreamTrait;
 use rtrb::{Producer, RingBuffer};
 use std::sync::{
@@ -20,6 +20,10 @@ pub struct State {
     pub selected: Option<String>,
     pub available: bool,
     pub error: Option<String>,
+    /// What last happened to the output by itself (its device was lost, or
+    /// came back), for the page to say once. `error` is set while it is
+    /// still lost.
+    pub notice: Option<String>,
     pub route_changes: u64,
     pub realtime_warnings: u64,
     /// Output overloads (the device missed a deadline: a click at most),
@@ -147,6 +151,105 @@ trait Backend: Send + 'static {
     fn connected(&self, _selected: Option<&str>, _name: &str) -> bool {
         true
     }
+    /// The latency of the device a stream is playing on now
+    /// ([`timing::latency_ns`]).
+    fn latency_ns(&self, _selected: Option<&str>) -> u64 {
+        0
+    }
+    /// The rate a lost device runs at now; None while it is not there. One
+    /// that followed the system default is there again only as the default
+    /// (`name`).
+    fn returned(&self, _selected: Option<&str>, _name: &str) -> Option<u32> {
+        None
+    }
+}
+/// The device whose loss turned the sound off. NOTE looks for it and takes it
+/// up again by itself, with the sound as it was; until then, and on any other
+/// device, the sound stays off.
+struct Waiting {
+    selected: Option<String>,
+    name: String,
+    /// Its rate changed under the stream (it may never have left).
+    rate_changed: bool,
+    /// Only at the session's rate: another app took it back once already.
+    yields: bool,
+    /// The page has been told.
+    said: bool,
+    since: Instant,
+    look_at: Instant,
+    /// Its rate at the last look, and how many looks in a row found it.
+    rate: Option<u32>,
+    looks: u32,
+    failures: u32,
+}
+/// How often a lost device is looked for.
+const LOOK: Duration = Duration::from_millis(250);
+/// Looks in a row that find it at the session's rate before it is opened,
+/// and at another one (an app may still be changing it; opening it sets it
+/// back).
+const LOOKS: u32 = 2;
+const LOOKS_AT_ANOTHER_RATE: u32 = 8;
+/// A rate change is said once it has kept the sound off this long: most
+/// settle sooner, and then only the return is said.
+const SETTLES: Duration = Duration::from_secs(3);
+/// A rate taken back this soon after NOTE set it is another app's to keep.
+const CONTESTED: Duration = Duration::from_secs(10);
+impl Waiting {
+    fn new(selected: Option<String>, name: String, rate_changed: bool, yields: bool) -> Self {
+        let now = Instant::now();
+        Self {
+            selected,
+            name,
+            rate_changed,
+            yields,
+            said: !rate_changed || yields,
+            since: now,
+            look_at: now + LOOK,
+            rate: None,
+            looks: 0,
+            failures: 0,
+        }
+    }
+    fn lost(&self) -> String {
+        let what = match (self.rate_changed, self.yields) {
+            (false, _) => "disconnected",
+            (true, false) => "changed its sample rate",
+            (true, true) => "keeps changing its sample rate",
+        };
+        format!("{} {what}. Sound is off.", self.name)
+    }
+    fn back(&self, sound: bool) -> String {
+        let what = if self.rate_changed && !self.said {
+            "changed its sample rate and reconnected"
+        } else {
+            "reconnected"
+        };
+        format!("{} {what}. Sound is {}.", self.name, if sound { "on" } else { "off" })
+    }
+    /// Look for the device, now and then: true once it is back and steady.
+    /// `rate`: what the stream needs it at (a stream that still runs, on the
+    /// system default, needs none).
+    fn ready<B: Backend>(&mut self, backend: &B, rate: Option<u32>) -> bool {
+        if Instant::now() < self.look_at {
+            return false;
+        }
+        self.look_at = Instant::now() + LOOK;
+        let found = backend.returned(self.selected.as_deref(), &self.name);
+        self.looks = if found == self.rate { self.looks + 1 } else { 1 };
+        self.rate = found;
+        if found.is_none() {
+            self.failures = 0;
+            return false;
+        }
+        let ours = rate.is_none() || found == rate;
+        let looks = if ours { LOOKS } else { LOOKS_AT_ANOTHER_RATE };
+        // One that will not open is tried less and less often.
+        (ours || !self.yields) && self.looks >= looks << self.failures.min(4)
+    }
+    fn failed(&mut self) {
+        self.failures += 1;
+        self.looks = 0;
+    }
 }
 struct Native {
     shared: Arc<crate::render::Shared>,
@@ -154,6 +257,21 @@ struct Native {
     audible: bool,
     test_signal: Arc<super::test_sound::Signal>,
     output_control: Lifecycle,
+}
+impl Native {
+    /// The device `selected` names, or the system default.
+    fn device(selected: Option<&str>) -> Result<cpal::Device, String> {
+        use cpal::traits::HostTrait;
+        let host = cpal::default_host();
+        match selected {
+            Some(id) => host
+                .device_by_id(&id.parse().map_err(|_| "Invalid output device identity.")?)
+                .ok_or("This output device is no longer connected.".into()),
+            None => host
+                .default_output_device()
+                .ok_or("No system output device is connected.".into()),
+        }
+    }
 }
 impl Backend for Native {
     type Stream = cpal::Stream;
@@ -163,16 +281,8 @@ impl Backend for Native {
         rate: u32,
         buffer: u32,
     ) -> Result<Prepared<Self::Stream>, String> {
-        use cpal::traits::{DeviceTrait, HostTrait};
-        let host = cpal::default_host();
-        let device = match selected {
-            Some(id) => host
-                .device_by_id(&id.parse().map_err(|_| "Invalid output device identity.")?)
-                .ok_or("This output device is no longer connected.")?,
-            None => host
-                .default_output_device()
-                .ok_or("No system output device is connected.")?,
-        };
+        use cpal::traits::DeviceTrait;
+        let device = Self::device(selected)?;
         let default = device
             .default_output_config()
             .map_err(|e| format!("Output configuration: {e}"))?;
@@ -228,6 +338,11 @@ impl Backend for Native {
             stream.play().map_err(|e| format!("Start output: {e}"))?;
             Ok((stream, incoming, notices, release))
         })?;
+        // Before the renderer is lent: its first buffer is stamped with it.
+        notices.latency_ns.store(
+            timing::latency_ns(&device, timing::Side::Output),
+            Ordering::Relaxed,
+        );
         let info = OutputInfo {
             name: device.to_string(),
             sample_rate: rate,
@@ -273,6 +388,15 @@ impl Backend for Native {
                 devices.any(|device| device.to_string() == name)
             }),
         }
+    }
+    fn latency_ns(&self, selected: Option<&str>) -> u64 {
+        Self::device(selected).map_or(0, |d| timing::latency_ns(&d, timing::Side::Output))
+    }
+    fn returned(&self, selected: Option<&str>, name: &str) -> Option<u32> {
+        let device = Self::device(selected).ok()?;
+        (selected.is_some() || device.to_string() == name)
+            .then(|| timing::device_rate(&device))
+            .flatten()
     }
 }
 fn supported_format(format: cpal::SampleFormat) -> bool {
@@ -377,13 +501,9 @@ where
         .build_output_stream::<T, _, _>(
             config,
             move |output, info: &cpal::OutputCallbackInfo| {
-                let stamp = info.timestamp();
-                let ns = |t: cpal::StreamInstant| u64::try_from(t.as_nanos()).unwrap_or(u64::MAX);
-                callback.output(
-                    output,
-                    channels,
-                    Some((ns(stamp.playback), ns(stamp.callback))),
-                )
+                let latency = callback.notices.latency_ns.load(Ordering::Relaxed);
+                let stamp = timing::output_stamp(info.timestamp(), latency);
+                callback.output(output, channels, Some(stamp))
             },
             move |error| {
                 // A route change (the system default moved, headphones
@@ -414,6 +534,9 @@ pub(super) struct Worker {
     /// The Buffer step the next stream opens with (the worker thread reads
     /// it at each prepare).
     buffer: Arc<AtomicU32>,
+    /// The sound was on when its device was lost: it comes back on with it.
+    /// Written, like the monitor itself, holding `state`.
+    resume: Arc<AtomicBool>,
 }
 impl Worker {
     pub fn open(
@@ -469,6 +592,7 @@ impl Worker {
         let busy = Arc::new(AtomicBool::new(false));
         let closing = Arc::new(AtomicBool::new(false));
         let buffer = Arc::new(AtomicU32::new(super::DEFAULT_BUFFER));
+        let resume = Arc::new(AtomicBool::new(false));
         let state = Arc::new(Mutex::new(State {
             info: OutputInfo {
                 name: String::new(),
@@ -481,6 +605,7 @@ impl Worker {
             selected: None,
             available: false,
             error: None,
+            notice: None,
             route_changes: 0,
             realtime_warnings: 0,
             overloads: 0,
@@ -496,6 +621,7 @@ impl Worker {
         let gate = output_control.clone();
         let output_shared = shared.clone();
         let step = buffer.clone();
+        let sounding = resume.clone();
         let thread = thread::Builder::new()
             .name("note-output".into())
             .spawn(move || {
@@ -512,6 +638,7 @@ impl Worker {
                         busy: pending,
                         output_control: gate,
                         buffer: step,
+                        resume: sounding,
                     },
                 );
                 if let Err(error) = &result {
@@ -533,6 +660,7 @@ impl Worker {
                 test_signal,
                 shared: output_shared,
                 buffer,
+                resume,
             }),
             result => {
                 closing.store(true, Ordering::Release);
@@ -546,6 +674,13 @@ impl Worker {
     }
     pub(super) fn clear_monitor_trip(&self) {
         self.output_control.clear_monitor_trip();
+    }
+    /// The person turns the sound on or off: from then on it is theirs, not
+    /// a lost device's to bring back.
+    pub(super) fn set_monitor(&self, enabled: bool) {
+        let _state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        self.resume.store(false, Ordering::Release);
+        self.shared.monitor_enabled.store(enabled, Ordering::Release);
     }
     pub fn state(&self) -> State {
         let mut value = self.state.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -660,6 +795,7 @@ struct Control {
     busy: Arc<AtomicBool>,
     output_control: Lifecycle,
     buffer: Arc<AtomicU32>,
+    resume: Arc<AtomicBool>,
 }
 /// Where the renderer is. `available` and the "sound stays off" notice are
 /// read from this, never kept beside it.
@@ -681,6 +817,7 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
         busy,
         output_control,
         buffer,
+        resume,
     } = control;
     // The step the live stream was opened with (a failed reopen puts it back).
     let mut opened_step = buffer.load(Ordering::Acquire);
@@ -702,6 +839,7 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
             selected: None,
             available: true,
             error: None,
+            notice: None,
             route_changes: 0,
             realtime_warnings: 0,
             overloads: 0,
@@ -722,19 +860,48 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
     // period), published once a second.
     let mut worst_share = 0u32;
     let mut share_since = Instant::now();
+    let mut waiting: Option<Waiting> = None;
+    // When NOTE last set a device back to the session's rate by itself.
+    let mut reclaimed: Option<Instant> = None;
     loop {
         if closing.load(Ordering::Acquire) {
             break;
         }
+        let live = matches!(route, Route::Live(_));
+        if let Some(lost) = &mut waiting {
+            if live && !resume.load(Ordering::Acquire) {
+                // The sound was turned on (or off) by hand meanwhile.
+                let mut view = state.lock().unwrap_or_else(|e| e.into_inner());
+                (view.error, view.notice) = (None, None);
+                waiting = None;
+            } else if !lost.said && (lost.failures != 0 || lost.since.elapsed() >= SETTLES) {
+                lost.said = true;
+                state.lock().unwrap_or_else(|e| e.into_inner()).notice = Some(lost.lost());
+            }
+        }
+        // Back as the system default, where the stream has followed it.
+        if live && waiting.as_mut().is_some_and(|lost| lost.ready(&backend, None)) {
+            let mut view = state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(lost) = waiting.take().filter(|_| resume.swap(false, Ordering::AcqRel)) {
+                shared.monitor_enabled.store(true, Ordering::Release);
+                view.error = None;
+                view.notice = Some(lost.back(true));
+            }
+        }
         if let Route::Live(current) = &mut route {
             let condition = current.notices.condition();
             let overloads = current.notices.overloads.load(Ordering::Acquire);
+            // The device's latency moves with its route, rate and buffer. A
+            // system default that changes its rate says nothing, so it is
+            // also read once a second.
+            let mut relatency = false;
             worst_share = worst_share.max(current.notices.worst_share.swap(0, Ordering::Relaxed));
             if share_since.elapsed() >= Duration::from_secs(1) {
                 state.lock().unwrap_or_else(|e| e.into_inner()).callback_share =
                     f64::from(worst_share) / 1000.0;
                 worst_share = 0;
                 share_since = Instant::now();
+                relatency = true;
             }
             if overloads != last_overloads {
                 state.lock().unwrap_or_else(|e| e.into_inner()).overloads +=
@@ -750,6 +917,7 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
             if frames != 0 && current.info.buffer_frames != Some(frames) {
                 current.info.buffer_frames = Some(frames);
                 state.lock().unwrap_or_else(|e| e.into_inner()).info.buffer_frames = Some(frames);
+                relatency = true;
             }
             if routes != last_routes || warnings != last_warnings {
                 let selected = state.lock().unwrap_or_else(|e| e.into_inner()).selected.clone();
@@ -767,10 +935,17 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                 // device is gone and the default moved to the speakers).
                 // Plugging headphones in, or any default change while the
                 // played device is still there, keeps the sound on.
-                if lost && current.notices.active.load(Ordering::Acquire) {
-                    shared.monitor_enabled.store(false, Ordering::Release);
-                }
                 let mut view = state.lock().unwrap_or_else(|e| e.into_inner());
+                if lost
+                    && current.notices.active.load(Ordering::Acquire)
+                    && shared.monitor_enabled.swap(false, Ordering::AcqRel)
+                {
+                    let gone = Waiting::new(selected, current.info.name.clone(), false, false);
+                    view.error = Some(gone.lost());
+                    view.notice = view.error.clone();
+                    resume.store(true, Ordering::Release);
+                    waiting = Some(gone);
+                }
                 view.route_changes += routes - last_routes;
                 view.realtime_warnings += warnings - last_warnings;
                 if view.selected.is_none() {
@@ -779,11 +954,35 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                         current.info.name = name;
                     }
                 }
+                relatency |= routes != last_routes;
                 last_routes = routes;
                 last_warnings = warnings;
             }
+            if relatency && condition == Condition::Playing {
+                let selected = state.lock().unwrap_or_else(|e| e.into_inner()).selected.clone();
+                current
+                    .notices
+                    .latency_ns
+                    .store(backend.latency_ns(selected.as_deref()), Ordering::Relaxed);
+            }
             if let Condition::Lost(kind) = condition {
-                shared.monitor_enabled.store(false, Ordering::Release);
+                {
+                    let mut view = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let sounding = shared.monitor_enabled.swap(false, Ordering::AcqRel);
+                    // Lost while still waiting for another: that one's sound.
+                    let gone = waiting.get_or_insert_with(|| {
+                        resume.store(sounding, Ordering::Release);
+                        let (selected, name) = (view.selected.clone(), current.info.name.clone());
+                        let rate_changed = kind == cpal::ErrorKind::StreamInvalidated
+                            && backend.returned(selected.as_deref(), &name).is_some();
+                        let contested = reclaimed.is_some_and(|at| at.elapsed() < CONTESTED);
+                        Waiting::new(selected, name, rate_changed, rate_changed && contested)
+                    });
+                    view.error = Some(gone.lost());
+                    if gone.said {
+                        view.notice = view.error.clone();
+                    }
+                }
                 let renderer = current
                     .close()?
                     .ok_or("The failed output did not return its renderer.")?;
@@ -793,10 +992,6 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                 view.available = false;
                 view.error_kind = Some(format!("{kind:?}"));
                 view.callback_share = 0.0;
-                view.error = Some(
-                    "Audio output disconnected. Choose an output to reconnect; sound stays off."
-                        .into(),
-                );
             }
         }
         if let Route::Offline(renderer) = &mut route {
@@ -807,9 +1002,36 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                 next_frame += block_time;
             }
         }
-        let request = match receiver.recv_timeout(Duration::from_millis(1)) {
-            Ok(request) => request,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+        let (request, returning) = match receiver.recv_timeout(Duration::from_millis(1)) {
+            Ok(request) => (request, false),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // The lost device is back: open it as a choice of it does.
+                let offline = matches!(route, Route::Offline(_));
+                let Some(lost) = waiting.as_mut().filter(|_| offline) else {
+                    continue;
+                };
+                if !lost.ready(&backend, Some(rate)) {
+                    continue;
+                }
+                let Ok(epoch) = output_control.admit() else {
+                    continue;
+                };
+                if busy
+                    .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    continue; // Another choice is on its way.
+                }
+                let request = Request::Select {
+                    selected: lost.selected.clone(),
+                    reply: mpsc::sync_channel(1).0,
+                    epoch,
+                    reopen: true,
+                };
+                // Until it opens; a success clears `waiting`.
+                lost.failed();
+                (request, true)
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
         let Request::Select {
@@ -846,7 +1068,9 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
         let mut prepared = match backend.prepare(selected.as_deref(), rate, step) {
             Ok(value) => value,
             Err(error) => {
-                state.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error.clone());
+                if !returning {
+                    state.lock().unwrap_or_else(|e| e.into_inner()).error = Some(error.clone());
+                }
                 refuse(error);
                 continue;
             }
@@ -887,16 +1111,29 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                 last_warnings = 0;
                 last_overloads = 0;
                 opened_step = step;
+                let mut view = state.lock().unwrap_or_else(|e| e.into_inner());
+                // Its own device back: the sound as it was. A device chosen
+                // by hand after a loss starts with the sound off.
+                let sound = resume.swap(false, Ordering::AcqRel);
+                let lost = waiting.take().filter(|_| returning);
+                if sound && lost.is_some() {
+                    shared.monitor_enabled.store(true, Ordering::Release);
+                }
+                if lost.as_ref().is_some_and(|l| l.rate != Some(rate)) {
+                    reclaimed = Some(Instant::now());
+                }
                 let applied = State {
                     info,
                     selected,
                     available: true,
                     error: None,
+                    notice: lost.map(|l| l.back(sound)),
                     error_kind: None,
                     buffer: step,
                     ..previous
                 };
-                *state.lock().unwrap_or_else(|e| e.into_inner()) = applied.clone();
+                *view = applied.clone();
+                drop(view);
                 let _ = reply.try_send(Ok(applied));
             }
             Err(renderer) => {
@@ -927,10 +1164,12 @@ fn run<B: Backend>(mut backend: B, renderer: Renderer, control: Control) -> Resu
                     Route::Offline(_) => {
                         shared.monitor_enabled.store(false, Ordering::Release);
                         view.available = false;
-                        view.error = Some(
-                            "The selected output disconnected. Choose an output to reconnect."
-                                .into(),
-                        );
+                        if !returning {
+                            view.error = Some(
+                                "The selected output disconnected. Choose an output to reconnect."
+                                    .into(),
+                            );
+                        }
                         next_frame = Instant::now();
                     }
                 }
@@ -1099,6 +1338,10 @@ mod tests {
         gone: Vec<String>,
         /// The next prepare fails (a device that will not reopen).
         refuse_next: bool,
+        /// What the device playing now says its latency is.
+        latency_ns: u64,
+        /// The rate every device runs at; 0: the session's.
+        rate: u32,
     }
     struct Fake {
         observed: Arc<Mutex<Observed>>,
@@ -1189,6 +1432,14 @@ mod tests {
         fn connected(&self, _selected: Option<&str>, name: &str) -> bool {
             !self.observed.lock().unwrap().gone.iter().any(|gone| gone == name)
         }
+        fn latency_ns(&self, _selected: Option<&str>) -> u64 {
+            self.observed.lock().unwrap().latency_ns
+        }
+        fn returned(&self, selected: Option<&str>, name: &str) -> Option<u32> {
+            let seen = self.observed.lock().unwrap();
+            (!seen.gone.iter().any(|gone| gone == selected.unwrap_or(name)))
+                .then_some(if seen.rate == 0 { 48000 } else { seen.rate })
+        }
     }
     fn fixture() -> (
         super::super::DeviceSession,
@@ -1248,7 +1499,7 @@ mod tests {
         let start = Instant::now();
         while !test(session) {
             session.pump().unwrap();
-            assert!(start.elapsed() < Duration::from_secs(2));
+            assert!(start.elapsed() < Duration::from_secs(8));
             thread::sleep(Duration::from_millis(1));
         }
     }
@@ -1373,7 +1624,7 @@ mod tests {
     }
     /// The new stream dies after preparing, before it takes the renderer:
     /// the old output (which only handed the renderer back, and stayed open)
-    /// takes it again. It used to be closed first, leaving no sound at all.
+    /// takes it again. Closing it first would leave no sound at all.
     #[test]
     fn a_late_switch_failure_keeps_the_old_output_playing() {
         let (mut session, observed, _, _) = fixture();
@@ -1406,8 +1657,8 @@ mod tests {
     }
     /// An output overload (CoreAudio's processor overload, cpal's `Xrun`)
     /// is a click, not a lost device: it is counted and the stream, the
-    /// take and the sound go on. It used to close the stream and say
-    /// "Audio output disconnected", stopping the loop and the take.
+    /// take and the sound go on. Closing the stream as "Audio output
+    /// disconnected" would stop the loop and the take.
     #[test]
     fn an_output_overload_is_counted_and_the_stream_keeps_playing() {
         let (mut session, observed, _, _) = fixture();
@@ -1443,13 +1694,21 @@ mod tests {
     #[test]
     fn a_route_change_mutes_only_when_the_played_device_is_gone() {
         let (mut session, observed, _, _) = fixture();
+        session.hard_muted = false; // The fake device makes no sound.
         let monitor = &session.host.port.shared.monitor_enabled;
         monitor.store(true, Ordering::Release);
         let notices = observed.lock().unwrap().notices[0].clone();
         // Headphones plugged in: the default moves, "default" is still there.
+        // Their latency stamps the buffers from then on.
+        let latency = |_: &super::super::DeviceSession| notices.latency_ns.load(Ordering::Relaxed);
+        observed.lock().unwrap().latency_ns = 160_000_000;
         super::super::record_stream_notice(cpal::ErrorKind::DeviceChanged, &notices);
         until(&mut session, |s| s.output_status().route_changes == 1);
         assert!(session.monitor_enabled(), "a benign route change keeps sound");
+        until(&mut session, |s| latency(s) == 160_000_000);
+        // A default that changes its rate says nothing: read again anyway.
+        observed.lock().unwrap().latency_ns = 180_000_000;
+        until(&mut session, |s| latency(s) == 180_000_000);
         assert!(session.output_available());
         // Headphones unplugged: the device that was playing is gone.
         observed.lock().unwrap().gone.push("default".into());
@@ -1457,6 +1716,118 @@ mod tests {
         until(&mut session, |s| s.output_status().route_changes == 2);
         assert!(!session.monitor_enabled(), "a lost device mutes");
         assert!(session.output_available(), "the stream itself keeps going");
+        // It says so, and stays off while another device is the default.
+        let lost = Some("default disconnected. Sound is off.".to_string());
+        assert_eq!(session.output_status().notice, lost);
+        assert_eq!(session.output_status().error, lost);
+        let frame = session.host.now();
+        until(&mut session, |s| s.host.now() > frame + 0.7);
+        assert!(!session.monitor_enabled());
+        // The same headphones are the default again: the sound as it was.
+        observed.lock().unwrap().gone.clear();
+        until(&mut session, |s| s.monitor_enabled());
+        let status = session.output_status();
+        assert_eq!(status.notice.unwrap(), "default reconnected. Sound is on.");
+        assert!(status.error.is_none());
+        // Lost again, and the sound turned on by hand on the new device: it
+        // is the person's from then on, and nothing is left to say.
+        observed.lock().unwrap().gone.push("default".into());
+        super::super::record_stream_notice(cpal::ErrorKind::DeviceChanged, &notices);
+        until(&mut session, |s| !s.monitor_enabled());
+        assert_eq!(session.output_status().notice, lost);
+        session.set_monitor(true);
+        until(&mut session, |s| s.output_status().error.is_none());
+        assert!(session.output_status().notice.is_none() && session.monitor_enabled());
+        finish(session);
+    }
+    /// An output chosen by name comes back by itself when its device does,
+    /// or when its rate has settled: the sound as it was, and only there.
+    #[test]
+    fn a_named_output_comes_back_by_itself_with_the_sound_as_it_was() {
+        let (mut session, observed, _, _) = fixture();
+        session.hard_muted = false; // The fake devices make no sound.
+        let (reply, receipt) = mpsc::sync_channel(1);
+        session.select_output(Some("studio".into()), reply).unwrap();
+        receipt.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        session.pump().unwrap();
+        session.set_monitor(true);
+        let lose = |kind| {
+            let notices = observed.lock().unwrap().notices.last().unwrap().clone();
+            super::super::record_stream_notice(kind, &notices);
+        };
+        let streams = || observed.lock().unwrap().notices.len();
+        // Unplugged: said, silent, still the chosen output, and not opened.
+        observed.lock().unwrap().gone.push("studio".into());
+        let opened = streams();
+        lose(cpal::ErrorKind::DeviceNotAvailable);
+        until(&mut session, |s| !s.output_available());
+        let status = session.output_status();
+        assert_eq!(status.notice.unwrap(), "studio disconnected. Sound is off.");
+        assert_eq!(status.selected.as_deref(), Some("studio"));
+        let frame = session.host.now();
+        until(&mut session, |s| s.host.now() > frame + 0.7);
+        assert!(!session.monitor_enabled() && !session.output_available());
+        assert_eq!(streams(), opened);
+        // Plugged in again.
+        observed.lock().unwrap().gone.clear();
+        until(&mut session, |s| s.output_available());
+        assert!(session.monitor_enabled());
+        let status = session.output_status();
+        assert_eq!(status.notice.unwrap(), "studio reconnected. Sound is on.");
+        assert!(status.error.is_none());
+        assert_eq!(streams(), opened + 1);
+        // Another app changes its rate for a moment: only the return is said.
+        observed.lock().unwrap().rate = 44100;
+        lose(cpal::ErrorKind::StreamInvalidated);
+        until(&mut session, |s| !s.output_available());
+        assert_eq!(
+            session.output_status().notice.unwrap(),
+            "studio reconnected. Sound is on."
+        );
+        observed.lock().unwrap().rate = 0;
+        until(&mut session, |s| s.output_available());
+        assert_eq!(
+            session.output_status().notice.unwrap(),
+            "studio changed its sample rate and reconnected. Sound is on."
+        );
+        // The sound turned off while it is away stays off.
+        observed.lock().unwrap().gone.push("studio".into());
+        lose(cpal::ErrorKind::DeviceNotAvailable);
+        until(&mut session, |s| !s.output_available());
+        session.set_monitor(false);
+        observed.lock().unwrap().gone.clear();
+        until(&mut session, |s| s.output_available());
+        assert!(!session.monitor_enabled());
+        assert_eq!(
+            session.output_status().notice.unwrap(),
+            "studio reconnected. Sound is off."
+        );
+        // It keeps another rate: NOTE sets it back once, then leaves it.
+        session.set_monitor(true);
+        observed.lock().unwrap().rate = 44100;
+        lose(cpal::ErrorKind::StreamInvalidated);
+        until(&mut session, |s| !s.output_available());
+        until(&mut session, |s| s.output_available());
+        lose(cpal::ErrorKind::StreamInvalidated);
+        until(&mut session, |s| !s.output_available());
+        let opened = streams();
+        let frame = session.host.now();
+        until(&mut session, |s| s.host.now() > frame + 3.0);
+        assert_eq!(streams(), opened);
+        assert_eq!(
+            session.output_status().notice.unwrap(),
+            "studio keeps changing its sample rate. Sound is off."
+        );
+        // Another output chosen meanwhile ends the wait: its sound is off.
+        let (reply, receipt) = mpsc::sync_channel(1);
+        session.select_output(Some("speakers".into()), reply).unwrap();
+        receipt.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        observed.lock().unwrap().rate = 0;
+        let frame = session.host.now();
+        until(&mut session, |s| s.host.now() > frame + 0.7);
+        assert!(!session.monitor_enabled());
+        assert_eq!(session.output_status().selected.as_deref(), Some("speakers"));
+        assert!(session.output_status().notice.is_none());
         finish(session);
     }
     /// Buffer: the same device reopens with the new step, as a device

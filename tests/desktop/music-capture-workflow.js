@@ -16,9 +16,10 @@
    check(app.looper.state==='paused','Reopen does not autoplay');
    check(!native().audio.click.enabled,'Reopen retains the existing click-off startup policy');
    result.actual=data();check(stable(result.actual)===stable(window.__noteMusicCaptureExpected),'Captured and subsequently edited native music reopens exactly');
-   // The page's preferences leave out the tempo, the count-in, the click and loop playback: each is published once in its own field.
-   const captured=await window.NoteDesktop.captureMusic(),{bpm,countIn,metronomeOn,loopPlayback,...shared}=captured.preferences;check(stable(shared)===stable(result.actual.preferences),'Fresh-process capture reads native preferences');
+   // The page's preferences leave out the tempo, the count-in, the click switch and volume, and loop playback: each is published once in its own field.
+   const captured=await window.NoteDesktop.captureMusic(),{bpm,countIn,metronomeOn,metronomeVolume,loopPlayback,...shared}=captured.preferences;check(stable(shared)===stable(result.actual.preferences),'Fresh-process capture reads native preferences');
    check(bpm===native().audio.loop.tempo&&countIn===native().audio.click.countIn,'Fresh-process capture reads the engine\'s tempo and count-in');
+   check(metronomeVolume===native().audio.click.volume,'Fresh-process capture reads the click volume on its dedicated channel');
    check(captured.preferences.metronomeOn===false,'Fresh-process live capture reads the disabled click');
   } else {
    const original=app.looper.snapshot();

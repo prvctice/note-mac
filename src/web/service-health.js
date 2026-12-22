@@ -1,4 +1,4 @@
-// The engine's housekeeping health (docs/state-machines/web-scenes.md, B10): whether the web session's `service` (the
+// The engine's housekeeping health (docs/architecture.md, "State and phases"): whether the web session's `service` (the
 // work after each rendered block: the renderer's answers, the song's due notes, ended voices, rebuilt fields) is
 // working. Owned by the production processor (engine-processor.js), changed only by `serviceStep`, published in each
 // state message (`service`). A failed service does not stop the sound: the block it followed was rendered, and the

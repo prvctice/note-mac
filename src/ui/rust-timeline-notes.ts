@@ -109,6 +109,9 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
   return {backend:'rust',create(){
     const id=core.note_timeline_notes_new();if(!id)throw Error('Rust note gestures could not allocate their state.');
     let disposed=false,last:readonly TimelineNote[]|null=null,state:NotesSnapshot,commands:NoteCommandsSnapshot,regions:RegionsSnapshot,ranges:RangesSnapshot;
+    // Only consecutive observations can be redundant. Any command, even a query, can
+    // change the editor's published packets. Never retain the large replacement note rows.
+    let lastObservation:number[]|undefined;
     let previews=new Map<number,NotePreview>(),regionPreviews=new Map<number,RegionNotePreview>();
     const check=()=>{if(disposed)throw Error('Rust note gestures are disposed.');};
     const view=(ptr:number,length:number)=>{
@@ -201,6 +204,7 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
       return Object.freeze({selection:p[0]===-1?null:p[0],key:p[18]===-1?null:p[18],dragging:!!p[1],pending:!!p[2],preview,notes:Object.freeze(notes)});
     }
     function run(op:number,values:readonly number[]=[]){
+      lastObservation=undefined;
       check();if(values.length>MAX_PACKET)throw Error('Rust note gesture input is too large.');
       const packet=Float64Array.from(values);check();
       const ptr=core.note_timeline_notes_input(id,packet.length);check();
@@ -208,7 +212,7 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
       const status=core.note_timeline_notes_command(id,op);check();if(status!==1)throw Error('Rust note gesture command failed: '+status);
       refresh();
     }
-    function dispose(){if(disposed)return;disposed=true;last=null;core.note_timeline_notes_free(id);}
+    function dispose(){if(disposed)return;disposed=true;last=null;lastObservation=undefined;core.note_timeline_notes_free(id);}
     const commandInput=(name:number,input:NoteCommandInput)=>{const p=[name,input.play,input.meter,input.track??-1,input.armed,Number(!!input.big),input.pixelsPerBeat??NaN];if(input.value!=null)p.push(input.value);return p;};
     // A part as the editor reads it: layer, key, track, start, end, loop end, flags (1 audio, 2 an inactive take,
     // 4 being recorded), move limits, reach, bar, repeat limit (NaN: none).
@@ -234,7 +238,7 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
         // objects cannot impersonate numbers through the serialization marker.
         const number=(v:unknown)=>typeof v==='number'?v:null;
         const c=clip as any;
-        const payload=c&&{kind:typeof c.kind==='string'?c.kind:null,version:number(c.version),regions:Array.isArray(c.regions)?c.regions.map((r:any)=>r&&({track:number(r.track),start:number(r.start),end:number(r.end),...(r.group!==undefined?{group:number(r.group)}:{}),...(r.take!==undefined?{take:number(r.take)}:{}),...(r.active!==undefined?{active:typeof r.active==='boolean'?r.active:null}:{}),notes:Array.isArray(r.notes)?r.notes.map((n:any)=>n&&({beat:number(n.beat),midi:number(n.midi),duration:number(n.duration),velocity:number(n.velocity),...(n.raw!==undefined?{raw:number(n.raw)}:{})})):null,...(r.audio!==undefined?{audio:r.audio&&typeof r.audio==='object'?{id:typeof r.audio.id==='string'?r.audio.id:null,at:number(r.audio.at)}:null}:{}),...(r.loopEnd!==undefined?{loopEnd:number(r.loopEnd)}:{})})):null};
+        const payload=c&&{kind:typeof c.kind==='string'?c.kind:null,version:number(c.version),regions:Array.isArray(c.regions)?c.regions.map((r:any)=>r&&({track:number(r.track),start:number(r.start),end:number(r.end),...(r.group!==undefined?{group:number(r.group)}:{}),...(r.take!==undefined?{take:number(r.take)}:{}),...(r.active!==undefined?{active:typeof r.active==='boolean'?r.active:null}:{}),notes:Array.isArray(r.notes)?r.notes.map((n:any)=>n&&({beat:number(n.beat),midi:number(n.midi),duration:number(n.duration),velocity:number(n.velocity),...(n.raw!==undefined?{raw:number(n.raw)}:{})})):null,...(r.audio!==undefined?{audio:r.audio&&typeof r.audio==='object'?{id:typeof r.audio.id==='string'?r.audio.id:null,at:number(r.audio.at),...(r.audio.tempo!==undefined?{tempo:number(r.audio.tempo)}:{})}:null}:{}),...(r.loopEnd!==undefined?{loopEnd:number(r.loopEnd)}:{})})):null};
         const json=JSON.stringify(payload,(_k,v:unknown)=>Object.is(v,-0)?{__noteNegativeZero:true}:v)?.replaceAll('{"__noteNegativeZero":true}','-0')??'null';
         const packet=new TextEncoder().encode(json);check();
         if(packet.length>32*1024*1024)throw Error('Rust part clipboard input is too large.');
@@ -253,7 +257,13 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
           p.push(id??0,n.beat,n.midi,n.duration,n.velocity,n.track,n.layer??0,raw??0,flags);
         }
         for(const r of parts)p.push(...partRow(r));
+        // Parts can change without replacing the committed notes (including their trim
+        // bounds and active take). Compare every encoded field, including NaN sentinels.
+        check();
+        const previous=lastObservation;
+        if(!replace&&previous&&previous.length===p.length&&p.every((v,i)=>Object.is(v,previous[i])))return;
         run(1,p);last=notes;
+        if(!replace)lastObservation=p;
       },
       select(ids){check();const next=Array.from(ids);run(2,[next.length,...next]);},
       press(id,x,y,scale,row,resize,extend,velocity=false){run(3,[id,x,y,scale,row,Number(resize),Number(extend),Number(velocity)]);return state.dragging;},

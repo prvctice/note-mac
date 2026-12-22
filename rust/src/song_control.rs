@@ -48,6 +48,12 @@ pub fn loop_command(
         "undo" => Command::Undo,
         "redo" => Command::Redo,
         "clear" => Command::Clear,
+        // Recorded knob movement off the part that owns layer `value`.
+        "clearMovement" => Command::RegionClearMovement(
+            value
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .ok_or("Invalid part")?,
+        ),
         // One track more or fewer in the song (1 up to TRACK_COUNT; the
         // looper refuses past either end, and while recording).
         "addTrack" => Command::AddTrack,
@@ -98,7 +104,7 @@ pub fn loop_command(
                 .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 4096.0)
                 .ok_or("Invalid position")?,
         ),
-        _ => return Err("This track action is not connected in Phase 1"),
+        _ => return Err("Unknown track action"),
     })
 }
 

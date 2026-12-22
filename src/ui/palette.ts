@@ -9,14 +9,14 @@
                 Display part whose panel is open. A lit cap's glyph prints in its ink (on, loop, the metronome's,
                 record's vermilion) on a face of that ink at ON_TINT over the cap (face()), flat, no glow
    and six track pairs, tracks: [[bg, fg] × 6]: Track 1's to Track 6's notes as solid poster blocks (bg) with their
-   letters (fg), one per track (src/core/tracks.ts ENGINE_TRACKS). The first two are each deal's as approved on 2026-11-09; later tracks (2026-11-12) come from the
-   deal's own Display inks where they keep apart, else La Duelle's gold, hotpink and orange (never grass: the Drums
+   letters (fg), one per track (src/core/tracks.ts ENGINE_TRACKS). The first two are each deal's own; later tracks come from the
+   deal's own Display inks where they keep apart, else the palette's gold, hotpink and orange (never grass: the Drums
    lane's first pattern stands under the last track in it).
 
    The rules every deal holds (holds(); tests/note-deal.cjs):
      - Display roles use only inks that read as text on the #141414 panel at 4.5:1 or more (TEXT); vermilion is
        kept for record. Neighbouring parts (visual, sound, time, tempo, metronome) never share an ink.
-     - A track pair is one of La Duelle's curated PAIRS; its letters read on its block at 4.5:1 or more; the
+     - A track pair is one of the curated PAIRS; its letters read on its block at 4.5:1 or more; the
        block reads as a solid shape on the band (#121312–#1a1a19) at 3:1 or more; vermilion stays record's, cream
        the sounding note's and white the ring's. Every two blocks are clearly distinct (100 apart in RGB), a later
        block is never sunny where the first two are not (the ring) nor grass (the Drums lane), and at least one echoes an ink of the deal's
@@ -63,7 +63,7 @@ export interface DealPage {
 /** The colour deal of a page (`root`: the window, or a test's stand-in). */
 export function createPaletteModel(root: DealPage, trackCount?: number): NoteDealApi {
 
-  // La Duelle's poster inks, and each background's curated letter inks (soleil/src/palette.ts).
+  // The poster inks, and each background's curated letter inks.
   const INK: Record<string, string> = {
     vermilion: '#e44a1f', orange: '#e9822d', magenta: '#b01e9b', crimson: '#b3283e', hotpink: '#e85a9b', pink: '#f3b8df',
     gold: '#e8a33d', sunny: '#f5e345', grass: '#3e9b41', forest: '#1f5e46', royal: '#2242c8', navy: '#17206b',

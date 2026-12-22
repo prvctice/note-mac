@@ -5,7 +5,7 @@
 use note_dsp::biquad::Kind as Filter;
 use note_dsp::chain::{BlockSpec, Chain, ChainSpec, Detector, Field, KeySource, Kind};
 use note_dsp::convolver::{Convolver, Impulse, Prepared};
-use note_dsp::instrument::{input_bus, Instrument, COUNT};
+use note_dsp::instrument::{input_bus, Instrument, COUNT, INPUT_BUSES};
 use note_dsp::mixer::{BeatGrid, Configuration, Mix, Mixer, Monitor, Options, RackPlace};
 use note_dsp::strip::{Band, Parameters};
 
@@ -94,13 +94,18 @@ fn mix(isolate: Option<usize>) -> Mixer {
     // it first, so the execution order cannot simply be connection order.
     m.configure_bus(input_bus(0), profiles[2], duck(KeySource::Track(1)))
         .unwrap();
-    m.configure_bus(input_bus(1), profiles[3], duck(KeySource::Beat))
-        .unwrap();
+    // Use the highest input bit for the sidechain source through its rack.
+    m.configure_bus(
+        input_bus(INPUT_BUSES - 1),
+        profiles[3],
+        duck(KeySource::Beat),
+    )
+    .unwrap();
     m.configure_bus(KIT, profiles[1], duck(KeySource::Notes))
         .unwrap();
     m.activate(0, input_bus(0)).unwrap();
     m.activate(DRUMS, KIT).unwrap();
-    m.activate(1, input_bus(1)).unwrap();
+    m.activate(1, input_bus(INPUT_BUSES - 1)).unwrap();
     m.activate(0, KIT).unwrap(); // One bus serves backing and a track.
     m.set_bus_fader(Some(KIT), 0.66, -0.24, 0.002).unwrap();
     for strip in 0..=DRUMS {
@@ -162,7 +167,8 @@ fn feed(m: &mut Mixer, n: usize, chunk: usize) {
     let v = ((n * 37 % 997) as f32 - 498.0) / 1100.0;
     m.add(0, input_bus(0), [v, -0.3 * v]).unwrap();
     if n % 400 < 175 {
-        m.add(1, input_bus(1), [0.1 * v, -0.9 * v]).unwrap();
+        m.add(1, input_bus(INPUT_BUSES - 1), [0.1 * v, -0.9 * v])
+            .unwrap();
     }
     if !(31..38).contains(&chunk) {
         let hit = if n % 96 < 8 { [v, v * 0.58] } else { [0.0; 2] };
@@ -302,24 +308,24 @@ fn simultaneous_keyed_branches_feed_a_later_chain_in_serial_order() {
                 m.set_bus_fader(None, 1.0, 0.0, 0.005).unwrap();
             }
             if block == 60 {
-                m.set_bus_fader(Some(input_bus(1)), 0.7, 0.2, 0.008)
+                m.set_bus_fader(Some(input_bus(INPUT_BUSES - 1)), 0.7, 0.2, 0.008)
                     .unwrap();
             }
             if block == 40 {
                 m.configure_bus(
-                    input_bus(1),
+                    input_bus(INPUT_BUSES - 1),
                     Instrument::Glass.bus_profile(),
                     duck(KeySource::Track(0)),
                 )
                 .unwrap();
-                m.activate(1, input_bus(1)).unwrap();
+                m.activate(1, input_bus(INPUT_BUSES - 1)).unwrap();
             }
         }
         // Three buses in a deliberately different connection and numeric
         // order feed one key. The two consumers also feed the last key.
         let samples = |m: &mut Mixer, i: usize| {
             let v = ((block * 19 + i * 31) % 293) as f32 / 600.0;
-            m.add(1, input_bus(1), [v, -v]).unwrap();
+            m.add(1, input_bus(INPUT_BUSES - 1), [v, -v]).unwrap();
             m.add(1, SECOND, [-0.7 * v, 0.9 * v]).unwrap();
             if block > 9 || (block == 9 && i > 11) {
                 m.add(1, THIRD, [v * 0.2, v * 0.35]).unwrap();
@@ -368,4 +374,97 @@ fn simultaneous_keyed_branches_feed_a_later_chain_in_serial_order() {
             _ => {}
         }
     }
+}
+
+// Mix the same voices twice. A route changing on the final voice forces
+// the whole block to fall back, after earlier destinations were checked.
+// A partial write during that probe would double the earlier notes.
+#[test]
+fn cached_voices_match_frame_sums_through_late_route_edits_and_sidechains() {
+    use note_dsp::{
+        track_render::TrackBlockCache, Command, InstrumentEngine, VoiceId, VoiceParams,
+    };
+
+    let voices = || {
+        let mut engine = InstrumentEngine::<16>::new(RATE).unwrap();
+        engine.prepare_routing(3).unwrap();
+        engine.prepare_waveforms().unwrap();
+        for id in 1..=12 {
+            engine
+                .start_routed(
+                    Command::StartInstrument {
+                        id: VoiceId(id),
+                        instrument: Instrument::Waves,
+                        params: VoiceParams {
+                            midi: (44 + id) as f64,
+                            velocity: 0.62,
+                            start_time: (id % 5) as f64 / 2000.0,
+                            ..Default::default()
+                        },
+                    },
+                    id as usize % 3,
+                )
+                .unwrap();
+        }
+        engine
+    };
+    let mut serial = voices();
+    let mut engine = voices();
+    let mut cache = TrackBlockCache::<16, 256>::new();
+    let mut reference = mix(None);
+    let mut mixer = mix(None);
+    mixer.enable_block_mix();
+    let mut staged = 0;
+    let mut fallback = 0;
+    for block in 0..50 {
+        let frames = [128, 43, 256, 191][block % 4];
+        let changing = block % 5 == 3;
+        let bus = |track| [input_bus(0), input_bus(INPUT_BUSES - 1), KIT][track];
+        let mut expected = Vec::new();
+        // Keep the reference engine on the ordinary, uncached path.
+        for _ in 0..frames {
+            serial
+                .render_routed_voices(|_, t, _, x| reference.add(t, bus(t), x).unwrap())
+                .unwrap();
+            let taps = reference.process([0.0; 2], [0.0; 2]).unwrap();
+            expected.push((
+                taps.monitor.map(f32::to_bits),
+                reference.pending_tail_frames(),
+            ));
+        }
+        let jobs = engine.prepare_track_block(&mut cache, frames, |_| {});
+        assert!(jobs > 0);
+        let prepared = mixer.begin_mix_block(frames);
+        if prepared {
+            let accepted = engine
+                .stage_cached_voices(&mut cache, &mut mixer, |id, track, _| {
+                    (!(changing && id == VoiceId(12))).then(|| bus(track))
+                })
+                .unwrap();
+            assert_eq!(accepted, !changing);
+            staged += usize::from(accepted);
+            fallback += usize::from(!accepted);
+        }
+        let mut input = |mixer: &mut Mixer| {
+            engine
+                .render_cached_routed_voices(&cache, |_, t, _, x| mixer.add(t, bus(t), x).unwrap())
+                .unwrap();
+        };
+        if prepared {
+            for _ in 0..frames {
+                input(&mut mixer);
+                mixer.next_mix_input_frame();
+            }
+            mixer.prepare_mix_block(|_| {});
+        }
+        for (bits, tail) in expected {
+            if !prepared {
+                input(&mut mixer);
+            }
+            let taps = mixer.process([0.0; 2], [0.0; 2]).unwrap();
+            assert_eq!(taps.monitor.map(f32::to_bits), bits);
+            assert_eq!(mixer.pending_tail_frames(), tail);
+        }
+    }
+    assert!(staged > 30 && fallback > 6);
 }

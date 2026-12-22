@@ -1,4 +1,4 @@
-// LIVE.md pass 11, the owner's ping on A: the decay refit's unseen fast
+// The decay refit's unseen fast
 // components, bounded by the recording's own first frame.
 //
 // The fault. decay-fit3.mjs fits each partial from 30 ms after the strike

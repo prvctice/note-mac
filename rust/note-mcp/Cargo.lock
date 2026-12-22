@@ -419,16 +419,12 @@ dependencies = [
 name = "note-mcp"
 version = "0.1.0"
 dependencies = [
- "libc",
  "note-core",
  "note-dsp",
  "note-file",
  "note-instrument",
  "note-instrument-lab",
  "note-native-audio",
- "objc2-audio-toolbox",
- "objc2-core-audio-types",
- "objc2-core-foundation",
  "serde_json",
 ]
 
@@ -447,6 +443,7 @@ dependencies = [
  "note-file",
  "note-instrument",
  "note-sound-core",
+ "objc2",
  "objc2-audio-toolbox",
  "objc2-core-audio-types",
  "objc2-core-foundation",

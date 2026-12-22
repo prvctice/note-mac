@@ -1,4 +1,4 @@
-// LIVE.md pass 10, A: write decay-fit.json's two-mode strings into the tables.
+// Write decay-fit.json's two-mode strings into the tables.
 // Fitted keys (sampled, not Eb, not C8): every table partial the fit read
 // gets two modes in place of its own:
 //   [0, 6.908 / s1, 1 / sqrt(1 + r^2), phase]  and
@@ -12,13 +12,13 @@
 // partials, the nearest end outside them); partials beyond both
 // neighbours' data keep their modes. This replaces the top keys' per-key
 // factors (top-two-stage.json): their modes are now the estimator's.
-// --stereo (pass 10): the fitted keys' second component as each microphone
+// --stereo: the fitted keys' second component as each microphone
 // hears it (decay-fit.mjs pass 3: per channel beat depth r_c and phase
 // phi_c, rates shared). The second mode's gain is the channels' rms depth;
 // its pan per channel is the first mode's pan moved by r_c / r and phi_c, so
 // the engine's left and right beats are the recording's. Partials whose
 // image held one pan for all modes get one pan per mode.
-// --fit3 (pass 10, the next refit): where decay-fit3.json kept three
+// --fit3 : where decay-fit3.json kept three
 // components (BIC against the per-mic pair), the partial takes them, as
 // each microphone hears them: rates and beat offsets shared, each channel's
 // relative amplitudes (from its energy shares, a_i = sqrt(2 s_i w_i)) and
@@ -63,7 +63,7 @@ for (const k of t.keys) {
   if (isFitted(k.midi)) { const byN = new Map(F[k.midi].partials.map(q => [q.n, q])); const by3 = new Map((F3?.[k.midi]?.partials ?? []).filter(x => x.keep).map(x => [x.n, x]));
     get = (j, hz) => { const q = byN.get(j + 1); if (!(q && Math.abs(q.hz - hz) < 5)) return null;
       let f3 = by3.get(j + 1);
-      // pass 11 (the owner's ping on A): a component faster than the first
+      // A component faster than the first
       // frame the fit saw (its data start at 30 ms; T60 under UNSEEN, 0.1 s,
       // is 18 dB down by then) has no measured level at the strike, only an
       // extrapolation, and --fit3-levels made that the partial's level (A3

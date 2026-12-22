@@ -13,18 +13,8 @@ pub const SILENCE_DB: f64 = -90.0;
 /// How many partials a note reports.
 pub const PARTIALS: usize = 8;
 
-/// Power in dB, floored at -200 dB.
-pub fn db_power(power: f64) -> f64 {
-    if power > 1e-20 {
-        10.0 * power.log10()
-    } else {
-        -200.0
-    }
-}
-/// Amplitude in dB, floored at -200 dB.
-pub fn db_amplitude(amplitude: f64) -> f64 {
-    db_power(amplitude * amplitude)
-}
+pub use note_dsp::loudness::db_power;
+pub use note_dsp::loudness::db_amplitude;
 
 // ---------------------------------------------------------------- FFT
 
@@ -105,92 +95,10 @@ fn mono(left: &[f32], right: &[f32]) -> Vec<f64> {
 
 // ------------------------------------------------------------ Loudness
 
-#[derive(Clone, Copy)]
-pub(crate) struct Biquad {
-    b: [f64; 3],
-    a: [f64; 3],
-    z: [f64; 2],
-}
-impl Biquad {
-    pub(crate) fn process(&mut self, x: f64) -> f64 {
-        let y = self.b[0] * x + self.z[0];
-        self.z[0] = self.b[1] * x - self.a[1] * y + self.z[1];
-        self.z[1] = self.b[2] * x - self.a[2] * y;
-        y
-    }
-}
-/// The BS.1770 K-weighting pair (shelving pre-filter, RLB highpass) at
-/// `rate`, from the analog prototypes (as libebur128 derives them).
-pub(crate) fn k_weighting(rate: f64) -> [Biquad; 2] {
-    let (f0, g, q) = (1681.974450955533, 3.999843853973347, 0.7071752369554196);
-    let k = (PI * f0 / rate).tan();
-    let vh = 10f64.powf(g / 20.0);
-    let vb = vh.powf(0.4996667741545416);
-    let a0 = 1.0 + k / q + k * k;
-    let shelf = Biquad {
-        b: [
-            (vh + vb * k / q + k * k) / a0,
-            2.0 * (k * k - vh) / a0,
-            (vh - vb * k / q + k * k) / a0,
-        ],
-        a: [1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
-        z: [0.0; 2],
-    };
-    let (f0, q) = (38.13547087602444, 0.5003270373238773);
-    let k = (PI * f0 / rate).tan();
-    let a0 = 1.0 + k / q + k * k;
-    let highpass = Biquad {
-        b: [1.0, -2.0, 1.0],
-        a: [1.0, 2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0],
-        z: [0.0; 2],
-    };
-    [shelf, highpass]
-}
-/// Gated integrated loudness in LUFS (BS.1770-4: 400 ms blocks every
-/// 100 ms, absolute gate -70 LUFS, relative gate -10 LU), stereo with unit
-/// channel weights. `None` when no block passes the gates (silence, or
-/// shorter than one block).
-pub fn integrated_loudness(left: &[f32], right: &[f32], rate: f64) -> Option<f64> {
-    let block = (0.4 * rate).round() as usize;
-    let step = (0.1 * rate).round() as usize;
-    if left.len() < block {
-        return None;
-    }
-    // A full-length master needs the same 400 ms windows as a phrase.
-    // Keep their weighted powers in a ring; only one mean per 100 ms lives
-    // for the whole recording. Block and hop are rounded independently.
-    let mut filters = [k_weighting(rate), k_weighting(rate)];
-    let mut ring = vec![0.0; block];
-    let mut sum = 0.0;
-    let mut powers = Vec::with_capacity((left.len() - block) / step + 1);
-    for (index, (&l, &r)) in left.iter().zip(right).enumerate() {
-        let mut power = 0.0;
-        for (sample, pair) in [l, r].into_iter().zip(&mut filters) {
-            let shaped = pair[0].process(f64::from(sample));
-            power += pair[1].process(shaped).powi(2);
-        }
-        let slot = index % block;
-        sum += power - std::mem::replace(&mut ring[slot], power);
-        if index + 1 >= block && (index + 1 - block) % step == 0 {
-            powers.push(sum / block as f64);
-        }
-    }
-    let loudness = |p: f64| -0.691 + 10.0 * p.log10();
-    let absolute: Vec<f64> = powers
-        .iter()
-        .copied()
-        .filter(|p| *p > 0.0 && loudness(*p) > -70.0)
-        .collect();
-    if absolute.is_empty() {
-        return None;
-    }
-    let relative = loudness(absolute.iter().sum::<f64>() / absolute.len() as f64) - 10.0;
-    let gated: Vec<f64> = absolute
-        .into_iter()
-        .filter(|p| loudness(*p) > relative)
-        .collect();
-    Some(loudness(gated.iter().sum::<f64>() / gated.len() as f64))
-}
+// The BS.1770 loudness and true-peak meters live in note-dsp
+// (`note_dsp::loudness`), where the app's export reads them too.
+pub(crate) use note_dsp::loudness::k_weighting;
+pub use note_dsp::loudness::{integrated_loudness, true_peak_db};
 /// Largest absolute sample, dBFS.
 pub fn sample_peak_db(left: &[f32], right: &[f32]) -> f64 {
     let peak = left
@@ -199,50 +107,6 @@ pub fn sample_peak_db(left: &[f32], right: &[f32]) -> f64 {
         .fold(0.0f64, |p, s| p.max(f64::from(s.abs())));
     db_amplitude(peak)
 }
-/// True peak, dBTP: the largest absolute value of the signal oversampled
-/// 4x (BS.1770-4 Annex 2) by a 128-tap Hann-windowed sinc interpolator
-/// (32 taps per phase; under 0.01 dB error up to 0.4·fs), or the sample peak
-/// if larger. Points within 16 samples of the clip's ends are not
-/// interpolated: the clip edge is not part of the signal.
-pub fn true_peak_db(left: &[f32], right: &[f32]) -> f64 {
-    const PHASES: usize = 4;
-    const TAPS: usize = 32;
-    let half = TAPS as f64 / 2.0;
-    let kernel: Vec<[f64; TAPS]> = (0..PHASES)
-        .map(|phase| {
-            let mut k = [0.0; TAPS];
-            for (t, value) in k.iter_mut().enumerate() {
-                // Distance from the interpolated point to input tap t.
-                let x = t as f64 - (half - 1.0) - phase as f64 / PHASES as f64;
-                let sinc = if x == 0.0 {
-                    1.0
-                } else {
-                    (PI * x).sin() / (PI * x)
-                };
-                let window = 0.5 + 0.5 * (PI * x / (half + 1.0)).cos();
-                *value = sinc * window;
-            }
-            k
-        })
-        .collect();
-    let mut peak = 0.0f64;
-    for channel in [left, right] {
-        let x: Vec<f64> = channel.iter().map(|s| f64::from(*s)).collect();
-        for (i, v) in x.iter().enumerate() {
-            peak = peak.max(v.abs());
-            if i + 1 < TAPS / 2 || i + TAPS / 2 >= x.len() {
-                continue;
-            }
-            let window = &x[i + 1 - TAPS / 2..=i + TAPS / 2];
-            for k in kernel.iter().skip(1) {
-                let sum: f64 = window.iter().zip(k).map(|(s, c)| s * c).sum();
-                peak = peak.max(sum.abs());
-            }
-        }
-    }
-    db_amplitude(peak)
-}
-
 // -------------------------------------------------------- Time series
 
 /// RMS level (dBFS, both channels' mean power) of consecutive `hop`

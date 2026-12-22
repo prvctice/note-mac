@@ -130,7 +130,8 @@ console.log(`starts: ${protocol}, ${mcpVersion}`);
 // ===== 5. Zip, then prove the zip unpacks to an app that still verifies.
 step('Zip');
 fs.mkdirSync(out, {recursive: true});
-for (const name of [ZIP, ZIP + '.sha256', 'version.json','version.json.sig','install.sh']) fs.rmSync(path.join(out, name), {force: true});
+// The small archive belongs to one signed version.json: scripts/small-update.mjs makes it again for the final app.
+for (const name of [ZIP, ZIP + '.sha256', ZIP.replace('.zip', '-small.zip'), 'version.json','version.json.sig','install.sh']) fs.rmSync(path.join(out, name), {force: true});
 const zip = path.join(out, ZIP);
 run('/usr/bin/ditto', ['-c', '-k', '--keepParent', '--norsrc', '--noextattr', '--noqtn', '--noacl', app, zip]);
 const unpacked = fs.mkdtempSync(path.join(tmpdir(), 'note-release-check-'));

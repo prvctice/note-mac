@@ -157,7 +157,6 @@ fn open_kind<R: Read + Seek>(source: R, kind: Kind) -> Result<SongFile<R>> {
             ));
         }
     }
-    check_used(&manifest, &document)?;
     let json_bytes: u64 = manifest
         .assets
         .iter()
@@ -181,6 +180,7 @@ fn open_kind<R: Read + Seek>(source: R, kind: Kind) -> Result<SongFile<R>> {
         }
         json.insert(asset.path.clone(), bytes);
     }
+    check_used(&manifest, &document, &json)?;
     Ok(SongFile {
         archive,
         manifest,
@@ -191,12 +191,24 @@ fn open_kind<R: Read + Seek>(source: R, kind: Kind) -> Result<SongFile<R>> {
 }
 
 /// Every asset is one the song uses: a file cannot bring anything else.
-fn check_used(manifest: &Manifest, document: &Value) -> Result<()> {
+fn check_used(
+    manifest: &Manifest,
+    document: &Value,
+    json: &BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
     let refs = song::references(document);
+    // The originals of the song's stretched takes come with them.
+    let originals: BTreeSet<String> = manifest
+        .assets
+        .iter()
+        .filter(|a| a.role == Role::TakeNotes)
+        .filter(|a| a.id.as_ref().is_some_and(|id| refs.takes.contains(id)))
+        .filter_map(|a| song::source_take(json.get(&a.path)?))
+        .collect();
     for asset in &manifest.assets {
         let id = asset.id.clone().unwrap_or_default();
         let used = match asset.role {
-            Role::Take | Role::TakeNotes => refs.takes.contains(&id),
+            Role::Take | Role::TakeNotes => refs.takes.contains(&id) || originals.contains(&id),
             Role::Sample => refs.samples.contains(&asset.sha256),
             Role::Instrument => refs.instruments.contains(&id),
             Role::Character => refs.characters.contains(&id),

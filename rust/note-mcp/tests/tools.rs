@@ -274,12 +274,10 @@ fn every_tool_on_a_temp_library() {
     assert_eq!(r["tried_characters"][0]["character"], "cathedral");
     assert_eq!(r["report"]["chain"]["fields"][0]["field"], "environment");
 
-    // Remove: gone from the library, kept in the hidden trash.
-    let rm = s.ok("remove_instrument", json!({"id": "bell-glass"}));
+    // Remove: gone from the library, whole in the Trash.
+    s.ok("remove_instrument", json!({"id": "bell-glass"}));
     assert!(!folder.exists());
-    assert!(std::path::Path::new(rm["trash"].as_str().unwrap())
-        .join("definition.json")
-        .is_file());
+    assert_eq!(files(&s.trash()), ["bell-glass/definition.json"]);
     s.fails("get_instrument", json!({"id": "bell-glass"}));
     let l = s.ok("list_instruments", json!({}));
     let ids: Vec<&str> = l["instruments"]
@@ -419,7 +417,7 @@ fn a_sampled_instrument_takes_its_recordings() {
     let smaller = zoned("tones", &[("samples/a3.wav", 57, 40, 90)]);
     let p = s.ok(
         "put_instrument",
-        json!({"definition": smaller, "prune_samples": true}),
+        json!({"definition": smaller, "overwrite": true, "prune_samples": true}),
     );
     assert_eq!(p["replaced"], true);
     assert_eq!(p["pruned"], json!(["samples/a4.wav"]));
@@ -529,7 +527,7 @@ fn refusals_carry_json_paths_and_nothing_escapes_the_library() {
         // Removing the linked instrument moves the link; its files stay.
         s.ok("remove_instrument", json!({"id": "linked"}));
         assert_eq!(files(&outside), ["definition.json"]);
-        std::fs::remove_dir_all(s.instruments().join(".note-mcp-trash")).unwrap();
+        std::fs::remove_dir_all(s.trash()).unwrap();
         assert!(outside.join("definition.json").is_file());
     }
     // Nothing was written but the links the test made.
@@ -586,7 +584,7 @@ fn a_polling_reader_never_sees_a_partial_definition() {
     for i in 0..40 {
         s.ok(
             "put_instrument",
-            json!({"definition": if i % 2 == 0 { &b } else { &a }}),
+            json!({"definition": if i % 2 == 0 { &b } else { &a }, "overwrite": true}),
         );
     }
     stop.store(true, Ordering::Release);
@@ -702,7 +700,7 @@ fn pcm(rate: u32, channels: u16, frames: usize) -> Vec<u8> {
 }
 
 /// What the server writes or reads, it checks as the app does: each of
-/// the review's seams, refused with the app's file and JSON path.
+/// these seams, refused with the app's file and JSON path.
 #[test]
 fn the_server_refuses_what_the_app_refuses() {
     let mut s = Server::ready("seams", &[]);
@@ -842,10 +840,20 @@ fn the_server_refuses_what_the_app_refuses() {
     )
     .unwrap();
     s.ok("get_instrument", json!({"id": "plucked"}));
-    s.ok(
-        "apply_character",
-        json!({"instrument": "glass", "character": "worn-cassette", "save_as": "plucked",
-               "overwrite": true}),
+    // Its id is taken: refused, with how to replace it; replaced, the whole
+    // instrument goes to the Trash.
+    let onto = json!({"instrument": "glass", "character": "worn-cassette", "save_as": "plucked"});
+    let e = s.fails("apply_character", onto.clone());
+    assert!(e["message"].as_str().unwrap().contains("give overwrite true to replace it"), "{e}");
+    let e = s.fails("put_instrument", json!({"definition": builtin_as("glass", "plucked", "Plucked")}));
+    assert!(e["message"].as_str().unwrap().contains("give overwrite true to replace it"), "{e}");
+    assert!(files(&s.trash()).is_empty(), "refused, nothing moved");
+    let mut replace = onto;
+    replace["overwrite"] = json!(true);
+    s.ok("apply_character", replace);
+    assert_eq!(
+        files(&s.trash()),
+        ["plucked/attitude.json", "plucked/definition.json", "plucked/samples/a.wav"]
     );
     assert!(!s.instruments().join("plucked/attitude.json").exists());
     let g = s.ok("get_instrument", json!({"id": "plucked"}));

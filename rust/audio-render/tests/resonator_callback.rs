@@ -2,7 +2,8 @@
 //! callback: its plan is installed, custom notes start across the keyboard
 //! (a chord stacking up to the voice limit), come up (the controller's
 //! release envelope: the damper lands), report their source ended and are
-//! cleaned, and are stolen with a stop fade. The callback neither
+//! cleaned, and are stolen with a stop fade. Every note has ended within
+//! the logical release time after the last key up. The callback neither
 //! allocates nor frees, nothing faults, and the notes sound.
 #![cfg(feature = "bundled-piano")]
 use note_audio_render::{Ack, Applied, Control, Message, PlanStatus, Renderer, BLOCK, VOICES};
@@ -63,7 +64,17 @@ fn the_stock_piano_plays_comes_up_and_ends_in_the_callback_without_allocating() 
     let (mut next_slot, mut voice_generation) = (1u32, 1u32);
     let (mut started, mut ended, mut retired, mut stolen, mut loud) = (0, 0, 0, 0, 0usize);
     let mut peak = 0.0f32;
-    for block in 0..3000u64 {
+    // Notes are played and measured for the first `PLAYING` blocks. The
+    // callback then runs on until every slot is back, for at most the logical
+    // release: the last key comes up before block `LAST_UP`.
+    const PLAYING: u64 = 3000;
+    const LAST_UP: u64 = 2400 + 50 + 230;
+    let tail = (note_instrument::compile::RESONATOR_TAIL_SECONDS * f64::from(RATE) / BLOCK as f64)
+        .ceil() as u64;
+    for block in 0..LAST_UP + tail + BLOCK as u64 {
+        if block >= PLAYING && live.is_empty() {
+            break;
+        }
         let now = port.shared.frame.load(Ordering::Acquire) as f64 / f64::from(RATE);
         if let Some(generation) = generation {
             // A note every other block (about 11 ms), across the keyboard.
@@ -149,7 +160,7 @@ fn the_stock_piano_plays_comes_up_and_ends_in_the_callback_without_allocating() 
             for v in &pcm.left[..pcm.len] {
                 assert!(v.is_finite());
                 peak = peak.max(v.abs());
-                loud += usize::from(v.abs() > 1e-3);
+                loud += usize::from(block < PLAYING && v.abs() > 1e-3);
             }
         }
         while let Ok(ack) = port.acknowledgments.pop() {
@@ -197,8 +208,15 @@ fn the_stock_piano_plays_comes_up_and_ends_in_the_callback_without_allocating() 
     println!(
         "{started} notes, {ended} ended, {retired} retired, {stolen} stolen, {loud} loud samples, peak {peak}"
     );
-    // The voice limit (64 here) paces the notes: each holds its slot until it retires.
-    assert!(started > 300 && ended > 280 && retired > 280 && stolen > 30);
-    // The left channel sounds almost throughout (768,000 frames rendered).
+    // The voice limit (64 here) paces the notes: each holds its slot until it
+    // retires, so how many start depends on how long the piano rings. All that
+    // started have retired, and each one not stolen reported its source ended.
+    assert!(started > 300 && stolen > 30);
+    assert_eq!(retired, started, "a voice outlived the logical release");
+    assert!(
+        ended <= started && ended >= started - stolen,
+        "{ended} of {started} ended, {stolen} stolen"
+    );
+    // The left channel sounds almost throughout (768,000 frames played).
     assert!(loud > 600_000 && peak < 1.0, "{loud} {peak}");
 }

@@ -1,4 +1,4 @@
-// LIVE.md pass 8: one key's partials, engine against its recording at one
+// One key's partials, engine against its recording at one
 // layer (harm.mjs's estimator on both, 20-150 ms after the strike), each re
 // its own fundamental. usage: node partial-gap.mjs <midi> <layer> <engine wav>
 import { measure } from './harm.mjs';

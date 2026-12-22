@@ -12,29 +12,46 @@
 //   await page.eval('1 + 1');               // Runtime.evaluate, awaits promises, returns by value
 //   await page.key('a');                     // a trusted key press (keyDown + char + keyUp)
 //   await page.click(x, y);                  // a trusted mouse click
+import {freshWasm} from './wasm-fresh.cjs';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {createReadStream, existsSync, readFileSync, statSync} from 'node:fs';
+import {createReadStream, existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {chromeProfile, chromeFlags} from './chrome-profile.mjs';
 import {testChrome} from './test-chrome.mjs';
 import {extname, join, normalize, sep} from 'node:path';
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
-// Not the installed Chrome app: a private copy with its own bundle identity, so a test never blocks the owner's Chrome
+// Not the installed Chrome app: a private copy with its own bundle identity, so a test never blocks the Chrome in use
 // (tests/lib/test-chrome.mjs). CHROME=<path> overrides.
 export const CHROME = testChrome();
 
 const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4a': 'audio/mp4',
-  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.flac': 'audio/flac', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.woff2': 'font/woff2',
   '.ttf': 'font/ttf', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.hdr': 'application/octet-stream', '.txt': 'text/plain',
   '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json'};
+
+// The pages run the .js compiled beside each .ts (npm run build:ts). A source changed since, by an edit or a merge, would
+// have a test judge the old code, so nothing is served then. The same goes for the .wasm files (wasm-fresh.cjs). A folder
+// without sources (a release) is served as it is.
+function compiled(root) {
+  freshWasm(root);
+  for (const dir of ['src', 'scenes']) {
+    if (!existsSync(join(root, dir))) continue;
+    for (const name of readdirSync(join(root, dir), {recursive: true})) {
+      if (!name.endsWith('.ts') || name.endsWith('.d.ts')) continue;
+      const source = join(root, dir, name), js = statSync(source.slice(0, -3) + '.js', {throwIfNoEntry: false});
+      if (!js || js.mtimeMs < statSync(source).mtimeMs) throw Error(join(dir, name) + ' is newer than its compiled code. Run npm run build:ts first.');
+    }
+  }
+}
 
 // A static server for `root` on 127.0.0.1 (port 0: the OS picks). Resolves {server, port, base, offline}.
 //   opts: {prefix '/' (the URL path root is served under, e.g. a release's basePath '/note/'), headers {} (sent with
 //   every response, e.g. a release's headers.json)}. Setting `offline = true` on the result drops every request's
 //   connection, as a network that has gone away.
 export function serve(root, port = 0, {prefix = '/', headers = {}} = {}) {
+  compiled(root);
   const state = {offline: false};
   const server = createServer((req, res) => {
     if (state.offline) { req.socket.destroy(); return; }
@@ -158,9 +175,13 @@ export async function launch({root = null, serving = {}, width = 1440, height = 
 function makePage({send, on, once}, {base}) {
   const page = {send, on, once, base,
     url: path => new URL(path, base).href,
-    // Evaluate in the page; awaits promises, returns by value, throws the page's exception.
-    async eval(expression) {
-      const r = await send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+    // Evaluate in the page; awaits promises, returns by value, throws the page's exception. A promise that has not
+    // settled after `ms` is an error, so a test never waits for ever.
+    async eval(expression, ms = 300000) {
+      let timer;
+      const late = new Promise((_, fail) => { timer = setTimeout(() => fail(Error(`no answer after ${ms} ms from: ${String(expression).slice(0, 200)}`)), ms); });
+      const r = await Promise.race([send('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true}), late])
+        .finally(() => clearTimeout(timer));
       if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
       return r.result.value;
     },

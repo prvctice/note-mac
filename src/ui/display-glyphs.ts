@@ -111,10 +111,11 @@ const SMALL = {
   '·': '. . . # . . .',
   '−': '.... .... .... #### .... .... ....',
   '∞': '..... ..... .#.#. #.#.# .#.#. ..... .....',
-  // The shortcut marks a screen Menu prints (kit.ts): command, shift, option.
+  // The shortcut marks a screen Menu prints (kit.ts): command, shift, option, delete.
   '⌘': '##.## #.#.# .###. .#.#. .###. #.#.# ##.##',
   '⇧': '..#.. .#.#. #...# ##.## .#.#. .#.#. .###.',
   '⌥': '##... ..#.. ..#.. ...#. ...## ..... .....',
+  '⌫': '........ ..###### .#.#.#.# #...#..# .#.#.#.# ..###### ........',
   // The arrows a shortcut names (⌥↑ ⌥↓: a note's velocity).
   '↑': '..#.. .###. #.#.# ..#.. ..#.. ..#.. ..#..',
   '↓': '..#.. ..#.. ..#.. ..#.. #.#.# .###. ..#..',
@@ -169,12 +170,15 @@ const MICRO = {
   // For the panels' displays (kit.ts), whose labels say more than the rail's.
   c: '... ... .## #.. #.. .## ...', f: '.## .#. ### .#. .#. .#. ...', g: '... ... .## #.# .## ..# ##.', h: '#.. #.. ##. #.# #.# #.# ...',
   r: '... ... #.# ##. #.. #.. ...', w: '..... ..... #...# #.#.# #.#.# .#.#. .....', x: '... ... #.# .#. .#. #.# ...',
-  '1': '.# ## .# .# .# .# ..', '2': '##. ..# ..# .#. #.. ### ...'
+  '1': '.# ## .# .# .# .# ..', '2': '##. ..# ..# .#. #.. ### ...',
+  '3': '##. ..# .#. ..# ..# ##. ...', '4': '#.# #.# #.# ### ..# ..# ...',
+  '5': '### #.. ##. ..# ..# ##. ...', '6': '.## #.. ##. #.# #.# .#. ...',
+  '·': '. . . # . . .'
 };
 export const FACE_S = face(SMALL, 8);
 export const FACE_B = face(BIG, 11);
 export const FACE_L = face(MICRO, 7);
-// The transport's glyphs (docs/timeline-pass/mockup-v6.html), ten rows each, centred on the text body.
+// The transport's glyphs, ten rows each, centred on the text body.
 export function bitmap(rows: string): Bitmap { const lines = rows.split(' '), dots: number[] = []; lines.forEach((l, r) => { for (let c = 0; c < l.length; c++) if (l[c] === '#') dots.push(c, r); }); return {w: lines[0].length, h: lines.length, dots}; }
 export const TR = {
   rec: bitmap('...####... ..######.. .########. ########## ########## ########## ########## .########. ..######.. ...####...'),
@@ -208,7 +212,7 @@ export function loopGlyph(deg: number): Bitmap {
 }
 // The count-in's metronome, nine rows (as the Display's, rasterMetronome, without the weight): a body tapering from
 // 9 dots to 3 and an arm of 7 from a pivot a row up, at `deg` degrees (cached by whole degrees). Its hover swings it.
-// Nine wide, not eleven (the owner, 2026-11-14: the column's keys are one width), so with its bars as a superscript
+// Nine wide, not eleven (the column's keys are one width), so with its bars as a superscript
 // (VALUE_SUP) it is 13 columns, the width of the column's other glyphs and their air.
 const metroIconCache = new Map<number, Bitmap>();
 export function metroIcon(deg: number): Bitmap {
@@ -288,7 +292,7 @@ export const ICON: Record<IconName, Bitmap> = {
   // The website's rail (src/app.ts): get the app, an arrow down into a tray (the About plate's Get the app key wears it too).
   download: bitmap('....##.... ....##.... ....##.... .#..##..#. ..#.##.#.. ...####... ....##.... .......... ##......## ##########')
 };
-// The control kit's icon keys (kit.ts; docs/ui-pass/DIRECTION.md, The dot matrix rule), printed by the same painter as
+// The control kit's icon keys (kit.ts), printed by the same painter as
 // the rail's caps: close, plus and minus as two-dot strokes (as the tracks and drums icons are built) so they read as
 // marks on a 28 px key; pop out an arrow leaving its box; the Picker's chevron; search a lens; more is the band's own;
 // next an arrow pointing right in close's two-dot strokes (the first-run guide's skip key, under its close key).
@@ -296,11 +300,13 @@ export const ICON: Record<IconName, Bitmap> = {
 // one-dot lines: a song file (a page with its corner turned), the guide (the pointer that points things out), help (a
 // question mark), settings (a knob: its ring and pointer), an assistant (a four-point spark). New song takes plus.
 export type KitIconName = 'close' | 'closeSmall' | 'next' | 'popOut' | 'putBack' | 'plus' | 'plusSmall' | 'minus' | 'chevron' | 'search' | 'more'
-  | 'songFile' | 'guide' | 'help' | 'settings' | 'assistant' | 'download' | 'keys';
+  | 'star' | 'starOn' | 'songFile' | 'guide' | 'help' | 'settings' | 'assistant' | 'download' | 'keys' | 'notesSmall';
 export const KIT_ICON: Record<KitIconName, Bitmap> = {
   close: bitmap('##......## .##....##. ..##..##.. ...####... ....##.... ....##.... ...####... ..##..##.. .##....##. ##......##'),
   // close a step down, for a 22 px key in the title strip (the update notice's dismiss, src/ui/update-notice.ts).
   closeSmall: bitmap('##..## .####. ..##.. ..##.. .####. ##..##'),
+  // Lines of text, the same size: a ready update's release notes.
+  notesSmall: bitmap('###### ...... ###### ...... ####.. ......'),
   next: bitmap('....##.... .....##... ......##.. .......##. ########## ########## .......##. ......##.. .....##... ....##....'),
   popOut: bitmap('....##### .......## ......#.# .....#..# ##..#.... #..#....# #.......# #.......# #########'),
   // Put back: pop out's mirror, the arrow coming into its box.
@@ -312,6 +318,9 @@ export const KIT_ICON: Record<KitIconName, Bitmap> = {
   chevron: bitmap('#.....# .#...#. ..#.#.. ...#...'),
   search: bitmap('..###.... .#...#... #.....#.. #.....#.. #.....#.. .#...#... ..####... .....##.. ......##.'),
   more: ICON.more,
+  // A favorite's star: its outline, and filled once it is one.
+  star: bitmap('.....#..... ....#.#.... ....#.#.... ####...#### .#.......#. ..#.....#.. ..#..#..#.. .#..#.#..#. .#.#...#.#. .##.....##.'),
+  starOn: bitmap('.....#..... ....###.... ....###.... ########### .#########. ..#######.. ..#######.. .####.####. .###...###. .##.....##.'),
   songFile: bitmap('######... #....##.. #....#.#. #....#### #.......# #.......# #.......# #.......# #.......# #########'),
   guide: bitmap('#........ ##....... ###...... ####..... #####.... ######... #######.. ####..... ##.##.... #...##... ....##...'),
   help: bitmap('.#####. ##...## .....## ....##. ...##.. ...##.. ....... ...##.. ...##..'),
@@ -366,7 +375,7 @@ const MARK_RING: number[][] = [[21.7637, 13.5823], [29.5332, 9.09663], [39.3665,
 // A dot is lit where its centre lies within half a stroke plus MARK_TUNE (in dots) of either path,
 // and at a tint over the next MARK_SOFT dots (0: none). MARK_FINE: the mark's dots per text dot.
 // At the text's own pitch the mark is 17 dots tall and its ring and box knot into one tangle
-// (docs/timeline-pass/display-logo-compare.png shows it); two mark dots per text dot, on the same
+// two mark dots per text dot, on the same
 // grid lines and the same content height, keep it the mark at a glance. The stroke is drawn a
 // touch thinner than the SVG's so the dots stay separate, as the type's do.
 export const MARK_STROKE = 4;

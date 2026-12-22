@@ -57,9 +57,9 @@ impl Rig {
             .clear();
         for command in self.receiver.try_iter() {
             match command {
-                Command::SetMixer { strip, key, value } => {
-                    self.host.set_mixer(strip, key, value).unwrap()
-                }
+                Command::SetMixer {
+                    strip, key, value, ..
+                } => self.host.set_mixer(strip, key, value).unwrap(),
                 Command::ResetMixer(strip) => self.host.reset_mixer(strip).unwrap(),
                 Command::SetMetering(on) => self.host.set_metering(on),
                 _ => panic!("unexpected mixer command: {command:?}"),

@@ -17,6 +17,7 @@ export function createLightRig(renderer:T.WebGLRenderer,scene:T.Scene,performanc
   const depth=new T.MeshDepthMaterial();
   return {
     uniforms:{...performanceUniforms,lightDepth:{value:target.depthTexture},lightMatrix:{value:matrix},backLightDepth:{value:backTarget.depthTexture},backLightMatrix:{value:backMatrix}},
+    dispose(){target.dispose();backTarget.dispose();depth.dispose();},
     render(){
       const hidden:T.Object3D[]=[];scene.traverse((o:Drawn)=>{if(o.isMesh && o.material?.transparent || o.isPoints){if(o.visible){o.visible=false;hidden.push(o);}}});
       const original=scene.overrideMaterial;scene.overrideMaterial=depth;

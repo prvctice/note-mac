@@ -16,7 +16,7 @@ name = "note_mp3"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Vetted 2026-11-09 (sources read; LAME 4.0 byte-identical to the official
+# Vetted (sources read; LAME 4.0 byte-identical to the official
 # lame-4.0.tar.gz, sha256 3df5124d…216eb). Builds LAME with `cc` only.
 mp3lame-sys = { version = "=0.2.0", default-features = false }
 

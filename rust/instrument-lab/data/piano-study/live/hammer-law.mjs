@@ -1,9 +1,9 @@
-// LIVE.md pass 6, step 2: laws along the keyboard from the per-key fits
+// Laws along the keyboard from the per-key fits
 // (hammer-fit.mjs key, in artifacts/piano-live/p6/fit/), and the held-out
 // check: each Eb key with the law's parameters only (its takes' speeds and
 // its partials' offsets and flat levels fitted on the fitted layers, as for
 // every key), scored on every reading, the held-out layers' partials above
-// 2 kHz separately. The same for pass 4's smooth pulse ('old'), each with its
+// 2 kHz separately. The same for the smooth pulse ('old'), each with its
 // own law.
 //
 // usage: node hammer-law.mjs phys|old [eval]  -> hammer-law-<kind>.json

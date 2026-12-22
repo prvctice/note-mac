@@ -2,7 +2,7 @@
 
 A monosynth-style analog voice that speaks at once: leads, synth bass,
 plucks, stabs and brass-like chords. Not a pad (the suite has Waves for
-that). New in the stock suite (branch `inst/suite`), General MIDI program
+that). General MIDI program
 81 (Lead 1, square: GM's first synth lead).
 
 ## What makes it an analog voice, and where each is in the engine
@@ -16,7 +16,7 @@ that). New in the stock suite (branch `inst/suite`), General MIDI program
   C3). Each oscillator drifts (1.5 cents at 0.4 Hz, per voice), the
   instability of a voice whose oscillators are not locked.
 - **The ladder** (`dsp::synth`, a `ladder` block first in the voice's
-  chain; engine new this phase): a four-pole transistor ladder, solved
+  chain): a four-pole transistor ladder, solved
   with zero-delay feedback and run at twice the sample rate. Resonance
   feeds the output back inverted: a peak at the cutoff, the lows thinning
   (gain at DC `1 / (1 + k)`), and past k about 4 it rings by itself.
@@ -32,7 +32,7 @@ that). New in the stock suite (branch `inst/suite`), General MIDI program
   ramped between. A pluck snaps open and shuts; brass swells.
 - **Mono and legato on Glide**: at Glide 0 the synth is polyphonic (chords,
   stabs) and nothing slides. **Turning Glide up makes it a one-note-at-a-
-  time instrument** (the knob says so: "Glide (one note at a time)"): a
+  time instrument** (the display says so when the knob is touched): a
   note played while another is held on the same track takes that voice
   over, its envelopes running on (no retrigger), its oscillators sliding
   to the new key over the glide time (exponential, a third of it to 1/e)
@@ -49,7 +49,7 @@ that). New in the stock suite (branch `inst/suite`), General MIDI program
   at 30 Hz, +1 dB low shelf, -2 dB above 8 kHz, a tube stage the Drive
   knob pushes (16 to 34 dB; the block keeps its loudness), the tape, a
   gentle glue compressor.
-- **The room**: small and close in the new reverb's terms (size 0.25,
+- **The room**: small and close in the reverb's terms (size 0.25,
   decay 0.5 s, mix 0.10), lows kept and centered (`low_cut` 20,
   `mono_below` 140, `bass_ratio` 1.0).
 
@@ -92,8 +92,9 @@ shape, the resonance, the portamento, how hard it is driven.
   output (`7 k1 (2 - k1)` dB), so the knob is a ring, not a fader.
 - **Glide (one note at a time)** (k2): 0 is polyphonic, no slide; above
   0 mono and legato, the slide 0 to 0.4 s (quadratic, so the first half is
-  fine portamento). Why one knob: the layout has no spare control, and
-  on a monosynth portamento and mono go together.
+  fine portamento). Why one knob: on a monosynth
+  portamento and mono go together. The other synths have the same knob as
+  their own control (`glide`).
 - **Drive** (k3): into the ladder (drive 0.7 to 5.6: its peaks squash,
   its level made up by `8^(k3/4)` in the output) and the desk's tube
   (16 to 34 dB): grit after the filter.
@@ -136,7 +137,7 @@ note held plays the next note as before.
 
 ## Rest sound and level
 
-Rest: pad (0.45, 0.35), Resonance 0.3, Glide 0, Drive 0.25: a short
+Rest: pad (0.35, 0.35), Resonance 0.4, Glide 0, Drive 0.25: a short
 bright-then-settling note that holds at about half its attack, the kind
 of patch a synth player starts from. At the laptop keyboard's velocity
 the note is within 6 dB of its peak in its first 5 ms.
@@ -151,7 +152,7 @@ piano, under the Organ. As synth bass (C2) its low band is -20.2 dB,
 between the Basement kit's kick (-22.0) and the Boom kit's (-18.8), and
 above the Bass's E1 (-23.2): a synth bass a little fuller than the
 fingered one, as it should be. Velocity: 0.2 → 1.0 is 2.6 LU and
-2.3 → 3.8 octaves of filter envelope at rest (a synth's velocity is mostly
+0.8 → 3.8 octaves of filter envelope at rest (a synth's velocity is mostly
 brightness).
 Tested for clicks and aliasing: no non-harmonic component above -58 dB
 re the strongest harmonic at C6 and C7; the onset is the bright wave
@@ -178,7 +179,9 @@ Glide up under a ringing chord changes its level by under 3 dB.
 `no_alloc_partials.rs`: no allocation, cost printed. `suite.rs`,
 `player_controls_tests.rs` and the JS suite lists include it.
 
-## Open
+## Limits
+
+
 
 - No LFO on pitch or cutoff (vibrato, wah); the drift is the only
   movement.
@@ -188,128 +191,65 @@ Glide up under a ringing chord changes its level by under 3 dB.
 
 ## 1977
 
-**The rest sound.** An analog synth voice as a 1977 session had it: a
-saw, a pulse and a sub through the transistor ladder, the filter on the
-dark side with some resonance, a warm tube drive on the way to the desk,
-onto 2-inch tape at 15 ips. That is the definition's description (with
-the Glide sentence kept as it was).
+The rest position is an analog synth voice as a 1977 session had it: a saw, a
+pulse and a sub through the transistor ladder, on the dark side with some
+resonance, a warm tube drive on the way to the desk, on 2-inch tape at 15 ips.
 
 **Glide stays at zero (chords) at rest.** The first note sounds the same
-either way (glide acts only between notes). The second does not: at zero
-a chord the songwriter plays on the laptop keyboard rings in full; with
-Glide just above zero the instrument is one note at a time and a chord
-quietly keeps only its last key, which on first contact reads as broken.
-The 1977 mono lead and bass voice is one turn of the labeled knob away,
-and a poly analog was in 1977 studios too (four- and eight-voice
-machines), so chords at rest are of the decade as well.
+either way. With Glide just above zero the instrument is one note at a time,
+and a chord quietly keeps only its last key, which on first contact reads as
+broken. A mono lead or bass voice is one turn of the knob away, and poly
+analog synths were in 1977 studios too.
 
-**What changed:**
+**The rest settings.** Dark to bright 0.35 (the resting cutoff, before the
+envelope, about 0.91 kHz at middle C and 0.56 kHz at C3) and Resonance 0.4:
+darker, with a little more of the filter's ring. The attitude, "Desk and
+two-inch tape": desk EQ, tube stage (20.5 dB at rest), transformer console
+stage, levelling amp, 15 ips tape (wow 0.03 %, bump +1.5 dB at 55 Hz, flat to
+18 kHz, oxide saturating at -5 dBFS), then a small wooden room.
 
-- Rest controls: Dark to bright 0.45 -> 0.35 (the filter's resting
-  cutoff, before its envelope, at middle C 1.22 -> 0.91 kHz, at C3 0.78 ->
-  0.56 kHz), Resonance 0.3 -> 0.4.
-  Pluck to brass 0.35, Glide 0 and Drive 0.25 (the tube stage at 20.5 dB,
-  as before) stay.
-- Attitude "Desk and two-inch tape": the desk EQ and the tube stage
-  (unchanged), the console's transformer stage (4 dB), the leveling amp
-  (now before the tape), the 15 ips tape (wow 0.04 -> 0.03 %, bump +1.5 dB
-  at 55 Hz, flat to 18 kHz, age 0.25 -> 0.1, oxide saturating at -5
-  dBFS).
-- Environment renamed "Small wooden room" (unchanged values).
+At rest (`suite_live`) the first note C3 at 0.7 is -28.4 LUFS with a 256 Hz
+centroid; a mixed phrase is -22.6 LUFS with -16.1 dBFS peak. On the phrase the
+tape's saturation takes 0.7 dB off the peaks and the console stage 0.4 dB.
 
-**Before and after, at rest** (`suite_live`, app path):
+### Velocity and the front of the note
 
-| | LUFS | peak dBFS | crest dB | centroid Hz | octaves 63 / 125 / 250 / 500 / 1k / 2k re total |
-|---|---|---|---|---|---|
-| first note C3 0.7, before | -28.3 | -17.7 | 14.2 | 258 | -11 -3 -9 -8 -12 -23 |
-| first note C3 0.7, after | -28.4 | -17.8 | 14.3 | 256 | -10 -3 -9 -6 -15 -26 |
-| C3 G3 C4 E4, before | -23.4 | -16.5 | 11.4 | 454 | -15 -8 -4 -7 -9 -15 |
-| C3 G3 C4 E4, after | -23.6 | -17.0 | 11.0 | 447 | -15 -8 -4 -6 -8 -17 |
-| phrase, before | -22.4 | -14.9 | 10.3 | 549 | -12 -9 -5 -5 -9 -13 |
-| phrase, after | -22.6 | -16.1 | 9.4 | 562 | -12 -9 -5 -5 -8 -13 |
+**The measure** (`instrument-lab` `attack`; the example `velocity_attack`
+prints it): one note held 1.2 s through the app's engine path, from where it
+is first heard (-40 dB of its peak): (a) the front, the peak of the one-period
+RMS in the first 150 ms over the RMS from 300 to 500 ms; (b) the 10-90 % rise
+of that RMS; (c) the spectral centroid of the first 30 ms, and its octaves
+over the centroid at 300 ms; (d) the RMS of the first second.
 
-Each new stage on the phrase: the tape's saturation 0.7 dB off the peaks,
-the console stage 0.4 dB (the tube stage before them already rounds the
-synth's peaks). The resonance shows as the 500 Hz octave up 2 dB on the
-first note while the 1-2 kHz octaves drop 3 dB (the darker cutoff).
+**What makes a first note hard.** Measured at E3, velocity 0.7, with Dark to
+bright 0.23, Pluck to brass 0.10, Resonance 0.67, Glide 0.30 and Drive 0.84:
+a filter envelope opening 3.5 octaves in 2.4 ms, from a dark cutoff (0.48 kHz)
+to about 5.3 kHz over a resonant ladder, the amplifier full in 1.3 ms and
+falling to 0.28 of it, and the tube stage at 31 dB meeting that loudest,
+widest-open moment. The front stood 8.5 dB over the note and rose in 2.6 ms.
+It was not a click (the amplifier ramps from zero and glide retriggers
+nothing), and not the output limiter (at most 0.45 dB of reduction).
 
-**In plain words.** The first note is darker with a little more of the
-filter's ring in it, warm rather than buzzy; chords still play.
+So the definition lets velocity shape the front, as a period synth's velocity
+to filter envelope does:
 
-### Velocity and the front of the note (2026-11-13)
+- the filter envelope's depth follows velocity
+  (`lerp(3.5, 2.5, pad_y) * (0.15 + 1.05 v^1.45)` octaves);
+- both envelopes' shortest attacks are a few milliseconds longer and slow
+  down at low velocity (filter `+ 0.002 + 0.058 (1 - v)^2` s, amplifier
+  `+ 0.0015 + 0.02 (1 - v)^2` s).
 
-**What he heard.** On his export `runaway05` the owner: "hear how hard
-this feels with the first note of the analog synth ... there's no real
-way to fix that if I want to edit that note later in post." His track:
-Dark to bright 0.23, Pluck to brass 0.10 (the pluck end), Resonance 0.67,
-Glide 0.30 (one note at a time), Drive 0.84; every note at the computer
-keys' velocity 0.7 (`pitch::note_velocity`, source 1).
-
-**The measure** (`instrument-lab` `attack`, defined once there; the
-example `velocity_attack` prints it): one note held 1.2 s through the app's
-engine path, from where it is first heard (-40 dB of its peak): (a) the
-front, the peak of the one-period RMS in the first 150 ms over the RMS
-from 300 to 500 ms; (b) the 10-90 % rise of that RMS; (c) the spectral
-centroid of the first 30 ms, and its octaves over the centroid at 300 ms;
-(d) the RMS of the first second.
-
-**What made his first note hard** (E3 at 0.7, his settings, before):
-the filter envelope opened 3.5 octaves, from the dark resting cutoff
-(0.48 kHz) to about 5.3 kHz, in 2.4 ms (`lerp(0.001, 0.15, pad_y²)` at
-pad y 0.10), over a ladder at resonance 2.8; the amplifier reached full in
-1.3 ms and fell to 0.28 of it (the pluck's sustain); the tube stage at
-31 dB (Drive 0.84) met that loudest, widest-open moment and added its
-edge. The front stood 8.5 dB over the note, rose in 2.6 ms, and its first
-30 ms were 2.4 octaves brighter than the note at 300 ms (saw edges 0.2 of
-full scale per sample at 3 ms, 0.002 by 20 ms). Not a click: the first
-sample is -0.00002 and the amplifier ramps from zero; the glide does not
-retrigger anything (his first two keys, D3 for 14 ms and E3, start
-together and slide). Velocity did nothing to it: 8.7 dB / 2.5 ms at 127,
-8.4 dB / 2.5 ms at 32. At rest the same: 7.2 dB and 6.3 ms at every
-velocity, only the brightness moving (2563 -> 1535 Hz). The output
-limiter was not the cause: rendering his song through the export path
-(`native-audio` `render_owner_songs`) at his master and again 30 dB lower,
-it takes nothing in the first 18 ms of the song and at most 0.45 dB after
-(the drums' first hit lands on the same beat).
-
-**What changed** (the definition only):
-
-- The filter envelope's depth follows velocity more: `(0.6 + 0.6 v)` ->
-  `(0.3 + 0.9 v^1.5)` (the same 1.2 at 127, 0.83 at the computer keys,
-  was 1.02; 0.41 at 32, was 0.75): a period synth's velocity to filter
-  envelope amount.
-- Both envelopes' attacks follow velocity and the shortest is a little
-  longer: the filter's `+ 0.003 + 0.04 (1 - v)²` (at the computer keys
-  +6.6 ms, at 127 +3 ms), the amplifier's `+ 0.0015 + 0.02 (1 - v)²` (at
-  the computer keys +3.3 ms, at 127 +1.5 ms). The pluck end was 1 ms of
-  amplifier and filter attack; a 1977 envelope's fastest, but on top of
-  a 3.5-octave sweep through the tube stage it was the snap he heard. The
-  brass end is unchanged in kind (its own attacks are 35 and 150 ms).
-- Nothing else: the sustain, decay, level, drive and the rest controls
-  stay; saved songs keep their controls.
-
-**Before and after** (`velocity_attack table`, app path; front dB / rise ms
-/ first 30 ms Hz (octaves over the note) / level dB):
+Front dB / rise ms / first 30 ms Hz (octaves over the note) / level dB,
+measured with a slightly earlier form of the two laws (depth
+`0.3 + 0.9 v^1.5`, filter attack `+ 0.003 + 0.04 (1 - v)^2`):
 
 | | 127 | 96 | 64 | 32 | keys 0.7 |
 |---|---|---|---|---|---|
-| C4 rest, before | 7.2 / 6.3 / 2563 (+1.55) / -23.4 | 7.2 / 6.3 / 2154 (+1.39) / -24.0 | 7.1 / 6.4 / 1758 (+1.20) / -24.7 | 7.1 / 6.5 / 1535 (+1.10) / -25.7 | 7.2 / 6.3 / 2052 (+1.34) / -24.2 |
-| C4 rest, after | 7.0 / 6.7 / 2279 (+1.38) / -23.4 | 7.0 / 8.3 / 1678 (+1.10) / -24.0 | 6.6 / 12.0 / 1218 (+0.80) / -24.7 | 6.5 / 18.6 / 887 (+0.46) / -25.6 | 7.0 / 9.1 / 1564 (+1.03) / -24.1 |
-| C2 rest, before | 4.9 / 4.1 / 830 / -20.5 | 4.8 / 4.1 / 663 / -21.1 | 4.7 / 4.1 / 558 / -21.9 | 4.6 / 4.6 / 473 / -22.8 | 4.8 / 4.1 / 632 / -21.3 |
-| C2 rest, after | 4.4 / 6.9 / 870 / -20.5 | 4.0 / 9.0 / 583 / -21.1 | 3.6 / 17.0 / 388 / -21.9 | 4.1 / 24.6 / 294 / -22.8 | 3.7 / 9.9 / 540 / -21.3 |
-| C6 rest, before | 8.2 / 5.2 / 4164 / -23.9 | 8.4 / 5.3 / 4247 / -24.5 | 8.6 / 5.3 / 4191 / -25.3 | 8.8 / 5.3 / 3878 / -26.2 | 8.4 / 5.3 / 4260 / -24.7 |
-| C6 rest, after | 8.0 / 6.2 / 4162 / -23.9 | 8.2 / 6.9 / 3835 / -24.5 | 8.2 / 10.5 / 2945 / -25.2 | 8.1 / 15.9 / 2368 / -26.1 | 8.2 / 8.1 / 3668 / -24.6 |
-| E3 his, before | 8.7 / 2.5 / 2081 (+2.37) / -22.9 | 8.5 / 2.6 / 2032 / -23.5 | 8.4 / 2.6 / 1822 / -24.2 | 8.4 / 2.5 / 1548 / -25.2 | 8.5 / 2.6 / 1962 (+2.37) / -23.6 |
-| E3 his, after | 7.9 / 2.6 / 2207 (+2.46) / -22.9 | 6.3 / 3.1 / 1991 / -23.5 | 5.8 / 11.3 / 1638 / -24.3 | 5.6 / 16.8 / 950 / -25.3 | 6.2 / 5.2 / 1916 (+2.34) / -23.7 |
+| C4 rest | 7.0 / 6.7 / 2279 (+1.38) / -23.4 | 7.0 / 8.3 / 1678 (+1.10) / -24.0 | 6.6 / 12.0 / 1218 (+0.80) / -24.7 | 6.5 / 18.6 / 887 (+0.46) / -25.6 | 7.0 / 9.1 / 1564 (+1.03) / -24.1 |
+| C2 rest | 4.4 / 6.9 / 870 / -20.5 | 4.0 / 9.0 / 583 / -21.1 | 3.6 / 17.0 / 388 / -21.9 | 4.1 / 24.6 / 294 / -22.8 | 3.7 / 9.9 / 540 / -21.3 |
+| C6 rest | 8.0 / 6.2 / 4162 / -23.9 | 8.2 / 6.9 / 3835 / -24.5 | 8.2 / 10.5 / 2945 / -25.2 | 8.1 / 15.9 / 2368 / -26.1 | 8.2 / 8.1 / 3668 / -24.6 |
+| E3, settings above | 7.9 / 2.6 / 2207 (+2.46) / -22.9 | 6.3 / 3.1 / 1991 / -23.5 | 5.8 / 11.3 / 1638 / -24.3 | 5.6 / 16.8 / 950 / -25.3 | 6.2 / 5.2 / 1916 (+2.34) / -23.7 |
 
-At 0.1 the rest note rises in 22 ms with its first 30 ms at 724 Hz (1.0:
-6.7 ms, 2279 Hz); every step down in velocity is duller and slower
-(`instrument-lab` `velocity_attack.rs`). The level at rest does not move
-(0.1 dB). His note's brightness stays high at 0.7 because the tube stage at
-31 dB, not the filter, sets it; lowering that note's velocity in the
-timeline now takes it down (1638 Hz at 64, 950 at 32) with a slower rise.
-
-**In plain words.** His first note no longer jumps out: it starts 2 dB
-softer against the rest of the note and takes twice as long to arrive,
-same tone, same level. Played or edited softer, a note now opens slower
-and darker, as on a synth that reads velocity; hit hard it is the old snap.
+Every step down in velocity is duller and slower
+(`rust/instrument-lab/tests/velocity_attack.rs`). With Drive high the tube
+stage, not the filter, sets most of the brightness.

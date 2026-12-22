@@ -1,7 +1,7 @@
-//! The stock Piano as the app plays it, stage by stage (`docs/piano/M9.md`):
+//! The stock Piano as the app plays it, stage by stage:
 //! musical phrases rendered through the app's engine path with the
 //! definition built up block by block, beside the bare fitted voice the
-//! owner blind-tested (`piano-study`'s render: no chain, no room), and the
+//! listening tests used (`piano-study`'s render: no chain, no room), and the
 //! measurements that say what each block does to it. Also the A/B
 //! listening set (current app against a fixed definition, and the
 //! blind-tested voice against it) and the image check (the voice's stereo
@@ -46,7 +46,7 @@ fn chord(out: &mut Vec<(f64, f64, f64, f64)>, keys: &[i32], v: f64, at: f64, dur
 /// The listening phrases: what a player does in a first minute with a
 /// piano (ballad chords, a melody with staccato, bass octaves, repeated
 /// notes, arpeggios, stabs, a held chord, a soft treble line, jazz
-/// voicings, and the owner's own chords at the computer keyboard's 0.7).
+/// voicings, and a set of chords at the computer keyboard's 0.7).
 pub fn phrases() -> Vec<Music> {
     let mut out = Vec::new();
     // 1. Ballad chords, pedalled: G, Em, C, D at 72 bpm.
@@ -254,7 +254,7 @@ pub fn phrases() -> Vec<Music> {
             tail: 1.5,
         });
     }
-    // 10. The owner's chords, as the computer keyboard plays them (0.7).
+    // 10. Chords as the computer keyboard plays them (0.7).
     {
         let beat = 60.0 / 90.0;
         let mut n = Vec::new();
@@ -813,7 +813,7 @@ pub fn stage_report(
 // The A/B listening set
 
 /// The groups of pairs in the listening set: the new definition against
-/// the app as it was, and against the bare voice the owner blind-tested.
+/// the app as it was, and against the bare voice of the listening tests.
 pub const GROUPS: [&str; 2] = ["the app before vs new", "the tested voice vs new"];
 /// The phrases also played on the bare voice.
 pub const VOICE_PAIRS: [&str; 3] = ["melody", "held-chord", "ballad"];

@@ -1,4 +1,4 @@
-//! Chords (docs/chords/README.md): the chord plate's types and extensions,
+//! Chords: the chord plate's types and extensions,
 //! chords in a key, voicing, the names a chord is shown by, and the chord
 //! performer that every player note goes through while chords play.
 //!
@@ -10,6 +10,8 @@
 //! implementation, so the sound, the Display, the scenes and a recording all
 //! see the same expanded notes.
 use serde::{Deserialize, Serialize};
+
+pub mod bass;
 
 pub const SHARPS: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
@@ -527,6 +529,9 @@ pub struct Settings {
     pub latch: bool,
     /// The MIDI keyboard's lowest octave plays the plate.
     pub low_octave: bool,
+    /// The bass under the chords, and the instrument it plays on.
+    pub bass: bass::Mode,
+    pub bass_sound: bass::Sound,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -541,6 +546,8 @@ impl Default for Settings {
             pattern: 0,
             latch: false,
             low_octave: false,
+            bass: bass::Mode::Off,
+            bass_sound: bass::Sound::Bass,
         }
     }
 }
@@ -666,6 +673,8 @@ struct Active {
     /// The chord this re-strike replaces: it sounds on until this one
     /// starts, and ends with it if this one is withdrawn.
     retire: Option<u32>,
+    /// When its first note sounds, and where a recording puts it.
+    heard: (f64, f64),
 }
 
 /// A key the host plays as its own note (nothing on the plate), still held.
@@ -709,6 +718,7 @@ pub struct Performer {
     /// Keys held whose chord a newer key replaced: they sound nothing, and
     /// their release does nothing.
     quiet: Vec<u8>,
+    bass: bass::Bassist,
 }
 
 /// What the Display and the plate show: the chord sounding last, the plate
@@ -1141,6 +1151,7 @@ impl Performer {
             fresh,
             until: start,
             retire: None,
+            heard: (start, record),
         };
         let mut out = Vec::new();
         let on = |out: &mut Vec<Out>, midi: u8, velocity: f64, offset: f64| {
@@ -1195,6 +1206,7 @@ impl Performer {
                         index -= 1.0;
                     }
                     active.next = (clock.now + (index * step - beat) * spb).max(start);
+                    active.heard = (active.next, active.next);
                     // A pattern keeps its place in the bar; an arp starts
                     // from its lowest note.
                     if performance == Performance::Pattern {
@@ -1258,6 +1270,7 @@ impl Performer {
                 // own end); the struck ones end short.
                 let end = a.until + TAP;
                 let record = clock.strike.unwrap_or(clock.now) + (end - clock.now - clock.lead);
+                self.bass.tapped(end, record);
                 if a.performance.cycles() {
                     Vec::new()
                 } else {
@@ -1444,6 +1457,25 @@ impl Performer {
     pub fn cycling(&self) -> bool {
         self.active.iter().any(|a| a.performance.cycles())
     }
+    /// The bass's notes under the chord sounding ([`bass`]), due before
+    /// `clock.now +` [`HORIZON`]. A host asks after everything else the
+    /// performer does, and as it pumps while [`Performer::bass_follows`].
+    pub fn bass(&mut self, clock: &Clock, meter: &bass::Meter) -> Vec<bass::Out> {
+        let key = self.settings.key_mode.then(|| self.settings.key());
+        let heard = self.active.iter().rev().find_map(|a| {
+            Some(bass::Heard {
+                harmony: bass::Harmony::of(a.chord.as_ref()?, key),
+                velocity: a.velocity,
+                at: a.heard.0,
+                record: a.heard.1,
+            })
+        });
+        self.bass.follow(heard, self.settings.bass, self.settings.bass_sound, clock, meter)
+    }
+    /// Whether the bass has a chord to follow, or one to end.
+    pub fn bass_follows(&self) -> bool {
+        self.settings.bass != bass::Mode::Off || self.bass.playing()
+    }
 }
 
 // ===== WebAssembly: the page asks for names (the keys' chord labels in
@@ -1521,7 +1553,7 @@ mod tests {
         assert!((arp[1].1 - 0.25).abs() < 0.03);
     }
     #[test]
-    fn theory_matches_the_approved_mock() {
+    fn chords_have_their_notes_names_and_voicings() {
         let dm7 = chord(D3, &spec(Some(Kind::Min), SEVEN, 0)).unwrap();
         assert_eq!(names(&dm7), ["D", "F", "A", "C"]);
         assert_eq!(dm7.name(), "Dm7");

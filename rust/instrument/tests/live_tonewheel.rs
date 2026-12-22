@@ -91,7 +91,7 @@ fn bound(
 
 /// Render notes `(key, k1, start)` held to 0.5 s; mono sum.
 fn play(json: &Value, notes: &[(f64, f64, f64)]) -> Vec<f32> {
-    let (mut engine, plans, compiled, generation) = bound(json);
+    let (mut engine, mut plans, compiled, generation) = bound(json);
     for (i, &(key, k1, start)) in notes.iter().enumerate() {
         let mut controls = compiled.default_controls();
         compiled.set_macro(&mut controls, "k1", k1).unwrap();
@@ -160,7 +160,7 @@ fn the_stock_organ_plays_live_and_its_percussion_is_single_trigger() {
     let db = 20.0 * (rms(&joined[from..]) / rms(&lone_perc[from..])).log10();
     assert!((-4.5..=-1.5).contains(&db), "legato joins the envelope decayed: {db:.2} dB");
     // A chord struck together: every note sounds the percussion at full
-    // level (it used to sound on one note only).
+    // level, not on one note only.
     let chord_on = play(&json, &[(64.0, 1.0, 0.1), (60.0, 1.0, 0.1)]);
     let chord_off = play(&json, &[(64.0, 1.0, 0.1), (60.0, 0.0, 0.1)]);
     let sixty: Vec<f32> = chord_on.iter().zip(&chord_off).map(|(a, b)| a - b).collect();
@@ -171,7 +171,7 @@ fn the_stock_organ_plays_live_and_its_percussion_is_single_trigger() {
 #[test]
 fn live_drawbars_scale_a_held_note_with_a_ten_millisecond_glide() {
     let json = organ("lab-organ");
-    let (mut engine, plans, compiled, generation) = bound(&json);
+    let (mut engine, mut plans, compiled, generation) = bound(&json);
     let bus = plans.current(0).unwrap().1;
     // Set while nothing sounds: taken at once.
     engine.set_bus_drawbars(bus, [0.5; 9]).unwrap();

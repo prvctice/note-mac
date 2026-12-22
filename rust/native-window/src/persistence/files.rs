@@ -222,7 +222,7 @@ pub(super) fn prepare(capture: &Capture) -> Result<Option<Vec<u8>>, String> {
 pub(super) fn prepare_preferences(
     settings: &Preferences,
     base: &Value,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<(Vec<u8>, Value), String> {
     let mut value = settings.music.merge(base.clone())?;
     if !settings.positions.is_empty() {
         value["instrumentPositions"] = json!(settings.positions);
@@ -238,5 +238,5 @@ pub(super) fn prepare_preferences(
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err("Preferences exceed the native file size limit.".into());
     }
-    Ok(Some(bytes))
+    Ok((bytes, value))
 }

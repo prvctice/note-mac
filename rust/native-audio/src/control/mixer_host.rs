@@ -48,13 +48,14 @@ impl Host {
     /// goes: a move made while it waited is not undone by the values that
     /// were refused.
     pub(super) fn resend_strips(&mut self) -> Result<()> {
-        let Some((_refused, previous)) = self.strips_retry.take() else {
+        let Some(retry) = self.strips_retry.take() else {
             return Ok(());
         };
+        let (_refused, previous) = *retry;
         let values = parameters(&self.mixer);
         let strips = crate::render::MixerControl::Strips { values, initial: false };
         if self.port.commands.mixer(strips).is_err() {
-            self.strips_retry = Some((values, previous));
+            self.strips_retry = Some(Box::new((values, previous)));
             return Ok(());
         }
         self.sent += 1;
@@ -79,7 +80,7 @@ impl Host {
         if initial {
             self.event(json!({"kind":"mixer-strips","refused":"initial","then":"glide"}));
             let previous = before.unwrap_or_else(|| self.mixer.clone());
-            self.strips_retry = Some((values, previous));
+            self.strips_retry = Some(Box::new((values, previous)));
             return self.resend_strips();
         }
         if let Some(previous) = before {

@@ -1,5 +1,4 @@
-// LIVE.md section 27, second part: the owner's "wound tight strings" and
-// "just a softer attack maybe" on C3, after its 163 Hz ring is bounded
+// C3's strike sounds like wound tight strings. A softer attack there, after its 163 Hz ring is bounded
 // (ring-bound.mjs).
 //
 // The figure ("strike top"): the power at 4-12 kHz in the strike's first

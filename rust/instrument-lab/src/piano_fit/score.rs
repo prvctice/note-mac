@@ -1,5 +1,5 @@
 //! Render the resonator voice from tables, score it with `piano-study`'s
-//! own comparison, and write the M1 scorecard (held-out against fitted
+//! own comparison, and write the scorecard (held-out against fitted
 //! keys, per register), plus the blind A/B/X listening set.
 use super::tables;
 use crate::piano_study::compare::compare;
@@ -16,8 +16,7 @@ use std::path::Path;
 pub const LEAD_IN: f64 = 0.02;
 const BLOCK: usize = 128;
 
-/// Render `midi` at `velocity` for `seconds` at 48 kHz: the key's image
-/// (M4), or the mono voice in both channels when it has none.
+/// Render `midi` at `velocity` for `seconds` at 48 kHz: the key's image, or the mono voice in both channels when it has none.
 pub fn render(tables: &Tables, midi: u8, velocity: f64, seconds: f64, rate: f64) -> Signal {
     let len = (seconds * rate) as usize;
     let lead = (LEAD_IN * rate) as usize;
@@ -111,7 +110,7 @@ fn mean(v: impl Iterator<Item = f64>) -> f64 {
     }
 }
 
-/// The M1 metrics of a group of scored takes.
+/// The base metrics of a group of scored takes.
 pub struct Card {
     pub takes: usize,
     pub f0_cents: f64,
@@ -138,14 +137,14 @@ pub struct Card {
     pub loudness_spread: f64,
     pub sc: f64,
     pub lm: f64,
-    /// M3 (new columns beside the M1/M2 ones).
+    /// The knock's metrics (columns beside the base ones).
     pub late_floor: f64,
     pub knock_level_err: f64,
     pub knock_level: (f64, f64),
     pub knock_shape: f64,
     pub knock_dur10: (f64, f64),
     pub knock_centroid: (f64, f64),
-    /// M4 (the image, its own table): balance and correlation (0-1 s,
+    /// The image's metrics, in their own table: balance and correlation (0-1 s,
     /// broadband) errors; the image's correlation and balance errors
     /// (windows by bands) and weighted correlation (render, rec); the
     /// knock's lag error and lags, its correlation at lag and its balance.
@@ -253,7 +252,7 @@ pub fn card(group: &[&Scored]) -> Card {
     }
 }
 
-/// The scorecard's M4 table: the image, per (role, register).
+/// The scorecard's image table: the image, per (role, register).
 pub fn image_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     let mut md = String::from("\n## M4: the image\n\nTargets (held-out keys): correlation error < 0.15; balance error < 1 dB. The correlation error is the image's: zero-lag correlation per time window (0-50 ms, 50-500 ms, 0.5-3 s) and octave band, mean |render - rec| over the bands within 40 dB of the recording's strongest, weighted by the recording's power, averaged over the windows. The balance error is the left-minus-right level over 0-1 s (broadband). Beside them: the 0-1 s broadband correlation; the image's balance error by window and band; the knock per channel: its lag over +-3 ms (positive: right later), its correlation there, and its left-minus-right level.\n\n");
     md.push_str("| keys | register | takes | correlation err (image) | image correlation, render / rec | balance err dB (0-1 s) | balance dB, render / rec | correlation err (0-1 s broadband) | correlation, render / rec | image balance err dB | knock lag err ms | knock lag ms, render / rec | knock corr at lag, render / rec | knock balance err dB |\n|---|---|---:|---:|---|---:|---|---:|---|---:|---:|---|---|---:|\n");
@@ -280,7 +279,7 @@ pub fn image_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     md
 }
 
-/// BASS's table (after M4's): the longitudinal motion's phantoms and the
+/// The bass table (after the image's): the longitudinal motion's phantoms and the
 /// low end, per (role, register).
 pub fn bass_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     let mut md = String::from("\n## BASS: the phantoms and the low end\n\nOver 50-550 ms from the onset (a Blackman-Harris window, the transverse partials masked): the peaks off the partials above 300 Hz (the longitudinal motion's phantoms), their power re the window's total (floored at -80 dB), mean |render - rec| dB, and their power-weighted center; the steady level of the partials under 100 Hz, render (level-matched) minus recording, mean and mean |error|; the energy off the partials in the 31.5 and 63 Hz octave bands, the same. Loud is layer 15, soft layer 3.\n\n");
@@ -337,7 +336,7 @@ pub fn bass_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     md
 }
 
-/// BASS's columns per take: `bass.csv`.
+/// The bass columns per take: `bass.csv`.
 pub fn bass_csv(scored: &[Scored]) -> String {
     let mut csv = String::from("name,midi,layer,phantom_render_db,phantom_ref_db,phantom_render_hz,phantom_ref_hz,low_partial_db,low_ring_db\n");
     for x in scored {
@@ -359,7 +358,7 @@ pub fn bass_csv(scored: &[Scored]) -> String {
     csv
 }
 
-/// ATTACK's table (after BASS's): how the note arrives, per (role,
+/// The arrival table (after the bass one): how the note arrives, per (role,
 /// register). See [`crate::piano_study::arrival`].
 pub fn attack_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     let mut md = String::from("\n## ATTACK: how the note arrives\n\nOn both channels' mean power, from 40 ms before the onset: main is the first 1 ms frame at -10 dB re the loudest over 300 ms; build is main minus the first frame at -30 dB (ms); the band leads are when the 1, 2, 4 and 8 kHz octaves first reach 6 dB under their own loudest (main -25..+40 ms, 2.7 ms Hann frames every 0.5 ms), minus main, ms (negative: ahead of the body), and their error is the mean |render - rec| over the four; the lead-in is the 7 ms before main against the 8 ms from main, under 500 Hz and over 2 kHz, dB; the crest is peak over RMS at 40 Hz-6 kHz, main +20..+120 ms, dB; the shape is how three bands (under 500 Hz, 500 Hz-2 kHz, over 2 kHz) grow from the first sound (the first frame at -30 dB), 1 ms envelopes over 70 ms from 5 ms before it, dB re the take's loudest, floored at -50, RMS render - rec. Errors are mean |render - rec|.\n\n");
@@ -427,7 +426,7 @@ pub fn attack_card(scored: &[Scored], roles: &BTreeMap<u8, String>) -> String {
     md
 }
 
-/// ATTACK's columns per take: `attack.csv`.
+/// The arrival columns per take: `attack.csv`.
 pub fn attack_csv(scored: &[Scored]) -> String {
     let mut csv = String::from("name,midi,layer,build_render_ms,build_ref_ms,lead1k_render_ms,lead2k_render_ms,lead4k_render_ms,lead8k_render_ms,lead1k_ref_ms,lead2k_ref_ms,lead4k_ref_ms,lead8k_ref_ms,leadin_low_render_db,leadin_low_ref_db,leadin_high_render_db,leadin_high_ref_db,crest_render_db,crest_ref_db,shape_db\n");
     for x in scored {
@@ -619,14 +618,14 @@ pub fn listening_set(
 /// What one voice costs, per key: modes at the strike, and nanoseconds per
 /// voice-sample over the first 100 ms (all modes live) and over 2 s
 /// (modes culled as they fall under the floor), best of `rounds`, in
-/// 128-frame blocks at 48 kHz, `velocity` 0.6875, both channels (M4; a key
+/// 128-frame blocks at 48 kHz, `velocity` 0.6875, both channels (a key
 /// without an image costs what the mono voice did, plus a copy).
 pub struct Cost {
     pub midi: u8,
     pub modes: usize,
     pub ns_onset: f64,
     pub ns_2s: f64,
-    /// Over the 200 ms after a key up 100 ms into the note (M5: the
+    /// Over the 200 ms after a key up 100 ms into the note (the
     /// strings landing under the felt, the strike's knock still ringing
     /// and the thump on top).
     pub ns_release: f64,
@@ -652,7 +651,7 @@ pub fn cost(tables: &Tables, rounds: usize) -> Vec<Cost> {
             for b in 0..blocks_all {
                 block.fill(0.0);
                 other.fill(0.0);
-                // Both channels, as the voice plays (M4).
+                // Both channels, as the voice plays.
                 v.render_add_stereo(&mut block, &mut other);
                 sink += block[0] + other[0];
                 if b + 1 == blocks_on {

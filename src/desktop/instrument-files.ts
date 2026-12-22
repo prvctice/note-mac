@@ -21,7 +21,7 @@ import {DESKTOP_BRIDGE_VERSION} from './protocol.js';
 import {snapshot, subscribe, desktopPhase, panelWindow} from './client.js';
 import {alert, confirm, toast} from '../ui/notify.js';
 import type {MenuItem} from '../ui/kit.js';
-import {importWaiting, libraryFilesBusy} from './library-files.js';
+import {importWaiting, libraryFilesBusy, sayBusy} from './library-files.js';
 import type {InstrumentDeleted, InstrumentDeleteQuestion, InstrumentFileImported, InstrumentFileSaved, SongFileSource} from '../platform/protocol.generated.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -52,7 +52,7 @@ export function exportedLine(saved: InstrumentFileSaved, name: string): string {
 
 let busy = false;
 async function once(work: () => Promise<void>): Promise<void> {
-  if (busy) return;
+  if (busy) { sayBusy(); return; }
   busy = true;
   try { await work(); } catch (error) { void alert(message(error)); } finally { busy = false; }
 }

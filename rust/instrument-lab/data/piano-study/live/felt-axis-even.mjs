@@ -1,7 +1,7 @@
-// LIVE.md pass 11, the muffled extreme: is the darkening even along the pad's
+// Is the darkening even along the pad's
 // felt axis? A phrase (C2 G2 C3 G3 C4 G4 C5 G5 C6 G6, velocity 0.7, one note
 // every 0.6 s held 0.5 s) at pad x from 0.5 (bare) to 0 (the full strip) in
-// STEPS equal steps, the other controls at the owner's Nov 11 song's (y,
+// STEPS equal steps, the other controls at a test song's (y,
 // Hammer, Pedal, Tape), through the app path (song_render, his.wav), with
 // the given tables (NOTE_GRAND_LAB_TABLES) and definition. Per position:
 // the share above 2 kHz (dB re the whole), the spectral centroid, and the

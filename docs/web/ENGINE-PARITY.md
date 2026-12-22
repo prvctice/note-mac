@@ -1,38 +1,15 @@
 # Engine parity: the WebAssembly build against the desktop's
 
-How closely NOTE's engine built for the browser (`wasm32-unknown-unknown`)
-matches the same engine built for the desktop (`aarch64-apple-darwin`).
-Measured 2026-11-18 on `web/engine`.
+How closely NOTE's engine built for the browser (`wasm32-unknown-unknown`) matches the same engine built for the Mac (`aarch64-apple-darwin`).
 
 ## Answer
 
-- `render_hashes`' **152 renders are all bit-identical** in WebAssembly
-  (every built-in, signature, stock and kit instrument on its phrase, and
-  every shipped character at its default and four corners).
-- Across 60 wider renders of the ten stock instruments (their whole key
-  range, every velocity, four corners of their controls, 44.1 kHz), **56
-  are bit-identical**; **4 differ, by at most -135.0 dBFS** (peak of the
-  difference; RMS -163 dBFS or lower), at least 128 dB under the music.
-- In all, **208 of 212 cases are bit-identical; the worst difference is
-  -135.0 dBFS** (the Organ at 44.1 kHz). The four are far below hearing
-  and below 24-bit resolution (-144 dBFS is 1 LSB of 24-bit at full scale;
-  these are about one float32 rounding step of the signal).
-- **Every difference comes from one cause: platform math.** Rust's
-  `f64::tan`, `powf`, `sin`/`cos` call Apple's libm on macOS and Rust's
-  own `libm` (a musl port) in WebAssembly. The two disagree in the last
-  bit on 0.1–39 % of inputs (table below). No other cause was found: no
-  fused multiply-add, float-to-int, SIMD (the NEON waveshaper path) or
-  ordering difference. With Apple's math swapped for WebAssembly's
-  functions in the native build (measurement only, below), **all 212
-  cases become bit-identical**.
+- The **152 renders** of `render_hashes` (the built-in, signature, stock and kit instruments of the time on their phrases, and every shipped character at its default and four corners) were all bit-identical in WebAssembly.
+- Of 60 wider renders of ten stock instruments (whole key range, every velocity, four corners of their controls, 44.1 kHz), 56 were bit-identical and 4 differed, by at most **-135.0 dBFS** (peak of the difference; RMS -163 dBFS or lower), at least 128 dB under the music.
+- In all, 208 of 212 cases were bit-identical. The differences are far below hearing and below 24-bit resolution (-144 dBFS is 1 LSB of 24-bit at full scale).
+- **Every difference has one cause: platform math.** Rust's `f64::tan`, `powf`, `sin` and `cos` call Apple's libm on macOS and Rust's own `libm` (a musl port) in WebAssembly, and the two disagree in the last bit on 0.1–39 % of inputs. No fused multiply-add, float-to-int, SIMD or ordering difference was found. With Apple's math swapped for WebAssembly's functions in the native build (measurement only), all 212 cases are bit-identical.
 
-Beyond these 212: 20-second dense renders of the stock instruments through
-the desktop mix (`ENGINE-BROWSER.md`) differed for four instruments, by at
-most **-132.5 dBFS** (Organ): longer playing feeds the same functions more
-inputs. The worst measured anywhere is therefore -132.5 dBFS.
-
-Owner's default ("matches to within an inaudible amount" is acceptable for
-the web) is met. A test pins the bound (`check`, below) at **-130 dBFS**.
+Longer playing feeds the same functions more inputs: 20-second dense renders through the desktop mix differed for four instruments, by at most **-132.5 dBFS** (Organ, the worst measured anywhere). A test pins the bound at **-130 dBFS**.
 
 ## The four differing cases
 
@@ -43,26 +20,13 @@ the web) is met. A test pins the bound (`check`, below) at **-130 dBFS**.
 | Waves, pad 0,0, knobs 0,0,0 | -141.0 dBFS | -167.8 dBFS | 128.1 dB | 0.35 s | `f64::tan`: the plate's allpass/shelf coefficients as its parameters glide (`rust/dsp/src/chain/plate.rs:112`, `:139`) |
 | Phase 77, attitude 1,1, environment 1,1 | -146.3 dBFS | -181.3 dBFS | 136.0 dB | 4.03 s | `f64::tan`: the environment reverb's shelf (`rust/dsp/src/chain/reverb.rs:127`) |
 
-How each was located: first the definition was cut down stage by stage
-(environment, attitude, bus, voice chain; `note_engine_parity::variant_spec`)
-until the two builds agreed. For Clav, Waves and Phase 77 removing the
-environment made them agree (for Waves the plate, not the delay); the Organ
-still differed with only its drawbar source left. Then the native build was
-run with each C math function in turn swapped for WebAssembly's
-implementation (`--features interpose`): the single function named above is
-the only one whose swap makes each case identical.
+Each was located by cutting the definition down stage by stage (environment, attitude, bus, voice chain) until the two builds agreed, then swapping each C math function in the native build for WebAssembly's implementation. The single function named above is the only one whose swap makes each case identical.
 
-All four are coefficient math (run at preparation and while parameters
-glide), not per-sample signal math, which is why the differences stay at
-the rounding level and do not grow. They appear only where a control
-position, rate or glide feeds such a function an input the two libraries
-round differently; the default positions happen to agree.
+All four are coefficient math (run at preparation and while parameters glide), not per-sample signal math, which is why the differences stay at the rounding level and do not grow. They appear only where a control position, rate or glide feeds such a function an input the two libraries round differently. The default positions happen to agree.
 
 ## Platform math, function by function
 
-Each function on 200,000 inputs (a third in [-8, 8], a third in [0, 2π],
-a third log-uniform over [2^-20, 2^20]; built from bits, no math shapes
-them), native against WebAssembly (`engine-parity.mjs math`):
+Each function on 200,000 inputs (a third in [-8, 8], a third in [0, 2π], a third log-uniform over [2^-20, 2^20]), native against WebAssembly (`engine-parity.mjs math`):
 
 | Function | Inputs that differ | Worst |
 |---|---|---|
@@ -87,37 +51,13 @@ Apple-only library calls that WebAssembly never makes: `x.sin()` beside
 `__exp10(x)`. Two of the four differences come from these rewrites, so a
 code search for `.tan()` alone does not find every diverging site.
 
-## What equality would take (not done here)
+## Why the builds are not forced to be identical
 
-Bit-for-bit equality everywhere needs native and WebAssembly to run one
-implementation of every math function the sound path calls. Apple's libm
-cannot be linked into WebAssembly, so the only route is the existing
-policy (`docs/rust/SHARED-RENDERER.md`, "Portable math"): call `libm::`
-functions explicitly in `rust/dsp` (and `rust/instrument` where it computes
-sound), so both builds run the same code. That changes the **native**
-output too, by the same rounding-level amounts, so `render_hashes` lines
-and the desktop app's sound would move by about -130 dBFS. Per the brief it
-was not done in this job. If it is done later:
-
-- the sites found here: `organ.rs` `Wheels::new` (sin/cos), `chain/reverb.rs`
-  (tan; the `10^x` decay gains), `chain/plate.rs` (tan; `10^x`), and by the
-  same reasoning every `tan`/`powf`/`sin`/`cos`/`exp`/`ln`/`tanh` the engine
-  crates call (about 440 call sites, `rg '\.(sin|cos|tan|exp|exp2|ln|log2|log10|powf|tanh|atan2?|hypot)\('`);
-- `hypot` needs a correctly rounded implementation (or `libm::hypot` on
-  both sides, which WebAssembly's std does not use);
-- after the switch the measurement here should show 212 of 212 identical
-  (the interposed native build already does), and `BOUND_DBFS` can become
-  "identical".
+Bit-for-bit equality everywhere needs native and WebAssembly to run one implementation of every math function the sound path calls. Apple's libm cannot be linked into WebAssembly, so the only route is to call `libm::` functions explicitly in `rust/dsp` (and `rust/instrument` where it computes sound). That changes the native output too, by the same rounding-level amounts, so the reference renders and the Mac app's sound would move by about -130 dBFS. The differences are inaudible, so NOTE keeps the platform functions where they are. A correctly rounded `hypot` would also be needed.
 
 ## The pinned bound
 
-`node tests/dsp/engine-parity.mjs <probe.wasm> check <parity-native>`
-(run by `scripts/test-browser-audio.mjs`) renders all 212 cases in both
-builds and fails if any case errors in one build and not the other, or
-differs by more than `BOUND_DBFS` = **-130 dBFS** (measured worst -135.0).
-It prints how many are bit-identical. It does not require bit identity, so
-an engine change that adds another platform-math difference passes as long
-as it stays inaudible; one that makes the builds part by more fails.
+`node tests/dsp/engine-parity.mjs <probe.wasm> check <parity-native>` (run by `scripts/test-browser-audio.mjs`) renders all cases in both builds and fails if any case errors in one build and not the other, or differs by more than `BOUND_DBFS` = **-130 dBFS**. It prints how many are bit-identical. It does not require bit identity, so an engine change that adds another platform-math difference passes as long as it stays inaudible.
 
 ## The tools
 
@@ -144,14 +84,6 @@ node tests/dsp/engine-parity.mjs $TARGET/wasm32-unknown-unknown/release/note_eng
 
 ## Limits
 
-- 212 renders at 48 kHz (and one set at 44.1 kHz), default sound settings,
-  no automation. Other rates, live control glides and long sessions feed
-  the coefficient functions more inputs; expect more cases to differ, at
-  the same rounding level. Not measured: a self-oscillating or chaotic
-  patch, where a rounding difference could grow (none of the stock sounds
-  is one).
-- Measured on one Mac (Apple silicon, macOS 26) with Rust 1.99.1. A
-  different macOS libm or Rust `libm` changes the counts, not the kind.
-- Browsers: WebAssembly float arithmetic is deterministic IEEE except NaN
-  payloads, so Node and Chrome compute the same bits (the AudioWorklet test
-  in `ENGINE-BROWSER.md` shows Chrome's output byte-identical to Node's).
+- The 212 renders are at 48 kHz (and one set at 44.1 kHz), with default sound settings and no automation. Other rates, live control glides and long sessions feed the coefficient functions more inputs; expect more cases to differ, at the same rounding level. A self-oscillating or chaotic patch, where a rounding difference could grow, was not measured (none of the stock sounds is one).
+- Measured on one Apple silicon Mac with Rust 1.99.1. A different macOS libm or Rust `libm` changes the counts, not the kind.
+- WebAssembly float arithmetic is deterministic IEEE except NaN payloads, so Node and Chrome compute the same bits.

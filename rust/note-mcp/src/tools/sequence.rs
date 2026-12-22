@@ -28,7 +28,7 @@ fn schema() -> Value {
     );
     let part = object(
         json!({"track":track,"start_bar":bars,"bars":bars,
-            "source_layer":{"type":"integer","minimum":0,"maximum":65535,"description":"Copy the stored MIDI notes of this zero-based layer, or supply notes instead."},
+            "source_layer":{"type":"integer","minimum":0,"maximum":65535,"description":"Copy the stored MIDI notes of this zero-based layer with its knob movement and wheel moves, or supply notes instead. A layer in a take group brings the group's other takes, with this one playing."},
             "source_beat":{"type":"number","minimum":0,"maximum":4096,"description":"Absolute first beat to copy. Defaults to the source span start."},
             "velocity_scale":{"type":"number","minimum":0.01,"maximum":2},
             "notes":{"type":"array","minItems":1,"maxItems":65536,"items":note,"description":"Notes relative to this part, in beats."}
@@ -82,6 +82,28 @@ fn schema() -> Value {
 fn number(v: &Value) -> usize {
     v.as_f64().unwrap_or_default() as usize
 }
+/// The wheel moves and knob movement of the stored layer `source`, on `part`,
+/// which plays it `delta` beats later. Points before the part stay, as when
+/// the app moves a trimmed part: the last of them is the value it starts at.
+fn carry_movement(source: &Value, delta: f64, part: &mut Value) -> Result<(), String> {
+    let list = |key: &str| match &source[key] {
+        Value::Null => json!([]),
+        v => v.clone(),
+    };
+    let wrong = |e: serde_json::Error| format!("Invalid source movement: {e}");
+    let layer = loop_format::Layer {
+        wheels: serde_json::from_value(list("wheels")).map_err(wrong)?,
+        moves: serde_json::from_value(list("moves")).map_err(wrong)?,
+        ..Default::default()
+    };
+    if !layer.wheels.is_empty() {
+        part["wheels"] = json!(layer.shifted_wheels(delta, true));
+    }
+    if !layer.moves.is_empty() {
+        part["moves"] = json!(layer.shifted_moves(delta, true));
+    }
+    Ok(())
+}
 fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
     let mut doc = snapshot["document"].clone();
     let original = doc["layers"]
@@ -96,6 +118,7 @@ fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
     let bars = number(&args["bars"]);
     let length = (bars * 4) as f64;
     let mut layers = vec![];
+    let mut groups = 0;
     let mut id = 0;
     for (i, p) in args["parts"].as_array().unwrap().iter().enumerate() {
         let invalid = |s: &str| ToolError::arg(&format!("parts[{i}]"), s);
@@ -111,47 +134,74 @@ fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
         {
             return Err(invalid("Specify notes or a source layer."));
         }
-        let (notes, from) = if let Some(index) = source {
-            let l = original
-                .get(number(index))
-                .ok_or_else(|| invalid("Unknown source layer."))?;
-            let at = p["source_beat"]
-                .as_f64()
-                .or_else(|| l["span"][0].as_f64())
-                .unwrap_or(0.);
-            (&l["notes"], at)
-        } else {
-            (&p["notes"], 0.)
-        };
         let scale = p["velocity_scale"].as_f64().unwrap_or(1.);
-        let mut placed = vec![];
-        for n in notes.as_array().ok_or_else(|| invalid("Missing notes."))? {
-            let t = n["beat"].as_f64().unwrap() - from;
-            if !(0.0..width).contains(&t) {
-                if source.is_some() {
-                    continue;
+        // The part made of `notes`, whose beat `from` lands on its start
+        // (none: no note starts in it).
+        let mut place = |notes: &Value, from: f64| -> ToolResult<Option<Value>> {
+            let mut placed = vec![];
+            for n in notes.as_array().ok_or_else(|| invalid("Missing notes."))? {
+                let t = n["beat"].as_f64().unwrap() - from;
+                if !(0.0..width).contains(&t) {
+                    if source.is_some() {
+                        continue;
+                    }
+                    return Err(invalid("Note starts outside its part."));
                 }
-                return Err(invalid("Note starts outside its part."));
+                id += 1;
+                if id > loop_format::MAX_NOTES {
+                    return Err(invalid("Too many stored notes."));
+                }
+                let mut note = n.clone();
+                note["id"] = json!(id);
+                note["beat"] = json!(start + t);
+                note["duration"] = json!(n["duration"].as_f64().unwrap().min(width - t));
+                note["velocity"] = json!((n["velocity"].as_f64().unwrap() * scale).min(1.));
+                if let Some(raw) = n["raw"].as_f64() {
+                    note["raw"] = json!((raw + start - from).clamp(0., loop_format::MAX_BEATS - 0.02))
+                }
+                placed.push(note);
             }
-            id += 1;
-            if id > loop_format::MAX_NOTES {
-                return Err(invalid("Too many stored notes."));
+            Ok((!placed.is_empty()).then(
+                || json!({"track":track,"span":[start,start+width],"trimmed":true,"notes":placed}),
+            ))
+        };
+        let nothing = || invalid("No notes start in this source range.");
+        let Some(index) = source.map(number) else {
+            layers.push(place(&p["notes"], 0.)?.ok_or_else(nothing)?);
+            continue;
+        };
+        let chosen = original
+            .get(index)
+            .ok_or_else(|| invalid("Unknown source layer."))?;
+        let from = p["source_beat"]
+            .as_f64()
+            .or_else(|| chosen["span"][0].as_f64())
+            .unwrap_or(0.);
+        // Every take of the chosen layer's group, or the layer alone. A take
+        // with no note in this range is left out.
+        // The takes of each placed part are a group of their own.
+        let grouped = chosen["group"].is_number();
+        groups += 1;
+        let mut takes = vec![];
+        for (at, l) in original.iter().enumerate() {
+            if at != index && !(grouped && l["group"] == chosen["group"]) {
+                continue;
             }
-            let mut note = n.clone();
-            note["id"] = json!(id);
-            note["beat"] = json!(start + t);
-            note["duration"] = json!(n["duration"].as_f64().unwrap().min(width - t));
-            note["velocity"] = json!((n["velocity"].as_f64().unwrap() * scale).min(1.));
-            if let Some(raw) = n["raw"].as_f64() {
-                note["raw"] = json!((raw + start - from).clamp(0., loop_format::MAX_BEATS - 0.02))
+            let Some(mut part) = place(&l["notes"], from)? else {
+                if at == index {
+                    return Err(nothing());
+                }
+                continue;
+            };
+            carry_movement(l, start - from, &mut part).map_err(|e| invalid(&e))?;
+            if grouped {
+                part["group"] = json!(groups);
+                part["take"] = l["take"].clone();
+                part["active"] = json!(at == index);
             }
-            placed.push(note);
+            takes.push(part);
         }
-        if placed.is_empty() {
-            return Err(invalid("No notes start in this source range."));
-        }
-        layers
-            .push(json!({"track":track,"span":[start,start+width],"trimmed":true,"notes":placed}));
+        layers.append(&mut takes);
     }
     doc["layers"] = Value::Array(layers);
     doc["length"] = json!(length);
@@ -319,7 +369,7 @@ fn export(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
             Ok(()) => {
                 return Ok(Output::new(
                     format!("Created {}. The open song is unchanged.", path.display()),
-                    json!({"path":path,"automation":doc["racks"].get("volume").cloned().unwrap_or_else(||json!({})),"bars":args["bars"],"parts":doc["layers"].as_array().unwrap().len(),"left_out":packed.left_out,"revision":args["revision"],"song_id":args["song_id"]}),
+                    json!({"path":path,"automation":doc["racks"].get("volume").cloned().unwrap_or_else(||json!({})),"bars":args["bars"],"parts":args["parts"].as_array().unwrap().len(),"left_out":packed.left_out,"revision":args["revision"],"song_id":args["song_id"]}),
                 ))
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -349,6 +399,45 @@ mod tests {
         args["parts"][0]["source_layer"] = json!(0);
         args["parts"][1]["start_bar"] = json!(3);
         assert!(compose(&source, &args).is_err());
+    }
+
+    #[test]
+    fn a_copied_part_keeps_its_movement_wheels_and_takes() {
+        let note = |id: u32, beat: f64, midi: u32| json!({"id":id,"beat":beat,"duration":0.5,"midi":midi,"velocity":0.5});
+        let source = json!({"tempo":100,"song_mix":{},"document":{"version":9,"length":16,
+            "instruments":["glass","glass"],"layers":[
+            {"track":0,"span":[4,12],"notes":[note(1,5.,60),note(2,9.,62)],
+                "wheels":[{"beat":4.0,"bend":9000},{"beat":9.0,"bend":8192,"pad_y":64}],
+                "moves":[{"to":"pad_x","points":[[4.0,0.1],[10.0,0.9]]},{"to":"fx:u1.mix","points":[[5.0,0.5]]}]},
+            {"track":1,"span":[0,8],"group":3,"take":1,"active":false,"notes":[note(3,1.,50)]},
+            {"track":1,"span":[0,8],"group":3,"take":2,"active":true,"notes":[note(4,1.,51),note(5,5.,52)],
+                "moves":[{"to":"k1","points":[[0.0,0.2]]}]}]}});
+        let args = json!({"name":"Test","bars":6,"parts":[
+            {"start_bar":3,"bars":2,"track":0,"source_layer":0},
+            {"start_bar":1,"bars":2,"track":1,"source_layer":2},
+            {"start_bar":3,"bars":2,"track":1,"source_layer":1},
+            {"start_bar":5,"bars":1,"track":1,"source_layer":2,"source_beat":4},
+            {"start_bar":6,"bars":1,"track":0,"source_layer":0,"source_beat":8,"velocity_scale":0.5}]});
+        let copy = loop_format::sanitize_audio(&compose(&source, &args).unwrap(), TRACK_COUNT).unwrap();
+        let l = &copy.layers;
+        // Movement and wheels land with the part, four beats later.
+        assert_eq!(l[0].span, Some([8., 16.]));
+        assert_eq!(json!(l[0].wheels), json!([{"beat":8.0,"bend":9000},{"beat":13.0,"bend":8192,"pad_y":64}]));
+        assert_eq!(json!(l[0].moves), json!([{"to":"pad_x","points":[[8.0,0.1],[14.0,0.9]]},{"to":"fx:u1.mix","points":[[9.0,0.5]]}]));
+        // Both takes come, the one named plays, and each placed part has a group of its own.
+        let takes = |at: std::ops::Range<usize>| l[at].iter().map(|l| (l.take, l.active, l.notes.len())).collect::<Vec<_>>();
+        assert_eq!(takes(1..3), [(Some(1.), Some(false), 1), (Some(2.), Some(true), 2)]);
+        assert_eq!(takes(3..5), [(Some(1.), Some(true), 1), (Some(2.), Some(false), 2)]);
+        assert!(l[1].group.is_some() && l[1].group == l[2].group && l[3].group == l[4].group && l[1].group != l[3].group);
+        assert_eq!(l[2].moves[0].points, [[0., 0.2]]);
+        // A take with no note in the range stays behind; one alone is a plain part.
+        assert_eq!((l[5].group, l[5].take, l[5].notes.len()), (None, None, 1));
+        // Copied from its middle, a part starts at the value it had there.
+        assert_eq!(l[6].span, Some([20., 24.]));
+        assert_eq!(l[6].wheel_at(20.).unwrap().bend, 9000);
+        assert!((l[6].moves[0].at(20.).unwrap() - (0.1 + 0.8 * 4. / 6.)).abs() < 1e-9);
+        assert_eq!(l[6].notes[0].velocity, 0.25);
+        assert_eq!(l.len(), 7);
     }
 
     #[test]

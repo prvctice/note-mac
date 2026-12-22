@@ -1,7 +1,7 @@
-/* Help (docs/ui-pass/PLAN.md stage 4): a calm reference in the kit shell, popping out like any panel where the host has
+/* Help: a calm reference in the kit shell, popping out like any panel where the host has
    windows. In the app it opens from Help → NOTE help and Help → Keyboard shortcuts in the menu bar (src/ui/menu-actions.ts)
    and Home's Help key; on the web from the "NOTE on the web" plate's Help key (src/ui/web-about.ts); on both from the
-   Tracks band's Song Menu → Keyboard shortcuts…. What it says follows the host's capabilities (guide, shortcutGroups):
+   Tracks band's Song Menu → Keyboard shortcuts. What it says follows the host's capabilities (guide, shortcutGroups):
    one text, nothing the host lacks.
      Playing             a short guide to the app as it is: the keys, the scene, the rail and its Display, the panels,
                          recording and the loop; the credits (the Sound panel's #sound-credits) at its foot.
@@ -26,7 +26,7 @@ export const HELP_PAGES = [{id: 'playing', title: 'Playing'}, {id: 'shortcuts', 
 
 /** What the guide reads of its host (src/desktop/capabilities.ts: the desktop app has all of it; the web host lacks the
     Library, Settings, windows, your own drum sounds and kept songs). */
-type GuideHost = Readonly<Record<'mixer' | 'tracks' | 'files' | 'drumKits' | 'popOut' | 'audioSettings' | 'desktopApp' | 'songs' | 'songFiles' | 'exportMidi', boolean>>;
+type GuideHost = Readonly<Record<'mixer' | 'tracks' | 'files' | 'drumKits' | 'popOut' | 'audioSettings' | 'desktopApp' | 'songs' | 'songFiles' | 'exportMidi' | 'chords', boolean>>;
 const list = (items: readonly string[]): string => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
 
 /** The guide: a heading and a few plain sentences each, saying only what this host has. */
@@ -42,13 +42,19 @@ export function guide(c: GuideHost): [string, string[]][] {
     ['The scene', ['The picture above the keys answers what you play. The Display on the rail names the scene and the sound; press either to change it.']],
     ['The rail', ['The Display also reads the time, the tempo and the key. Beside it are the click, record, play and the loop' + (doors.length ? ', then ' + list(doors) : '') + '.']],
     ['Panels', [list(panels) + ' open from the rail. ' + beside + (c.audioSettings ? '; Settings opens in a window of its own.' : '.')]],
+    ...(c.chords ? [['Chords', ['Press a chord key at the left end of the keyboard, such as Maj or Min, and play its root. Or set Mode to Chords in Play, and each key plays a chord in the song’s key.',
+      'Edit, beside the chord keys, opens Chords: strum, arpeggiate or play a pattern, or keep a chord on with Latch.' + (c.desktopApp ? ' Bass adds a line that follows the chords: Root, Fifth or Walking. When you record, it goes on a track of its own.' : '')]] as [string, string[]]] : []),
     ...(c.drumKits ? [['Drums', ['Drums (⌘B) is a step sequencer: click steps on a row, then press Play. Each row is a pad of the kit; its name chooses it, and its sound shows under the grid.',
       ...(c.desktopApp ? ['Your own sounds: drag a WAV, AIFF or FLAC file from Finder onto a row, or choose Load a sound… for it. Use the kit’s sound puts the pad back. Save kit as… in the kit’s Menu keeps the pads as a kit of yours; right-click one of your kits to rename or delete it.'] : [])]] as [string, string[]]] : []),
-    ...(c.tracks ? [['Recording', ['Record (⌘R) records on the armed track; Space plays and stops. Tracks shows what you recorded: drag parts, split them, and undo anything with ⌘Z.',
-      'With Loop on, Record repeats the range marked at the top of the Tracks ruler. Drag across the ruler to change it. Keep recording to try another pass. Each pass you play becomes a separate take. After recording, click the part’s numbered badge (for example, 2/2) to choose which take plays. You can also choose a take from the track’s ⋯ menu. The count-in clicks before a recording starts.']] as [string, string[]]] : []),
+    ...(c.tracks ? [['Recording', ['Record (⌘R) records on the armed track; Space plays and stops. Tracks shows what you recorded: drag parts to move them, and split or trim them.',
+      'With Loop on, Record repeats the range marked at the top of the Tracks ruler. Click that bar to turn Loop on or off. Drag across the ruler to change the range. Keep recording to try another pass. Each pass you play becomes a separate take. After recording, click the part’s numbered badge (for example, 2/2) to choose which take plays. You can also choose a take from the track’s ⋯ menu. The count-in clicks before a recording starts.',
+      ...(c.desktopApp ? ['Knob, pad and wheel moves are recorded with the take. Turn a knob while it plays to take over from them. Clear movement, in the track’s ⋯ menu, removes them from the selected part.'] : [])]] as [string, string[]]] : []),
+    ...(c.tracks ? [['Undo', ['⌘Z takes back the last change: a recording, an edit, an instrument or its sound, the Mixer, the tempo or Clear all. ⇧⌘Z brings it back. A drag is one step. Opening another song starts a new history.']] as [string, string[]]] : []),
+    ...(c.desktopApp && c.tracks ? [['Audio files', ['Drag WAV, AIFF, FLAC, MP3 or M4A files from Finder onto a track, or choose Import audio file… from the ⋯ menu at the right of Tracks.',
+      'Recordings and files follow the song’s tempo with their pitch kept, from about 25% slower to 33% faster. To keep a part at its own speed, select it and turn off Follow tempo in its track’s ⋯ menu.']] as [string, string[]]] : []),
     ...(c.tracks ? [['Recall', [
-      'Played something you liked before pressing Record? Click the Recall clock beside Mixer or press ' + (c.desktopApp ? '⇧⌘R' : 'Shift+Enter') + '. Listen to the last 3 minutes, 1 minute or 15 seconds with your current instrument.',
-      'Keep puts editable notes on an empty track. ⌘Z undoes it. Save MIDI… works even when all tracks are full.',
+      'Played something you liked before pressing Record? Click the Recall clock beside Mixer or press ' + (c.desktopApp ? '⇧⌘R' : 'Shift+Enter') + '. Choose 15 seconds, 1 minute or 3 minutes. Drag across the notes to select a passage, or adjust its ends.' + (c.desktopApp ? ' Recall starts with the last instrument you played. Select one sound at a time.' : ' Listen with your current instrument.'),
+      'Keep puts editable notes on an empty track. ' + (c.desktopApp ? 'When all six tracks are occupied, a matching track can offer Keep as take. Pick that take in Tracks to hear it. ' : '') + '⌘Z undoes it. Save MIDI… works even when all tracks are full.',
       'NOTE remembers recent notes in memory while you play outside Record. It captures no microphone audio. Forget clears that history, as does opening another song or ' + (c.desktopApp ? 'quitting NOTE.' : 'reloading the page.')
     ]] as [string, string[]]] : []),
     ...(c.desktopApp ? [
@@ -114,7 +120,7 @@ function buildHelp(): HTMLElement {
   if (!desktopCapabilities.desktopApp && webPerformanceReport) prose.append(performanceSection(webPerformanceReport));
   for (const [title, lines] of guide(desktopCapabilities)) prose.append(section(title, ...lines.map(t => h('p', 'help-p', t))));
   if (desktopCapabilities.desktopApp) {
-    prose.append(section('Credits', h('p', 'help-p', 'Thanks to Marco Arment for sharing FLAME. Its audio comparison tools helped us smooth out the low notes on Electric piano and Bells while keeping the sound of the room.')));
+    prose.append(section('Credits', h('p', 'help-p', 'Thanks to Marco Arment for sharing FLAME. Its audio comparison tools helped smooth out the low notes on Electric piano and Bells while keeping the sound of the room.')));
   }
   playing.append(prose);
   // On the web, the link to the full help page (help.html, written for the web: keeping your song, privacy) that the

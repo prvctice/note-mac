@@ -1,4 +1,4 @@
-/* The scene travels with the song (docs/files/PLAN.md, "Mixer, room and scene travel with the song"). The song's mix is
+/* The scene travels with the song, as its mixer and room do. The song's mix is
    native (rust/src/song_mix.rs; the session keeps the open song's: rust/native-audio/src/control/song_mix_host.rs), but
    only the page knows which scene it shows, so it says so: one Message, `scene` ({id, look, subject}), each time the
    scene, its look or its subject changes. `chosen` says whether the player chose it (the song is then due to be saved)
@@ -23,43 +23,50 @@ export function sceneOf(visual: VisualSource): SongScene | null {
 export function readScene(scene: unknown): SongScene | null {
   const o = scene && typeof scene === 'object' ? scene as Record<string, unknown> : null;
   if (!o || typeof o.id !== 'string') return null;
-  return {id: o.id, ...(typeof o.look === 'string' ? {look: o.look} : {}), ...(typeof o.subject === 'string' ? {subject: o.subject} : {})};
+  // Both earlier ocean entries now use the same film, with no Sky selector.
+  if (o.id === 'open-water' || o.id === 'blue-hour') return {id: 'blue-hour'};
+  // Match the settings migration for the retired Halation light, keeping its intensity.
+  const subject = o.id === 'halation' && o.subject === 'foil' ? 'shuffle' : o.subject;
+  return {id: o.id, ...(typeof o.look === 'string' ? {look: o.look} : {}), ...(typeof subject === 'string' ? {subject} : {})};
 }
 
 /** Report the scene to the native session as it changes, and show a song's own scene when one opens. */
-export function connectSongScene(visual: VisualSource, o: {settle?: number} = {}): () => void {
-  const settle = o.settle ?? 400;
-  let sent = '', timer = 0, first = true, seenOpened: number | null = null;
-  /** A song's scene being shown: its report is the page's own until it shows (a scene loads in its own time). */
-  let showing: {id: string; until: number} | null = null;
+export function connectSongScene(visual: VisualSource): () => void {
+  let sent = '', first = true, seenOpened: number | null = null;
+  let showing: SongScene | null = null;
   const send = (chosen: boolean) => {
     const scene = sceneOf(visual);
     if (!scene) return;
     const key = JSON.stringify(scene);
-    if (key === sent) return;
+    // A newly opened song may still store an old name for the same picture.
+    // Report its restored values once even if the previous song looked identical.
+    if (chosen && key === sent) return;
     sent = key;
-    void desktopSend({type: 'scene', scene: scene as unknown as Record<string, unknown>, chosen}).catch(() => { sent = ''; });
+    void desktopSend({type: 'scene', scene: scene as unknown as Record<string, unknown>, chosen}).catch(() => { if (sent === key) sent = ''; });
   };
-  // A change settles before it is said (a look stepped through quickly is one report). The first report, and the one
-  // that shows a song's own scene, are the page's; every other change is the player's choice.
+  // The shell already batches settings changes in a microtask. Put each distinct
+  // choice on the native command chain now, before a save or song switch can pass it.
   const changed = () => {
-    clearTimeout(timer);
-    timer = window.setTimeout(() => {
-      const now = sceneOf(visual);
-      if (!now) return;
-      const own = first || (!!showing && Date.now() < showing.until);
-      if (showing && (now.id === showing.id || Date.now() >= showing.until)) showing = null;
-      first = false;
-      send(!own);
-    }, settle);
+    const target = showing;
+    if (target) {
+      // Look and subject address the scene the shell currently shows. Apply them
+      // once that scene is selected, then report the complete restore as one change.
+      if (visual.state()?.scene !== target.id) return;
+      showing = null;
+      if (target.look) visual.look(target.look);
+      if (target.subject != null) visual.subject(target.subject);
+    }
+    send(!first && !target);
+    first = false;
   };
   const offVisual = visual.subscribe(changed);
   const show = (scene: SongScene) => {
-    showing = {id: scene.id, until: Date.now() + 5000};
+    showing = scene;
     visual.choose(scene.id);
-    if (scene.look) visual.look(scene.look);
-    if (scene.subject != null) visual.subject(scene.subject);
-    changed();
+    changed(); // The same scene may already be showing, with different choices.
+    // A rejected or unknown scene won't trigger the shell's microtask. Discard
+    // its choices before a later manual switch can pick them up.
+    if (showing) window.setTimeout(() => { if (showing === scene) showing = null; }, 0);
   };
   const offState = subscribe(() => {
     const audio = snapshot.audio;
@@ -72,5 +79,5 @@ export function connectSongScene(visual: VisualSource, o: {settle?: number} = {}
     if (scene) show(scene);
   });
   changed();
-  return () => { offVisual(); offState(); clearTimeout(timer); };
+  return () => { offVisual(); offState(); showing = null; };
 }

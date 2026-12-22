@@ -12,8 +12,8 @@ import {launch, serve} from '../lib/browser.mjs';
 import {EngineSession} from '../../src/web/engine-session.js';
 import {engineScript} from './engine-script.js';
 
-const wasm = process.argv[2];
-if (!wasm) throw Error('usage: engine-worklet.mjs <wasm> [out]');
+// node tests/web/engine-worklet.mjs [wasm] [out]; with no wasm, the engine npm run build makes.
+const wasm = process.argv[2] || 'assets/wasm/note_engine.wasm';
 const out = resolve(process.argv[3] || mkdtempSync(join(tmpdir(), 'note-engine-worklet-')));
 mkdirSync(out, {recursive: true});
 copyFileSync(wasm, join(out, 'engine.wasm'));

@@ -1,14 +1,4 @@
 /* Release affordances; scene rendering and instrument styling stay in their own files. */
-/* About: a kit sheet (the input sheet's casing: radius 10, a hairline edge, flat), a head (the name 14/500, the kit's close
-   key), the words 14 in the text ink, and its links as kit keys in one wrapping row. */
-#about-dialog.about-sheet { margin:auto; box-sizing:border-box; width:min(480px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; padding:12px 12px 20px 20px; border-radius:10px; color:var(--note-text); color-scheme:dark; }
-#about-dialog::backdrop { background:rgb(13 13 12 / .35); }
-#about-dialog .about-head { display:flex; align-items:center; gap:12px; min-height:28px; margin-bottom:12px; }
-#about-title { flex:1 1 auto; margin:0; font:var(--note-weight-label) var(--note-text-sm)/18px var(--note-font); letter-spacing:0; }
-#about-dialog p { margin:0 8px 12px 0; max-width:34em; font-size:var(--note-text-sm); line-height:20px; color:var(--note-text-muted); }
-#about-dialog .about-links { display:flex; flex-wrap:wrap; gap:6px; margin-top:16px; padding-right:8px; }
-#about-dialog .about-links .kit-key { text-decoration:none; }
-#about-dialog .about-links .kit-key[hidden] { display:none; }
 /* Focus: 1px paper outline, 3px off — for keyboard users only. */
 body.keyboard-navigation :focus-visible { outline: 1px solid var(--note-text) !important; outline-offset: 3px; }
 body:not(.keyboard-navigation) :focus-visible { outline: none !important; }

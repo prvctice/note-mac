@@ -4,8 +4,8 @@
      node scripts/export-public.mjs --out=<dir> [<commit>]      (npm run export:public -- --out=<dir>)
 
    <commit> defaults to HEAD. It takes `git archive <commit>`, leaves out what EXCLUDE below lists (with the reason for
-   each), checks what is left (SCAN: personal emails, local paths, hosting ids, films, archives, large files, macOS ._
-   files) and, only if the check passes, makes a new Git repository in <dir> with one commit, "NOTE <version>", by
+   each), checks what is left (SCAN: personal emails, local paths, hosting ids, names and quotes in comments, films,
+   archives, large files, macOS ._ files) and, only if the check passes, makes a new Git repository in <dir> with one commit, "NOTE <version>", by
    NOTE contributors. It never adds a remote and never pushes: publishing is a separate, deliberate step.
 
    <dir> must not exist, or be empty, or be an earlier export (--force replaces an earlier export; nothing else).
@@ -35,33 +35,7 @@ const EXCLUDE = [
   ['note', "the owner's checkout launcher; it needs a runtime zip the public repo does not hold"],
   ['scripts/package-clone-runtime.py', "builds that runtime zip for the owner's QA; not needed to build or run NOTE"],
   ['assets/dreams/', 'an AI-generated atlas that nothing loads any more'],
-  ['docs/', 'working notes, plans, audits, mocks and screenshots (about 870 files); DOCS_KEPT below stay'],
 ];
-// docs/menu-design/references/ (third-party product pictures) and every dated report, handoff, per-pass plan, audit,
-// history and image dump go with docs/. These stay: architecture, systems, the instrument format, testing, the
-// build guide, the web host, the stock instruments, and the piano's reference-set licence.
-const DOCS_KEPT = [
-  'docs/DAW-SETUP.md',
-  'docs/architecture.md', 'docs/ARCHITECTURE-MAP.md', 'docs/NOTE-ARCHITECTURE.svg', 'docs/SYSTEMS.md', 'docs/data.md',
-  'docs/gain-staging.md', 'docs/testing.md', 'docs/device-setup.md', 'docs/device-acceptance.md', 'docs/note-interface.md',
-  'docs/release/BUILD.md', 'docs/engine/BUDGET.md', 'docs/engine/PERFORMANCE.md', 'docs/mixer-rack/PROTOCOL.md',
-  'docs/library/LIVE-STATUS.md',
-  'docs/web/',                  // the web host and engine
-  'docs/instruments/',          // the stock instruments, one page each
-  'docs/piano/reference-bank/', // the Salamander reference set's manifest and CC BY 3.0 licence (read by tests)
-  ...['README', 'native-audio', 'native-window-dsp', 'rust-core', 'rust-recording', 'ts-ui', 'web-scenes']
-    .map(f => `docs/state-machines/${f}.md`),
-  ...['AUDIO-ASSETS', 'AUDIO-HOST', 'AUDIO-PREPARATION-SERVICES', 'AUDIO-TRACKS', 'BROWSER-AUDIO-BOUNDARY',
-    'BROWSER-VOICE-SESSION', 'CLICK-DSP', 'COMPRESSOR-DSP', 'CYCLE-RECORDING', 'DESKTOP-DEPENDENCIES', 'FILTERS',
-    'IMPLEMENTATION', 'INSTRUMENT-CATALOG', 'LIBRARY', 'LOOP-PERSISTENCE', 'MARQUEE', 'METERS',
-    'MIXER-DSP', 'NATIVE', 'NATIVE-MIXER', 'NATIVE-TRACKS', 'NOTE-COMMANDS', 'ORGAN-CABINET', 'OUTPUT-GUARD',
-    'PART-CLIPBOARD', 'PART-INTERIORS', 'PIANO-FELT', 'QA-BACKGROUND', 'REGION-COMMANDS', 'REGION-CONTEXT',
-    'REGION-GESTURES', 'REGION-NOTE-PREVIEWS', 'REGION-SPANS', 'RHODES-CONTROL', 'RHODES-DSP', 'ROOM-DSP',
-    'RUST-BUILD-OUTPUTS', 'SAMPLE-READINESS', 'SAMPLE-SOURCE', 'SAMPLED-OWNERSHIP', 'SHARED-RENDERER',
-    'SIGNATURE-SOUNDS', 'STOCK-BELLS', 'STOCK-PIANO', 'STRIP-DSP', 'SUITE-KEYS', 'SUITE-ORGAN-WAVES', 'TIMELINE',
-    'VOICE-CONTROL', 'VOICE-SESSION', 'WAVEFORMS', 'WAVESHAPER', 'WEB-NOTE-GESTURES'].map(f => `docs/rust/${f}.md`),
-];
-
 // ===== What the scan refuses. Paths under these placeholder names are examples in tests and docs, not anyone's disk.
 const PLACEHOLDER_USERS = /^\/Users\/(?:you|me|x|yours|name|Shared)(?![\w-])/;
 const PLACEHOLDER_VOLUMES = /^\/Volumes\/(?:My Drive|Music|External)(?![\w-])/;
@@ -75,6 +49,11 @@ const HOSTING = [
   [/\bI(?=[0-9A-Z]{13,25}\b)(?=(?:[A-Z]*[0-9]){3})(?=(?:[0-9]*[A-Z]){3})[0-9A-Z]{13,25}\b/, 'a CloudFront invalidation id'],
   [/\baws_secret_access_key\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a secret key'],
 ];
+// Comments and documents say why, not who. The full name stays for credits; "Tim Overflow" is a scene's name.
+const NAMED_IN_COMMENT = /(?:\/\/|\/\*|<!--|^[ \t]*(?:\*|#))[^\n]*?\bTim\b(?! (?:Moore|Overflow))/m;
+const OWNER_QUOTE = /\bthe owner:\s*["“]/i;
+const CODE = /\.(?:[cm]?[jt]s|tsx|rs|css|html|py|sh|toml|ya?ml|c|cpp|h)$/;
+const CREDITS = /(?:^|\/)(?:LICEN[CS]E|NOTICE|CREDITS|THIRD[-_]PARTY)|(?:^|\/)vendor\//i;
 const BANNED_EXT = /\.(?:mp4|mov|zip|p8|p12|pfx|cer|mobileprovision|provisionprofile|key|keychain|keychain-db|dmg|pkg)$/i;
 
 // ===== Arguments.
@@ -106,21 +85,19 @@ const unpack = spawnSync('sh', ['-c', 'git -C "$1" archive --format=tar "$2" | t
 if (unpack.status !== 0) fail('git archive | tar failed');
 const glob = pattern => new RegExp('^' + pattern.split('**/').map(p => p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('(?:.*/)?') + '$');
 const matches = (entry, file) => entry.endsWith('/') ? file.startsWith(entry) : entry.includes('*') ? glob(entry).test(file) : file === entry;
-const keptDoc = file => DOCS_KEPT.some(k => matches(k, file));
 const walk = (dir, rel = '') => fs.readdirSync(dir, {withFileTypes: true}).flatMap(d => {
   const r = rel ? rel + '/' + d.name : d.name;
   return d.isDirectory() ? walk(path.join(dir, d.name), r) : [r];
 });
 const left = new Map(EXCLUDE.map(([entry]) => [entry, 0]));
 for (const file of walk(out).filter(f => !f.startsWith('.git/'))) {
-  const entry = EXCLUDE.find(([e]) => matches(e, file) && !(e === 'docs/' && keptDoc(file)));
+  const entry = EXCLUDE.find(([e]) => matches(e, file));
   if (!entry) continue;
   fs.rmSync(path.join(out, file));
   left.set(entry[0], left.get(entry[0]) + 1);
 }
 const prune = dir => { for (const d of fs.readdirSync(dir, {withFileTypes: true})) if (d.isDirectory()) prune(path.join(dir, d.name)); if (dir !== out && !fs.readdirSync(dir).length) fs.rmdirSync(dir); };
 prune(out);
-for (const k of DOCS_KEPT) if (!walk(out).some(f => matches(k, f))) console.warn('note: kept doc not in this commit: ' + k);
 
 // ===== 3. A new repository with every file staged (also ones the tree's .gitignore names: the archive is the truth).
 git(out, ['init', '-q', '--template=', '-b', 'main']);
@@ -152,6 +129,11 @@ for (const file of files) {
     problems.push([file, 'a local path']);
   }
   for (const m of text.matchAll(PERSONAL_MAIL)) problems.push([file, 'a personal email address']);
+  if (!CREDITS.test(file)) {
+    const utf8 = Buffer.from(text, 'latin1').toString('utf8');
+    if (CODE.test(file) && NAMED_IN_COMMENT.test(utf8)) problems.push([file, 'a first name in a comment']);
+    if (OWNER_QUOTE.test(utf8)) problems.push([file, 'a quote from the owner']);
+  }
   // Ids are looked for in text only: binary data (models, images) is full of id-shaped runs of letters.
   if (!text.slice(0, 8192).includes('\0')) for (const [re, what] of HOSTING) { const m = re.exec(text); if (m) problems.push([file, what]); }
 }
@@ -176,4 +158,4 @@ console.log(`  commit ${git(out, ['rev-parse', '--short=12', 'HEAD']).trim()} "N
 console.log(`  ${files.length} files, ${mb(bytes)} (the .git folder: ${mb(gitBytes)})`);
 console.log('  left out:');
 for (const [entry, reason] of EXCLUDE) console.log(`    ${String(left.get(entry)).padStart(5)}  ${entry}  (${reason})`);
-console.log('  scan: no personal emails, local paths, hosting ids, films, archives, ._ files or files over 5 MB');
+console.log('  scan: no personal emails, local paths, hosting ids, names or quotes in comments, films, archives, ._ files or files over 5 MB');

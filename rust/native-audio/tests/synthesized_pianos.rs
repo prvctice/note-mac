@@ -1,4 +1,4 @@
-//! The desktop app synthesizes its pianos (docs/piano/LIVE.md, problem 0):
+//! The desktop app synthesizes its pianos:
 //! with `synthesized_pianos_only`, every id that would play the Salamander
 //! recordings (the built-in Piano and Felt, the signature Bedroom felt)
 //! resolves to the suite Piano, through an id and through a selection.

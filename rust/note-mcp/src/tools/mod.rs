@@ -352,8 +352,8 @@ pub fn phrase_error(message: String) -> ToolError {
 }
 
 /// Where named test phrases live: `<library>/phrases/<name>.json`, beside
-/// `chains/` (the app does not read this folder; it only holds what the
-/// engineer measures with, kept across sessions).
+/// `chains/` (the app does not read this folder; it only holds what an assistant measures with,
+/// kept across sessions).
 pub fn phrases_dir(ctx: &Ctx) -> PathBuf {
     ctx.library.root.join("phrases")
 }

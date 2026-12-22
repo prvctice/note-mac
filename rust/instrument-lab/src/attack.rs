@@ -1,7 +1,6 @@
 //! The front of a note: one measure of how hard a note starts, used for the
-//! stock suite's velocity-to-attack response and its rest sound (the
-//! owner, on his export `runaway05`: "there's no way to fix the attack on
-//! some of these ... if I want to edit that note later in post").
+//! stock suite's velocity-to-attack response and its rest sound. A hard attack cannot be fixed by
+//! editing a recorded note afterwards, so it follows velocity.
 //!
 //! One note through the app's engine path ([`crate::render::render`]: the
 //! shared renderer and voice controllers, the bus, attitude and room; the

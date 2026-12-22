@@ -1,8 +1,8 @@
-// LIVE.md pass 10, A: the guard's decay half.
+// The guard's decay half.
 //
-// Changed in pass 10 (its own commit): a slope over 0.05-0.4 s spans less
-// than two periods of a 5 Hz beat, so it mostly reads the beat's phase, not
-// the decay. Now each partial's ENERGY TRAJECTORY is judged: its band power
+// A slope over 0.05-0.4 s spans less
+// than two periods of a 5 Hz beat, so it mostly reads the beat's phase, not the decay. So each
+// partial's ENERGY TRAJECTORY is judged: its band power
 // (decay-fit.mjs's band powers, both channels) summed over consecutive
 // windows, 0.03-0.1, 0.1-0.2, 0.2-0.3, 0.3-0.4 s (early), 0.4-0.8,
 // 0.8-1.5 s (middle) and 1.5-3 s (late), each re the partial's own first
@@ -15,7 +15,7 @@
 // --channels: each microphone's trajectory judged on its own (the squared
 // errors of left and right averaged), since the unison's beat has its own
 // depth and phase at each mic.
-// --level (pass 10): the LEVEL judged the same way, from the strike on:
+// --level: the LEVEL judged the same way, from the strike on:
 // each partial's window energy against the whole note's first window (all
 // partials' energy, 0.03-0.1 s), engine minus recording, so a partial
 // that starts too loud or too quiet counts as well as one that decays

@@ -12,7 +12,7 @@
 //! current-loop.json        the open song (absent: it is empty)
 //! songs/index.json         the list, the open song, the deleted songs, an open in progress
 //! songs/<id>.json          each other song (absent: it is empty)
-//! songs/trash/<id>.json    a deleted song, until it is restored (never removed by NOTE)
+//! songs/trash/<id>.json    a deleted song while its undo stands, then in the Mac's Trash (see `let_go`)
 //! songs/cleared/*.json     what Clear all emptied (the persistence moves it here)
 //! audio/take-<n>.wav       every song's audio takes, by unique id
 //! ```
@@ -49,7 +49,8 @@
 //! it instead of keeping their own.
 //!
 //! Nothing here deletes a song's only copy: Delete moves the file to
-//! `songs/trash/`, and every other removal is of a byte-identical duplicate.
+//! `songs/trash/`, [`Songs::let_go`] hands it to the Mac's Trash once its undo
+//! ends, and every other removal is of a byte-identical duplicate.
 //! The storage thread is the other writer of `current-loop.json`; both take
 //! [`crate::persistence::loop_file_lock`] around every look-then-move.
 pub(crate) mod history;
@@ -316,7 +317,7 @@ pub enum Act {
     Open,
     /// Reading a song's music for an export.
     Export,
-    /// The page replacing the looper's music (an arrangement, Clear all's undo).
+    /// The page replacing the looper's music (an arrangement).
     LoadLoop,
     /// Record or Clear all on the looper.
     Record,
@@ -363,6 +364,8 @@ pub struct Songs {
     dir: PathBuf,
     _lock: File,
     index: Index,
+    /// The song deleted last since NOTE started, while it can still be undone.
+    deleted: Option<String>,
     next: u32,
     published: Published,
     /// Tests: which index writes fail (counted from the first).
@@ -542,6 +545,7 @@ impl Songs {
             dir: dir.to_path_buf(),
             _lock: lock,
             index,
+            deleted: None,
             next: 1,
             published: Published::default(),
             #[cfg(test)]
@@ -798,6 +802,25 @@ impl Songs {
     }
     pub fn trashed(&self) -> &[Trashed] {
         &self.index.trash
+    }
+    /// The deleted song the Library's Undo brings back. It stands until the
+    /// next deletion or until NOTE quits; the caller then lets it go.
+    pub fn undoable(&self) -> Option<&str> {
+        self.deleted.as_deref()
+    }
+    /// Deleted song `id` can no longer be undone: `trash` takes its file to
+    /// the Mac's Trash and the list forgets it. When `trash` fails, the file
+    /// and its entry stay in `songs/trash/`.
+    pub fn let_go(&mut self, id: &str, trash: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+        self.deleted.take_if(|deleted| deleted == id);
+        let file = self.trash_file(id);
+        if regular(&file)? {
+            trash(&file)?;
+        }
+        self.change(|next| {
+            next.trash.retain(|t| t.entry.id != id);
+            Ok(())
+        })
     }
     /// An id no song, kept or deleted, has.
     fn fresh_id(&mut self, now: u64) -> String {
@@ -1191,6 +1214,8 @@ impl Songs {
         if result.is_err() {
             // Keep the list and the files in step.
             let _ = move_file(&self.trash_file(id), &self.song_file(id));
+        } else {
+            self.deleted = Some(id.to_owned());
         }
         result
     }
@@ -1200,8 +1225,7 @@ impl Songs {
             return Err("That song is not in the trash.".into());
         }
         // A file already at the song's name (left by hand, or by an older
-        // build) is not the trashed song: it is kept aside, never replaced
-        // (native-window-dsp #1 B7).
+        // build) is not the trashed song: it is kept aside, never replaced.
         let leftover = self.song_file(id);
         if regular(&self.trash_file(id))? && regular(&leftover)? {
             let mut aside = leftover.with_extension("json.leftover");
@@ -1225,6 +1249,8 @@ impl Songs {
         });
         if result.is_err() {
             let _ = move_file(&self.song_file(id), &self.trash_file(id));
+        } else {
+            self.deleted.take_if(|deleted| deleted == id);
         }
         result
     }

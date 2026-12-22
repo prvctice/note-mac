@@ -1,4 +1,4 @@
-// The host for many panels (src/ui/side-panel.ts, docs/ui-pass/PLAN.md stage 2) in the real page: muted headless Chrome,
+// The host for many panels (src/ui/side-panel.ts) in the real page: muted headless Chrome,
 // its own $TMPDIR profile, no app window, no sound.
 //   On the fake desktop host, with test panels registered through the test facade (__vizi.sidePanel):
 //   - the casing is the kit's shell: title, the page selector for a panel with pages, pop out and close as icon keys,
@@ -68,7 +68,7 @@ try {
   assert.deepEqual(await read(`['side-panel-pop-out', 'side-panel-close'].map(id => !document.getElementById(id).hidden)`), [true, true], 'pop out and close');
   assert.equal(await read(`document.getElementById('side-panel-status').textContent`), 'panel alpha, alpha hint', 'the display\'s words as text');
   assert.equal(await read(`document.getElementById('side-panel-status').closest('[role=status]').getAttribute('aria-live')`), 'polite');
-  // The display at the panel's foot (the foot pass): the shell's last row, 24 in from its foot, one line high without a
+  // The display at the panel's foot: the shell's last row, 24 in from its foot, one line high without a
   // graphic; a graphic grows it into the room the controls leave (to 256 at most); a short window scrolls the body above it.
   const FOOT = `(() => { const sh = document.querySelector('#side-panel .kit-shell'), row = sh.querySelector(':scope > .display-row'), d = row.querySelector('.kit-display');
     const a = sh.getBoundingClientRect(), b = d.getBoundingClientRect(), body = document.getElementById('side-panel-body');
@@ -84,7 +84,7 @@ try {
   await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 560, deviceScaleFactor: 1, mobile: false}); await sleep(700);
   foot = await read(FOOT);
   assert.equal(await read(`(b => b.scrollHeight > b.clientHeight + 1)(document.getElementById('side-panel-body'))`), true, 'a short window: the body scrolls');
-  // Short (kit.ts, DIRECTION.md Short panels): the display row tightens, the display 12 above the foot instead of 24.
+  // Short (kit.ts): the display row tightens, the display 12 above the foot instead of 24.
   const shortShell = await read(`!!document.querySelector('#side-panel .kit-shell.short')`);
   assert.deepEqual([foot.h, foot.under, foot.inView, foot.below], [52, true, true, shortShell ? 12 : 24], 'the display one line, under the body, in view: ' + J(foot));
   await read(`document.querySelectorAll('#side-panel-body > .filler').forEach(e => e.remove()), __ctx.alpha.display.graphic(null), true`);

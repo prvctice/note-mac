@@ -69,7 +69,7 @@ export function createGalaxyGL(canvas: HTMLCanvasElement, fatal: (message: strin
   if (!gl.getExtension('EXT_color_buffer_float')) fatal('NOTE needs floating-point render targets (EXT_color_buffer_float).');
   gl.getExtension('OES_texture_float_linear');
 
-  // Nothing here used to free a GL object, so every realloc leaked the whole
+  // Without this every realloc leaks the whole
   // set. Each buffer disposes itself; the counters make the leak testable.
   const stats: GLStats = {textures: 0, fbos: 0, allocs: 0, draws: 0};
   let quadVAO: WebGLVertexArrayObject | null = null;

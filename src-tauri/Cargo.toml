@@ -2,7 +2,7 @@
 name = "note-desktop"
 # NOTE's version: the one source of truth. Tauri reads it (tauri.conf.json has no version), and
 # scripts/package-desktop.mjs writes it into Info.plist and the release's version.json.
-version = "0.9.29"
+version = "0.10.0"
 edition = "2021"
 publish = false
 license = "GPL-3.0-or-later"
@@ -35,10 +35,12 @@ note-file = { path = "../rust/note-file" }
 note-instrument = { path = "../rust/instrument" }
 note-instrument-lab = { path = "../rust/instrument-lab" }
 
-# QA launches stay behind the owner's windows (src/background.rs): two AppKit
+# QA launches stay behind the user's windows (src/background.rs): two AppKit
 # and WebKit messages tauri does not expose. Already in the tree through tao.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# The network monitor's callback (src/update/quiet.rs); in the tree through tao.
+block2 = "0.6"
 
 [dev-dependencies]
 # The menu's accelerators parse as tauri parses them (menu.rs tests); already

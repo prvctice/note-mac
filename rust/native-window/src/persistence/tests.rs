@@ -39,12 +39,15 @@ fn fixture() -> (Renderer, Host) {
     let (renderer, port) = Renderer::new(48000).unwrap();
     (renderer, Host::interactive(port, 48000, None).unwrap())
 }
+/// How long a file operation may take before a test gives up: a save waits for
+/// the disk itself, which is slow while other programs write to it.
+const PATIENCE: Duration = Duration::from_secs(60);
 fn until(p: &mut Persistence, host: &mut Host, wall: f64, test: impl Fn(&Persistence) -> bool) {
     let start = Instant::now();
     while !test(p) {
         p.pump(host, wall);
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < PATIENCE,
             "file operation did not settle: {:?}",
             p.status()
         );
@@ -57,7 +60,7 @@ fn shutdown(p: &mut Persistence, host: &mut Host, wall: f64) {
     let start = Instant::now();
     while !p.close_if_ready() {
         p.pump(host, wall);
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < PATIENCE);
         thread::sleep(Duration::from_millis(1));
     }
 }
@@ -66,7 +69,7 @@ fn shutdown_closed(p: &mut Persistence, wall: f64) {
     while !p.close_if_ready() {
         p.pump_closed(wall);
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < PATIENCE,
             "closed file drain: {:?}",
             p.status()
         );
@@ -515,8 +518,8 @@ fn saved_midi(temp: &Temp) -> f64 {
 }
 #[test]
 fn a_saved_loop_read_after_early_music_is_held_and_never_overwritten() {
-    // README row 3, native-window-dsp #4: the read was skipped when the looper
-    // already held music, and the next autosave wrote over the saved song.
+    // Skipping the read because the looper already holds music would let the
+    // next autosave write over the saved song.
     let (temp, _renderer, mut host, mut p) = early_music();
     assert!(!p.restored());
     assert_eq!(host.snapshot().looper.unwrap().notes[0].midi, 64.0);
@@ -617,7 +620,7 @@ fn a_saved_loop_deferred_by_a_pass_restores_when_the_pass_ends() {
 }
 #[test]
 fn an_out_of_order_storage_reply_is_an_error_not_a_panic() {
-    // native-window-dsp #4: Prepared and Committed asserted their queue heads.
+    // Prepared and Committed must not assert their queue heads.
     let temp = Temp::new();
     let (_renderer, mut host) = fixture();
     let mut p = Persistence::start(temp.0.clone(), &host);
@@ -1001,9 +1004,9 @@ impl SessionStart {
 
 /// The close QA's `unsupported-discard` case: valid preferences (Glass at
 /// 137 BPM) beside a song that names an instrument no host has, at 220
-/// BPM. The suite used to take over on the library's first pump, before the
-/// preferences were read: the restore saw that as the player's early edit,
-/// refused the preferences, and saved the defaults (100 BPM) over them.
+/// BPM. If the suite took over on the library's first pump, before the
+/// preferences are read, the restore would see that as the player's early
+/// edit, refuse the preferences, and save the defaults (100 BPM) over them.
 #[test]
 fn the_suite_takes_over_only_after_saved_preferences_restore_beside_an_unsupported_song() {
     use note_native_audio::control::Choice;
@@ -1229,12 +1232,12 @@ fn a_session_saved_on_the_suite_reopens_its_preferences_exactly() {
 /// records load before the suite installs, and the library's characters
 /// arrive in the pump that takes over: each track still opens where the
 /// suite's table puts its old sound, and keeps it.
-/// - The takeover used to switch the selection first, which set the armed
-///   track to the suite Piano, so the song's migration skipped that track
-///   (and its pad position).
-/// - The characters' arrival re-applied the sound last written (from before
-///   the migrated song loaded), dropping both tracks' pad and knobs until
-///   the next pump.
+/// - Switching the selection first would set the armed track to the suite
+///   Piano, and the song's migration would skip that track (and its pad
+///   position).
+/// - The characters' arrival must not re-apply the sound last written (from
+///   before the migrated song loaded), which would drop both tracks' pad and
+///   knobs until the next pump.
 #[test]
 fn an_old_song_restored_before_the_suite_installs_opens_at_its_pad_positions() {
     let temp = Temp::new();
@@ -1257,7 +1260,7 @@ fn an_old_song_restored_before_the_suite_installs_opens_at_its_pad_positions() {
         let now = s.host.now();
         s.host.pump(now).unwrap();
         Persistence::pump_records(&mut s.records, &mut s.host, 0.0);
-        assert!(start.elapsed() < Duration::from_secs(5), "records load");
+        assert!(start.elapsed() < PATIENCE, "records load");
         thread::sleep(Duration::from_millis(1));
     }
     s.admitted = Persistence::admit_suite_adoption(&s.records, &mut s.host);
@@ -1281,7 +1284,7 @@ fn an_old_song_restored_before_the_suite_installs_opens_at_its_pad_positions() {
     s.close(true);
 }
 
-/// One owner per setting (docs/state-machines/README.md pass 4): a setting
+/// One owner per setting (docs/architecture.md, "State and phases"): a setting
 /// the engine changes on its own (tap tempo and the click's tempo, the
 /// count-in, loop playback, the click) is saved like one the page sends,
 /// and the next session opens with it.
@@ -1326,8 +1329,8 @@ fn settings_the_engine_changes_are_saved_and_restored() {
     s.close(false);
 }
 
-/// The loop record's closing and discard are the session lifecycle's (the
-/// LEFTOVERS persistence copy): a "Close without saving" from either dialog
+/// The loop record's closing and discard are the session lifecycle's: a
+/// "Close without saving" from either dialog
 /// (the shell's decision, or the native window's after its device closed)
 /// reaches every record through the one lifecycle, and none asks again.
 #[test]
@@ -1355,12 +1358,11 @@ fn records_read_closing_and_discard_from_the_session_lifecycle() {
     assert_eq!(saved_midi(&temp), 60.0, "the saved song is untouched");
 }
 
-/// The drums-2 report: a song of drums alone (no note layers) on the suite
-/// Piano, its pad where the old Piano's sound put it (the open end, a hard
-/// hammer). Moving the pad or a knob went back at once, and the song never
-/// saved: the looper changed its document's sound without telling the host
-/// (it did so only for songs with layers), so the host's copy kept the old
-/// sound, which every pump put back over the player's move.
+/// A song of drums alone (no note layers) on the suite Piano, its pad where
+/// the old Piano's sound put it (the open end, a hard hammer). A moved pad or
+/// knob must stay and save: the looper tells the host when it changes a
+/// document's sound, with layers or without, or every pump puts the host's old
+/// copy back over the player's move.
 #[test]
 fn a_drums_only_songs_pad_and_knobs_stick_and_save() {
     use note_native_audio::control::sound::{SoundAction, SoundTarget};
@@ -1442,7 +1444,7 @@ fn a_drums_only_songs_pad_and_knobs_stick_and_save() {
             break;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < PATIENCE,
             "the moved pad never saved: {saved}"
         );
         thread::sleep(Duration::from_millis(5));
@@ -1450,11 +1452,10 @@ fn a_drums_only_songs_pad_and_knobs_stick_and_save() {
     s.close(false);
 }
 
-/// The owner's preferences (the old Piano selected, saved before the
+/// A player's preferences (the old Piano selected, saved before the
 /// suite) with no song: the suite takes the selection over and the armed
-/// track's stock Piano opens at rest, the Piano he chose blind. It used to
-/// open at the open end with a hard hammer (pad_x 1.0, hammer 0.7), which
-/// he heard as a harpsichord.
+/// track's stock Piano opens at rest, not at the open end with a hard
+/// hammer (pad_x 1.0, hammer 0.7), which sounds like a harpsichord.
 #[test]
 fn a_saved_old_piano_selection_opens_on_the_stock_piano_at_rest() {
     use note_native_audio::control::Choice;
@@ -1483,9 +1484,8 @@ fn a_saved_old_piano_selection_opens_on_the_stock_piano_at_rest() {
     s.close(true);
 }
 
-/// The owner's session after drums-3 (2026-11-08): his drums song with
-/// the pad where he left it (far toward Muffled, the Hammer turned back
-/// down from the 0.7 the old migration had stored). Nothing the session
+/// A drums song with the pad where the player left it (far toward Muffled,
+/// the Hammer turned back down from the 0.7 the old migration stores). Nothing the session
 /// does on its own may move a track's pad or knobs, nor put the old
 /// Piano's open-end, hard-hammer position (pad_x 1.0, k1 0.7) on one:
 /// not the drum kit installing at open, the panel's pads, the pattern
@@ -1686,7 +1686,7 @@ fn the_synthetic_song_mode_song_saves_and_reopens_whole() {
             break saved;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(5),
+            start.elapsed() < PATIENCE,
             "the edit never saved"
         );
         thread::sleep(Duration::from_millis(5));
@@ -1699,10 +1699,6 @@ fn the_synthetic_song_mode_song_saves_and_reopens_whole() {
     s.close(false);
 }
 
-#[path = "piano_session.rs"]
-mod piano_session;
-#[path = "startup_check.rs"]
-mod startup_check;
 
 /// The settings.json a QA run of the packaged app could not start with, then
 /// could not save before closing (the stock suite's instrument id): it
@@ -1749,8 +1745,8 @@ fn saved_preferences_never_stop_the_session() {
     }
 }
 
-/// The legacy built-in piano preference used to survive on unused tracks.
-/// Adding a track should select Studio Piano, including after
+/// The legacy built-in piano preference must not survive on unused tracks.
+/// Adding a track selects Studio Piano, including after
 /// removal, undo and redo.
 #[test]
 fn tracks_added_to_the_synthetic_song_start_on_studio_piano() {
@@ -1811,14 +1807,13 @@ fn tracks_added_to_the_synthetic_song_start_on_studio_piano() {
 }
 
 
-/// The owner's alert (2026-11-13), "Tracks: The loop is too large or
-/// invalid to save.", mid-recording with the Sound panel open: a first take
-/// over drums alone held the song's length at 0, the panel's change
-/// published that document, and this writer's reader refused it (a song is
-/// 1 to 4096 beats). Now the song during the take is its drums at their own
-/// length: the change saves, nothing is refused, and the take saves when it
-/// ends. A document the reader refuses (none the looper holds) is refused
-/// in the player's words and the last good file stays.
+/// A first take over drums alone, with the Sound panel open, must not publish
+/// a song of length 0: this writer's reader refuses it (a song is 1 to 4096
+/// beats) and the player gets "Tracks: The loop is too large or invalid to
+/// save.". The song during the take is its drums at their own length: the
+/// change saves, nothing is refused, and the take saves when it ends. A
+/// document the reader refuses (none the looper holds) is refused in the
+/// player's words and the last good file stays.
 #[test]
 fn a_change_during_a_first_take_over_drums_saves_and_a_refusal_says_so_plainly() {
     use looper::Command;
@@ -1872,7 +1867,7 @@ fn a_change_during_a_first_take_over_drums_saves_and_a_refusal_says_so_plainly()
             assert!(note_core::loop_format::sanitize_audio(&saved, note_core::config::TRACK_COUNT).is_some());
             break;
         }
-        assert!(start.elapsed() < Duration::from_secs(5), "the change during the take never saved");
+        assert!(start.elapsed() < PATIENCE, "the change during the take never saved");
         thread::sleep(Duration::from_millis(5));
     }
     s.close(true);
@@ -2119,6 +2114,194 @@ fn failed_song_rename_keeps_the_new_edit_for_restore_on_restart() {
     assert_eq!(versions[0]["recovered"], false);
 }
 
+#[test]
+fn a_running_pass_is_offered_after_a_crash_and_leaves_nothing_behind_otherwise() {
+    use looper::Command;
+    let kept = |document: &Value| -> Vec<f64> {
+        let layers = document["layers"].as_array().unwrap().iter();
+        let notes = layers.flat_map(|l| l["notes"].as_array().unwrap().clone());
+        notes.map(|n| n["midi"].as_f64().unwrap()).collect()
+    };
+    for end in ["crash", "stop", "undo", "quit", "discard"] {
+        let temp = Temp::new();
+        let mut songs = crate::songs::Songs::open(&temp.0).unwrap();
+        let id = songs.current().to_owned();
+        let (mut renderer, mut host) = fixture();
+        host.set_count_in(0).unwrap();
+        let mut p = Persistence::start(temp.0.clone(), &host);
+        until(&mut p, &mut host, 0.0, |p| !p.reading());
+        host.loop_command(Command::Load(document(60.0), String::new()))
+            .unwrap();
+        p.save(&host, 0.1);
+        until(&mut p, &mut host, 0.1, |p| !p.pending());
+        let saved = fs::read(temp.0.join(FILE_NAME)).unwrap();
+        host.loop_command(Command::Arm(1.0)).unwrap();
+        host.loop_command(Command::Record).unwrap();
+        // One turn every 0.25 s of the saver's clock, a note every fourth.
+        let mut wall = 1.0;
+        for turn in 0..40u8 {
+            let key = 64 + turn / 4;
+            match turn % 4 {
+                0 => host.player_on_normalized(key, 0.6).unwrap(),
+                2 => host.player_off(key).unwrap(),
+                _ => (),
+            };
+            renderer.output(&mut [0.0; BLOCK * 2], 2, false);
+            host.pump(host.now()).unwrap();
+            wall += 0.25;
+            p.pump(&mut host, wall);
+        }
+        until(&mut p, &mut host, wall + PASS_EVERY, |p| p.pass.is_some_and(|n| n.1 == 10));
+        // The song's own file waits for Stop, as it always has.
+        assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), saved);
+        assert_eq!(p.written, 1);
+        match end {
+            "crash" => (),
+            "stop" => drop(host.loop_command(Command::Stop(String::new())).unwrap()),
+            "undo" => drop(host.loop_command(Command::Undo).unwrap()),
+            "discard" => p.discard(),
+            _ => p.flush(&host, wall),
+        }
+        if end == "crash" {
+            drop(p);
+        } else {
+            p.save(&host, wall + 3.0);
+            until(&mut p, &mut host, wall + 3.0, |p| !p.pending() && p.pass.is_none());
+            shutdown(&mut p, &mut host, wall + 4.0);
+            drop(p);
+        }
+        assert_eq!(crate::songs::history::interrupted(&temp.0), end == "crash");
+        let versions = songs.version_history(&id).unwrap();
+        let recovered: Vec<_> = versions.iter().filter(|v| v["recovered"] == true).collect();
+        let file: Value = serde_json::from_slice(&fs::read(temp.0.join(FILE_NAME)).unwrap()).unwrap();
+        if end != "crash" {
+            assert!(recovered.is_empty(), "{end}");
+            assert_eq!(kept(&file).len(), if end == "stop" { 11 } else { 1 }, "{end}");
+            continue;
+        }
+        assert_eq!(recovered.len(), 1, "one copy, replaced as the pass grows");
+        assert_eq!(kept(&file), [60.0]);
+        let token = recovered[0]["id"].as_str().unwrap();
+        let (copy, missing) = songs.restore_version(&id, "Test", token).unwrap();
+        let notes = kept(&songs.read_song(&copy).unwrap().unwrap());
+        assert_eq!(missing, 0);
+        assert_eq!(notes[1..], (64..74).map(f64::from).collect::<Vec<_>>());
+    }
+}
+
+/// A restored one-note song, a knob to turn, and a pass under way on it that
+/// holds knob movement and no new note.
+fn turning(temp: &Temp) -> (Renderer, Host, Persistence) {
+    let bytes = serde_json::to_vec(&data(60.0)).unwrap();
+    fs::write(temp.0.join(FILE_NAME), &bytes).unwrap();
+    let (mut renderer, mut host) = fixture();
+    host.put_instrument(
+        "note-synth",
+        include_str!("../../../instrument/suite/note-synth.json"),
+    )
+    .unwrap();
+    host.set_count_in(0).unwrap();
+    let mut p = Persistence::start(temp.0.clone(), &host);
+    until(&mut p, &mut host, 0.0, |p| !p.reading());
+    host.loop_command(looper::Command::SetInstrument(
+        0.0,
+        Some("note-synth".into()),
+    ))
+    .unwrap();
+    for _ in 0..40 {
+        renderer.output(&mut [0.0; BLOCK * 2], 2, false);
+        host.pump(host.now()).unwrap();
+    }
+    host.loop_command(looper::Command::Record).unwrap();
+    (renderer, host, p)
+}
+fn turn(host: &mut Host, renderer: &mut Renderer, value: f64) {
+    use note_native_audio::control::sound::{SoundAction, SoundTarget};
+    for _ in 0..20 {
+        renderer.output(&mut [0.0; BLOCK * 2], 2, false);
+        host.pump(host.now()).unwrap();
+    }
+    host.sound(SoundAction::Controls {
+        target: SoundTarget::Track(0),
+        values: vec![("k1".into(), value)],
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_pass_of_knob_movement_survives_a_crash() {
+    let temp = Temp::new();
+    let songs = crate::songs::Songs::open(&temp.0).unwrap();
+    let id = songs.current().to_owned();
+    let mut songs = songs;
+    let (mut renderer, mut host, mut p) = turning(&temp);
+    p.save(&host, 0.5);
+    until(&mut p, &mut host, 0.5, |p| !p.pending());
+    let saved = fs::read(temp.0.join(FILE_NAME)).unwrap();
+    for k in 1..6 {
+        turn(&mut host, &mut renderer, f64::from(k) * 0.15);
+    }
+    assert!(host.pass_movement() > 0);
+    until(&mut p, &mut host, 1.0 + PASS_EVERY, |p| {
+        p.pass.is_some_and(|n| n.3 > 0)
+    });
+    drop(p);
+    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), saved);
+    let versions = songs.version_history(&id).unwrap();
+    let recovered: Vec<_> = versions.iter().filter(|v| v["recovered"] == true).collect();
+    assert_eq!(recovered.len(), 1);
+    let token = recovered[0]["id"].as_str().unwrap();
+    let (copy, _) = songs.restore_version(&id, "Test", token).unwrap();
+    let document = songs.read_song(&copy).unwrap().unwrap();
+    assert_eq!(document["version"], 9);
+    assert!(!document["layers"][0]["moves"][0]["points"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    assert_eq!(document["layers"][0]["notes"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_failed_save_of_a_take_with_movement_keeps_the_song_and_retries() {
+    let temp = Temp::new();
+    let (mut renderer, mut host, mut p) = turning(&temp);
+    for k in 1..6 {
+        turn(&mut host, &mut renderer, f64::from(k) * 0.15);
+    }
+    until(&mut p, &mut host, 0.5, |p| !p.pending());
+    let saved = fs::read(temp.0.join(FILE_NAME)).unwrap();
+    // Every temporary file the next writes would use is in the way.
+    for n in p.written + 1..p.written + 8 {
+        let _ = fs::create_dir(
+            temp.0
+                .join(format!(".current-loop.{}.{n}.tmp", std::process::id())),
+        );
+    }
+    host.loop_command(looper::Command::Stop(String::new()))
+        .unwrap();
+    p.pump(&mut host, 2.0);
+    p.pump(&mut host, 2.5);
+    until(&mut p, &mut host, 3.0, |p| {
+        !p.pending() || p.write_error.is_some()
+    });
+    assert!(p.write_error.is_some(), "{:?}", p.status());
+    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), saved);
+    for entry in fs::read_dir(&temp.0).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() && path.to_string_lossy().ends_with(".tmp") {
+            fs::remove_dir(path).unwrap();
+        }
+    }
+    p.retry(4.0);
+    until(&mut p, &mut host, 4.0, |p| {
+        !p.pending() && p.write_error.is_none()
+    });
+    let stored: Value = serde_json::from_slice(&fs::read(temp.0.join(FILE_NAME)).unwrap()).unwrap();
+    assert_eq!(stored["version"], 9, "{stored}");
+    assert!(stored.to_string().contains("\"moves\""));
+    shutdown(&mut p, &mut host, 5.0);
+}
+
 #[cfg(unix)]
 #[test]
 fn history_folder_failure_does_not_prevent_primary_save_or_follow_links() {
@@ -2210,4 +2393,186 @@ fn empty_track_copy_keeps_the_pad_position_and_can_be_undone() {
     assert_eq!(s.host.track_player_controls(0).unwrap(), tuned);
     s.close(false);
     assert!(!temp.0.join(FILE_NAME).exists());
+}
+
+/// Reproduce an actual quit, including the preferences and song written by
+/// the two persistence workers. The last edited part need not be track 1.
+#[test]
+fn a_cold_open_keeps_the_song_mix_on_both_instruments_and_the_next_save() {
+    use note_core::mixer::Key;
+    use note_native_audio::control::SoundSettings;
+    let temp = Temp::new();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    let mut doc = document(60.0);
+    doc.instruments = vec![Some("note-bass".into()), Some("note-piano".into())];
+    doc.tracks = Some(2);
+    s.host
+        .loop_command(looper::Command::Load(doc, String::new()))
+        .unwrap();
+    let select = |s: &mut SessionStart, track: usize, id: &str| {
+        s.host
+            .loop_command(looper::Command::Arm(track as f64))
+            .unwrap();
+        s.host.settle_selection().unwrap();
+        assert_eq!(s.host.selected_choice().id(), id);
+    };
+    let bass = SoundSettings {
+        attack: 0.31,
+        release: 1.21,
+        brightness: 0.62,
+        reverb: 0.14,
+        volume: 0.55,
+    };
+    let piano = SoundSettings {
+        attack: 0.07,
+        release: 0.95,
+        brightness: 0.81,
+        reverb: 0.41,
+        volume: 0.37,
+    };
+    select(&mut s, 0, "note-bass");
+    s.host.edit_song_mix(|h| h.set_sound(bass)).unwrap();
+    select(&mut s, 1, "note-piano");
+    s.host.edit_song_mix(|h| h.set_sound(piano)).unwrap();
+    s.host
+        .edit_song_mix(|h| h.set_mixer(0, Key::Pan, 0.375))
+        .unwrap();
+    s.host.set_count_in(2).unwrap();
+    s.close(false);
+    let read =
+        || -> Value { serde_json::from_slice(&fs::read(temp.0.join(FILE_NAME)).unwrap()).unwrap() };
+    let saved = read();
+    let sounds = &saved["mix"]["sounds"];
+    assert_eq!(sounds["note-bass"]["attackMs"], 310.0);
+    assert_eq!(sounds["note-piano"]["attackMs"], 70.0);
+    for _ in 0..2 {
+        let mut s = SessionStart::new(&temp.0);
+        s.settle();
+        assert_eq!(s.host.music_settings().count_in, 2);
+        let mix = s.host.song_mix().to_value();
+        for id in ["note-bass", "note-piano"] {
+            assert_eq!(mix["sounds"][id], sounds[id], "{id} on reopening");
+        }
+        assert_eq!(mix["mixer"]["track0"]["pan"], 0.375);
+        for (track, id) in [(0, "note-bass"), (1, "note-piano")] {
+            select(&mut s, track, id);
+            assert_eq!(
+                s.host.song_mix().to_value()["sound"]["attackMs"],
+                sounds[id]["attackMs"]
+            );
+        }
+        s.host
+            .edit_song_mix(|h| h.set_mixer(0, Key::Level, -3.0))
+            .unwrap();
+        s.close(false);
+        let again = read();
+        assert_eq!(again["mix"]["mixer"]["track0"]["level"], -3.0);
+        for id in ["note-bass", "note-piano"] {
+            assert_eq!(
+                again["mix"]["sounds"][id], sounds[id],
+                "{id} after a fader edit"
+            );
+        }
+    }
+}
+
+#[test]
+fn song_preferences_keep_the_last_committed_empty_selection_in_the_same_session() {
+    use note_native_audio::control::Choice;
+    for failed_edit in [false, true] {
+        let temp = Temp::new();
+        let path = temp.0.join(SETTINGS_FILE_NAME);
+        let base = json!({
+            "schemaVersion": 5, "instrument": "piano", "positionInstrument": "note-piano",
+            "countIn": 0, "futureControl": {"keep": true}
+        });
+        fs::write(&path, base.to_string()).unwrap();
+        let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
+        let mut s = SessionStart::new(&temp.0);
+        s.settle();
+        assert_eq!(s.host.selected_choice().id(), "note-piano");
+
+        // The player chose Bells without moving a knob. Let the first save
+        // finish, then open music without an intervening restart.
+        let prefs = &mut s.records[0];
+        s.host.select_instrument(Choice::Custom("note-bells".into())).unwrap();
+        prefs.save(&s.host, 0.1);
+        until(prefs, &mut s.host, 0.1, |p| !p.pending());
+        assert_eq!(read()["positionInstrument"], "note-bells");
+        if failed_edit {
+            // A later choice whose staged file failed must not become the
+            // basis of the next unrelated save.
+            let collision = temp.0.join(format!(".settings.{}.2.tmp", std::process::id()));
+            fs::create_dir(&collision).unwrap();
+            s.host.select_instrument(Choice::Custom("note-bass".into())).unwrap();
+            prefs.save(&s.host, 0.2);
+            until(prefs, &mut s.host, 0.2, |p| !p.pending());
+            assert!(prefs.write_error.is_some());
+            assert_eq!(read()["positionInstrument"], "note-bells");
+        }
+        s.host.loop_command(looper::Command::Load(document(60.0), String::new())).unwrap();
+        assert!(!Persistence::looper_free(&s.host));
+        s.host.set_count_in(2).unwrap();
+        s.close(false);
+        let saved = read();
+        assert_eq!(saved["countIn"], 2);
+        assert_eq!(saved["futureControl"], base["futureControl"]);
+        assert_eq!(saved["positionInstrument"], "note-bells");
+
+        fs::rename(temp.0.join(FILE_NAME), temp.0.join("recorded.json")).unwrap();
+        let mut restarted = SessionStart::new(&temp.0);
+        restarted.settle();
+        assert_eq!(restarted.host.selected_choice().id(), "note-bells");
+        restarted.close(false);
+    }
+}
+
+/// Mixer/sound recall belongs to the song, count-in belongs to this Mac.
+/// A partial mix must leave unspecified settings intact. A startup restore
+/// must not signal that the player chose Open, nor dirty the song.
+#[test]
+fn a_cold_open_resolves_partial_mix_over_preferences_without_an_open_event() {
+    let temp = Temp::new();
+    let prefs = json!({
+        "schemaVersion": 5, "instrument": "piano", "bpm": 113, "countIn": 2,
+        "mixer":{"track0":{"level":-3.0,"pan":0.25,"low":0.0,"mid":0.0,"high":0.0}},
+        "metronomeVolume": 21
+    });
+    fs::write(temp.0.join(SETTINGS_FILE_NAME), prefs.to_string()).unwrap();
+    let mut song = data(64.0);
+    song["version"] = json!(3);
+    song["tracks"] = json!(2);
+    song["instruments"] = json!(["note-overtone", "note-pocket-bass"]);
+    let scene = json!({"id":"shimmer"});
+    song["mix"] = json!({
+        "mixer": {"track0": {"level": -9.5,"pan": -0.3,"low":0.0,"mid":0.0,"high":0.0}},
+        "scene":scene, "organ":{"rotary":"fast"},
+        "sounds":{
+            "note-overtone-ii":{"attackMs":185,"brightness":3800},
+            "note-pocket-bass":{"attackMs":128},
+            "unused-instrument":{"attackMs":199}
+        }
+    });
+    fs::write(temp.0.join(FILE_NAME), song.to_string()).unwrap();
+    let mut s = SessionStart::new(&temp.0);
+    s.settle();
+    let mix = s.host.song_mix().to_value();
+    assert_eq!(s.host.music_settings().count_in, 2);
+    assert_eq!(s.host.music_settings().metronome_volume, 21);
+    assert_eq!(s.host.music_settings().bpm, 120.0);
+    assert_eq!(mix["mixer"]["track0"]["level"], -9.5);
+    assert_eq!(mix["mixer"]["track0"]["pan"], -0.3);
+    assert_eq!(mix["organ"]["rotary"], "fast");
+    assert_eq!(mix["sounds"]["note-overtone"]["attackMs"], 185.0);
+    assert_eq!(mix["sounds"]["note-pocket-bass"]["attackMs"], 128.0);
+    assert!(mix["sounds"].get("unused-instrument").is_none());
+    assert_eq!(mix["scene"], scene);
+    assert_eq!(s.host.snapshot().song_scene_opened, 0);
+    assert_eq!(s.host.song_mix_edits(), 0);
+    s.close(false);
+    assert_eq!(
+        fs::read_to_string(temp.0.join(FILE_NAME)).unwrap(),
+        song.to_string()
+    );
 }

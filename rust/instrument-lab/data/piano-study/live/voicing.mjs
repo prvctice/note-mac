@@ -1,7 +1,7 @@
-// LIVE.md pass 8, item 5: the Hammer knob as voicing. A voiced hammer's felt
+// The Hammer knob as voicing. A voiced hammer's felt
 // is stiffer or softer; at the same loudness (the fundamental held by
 // adjusting the strike speed) how much brighter does it make each partial?
-// Stulov's measured hammer (alpha 0, pass 7) on the key's own string, the
+// Stulov's measured hammer (alpha 0) on the key's own string, the
 // felt's static stiffness Q0 scaled by c; the speed found so partial 1's
 // amplitude equals the unvoiced strike at the laptop's layer (11). Heard
 // spectrum: each partial's simulated amplitude times its table level's

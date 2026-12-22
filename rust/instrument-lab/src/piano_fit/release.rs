@@ -1,4 +1,4 @@
-//! The key up, rendered and measured (M5, `docs/piano/M5.md`): short
+//! The key up, rendered and measured: short
 //! phrases with key ups in them, the release scorecard (what the voice's
 //! dampers do on the real tables, against the laws they were baked from),
 //! and the listening set that compares the modelled dampers with the plain
@@ -24,7 +24,7 @@ pub struct Strike {
 /// How a key up is played.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum KeyUp {
-    /// `Voice::release` on tables with dampers (M5).
+    /// `Voice::release` on tables with dampers.
     Modelled,
     /// The plain damper (tables without dampers): every mode damped to the
     /// key's fundamental T60 under its damper, the same curve the laws

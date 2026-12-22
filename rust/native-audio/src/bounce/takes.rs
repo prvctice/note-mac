@@ -1,6 +1,7 @@
 //! The song's takes in a bounce: which it plays, which are missing, and a
 //! private folder of links the bounce host reads them from.
 use super::Result;
+use crate::audio_follow::{self, Plan};
 use crate::control::audio_tracks::{take_path, TakeState};
 use crate::control::Host;
 use note_core::looper;
@@ -47,12 +48,15 @@ fn take_ids(document: &looper::Document) -> Vec<String> {
 /// bounce host reads its takes there, so it never recovers, numbers or
 /// writes anything in the folder the live session records into. A take
 /// whose file is gone gets no link: it is missing there too, and plays as
-/// silence. Removed when dropped (the links, never what they name).
+/// silence. A song whose takes follow a tempo not their own has the
+/// session's own folder of versions: one the song has already played is not
+/// made again, and one made here is there for the song. Removed when dropped
+/// (the links, never what they name).
 pub(super) struct Links {
     pub(super) dir: PathBuf,
 }
 impl Links {
-    pub(super) fn new(source: &Path, document: &looper::Document) -> Result<Self> {
+    pub(super) fn new(source: &Path, document: &looper::Document, tempo: f64) -> Result<Self> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let dir = std::env::temp_dir().join(format!(
             "note-bounce-takes-{}-{}",
@@ -80,6 +84,15 @@ impl Links {
                         .map_err(|e| format!("Bounce take {id}: {e}"))?;
                 }
             }
+        }
+        let stretched = document.layers.iter().filter_map(|l| l.audio.as_ref()).any(|clip| {
+            let take = audio_follow::source_of(source, &clip.id);
+            !Plan::new(&clip.id, &take, clip.tempo, tempo).sound.is_own()
+        });
+        // Without the link, versions are made in this folder and go with it.
+        let versions = audio_follow::folder(source);
+        if stretched && fs::create_dir_all(&versions).is_ok() {
+            let _ = link(&versions, &audio_follow::folder(&links.dir));
         }
         Ok(links)
     }

@@ -8,7 +8,7 @@
     await until(()=>window.__vizi?.inputReady && window.NoteDesktop?.snapshot().audio?.initialized);
     const app=window.__vizi;
     if(!window.__noteDesktopAfterRestart && !window.NoteDesktop.snapshot().audio.loop.instruments.every(id=>id===null))throw Error('Startup assigned an unintended track sound');
-    if(!await app.setTrackInstrument(0,'piano'))throw Error('Piano did not load');
+    if(!await app.setTrackInstrument(0,'note-piano'))throw Error('Piano did not load');
     app.noteOn(60,.7);await until(()=>app.activeNotes.has(60));
     if(!window.__noteDesktopAfterRestart) {
       await window.__TAURI__.core.invoke('desktop_qa_fault');

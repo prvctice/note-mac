@@ -1,19 +1,19 @@
 #!/usr/bin/env node
-// The approved examples (docs/ui-pass/gold/, DIRECTION.md How we work): the pictures a builder holds their work beside,
+// Reference pictures (docs/ui-pass/gold/) to hold new work beside,
 // regenerated headless from today's app on the fake desktop host (muted headless Chrome, its own $TMPDIR profile; no app
 // window, no sound). Each is a tight crop or a single window, kept small (the folder about 3 MB).
 //
 //   node scripts/gold-shots.mjs [--only menu,toast,…]       (needs npm run build:ts)
 //
 // Writes docs/ui-pass/gold/<name>.png: menu, drums-popped-out, export-window, settings-window, toast, instrument-window,
-// rail-sound; and the good halves of the pairs, docs/ui-pass/gold/pairs/<pair>-good.png. The bad halves come from history
-// (README.md says how each was made) and are not regenerated here.
+// rail-sound; and the good halves of the pairs, docs/ui-pass/gold/pairs/<pair>-good.png. The bad halves are not
+// regenerated here.
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {sleep} from '../tests/lib/browser.mjs';
 import {openExportWindow, openPanelWindow} from '../tests/lib/fake-desktop.mjs';
-import {SONG, TAKES, withDesktopPage} from './desktop-ui-shots.mjs';
+import {acceptWholeSong, SONG, TAKES, withDesktopPage} from './desktop-ui-shots.mjs';
 import {pageOf} from '../tests/lib/page-sizes.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\/]+$/, '');
@@ -131,7 +131,7 @@ await withDesktopPage(async ({page, fake, launched}) => {
     await page.clickOn('#tracks-toggle'); await sleep(900);
     await page.clickOn('#library-toggle'); await page.waitFor(`__vizi.sidePanel.state.docked?.panel === 'library'`); await sleep(1200);
     await fake.set({exportMs: 6000, exportHold: .42, exportSheetMs: 0});
-    await read(`window.NoteDesktop.menu('export-audio'), true`);
+    await read(`window.NoteDesktop.menu('export-audio'), true`); await acceptWholeSong(page);
     await page.waitFor(`(d => !!d && d.open)(__fakeDesktop.state().dialogs.export)`, {what: 'the Export window asked for', timeout: 10000});
     let win = await openExportWindow(launched); await win.send('Page.bringToFront');
     await win.waitFor(`document.getElementById('export-screen')?.dataset.percent === '42%'`, {what: 'rendering 42 %', timeout: 10000}); await sleep(900);

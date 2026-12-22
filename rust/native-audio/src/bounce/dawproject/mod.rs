@@ -7,6 +7,7 @@ use super::stems::{any_solo, check_stop, strip_flags};
 use super::{
     publish_new, stems, Bounce, Format, Rendered, Result, Setup, Song, Stop, Strip, STOPPED,
 };
+use crate::audio_follow::{self, Plan, Sound};
 use crate::control::audio_tracks::take_path;
 use note_core::loop_format;
 use note_dsp::mixer::Mix;
@@ -85,6 +86,49 @@ impl Write for StoppableWriter<'_> {
     }
 }
 
+/// The files the song's audio parts play at its tempo, and which each part
+/// plays.
+struct Recordings {
+    files: BTreeMap<Sound, Media>,
+    plans: Vec<Option<Plan>>,
+}
+
+fn recordings(song: &Song, setup: &Setup, stop: Option<&Stop>) -> Result<Recordings> {
+    let mut files = BTreeMap::new();
+    let mut plans = Vec::new();
+    for layer in &song.document.layers {
+        let Some(take) = &layer.audio else {
+            plans.push(None);
+            continue;
+        };
+        if !loop_format::valid_audio_id(&take.id) {
+            return Err("Invalid recording identifier.".into());
+        }
+        let takes = setup
+            .takes
+            .as_ref()
+            .ok_or("The song's recordings folder is missing.")?;
+        if !take_path(takes, &take.id).try_exists().map_err(|e| e.to_string())? {
+            return Err(format!("Recording {} is missing from this song.", take.id));
+        }
+        let source = audio_follow::source_of(takes, &take.id);
+        let plan = Plan::new(&take.id, &source, take.tempo, song.tempo);
+        if !files.contains_key(&plan.sound) {
+            if !plan.sound.is_own() {
+                // The bounces above made what plays; a take left aside may
+                // still be missing its own.
+                audio_follow::make(takes, &plan.sound, &mut |_| check_stop(stop).is_ok())
+                    .map_err(|e| check_stop(stop).err().unwrap_or(e.to_string()))?;
+            }
+            let entry = format!("audio/recording-{}.wav", files.len() + 1);
+            let media = Media::wav(entry, plan.sound.files(takes).0)?;
+            files.insert(plan.sound.clone(), media);
+        }
+        plans.push(Some(plan));
+    }
+    Ok(Recordings { files, plans })
+}
+
 /// Bounce each strip, collect the editable score and recordings and publish
 /// one self-contained project under an unused name.
 pub fn write_dawproject(
@@ -145,28 +189,7 @@ pub fn write_dawproject(
         });
         progress(sounds.len() + 1, total);
     }
-    let mut recordings = BTreeMap::new();
-    for take in song.document.layers.iter().filter_map(|l| l.audio.as_ref()) {
-        if !loop_format::valid_audio_id(&take.id) {
-            return Err("Invalid recording identifier.".into());
-        }
-        if recordings.contains_key(&take.id) {
-            continue;
-        }
-        let takes = setup
-            .takes
-            .as_ref()
-            .ok_or("The song's recordings folder is missing.")?;
-        let file = take_path(takes, &take.id);
-        if !file.try_exists().map_err(|e| e.to_string())? {
-            return Err(format!("Recording {} is missing from this song.", take.id));
-        }
-        let media = Media::wav(
-            format!("audio/recording-{}.wav", recordings.len() + 1),
-            file,
-        )?;
-        recordings.insert(take.id.clone(), media);
-    }
+    let recordings = recordings(&song, setup, stop.as_ref())?;
     let project = xml::project(&song, setup, &sounds, &recordings, &mix);
     let mut items = vec![
         Item {
@@ -180,7 +203,7 @@ pub fn write_dawproject(
     ];
     for media in std::iter::once(&mix)
         .chain(sounds.iter().map(|track| &track.sound))
-        .chain(recordings.values())
+        .chain(recordings.files.values())
     {
         items.push(media.item(stop.as_ref())?);
     }
@@ -284,6 +307,45 @@ mod tests {
                 assert_eq!(wav.frames as u64, rendered.frames);
             }
         }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_part_that_follows_the_tempo_takes_the_file_it_plays() {
+        let dir = scratch("dawproject-follow");
+        let (mut song, setup) = fixture(&dir, 1);
+        // Trimmed: it starts half a beat into the take.
+        song.document.layers[2].span = Some([2.5, 4.]);
+        let counted_at = |tempo: f64| {
+            let notes = format!(r#"{{"tempo":{tempo}}}"#);
+            fs::write(dir.join("take-2.json"), notes).unwrap();
+        };
+        let write = |name: &str| {
+            let path = dir.join(name);
+            write_dawproject(song.clone(), &setup, "Song", &path, None, &mut |_, _| {}).unwrap();
+            fs::read(path).unwrap()
+        };
+        counted_at(song.tempo / 1.25);
+        let bytes = write("follows.dawproject");
+        let files = entries(&bytes);
+        let source = audio_follow::source_of(&dir, "take-2");
+        let version = Plan::new("take-2", &source, None, song.tempo).sound;
+        assert_eq!(version.speed(), 1.25);
+        let made = fs::read(version.files(&dir).0).unwrap();
+        assert!(files["audio/recording-2.wav"] == made);
+        // Half a beat is a quarter of a second at the song's tempo, 120.
+        let xml = std::str::from_utf8(files["project.xml"]).unwrap();
+        let clip = r#"time="2.5" duration="1.1" playStart="0.25" contentTimeUnit="seconds""#;
+        assert!(xml.contains(clip), "{xml}");
+
+        // Too far to follow: the take itself, from where the part starts.
+        counted_at(song.tempo / 2.0);
+        let bytes = write("far.dawproject");
+        let files = entries(&bytes);
+        assert!(files["audio/recording-2.wav"] == fs::read(dir.join("take-2.wav")).unwrap());
+        let xml = std::str::from_utf8(files["project.xml"]).unwrap();
+        let clip = r#"time="2.5" duration="1" playStart="0.5" contentTimeUnit="seconds""#;
+        assert!(xml.contains(clip), "{xml}");
         fs::remove_dir_all(dir).unwrap();
     }
 

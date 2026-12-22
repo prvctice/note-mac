@@ -84,11 +84,12 @@ impl<const N: usize> SeqCell<N> {
 pub struct OutputAnchor {
     /// Output frame index of the callback's first frame.
     pub frame: u64,
-    /// Host time that frame reaches the DAC.
+    /// Device-clock time that frame is heard (`device::timing`).
     pub playback_ns: u64,
-    /// Host time the callback was invoked (device clock domain).
+    /// The device clock read inside the callback: not a stamp the device
+    /// gives the buffer, which lies in the future.
     pub callback_ns: u64,
-    /// `mono_ns()` read inside the same callback.
+    /// `mono_ns()` read beside it.
     pub mono_ns: u64,
     pub rate: u32,
 }

@@ -1,5 +1,4 @@
-//! The stock Piano's room at rest, as an impulse response (docs/piano/LIVE.md,
-//! pass 9): the `reverb` block with the suite definition's environment at
+//! The stock Piano's room at rest, as an impulse response: the `reverb` block with the suite definition's environment at
 //! pad (0.5, 0.5) (size 0.38, decay 1.5 s, predelay 13 ms, early 0.65,
 //! diffusion 0.8, damping 0.55 at 4 kHz, modulation 0.3, low cut 250 Hz, high
 //! cut 8.75 kHz, width 0.85), fed one unit sample in both channels. Writes

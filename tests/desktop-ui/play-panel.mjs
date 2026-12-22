@@ -1,4 +1,4 @@
-// The Play panel (src/ui/panels/play-panel.ts; docs/ui-pass/PLAN.md stage 5) on the real desktop page and the fake
+// The Play panel (src/ui/panels/play-panel.ts) on the real desktop page and the fake
 // desktop host, then on the website (no host): muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - Its doors: the Display's tempo (#hud) and the rail's Play word open it docked; again, it closes. One page (Key &
 //     tempo; Chords is a panel of its own), so no page selector. It has the pop-out key (its window: pop-windows.mjs).
@@ -291,15 +291,15 @@ try {
   await read(`document.getElementById('tap-tempo').click(), true`);
   assert.equal(await read(`document.getElementById('tap-tempo').classList.contains('pulse')`), true, 'Tap pulses on a press');
   await choose('Mode', 'Free'); await choose('Root note', 'C');
-  // A short window: every control fits, the display in view under it; shorter still (the shell short: kit.ts,
-  // DIRECTION.md Short panels), the controls scroll above the one-line display, which stays in view.
+  // A short window: every control fits, the display in view under it; shorter still (the shell short: kit.ts),
+  // the controls scroll above the one-line display, which stays in view.
   const SHORT = `(() => { const b = document.getElementById('side-panel-body'), d = document.querySelector('#side-panel .kit-display').getBoundingClientRect();
     return {short: !!document.querySelector('#side-panel .kit-shell.short'), scrolls: b.scrollHeight > b.clientHeight + 1, inView: d.top >= 0 && d.bottom <= innerHeight, h: d.height, under: d.top >= b.getBoundingClientRect().bottom - 1}; })()`;
   await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 560, deviceScaleFactor: 1, mobile: false}); await sleep(900);
   let short = await read(SHORT);
   // (The octave gives up its height first: at 560 the page still fits in its tall form.)
   assert.deepEqual({...short, short: undefined, h: short.h >= 52}, {short: undefined, scrolls: false, inView: true, h: true, under: true}, 'a short window: every control in view, the display in view under it: ' + J(short));
-  await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 320, deviceScaleFactor: 1, mobile: false}); await sleep(900); // (the desktop frame's top edge is 6, stage D; the new page fits whole at 390)
+  await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 320, deviceScaleFactor: 1, mobile: false}); await sleep(900); // (the desktop frame's top edge is 6; the page fits whole at 390)
   short = await read(SHORT);
   assert.deepEqual(short, {short: true, scrolls: true, inView: true, h: 52, under: true}, 'shorter: the body scrolls, the one-line display in view under it ' + await read(`JSON.stringify([...document.querySelectorAll('#side-panel-body, .play-view, .play-page, .play-zones')].map(e => [e.className, e.scrollHeight, e.clientHeight, getComputedStyle(e).height]))`));
   await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false}); await sleep(600);

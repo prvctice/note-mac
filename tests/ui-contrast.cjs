@@ -111,7 +111,7 @@ const usingCatalog = accents !== FALLBACK_ACCENTS;
 
 // ---- gather the tokens under test ----
 // Every panel is the casing: solid, the frame's colour, cornered like the frame. The panel rule in
-// design-system.css (the record menu and About) must paint the casing with no filter, and the older alias names must stay
+// design-system.css (the record menu) must paint the casing with no filter, and the older alias names must stay
 // gone.
 const casing = need('--note-casing');
 const surfaces = { '--note-casing': casing };

@@ -1,13 +1,13 @@
-/* The Library panel (docs/ui-pass/PLAN.md stage 8; the approved pictures docs/ui-pass/mock/library-screens*.png): the
+/* The Library panel: the
    desktop's songs, docked in the split view (side-panel.ts). Desktop only: the website keeps its older Library card
-   (Setups, Recordings; field-ui.ts, session-ui.ts), which is not rebuilt (DIRECTION.md, Desktop and web). The rail's
+   (Setups, Recordings; field-ui.ts, session-ui.ts), which is not rebuilt. The rail's
    Library is its door on the desktop (src/app.ts).
 
-   It pops out (stage H) into its own window: the song list is the native side's (desktop_songs), asked again as it
+   It pops out into its own window: the song list is the native side's (desktop_songs), asked again as it
    mounts and after every change made there, an export from it opens the Export window over that window, and a deleted
    song's undo (the head's Undo key) is that window's while it shows there.
 
-   As approved: a tools row (the Field "Find a song" and the primary key "New song"), then the songs as kit rows, one
+   It has a tools row (the Field "Find a song" and the primary key "New song"), then the songs as kit rows, one
    line each: the name (14/500) and when it changed (12 muted, a column at the right); the open song is the lit row
    with its lamp. Export (a compact key) and the more key show on the open row and on the row pointed at or holding
    focus, hidden but keeping their room on the others; long names end in an ellipsis. The more key opens the kit Menu
@@ -15,11 +15,11 @@
    ships: desktop_settings exports, asked as the Menu opens), a lit dot on the one used last, then MIDI; a right-click on a row opens its more Menu. The list scrolls inside itself (the kit scroller, its
    thumb at the edge, ending on a whole row) under the tools, which stay.
 
-   Behaviour kept from the Library card's Songs (createSongShelf, session-ui.ts before stage 8): open a song (its row),
+   Behaviour kept from the Library card's Songs (createSongShelf, once session-ui.ts): open a song (its row),
    rename in place (Return saves, Esc puts the name back, leaving the field saves), delete with its undo (the hint says
-   what was deleted and an Undo key stands in the head while the undo applies; ⌘Z undoes it from anywhere while it is
-   the latest change), search, New song (keeps the open one), the one-song hint, Up/Down/Home/End between the rows, and
-   every refusal said in words (one export at a time, a song opening, recording). What used to be the line under the
+   what was deleted and an Undo key stands in the head until the next deletion or until NOTE quits; ⌘Z undoes it from
+   anywhere while it is the latest change), search, New song (keeps the open one), the one-song hint, Up/Down/Home/End between the rows, and
+   every refusal said in words (one export at a time, a song opening, recording). The line under the
    search is the display's hint. The display at rest: `song` the open song's name · `songs` how many. A touched row
    reads its name and when it changed.
 
@@ -31,7 +31,7 @@ import type {MenuItem, KitMenu, DisplayPart, TouchInfo, Words} from '../kit.js';
 import {desktopSongs, songNames, songTime, exportReady} from '../../desktop/songs.js';
 import type {Songs, Song} from '../../desktop/songs.js';
 import {alert} from '../notify.js';
-import {connectSongExport, exportRun, AUDIO_FORMATS, formatWord, lastAudioFormat, rememberAudioFormat, STEMS_LABEL, STEMS_LINE, PROJECT_LINE} from '../../desktop/export.js';
+import {connectSongExport, exportRun, AUDIO_FORMATS, formatWord, lastAudioFormat, rememberAudioFormat, STEMS_LABEL, STEMS_LINE, PROJECT_LINE, FINISHES, FINISH_LINE, finishWord, lastFinish, rememberFinish} from '../../desktop/export.js';
 import {openVideoOptions} from '../video-options.js';
 import {settingsBridge} from '../../desktop/settings.js';
 import type {AudioFormat} from '../../desktop/export.js';
@@ -43,7 +43,7 @@ import {inkFor} from '../../drums/drum-model.js';
 import {tracksShown} from '../../core/tracks.js';
 import type {DrumMachine} from '../../platform/protocol.generated.js';
 
-// ===== The foot screen (the foot pass): the open song's shape, from the Tracks band's own looper (its notes, length and
+// ===== The foot screen: the open song's shape, from the Tracks band's own looper (its notes, length and
 // position) and the song's drum machine (the desktop's snapshot). Its tracks (as many as the song uses) as rows over the song's length, a tick at
 // each bar, each note a run of lamps at its pitch in its track's ink; the drums beneath in their pattern's ink, a lamp
 // per step that sounds; while it plays, a column walks with the transport.
@@ -104,7 +104,7 @@ declare module '../side-panel.js' {
 
 export interface LibraryView {
   readonly el: HTMLElement;
-  /** The Undo key, for the panel's head while the undo applies. */
+  /** The Undo key, for the panel's head while a deleted song can be brought back. */
   readonly undo: HTMLButtonElement;
   rest(): DisplayPart[];
   /** What it says: the last thing done (a result), or the one-song hint. */
@@ -149,26 +149,27 @@ export function buildLibraryView(songs: Songs): LibraryView {
   const el = h('div', 'pg lib-page', tools, box.el);
   new ResizeObserver(() => box.fit()).observe(box.el);
 
-  // ===== The hint: what just happened, the Undo key while the undo applies.
-  const undo = key('Undo', {compact: true, run: () => { void songs.undo().then(done => { if (done) say('Undone.'); }).catch(error => say(message(error))); }});
+  // ===== The hint: what just happened, the Undo key while a deleted song can be brought back (it names the song).
+  const undo = key('Undo', {compact: true, hint: () => songs.deleted ?? '',
+    run: () => { void songs.restoreDeleted().then(done => { if (done) say('Undone.'); }).catch(error => say(message(error))); }});
   undo.id = 'library-undo'; undo.hidden = true;
   // What it says: a line of what was just done (a result: the display gives it the room) in its forms, longest first.
-  let line: {text: string[]; undo: boolean} = {text: [], undo: false}, lineTimer = 0, said = 0;
+  let line: string[] = [], lineTimer = 0, said = 0;
   // The hint as text on the page too (data-hint, its longest form, with data-said counting what was said), for the tests.
   const mark = () => { el.dataset.hint = fullWords(hint()); el.dataset.said = String(said); };
-  const hint = (): Words => line.text.length ? {result: line.text}
+  const hint = (): Words => line.length ? {result: line}
     : (songs.list?.songs.length || 0) === 1 ? ['New song keeps this one and starts another.', 'New song keeps this one.'] : '';
   /** hold: the line stays until the next one (an export that takes a while). text: one form or several, longest first. */
-  function say(text: string | string[], withUndo = false, hold = false) {
+  function say(text: string | string[], hold = false, ms = 5000) {
     clearTimeout(lineTimer);
-    const forms = (typeof text === 'string' ? [text] : text).filter(Boolean);
-    line = {text: forms, undo: withUndo}; said++; mark();
-    if (forms.length && !hold) lineTimer = window.setTimeout(() => { if (!withUndo || !songs.undoLabel) { line = {text: [], undo: false}; mark(); showUndo(); changed(); } }, withUndo ? 12000 : 5000);
-    showUndo(); changed();
+    line = (typeof text === 'string' ? [text] : text).filter(Boolean); said++; mark();
+    if (line.length && !hold) lineTimer = window.setTimeout(() => { line = []; mark(); changed(); }, ms);
+    changed();
   }
   function showUndo() {
-    undo.hidden = !(line.undo && songs.undoLabel);
-    if (songs.undoesFirst) undo.setAttribute('aria-keyshortcuts', 'Meta+Z'); else undo.removeAttribute('aria-keyshortcuts');
+    undo.hidden = !songs.deleted;
+    undo.title = songs.deleted ?? '';
+    if (songs.undoesFirst && songs.undoLabel === songs.deleted) undo.setAttribute('aria-keyshortcuts', 'Meta+Z'); else undo.removeAttribute('aria-keyshortcuts');
   }
   async function act(fn: () => Promise<unknown>) {
     if (songs.busy) return;
@@ -245,7 +246,7 @@ export function buildLibraryView(songs: Songs): LibraryView {
     page(0);
   }
   const songItems = (song: Song, name: string, main: () => HTMLElement): MenuItem[] => [
-    {label: 'Rename', run: () => rename(song, name, main())},
+    {label: 'Rename…', run: () => rename(song, name, main())},
     {label: 'Duplicate song', run: () => act(async () => {
       const copy = await songs.duplicate(song.id);
       revealCopy(copy);
@@ -253,23 +254,69 @@ export function buildLibraryView(songs: Songs): LibraryView {
     })},
     {label: 'Version history…', run: () => act(() => showHistory(song, name))},
     {label: 'Export audio…', shortcut: '⇧⌘E', run: () => exportAs(song, name, lastAudioFormat())},
+    finishItem(song, name, () => openSongMenu(song, name, main, true)),
     {label: 'Export MIDI…', shortcut: '⌥⇧⌘E', run: () => exportAs(song, name, 'midi')},
     {label: 'Export universal folder…', hint: STEMS_LINE, run: () => exportAs(song, name, 'stems')},
     {label: 'Export DAWproject…', hint: PROJECT_LINE, run: () => exportAs(song, name, 'dawproject')},
     videoItem(song, name, 'Export video…', main),
     '-',
-    {label: 'Delete song', danger: true, run: () => act(async () => { await songs.remove(song.id); say('“' + name + '” deleted.', true); })},
+    {label: 'Delete song', danger: true, run: () => act(async () => { await songs.remove(song.id); say('“' + name + '” deleted.', false, 12000); })},
   ];
+  const openSongMenu = (song: Song, name: string, main: () => HTMLElement, keyboard: boolean) => {
+    const anchor = main().closest('.lib-row')?.querySelector<HTMLElement>('[data-kit="icon-key"]') ?? main();
+    menu = openMenu(anchor, songItems(song, name, main), {label: 'Options for ' + name, keyboard, onClose: menuClosed});
+    tellLines(menu);
+  };
+  /** Finish: how this and the next audio or video export is mastered, in a Menu of its own that opens in this one's
+      place; choosing comes back. */
+  const finishItem = (song: Song, name: string, back: () => void): MenuItem => ({
+    label: 'Finish: ' + finishWord(lastFinish()) + ' ▶', hint: FINISH_LINE, run: () => queueMicrotask(() => openFinish(song, name, back)),
+  });
+  function openFinish(song: Song, name: string, back: () => void): void {
+    const anchor = rows.find(r => r.song.id === song.id)?.el.querySelector<HTMLElement>('.kit-key');
+    if (!anchor?.isConnected) return;
+    const chosen = lastFinish();
+    menu = openMenu(anchor, [...FINISHES.map(f => ({label: finishWord(f), checked: f === chosen, run: () => { rememberFinish(f); queueMicrotask(back); }})),
+      '-' as const, {label: 'Listen…', run: () => listen(song, name)}], {label: 'Finish for ' + name, keyboard: true, onClose: () => { untell(); menuClosed(); }});
+  }
+  /** Listen…: the finishes on the format used last, in the Export window. */
+  function listen(song: Song, name: string): void {
+    void act(async () => {
+      const why = exportWhy(); if (why) { say(why); return; }
+      const kind = lastAudioFormat();
+      say('');
+      try { await exportRun.listen(song.current ? {kind, name} : {kind, id: song.id, name}); }
+      catch (error) { say(message(error)); }
+      finally { render(); }
+    });
+  }
+  /** Items whose line the display says while they are under the pointer or focused. */
+  function tellLines(of: KitMenu): void {
+    for (const [label, forms] of [[STEMS_LABEL, [STEMS_LINE, STEMS_SHORT]], ['Finish:', [FINISH_LINE, FINISH_SHORT]]] as const) {
+      const item = of.el.querySelector<HTMLElement>(`[data-label^="${label}"]`);
+      for (const on of ['pointerenter', 'focus']) item?.addEventListener(on, () => say([...forms], true));
+      for (const off of ['pointerleave', 'blur']) item?.addEventListener(off, untell);
+    }
+  }
   /** The stems line's shorter form, and letting go of it (the Menu closed, or another item pointed at). */
   const STEMS_SHORT = 'For Ableton Live, Logic Pro and Reason.';
-  const untell = () => { if (line.text[0] === STEMS_LINE) say(''); };
+  const FINISH_SHORT = 'Audio and video only.';
+  const untell = () => { if (line[0] === STEMS_LINE || line[0] === FINISH_LINE) say(''); };
   /** Video: the open song only (its visual films it as it plays here); its options step opens at `at`. */
   const videoItem = (song: Song, name: string, label: string, at: () => HTMLElement): MenuItem => song.current
     ? {label, run: () => { const why = exportWhy(); if (why) { say(why); return; } const el = at(); queueMicrotask(() => { menu = openVideoOptions(el.isConnected ? el : {x: innerWidth / 2, y: innerHeight / 3}, {name, say, onClose: menuClosed}); }); }}
     : {label, disabled: true, hint: 'Open this song to film it: the visual films the open song.', run: () => {}};
+  const openExportMenu = (song: Song, name: string, exp: () => HTMLElement, keyboard: boolean) => {
+    menu = openMenu(exp(), exportItems(song, name, exp), {label: 'Export ' + name + ' as', keyboard, onClose: () => { untell(); menuClosed(); }});
+    // Stems or Finish under the pointer or focused: the display says what you get.
+    tellLines(menu);
+    // From the keyboard, focus rests on the format used last.
+    if (keyboard) menu.el.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]')?.focus();
+  };
   const exportItems = (song: Song, name: string, at: () => HTMLElement): MenuItem[] => {
     const last = lastAudioFormat();
-    return [...offered().map(f => ({label: formatWord(f), checked: f === last, run: () => exportAs(song, name, f)})), '-', {label: 'MIDI', run: () => exportAs(song, name, 'midi')},
+    return [...offered().map(f => ({label: formatWord(f), checked: f === last, run: () => exportAs(song, name, f)})),
+      finishItem(song, name, () => openExportMenu(song, name, at, true)), '-', {label: 'MIDI', run: () => exportAs(song, name, 'midi')},
       {label: STEMS_LABEL, hint: STEMS_LINE, run: () => exportAs(song, name, 'stems')},
       {label: 'Editable project (.dawproject)', hint: PROJECT_LINE, run: () => exportAs(song, name, 'dawproject')}, videoItem(song, name, 'Video…', at)];
   };
@@ -300,22 +347,17 @@ export function buildLibraryView(songs: Songs): LibraryView {
       const keyboard = e.detail === 0;
       await askExports();
       if (!exp.isConnected) return;
-      menu = openMenu(exp, exportItems(song, name, () => exp), {label: 'Export ' + name + ' as', keyboard, onClose: () => { untell(); menuClosed(); }});
-      // Stems under the pointer or focused: the display says what you get.
-      const stems = menu.el.querySelector<HTMLElement>(`[data-label="${STEMS_LABEL}"]`);
-      for (const on of ['pointerenter', 'focus']) stems?.addEventListener(on, () => say([STEMS_LINE, STEMS_SHORT], false, true));
-      for (const off of ['pointerleave', 'blur']) stems?.addEventListener(off, untell);
-      // From the keyboard, focus rests on the format used last.
-      if (keyboard) menu.el.querySelector<HTMLElement>('[role=menuitemradio][aria-checked=true]')?.focus();
+      openExportMenu(song, name, () => exp, keyboard);
     });
-    more.addEventListener('click', e => { menu = openMenu(more, songItems(song, name, main), {label: 'Options for ' + name, keyboard: e.detail === 0, onClose: menuClosed}); });
+    more.addEventListener('click', e => { menu = openMenu(more, songItems(song, name, main), {label: 'Options for ' + name, keyboard: e.detail === 0, onClose: menuClosed}); tellLines(menu); });
     // A right-click on the row (at the pointer), or the ContextMenu key or ⇧F10 on it (under it): the same Menu.
-    r.el.addEventListener('contextmenu', e => { e.preventDefault(); menu = openMenu({x: e.clientX, y: e.clientY}, songItems(song, name, main), {label: 'Options for ' + name, keyboard: e.button !== 2, onClose: menuClosed}); });
+    r.el.addEventListener('contextmenu', e => { e.preventDefault(); menu = openMenu({x: e.clientX, y: e.clientY}, songItems(song, name, main), {label: 'Options for ' + name, keyboard: e.button !== 2, onClose: menuClosed}); tellLines(menu); });
     r.el.addEventListener('keydown', e => {
       if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
       e.preventDefault(); e.stopPropagation();
       const b = r.el.getBoundingClientRect();
       menu = openMenu({x: b.left, y: b.bottom + 4}, songItems(song, name, main), {label: 'Options for ' + name, keyboard: true, onClose: menuClosed});
+      tellLines(menu);
     });
     return {song, name, el: r.el};
   }
@@ -384,16 +426,12 @@ export function buildLibraryView(songs: Songs): LibraryView {
     e.preventDefault(); e.stopPropagation(); mains[to].focus(); mains[to].scrollIntoView({block: 'nearest'}); box.thumbs();
   });
   songs.onChange(render);
-  // An Undo that no longer applies (another song action, or its time ran out) leaves; while ⌘Z is the looper's (the loop
-  // changed since), the key no longer claims it.
-  songs.onChange(() => {
-    if (line.undo && !songs.undoLabel) { line = {text: [], undo: false}; mark(); changed(); }
-    showUndo();
-  });
+  songs.onChange(showUndo);
+  showUndo();
   render();
   void songs.refresh().catch(() => {});
   // ⌘Z undoes the last song action from anywhere while it is the most recent change (songs.ts: an edit of the loop
-  // after it takes ⌘Z back for the looper; the Undo key still restores a deleted song until it lapses).
+  // after it takes ⌘Z back for the looper; the Undo key still brings a deleted song back).
   document.addEventListener('keydown', event => {
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'z' || event.defaultPrevented) return;
     if (!songs.undoesFirst || (event.target as Element | null)?.closest?.('input,textarea,select,[contenteditable]')) return;

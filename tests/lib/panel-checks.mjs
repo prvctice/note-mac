@@ -55,7 +55,7 @@ export const COMMON = `(async (which) => {
     }
   }
   if (which.includes('edge')) {
-    // No control runs past the body's content edge (the Setting form stacks first; DIRECTION.md, The kit). Inside a box
+    // No control runs past the body's content edge (the Setting form stacks first). Inside a box
     // that scrolls across on purpose (the drum grid's view in a narrow window), that box's edge.
     const S = getComputedStyle(L.scroll), edge = L.B.left + L.scroll.clientWidth - parseFloat(S.paddingRight || '0');
     const controls = [...L.scroll.querySelectorAll('.kit-key, .kit-sel, .kit-picker, .kit-win, .kit-knob, .kit-field, .kit-fader, .kit-oct')].filter(L.shown);
@@ -70,7 +70,7 @@ export const COMMON = `(async (which) => {
   }
   if (which.includes('selectors')) {
     // Every selector (the head's pages too): no option's words wrap, come within 8 px of its key's edge (a figure or a
-    // single letter in a dense row: 2 px), or come within 8 px of a neighbour's (figures: 4) (the kit's rule: a selector shows the longest forms that fit; DIRECTION.md, The kit).
+    // single letter in a dense row: 2 px), or come within 8 px of a neighbour's (figures: 4) (the kit's rule: a selector shows the longest forms that fit).
     for (const g of [...L.shell.querySelectorAll('.kit-sel')].filter(L.shown)) {
       const keys = [...g.querySelectorAll(':scope > .kit-key')].filter(L.shown);
       let last = null;

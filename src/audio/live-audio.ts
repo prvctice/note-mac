@@ -76,6 +76,8 @@ export interface LiveAudio {
   status(text: string): void;
   /** The output level, 0–1 (RMS of preMaster, scaled), for the Display's mark. A fan-out tap: changes nothing heard. */
   outputLevel(): number;
+  /** Full-range meter for visuals following dynamics above the display ceiling. */
+  visualLevel?(): number;
   /** A voice of `owner` at `midi`; at: an exact audio-clock start (look-ahead), otherwise a hair from now. */
   voice(midi: number, velocity: number, owner: string, at?: number): EngineVoice;
   /** A loop track's notes: each track plays as its own owner ('loop:0', 'loop:1', …). */

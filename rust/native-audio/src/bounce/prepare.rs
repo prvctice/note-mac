@@ -59,7 +59,7 @@ impl Bounce {
         let _entropy = SeededEntropy::enter(SEED);
         let mut document = song.document;
         let takes = match &setup.takes {
-            Some(dir) => Some(Links::new(dir, &document)?),
+            Some(dir) => Some(Links::new(dir, &document, song.tempo)?),
             None if document.layers.iter().any(|l| l.audio.is_some()) => {
                 return Err("The song's takes have no folder.".into())
             }
@@ -258,7 +258,8 @@ impl Bounce {
         Ok(())
     }
     fn wait(&mut self, what: &str, mut done: impl FnMut(&mut Host) -> Result<bool>) -> Result<()> {
-        let started = Instant::now();
+        let mut started = Instant::now();
+        let mut followed = None;
         // Done twice running with nothing queued: every packet a step's
         // results sent has been taken too.
         let mut quiet = 0;
@@ -268,6 +269,13 @@ impl Bounce {
                 quiet += 1;
             } else {
                 quiet = 0;
+            }
+            // Fitting long takes to the tempo takes its time: only a wait
+            // that gets nowhere is one too long.
+            let following = self.host.audio_catching_up();
+            if following != followed {
+                followed = following;
+                started = Instant::now();
             }
             if started.elapsed() > READY_TIMEOUT {
                 return Err(format!("Preparing {what} for the bounce timed out."));
@@ -290,7 +298,7 @@ impl Bounce {
     }
 }
 /// Every instrument the song plays is bound and every take it plays is in
-/// memory or missing (a missing take plays as silence, as it does live); a
+/// memory at the song's tempo or missing (a missing take plays as silence, as it does live); a
 /// refused instrument, or a take with no room in memory, is an error.
 fn ready(host: &mut Host, customs: &[String]) -> Result<bool> {
     // A song with drums plays its kit (installed as the song loads) and
@@ -315,6 +323,9 @@ fn ready(host: &mut Host, customs: &[String]) -> Result<bool> {
             }
             _ => return Ok(false),
         }
+    }
+    if let Some(why) = host.audio_left_behind() {
+        return Err(why.into());
     }
     let Some(audio) = host.audio_snapshot() else {
         return Ok(true);

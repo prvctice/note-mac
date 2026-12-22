@@ -29,9 +29,10 @@ fn step(renderer: &mut Renderer, host: &mut Host, seconds: f64) -> Vec<f32> {
     }
     heard
 }
-/// Pump until `done` (at most 5 s of audio).
+/// Pump until `done`. A sample loads on its own thread, which a busy Mac
+/// may leave waiting: at most 60 s of audio, and at least 6 s of waiting.
 fn until(renderer: &mut Renderer, host: &mut Host, done: impl Fn(&Host) -> bool) {
-    for _ in 0..500 {
+    for _ in 0..6000 {
         if done(host) {
             return;
         }
@@ -281,8 +282,10 @@ fn user_kits_save_load_with_their_samples_and_deleting_one_breaks_no_song() {
     })
     .unwrap();
     assert_eq!(host.drum_kit_list().last().unwrap().name, "Snares");
-    host.drum_sample_action(DrumSampleAction::DeleteKit { id: saved.clone() })
+    crate::drum_sample::Kits::new(dir.join("drum-kits"))
+        .delete(&saved, |file| crate::trash::move_to_trash(file, Some(&dir.join("bin"))))
         .unwrap();
+    host.drum_sample_action(DrumSampleAction::ReadKits).unwrap();
     assert_eq!(host.drum_kit_list().len(), note_instrument::KITS.len());
     assert_eq!(machine(&host).voice_sample(2), Some(&snare));
     assert!(host

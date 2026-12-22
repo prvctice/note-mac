@@ -114,6 +114,33 @@ fn where_the_session_allocates() {
     println!("service allocating calls (worst instrument): {worst_service}");
 }
 
+#[test]
+fn six_parts_doubling_the_player_allocate_nothing_even_at_the_cap() {
+    let mut s = WebSession::new(48000, 0, 9).unwrap();
+    prepare(&mut s, 0).unwrap();
+    for track in 1..6 {
+        s.select(track, 0).unwrap();
+    }
+    let mut notes = Tally::default();
+    watch(&mut notes, || {
+        for key in [48.0, 52.0, 55.0, 59.0] {
+            s.play(0, key, 0.7).unwrap();
+        }
+        for track in 0..6 {
+            for key in [48.0, 52.0, 55.0, 59.0, 62.0] {
+                s.song_on(track, key, 0.6, None).unwrap();
+            }
+        }
+        for track in 0..6 {
+            for key in [48.0, 52.0, 55.0, 59.0, 62.0] {
+                s.song_off(track, key, None).unwrap();
+            }
+        }
+        s.release_all(0).unwrap();
+    });
+    assert_eq!(notes.allocs, 0);
+}
+
 /// The click lane (the metronome's and the song's clicks, as the page's
 /// control sends them in batches: clicks ahead, cancels from now): sending
 /// a click, cancelling and the reports' collection allocate nothing; a
@@ -450,6 +477,12 @@ fn mixer_strips_meters_and_spectrum_allocate_nothing() {
             let key = if at == master { [0, 2, 3, 4][n / 5 % 4] } else { n / 5 % 5 };
             let value = if key == 1 { (n % 21) as f64 / 10.0 - 1.0 } else { (n % 25) as f64 - 18.0 };
             watch(&mut strip, || s.set_strip(at, key, value).unwrap());
+        }
+        if block % 50 == 0 {
+            // One mute moving across all tracks and the drums, then off.
+            let bit = block / 50 % (master + 2);
+            let mask = if bit <= master { 1 << bit } else { 0 };
+            watch(&mut strip, || s.set_mute_gates(mask, block % 100 == 0).unwrap());
         }
         if block % 50 == 25 {
             watch(&mut strips, || {

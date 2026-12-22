@@ -70,8 +70,8 @@ impl State {
     /// Wait until no song open is running (an open holds the list for its
     /// whole transaction: journal, file moves, load, save), for at most
     /// `limit`. A close waits for it before its saving starts, so the
-    /// closing save never runs beside a half-opened song (README pass 4,
-    /// the sm/merge LEFTOVERS). New opens are refused meanwhile: the
+    /// closing save never runs beside a half-opened song. New opens are
+    /// refused meanwhile: the
     /// session is closing. False when the open is still running at `limit`.
     pub fn wait_idle(&self, limit: std::time::Duration) -> bool {
         let start = std::time::Instant::now();
@@ -83,6 +83,14 @@ impl State {
                 return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    /// NOTE quits: a deleted song can no longer be undone and goes to the Trash.
+    pub fn quit(&self) {
+        let Ok(mut guard) = self.songs.try_lock() else { return };
+        let Ok(songs) = guard.as_mut() else { return };
+        if let Some(id) = songs.undoable().map(str::to_owned) {
+            let_go(songs, &id);
         }
     }
     /// The songs' one rule (`songs::admit`), for `act` now.
@@ -230,9 +238,19 @@ impl State {
     }
 }
 
+/// A deleted song whose undo has ended goes to the Trash, as deleted
+/// instruments and chains do. One that cannot stays in `songs/trash/`.
+fn let_go(songs: &mut Songs, id: &str) {
+    let stand_in = crate::instrument_file::qa_trash();
+    if let Err(error) = songs.let_go(id, |file| crate::instrument_file::trash(file, stand_in.as_deref())) {
+        eprintln!("NOTE songs: a deleted song stays in songs/trash: {error}");
+    }
+}
+
 fn list(songs: &Songs) -> Value {
     json!({
         "current": songs.current(),
+        "undoable": songs.undoable(),
         "songs": songs.list().iter().map(Listed::value).collect::<Vec<_>>(),
     })
 }
@@ -304,7 +322,14 @@ pub async fn desktop_songs(
                 let id = songs.duplicate(&id, &name, &mut engine)?;
                 return Ok(json!({"id": id, "list": list(songs)}));
             }
-            Action::Delete { id } => songs.delete_song(&id, &mut engine)?,
+            Action::Delete { id } => {
+                let earlier = songs.undoable().map(str::to_owned);
+                let revision = songs.delete_song(&id, &mut engine)?;
+                if let Some(earlier) = earlier {
+                    let_go(songs, &earlier);
+                }
+                revision
+            }
             Action::Restore { id, open } => songs.restore_song(&id, open, &mut engine)?,
             Action::Touch { first_take } => songs.touch(first_take).map(|_| None)?,
         };

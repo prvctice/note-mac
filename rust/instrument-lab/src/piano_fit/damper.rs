@@ -1,11 +1,11 @@
-//! The dampers (M5, `docs/piano/M5.md`): what the key up does, as laws
+//! The dampers: what the key up does, as laws
 //! over the keyboard.
 //!
 //! **No answer key.** The Salamander reference used in this study had 120
 //! sustained notes (layers 3, 7, 11 and 15, every minor third), without
 //! release or pedal samples. The
 //! laws below are physical priors with published anchors, not fits, and
-//! the owner's ears judge them.
+//! they are judged by ear.
 //!
 //! **The felt as a dashpot.** A damper's felt presses on a short length
 //! of string; a viscous contact at `x` (a share of the speaking length)
@@ -36,7 +36,7 @@
 //! sits (just past the strike point, which follows Hall 1987 and Chaigne
 //! and Askenfelt 1994: about 1/8 of the length, nearer the end at the
 //! top), the strings' speaking lengths (a 2 m grand) and the felt's length
-//! along the string are estimates, said so in M5.md.
+//! along the string are estimates, stated here as estimates.
 //!
 //! **Buzz and thump.** While the felt lands on a wound bass string swinging
 //! millimetres, it meets the string each cycle before it grips: the voice

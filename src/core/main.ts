@@ -177,8 +177,8 @@ const emit = windowEmitter(window);
 const readout = createReadout({document, held: () => activeNotes, pointers: () => canvasInput ? canvasInput.pointers : 0, emit, store: NoteStore});
 const hint = createHint(document, () => { NoteStore.setSession({played: true}); });
 // How many octaves the keys show is decided by the keys' own room (the window less the chord plate and the ‹ ›), not by
-// the window: two while each of the fifteen white keys gets KEY_LEAST, else one octave of wide keys (DIRECTION.md, The
-// narrow window). Phones keep their rule (one octave under ONE_OCTAVE_BELOW, thumb-sized). The Rust layout reads a
+// the window: two while each of the fifteen white keys gets KEY_LEAST, else one octave of wide keys.
+// Phones keep their rule (one octave under ONE_OCTAVE_BELOW, thumb-sized). The Rust layout reads a
 // viewport's width against ONE_OCTAVE_BELOW, so it is handed a width on the side of that line the room chose.
 const keysEl = document.getElementById('keys');
 const coarse = window.matchMedia?.('(pointer: coarse)');
@@ -212,6 +212,14 @@ function fatal(msg: string): never {
 }
 galaxy = createRestorableGalaxy({canvas, fatal, settings: () => settings,
   unrecoverable: () => { window.NoteRecovery.show('Graphics were interrupted. Download your takes, then reload. Closing other graphics-heavy tabs may help.'); },
+  // An inactive Galaxy surface can take longer to restore on a busy GPU.
+  // Do not pause a playing song while another scene is actually drawing.
+  // Recording, export, startup and a visible fallback keep their deadline.
+  deferTimeout: () => {
+    if (looper()?.state !== 'playing' || recording.state !== 'idle' || film.active || scenes.pending()) return false;
+    const drawing = sceneHost.drawing();
+    return !!drawing && drawing.id !== 'cloud' && drawing === sceneHost.active() && sceneHost.ready();
+  },
   showing: () => !(scenes.poolActive() || scenes.sceneActive()),
   clock: () => ({now: frameLoop.now, dt: frameLoop.dt}), held: () => activeNotes,
   poolView: !scenes.poolRequested,
@@ -262,7 +270,8 @@ instruments = platform.instruments({
   looper,
   releasePlayer: () => { releaseAllNotes(true); },
   sound: name => { readout.sound(name); },
-  save: saveSettings, refreshControls: () => { refreshControls(); }, ensureAudio, status: text => { audio.status(text); },
+  save: saveSettings, refreshControls: () => { refreshControls(); }, publishMixer: () => { mixer?.publish(); },
+  ensureAudio, status: text => { audio.status(text); },
   range: () => ({low: normalizer.pitchLow(), high: normalizer.pitchHigh()})
 });
 musicalExpression = NoteExpression.create();
@@ -296,6 +305,7 @@ const api: Instrument = {
   get tempo() { return click.tempo(); },
   setMuted: m => { audio.setMuted(m); },
   outputLevel: () => audio.outputLevel(),
+  visualLevel: () => audio.visualLevel?.() ?? audio.outputLevel(),
   // Bars of count-in (0, 1 or 2; saved) before a take that starts from a stop; anything else is ignored.
   // Its one owner is the click's (the settings on the website, the engine on the desktop).
   get metronomeVolume() { return click.volume.value(); },
@@ -551,10 +561,10 @@ const soundControls = createSoundControls(soundControlsHost);
 export const soundPanels = {host: soundControlsHost, controls: soundControls};
 soundLibrary?.onChange(() => { refreshControls(); });
 // The pad (desktop): the chosen instrument's own two-way surface (src/ui/sound-pad.ts).
-if (soundPad) createSoundPad(document.getElementById('sound-pad')!, soundPad);
+if (soundPad) createSoundPad(document.getElementById('sound-pad')!, soundPad, soundChannel);
 // A recording dropped on the window (desktop) became an instrument: it is selected for the track you play, and plays
 // as it was made.
-platform.instrumentCapture()?.onMade(id => { soundSquare?.release(); void instruments.select(id); });
+platform.instrumentCapture()?.onMade(id => { void instruments.select(id); });
 function refreshControls() {
   settings.walkMode = settings.ground === 'overflow' ? 'overflow' : 'nature';
   soundControls.render();

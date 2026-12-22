@@ -1,4 +1,4 @@
-//! What a note holds besides its transverse partials (BASS.md).
+//! What a note holds besides its transverse partials.
 //!
 //! The resonator voice plays a key's transverse string partials, its body
 //! ring and its knock. A real bass note also holds the strings' longitudinal

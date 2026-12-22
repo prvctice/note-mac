@@ -1,4 +1,4 @@
-// The main loop's run state (src/core/frame-loop.ts, docs/state-machines/web-scenes.md B6): stopped, running {token}
+// The main loop's run state (src/core/frame-loop.ts, docs/architecture.md, "State and phases"): stopped, running {token}
 // or held, owned by the loop. Exactly one chain of animation-frame callbacks runs while it runs; a callback from an
 // earlier chain (one asked for before a hold) does nothing; start() while running is a no-op; a film holds the loop and
 // releases it. Before: a film that ended between its cover and its first real wait (the export cancelled during the

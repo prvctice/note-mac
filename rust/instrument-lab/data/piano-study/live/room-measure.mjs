@@ -1,4 +1,4 @@
-// LIVE.md 13 (the room): a reverb block's impulse response measured.
+// A reverb block's impulse response measured.
 // usage: node room-measure.mjs <label> <wet.f32> <mix.f32>   (room-ir-params output)
 // Prints one JSON line:
 //   t60: per octave 63 Hz-8 kHz, Schroeder backward integral, -5 to -25 dB times 3 (s);

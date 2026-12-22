@@ -34,7 +34,7 @@ if (tracked) {
 for (const ts of sources) assert.ok(NEVER_SHIP.test(ts), ts + ' is never published');
 assert.ok(!NEVER_SHIP.test('src/core/events.js'), 'emitted .js ships when something references it');
 
-// The page's scripts (Phase 5b): index.html tags exactly the two classic <head> scripts (startup.js arms recovery,
+// The page's scripts: index.html tags exactly the two classic <head> scripts (startup.js arms recovery,
 // scene-catalog.js publishes NoteScenes for the inline loading line; both run during parse, so both stay classic),
 // the web host's hook (src/web/host-hook.js, plain JS, classic: it installs __NOTE_WEB_HOST__ before any module
 // runs; added by 5646a845, docs/web/WEB-HOST.md) and the one module entry,
@@ -103,10 +103,10 @@ const pure = new Map(listed.map(f => [f, PURE.has(f) || codeLine(f) === 0]));
 const keep = list => list.filter(f => listed.includes(f) && !pure.get(f));
 assert.deepEqual(keep(order), keep(listed), 'src/app.ts evaluates the modules that run code in the order it lists them');
 for (const file of PURE) assert.ok(listed.includes(file) && order.indexOf(file) <= order.indexOf(listed[listed.indexOf(file) + 1]), file + ' still evaluates no later than its place');
-// The Play panel's view (docs/ui-pass/PLAN.md stage 5) is built before main.js: main.js's controls find its ids.
+// The Play panel's view is built before main.js: main.js's controls find its ids.
 assert.ok(listed.includes('src/ui/panels/play-panel.js') && order.indexOf('src/ui/panels/play-panel.js') < order.indexOf('src/core/main.js'), 'the Play panel\'s view is built before main.js evaluates');
 assert.ok(listed.includes('src/ui/panels/sound-panel.js') && order.indexOf('src/ui/panels/sound-panel.js') < order.indexOf('src/core/main.js'), 'the Sound panel\'s view is built before main.js evaluates');
-// The interface (Phase 6b): every module src/app.ts imports after main.js only defines (its surfaces are made by the
+// The interface: every module src/app.ts imports after main.js only defines (its surfaces are made by the
 // entry's create…() calls, in the entry's order), so where it evaluates cannot matter.
 const afterMain = listed.slice(listed.indexOf('src/core/main.js') + 1);
 assert.ok(afterMain.length >= 11, 'src/app.ts imports the interface after main.js');

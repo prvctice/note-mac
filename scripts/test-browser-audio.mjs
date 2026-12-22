@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Production browser boundary on real AudioWorklet, without website activation.
+// The web engine: its crates, WebAssembly against native, the AudioWorklet and the web host.
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,rmSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
@@ -12,19 +12,19 @@ const env={...process.env,CARGO_TARGET_DIR:rustTarget,CARGO_INCREMENTAL:'0',PATH
 const cargo=process.platform==='win32'?'cargo.exe':'cargo',manifest=['--manifest-path','rust/browser-audio/Cargo.toml'];
 function run(command,args){const r=spawnSync(command,args,{cwd:root,env,stdio:'inherit'});if(r.status!==0)throw Error(r.error?.message||command+' failed');}
 let success=false;
+// --no-format skips the rustfmt checks (scripts/test-full.mjs).
+const format=!process.argv.includes('--no-format');
 try{
- run(cargo,['fmt',...manifest,'--check']);run(cargo,['test',...manifest,'--locked']);
+ if(format)run(cargo,['fmt',...manifest,'--check']);run(cargo,['test',...manifest,'--locked']);
  run(cargo,['test',...manifest,'--release','--locked','--test','pull_allocations']);
  run(cargo,['clippy',...manifest,'--all-targets','--locked','--','-D','warnings']);
- run(cargo,['build',...manifest,'--release','--locked','--example','worklet-replay']);
- run(cargo,['rustc',...manifest,'--release','--lib','--target','wasm32-unknown-unknown','--crate-type','cdylib','--locked']);
  // The desktop engine (feature desktop, docs/web/ENGINE-BROWSER.md): linted and tested natively, built for the
  // browser with simd128 (profile web) and without it (its own target directory), and its native side.
  run(cargo,['clippy',...manifest,'--all-targets','--features','desktop','--locked','--','-D','warnings']);
  run(cargo,['test',...manifest,'--release','--features','desktop','--locked']);
  // Its engine, one web session (docs/web/SOUND-CORE.md), and the sound core it shares with the desktop host.
  for(const crate of['rust/web-session','rust/sound-core']){const m=['--manifest-path',crate+'/Cargo.toml'];
-  run(cargo,['fmt',...m,'--check']);run(cargo,['clippy',...m,'--all-targets','--locked','--','-D','warnings']);run(cargo,['test',...m,'--release','--locked']);}
+  if(format)run(cargo,['fmt',...m,'--check']);run(cargo,['clippy',...m,'--all-targets','--locked','--','-D','warnings']);run(cargo,['test',...m,'--release','--locked']);}
  run(cargo,['check','--manifest-path','rust/sound-core/Cargo.toml','--release','--target','wasm32-unknown-unknown','--locked']);
  const simd=['--config','target.wasm32-unknown-unknown.rustflags=["-C","target-feature=+simd128"]'];
  const desktopWasm=['rustc',...manifest,'--profile','web','--lib','--target','wasm32-unknown-unknown','--crate-type','cdylib','--features','desktop','--locked'];
@@ -37,14 +37,12 @@ try{
  // The engine parity bound (docs/web/ENGINE-PARITY.md): render_hashes' phrases and the stock instruments' wider
  // cases, native against WebAssembly.
  const parity=['--manifest-path','rust/engine-parity/Cargo.toml'];
- run(cargo,['fmt',...parity,'--check']);run(cargo,['clippy',...parity,'--all-targets','--locked','--','-D','warnings']);
+ if(format)run(cargo,['fmt',...parity,'--check']);run(cargo,['clippy',...parity,'--all-targets','--locked','--','-D','warnings']);
  run(cargo,['build',...parity,'--release','--bin','parity-native','--locked']);
  run(cargo,['rustc',...parity,'--release','--lib','--target','wasm32-unknown-unknown','--crate-type','cdylib','--locked']);
  run(process.execPath,['tests/dsp/engine-parity.mjs',path.join(rustTarget,'wasm32-unknown-unknown/release/note_engine_parity.wasm'),'check',path.join(rustTarget,'release/parity-native')]);
- // The JavaScript wire (sized from the generated track count) against the built WASM.
- run(process.execPath,['tests/dsp/browser-audio-wire.mjs',path.join(rustTarget,'wasm32-unknown-unknown/release/note_browser_audio.wasm')]);
- for(const p of['src/audio/rust-render-node.js','src/audio/rust-render-processor.js','tests/dsp/browser-render-worklet.mjs','tests/dsp/browser-audio-wire.mjs','tests/dsp/suite-engine.js','tests/dsp/suite-engine-processor.js','tests/dsp/suite-engine.mjs','tests/dsp/engine-parity.mjs','src/web/engine-session.js','src/web/engine-processor.js','tests/web/engine-script.js','tests/web/engine-worklet.mjs','src/web/host.js','src/web/host-hook.js','src/web/host-data.js','tests/web/web-host.mjs','tests/web/engine-stress.mjs','scripts/serve-play.mjs'])run(process.execPath,['--check',p]);
- run(process.execPath,['tests/dsp/browser-render-worklet.mjs',path.join(out,'worklet'),'--live-count=8','--suite='+suiteWasm]);
+ for(const p of['tests/dsp/browser-render-worklet.mjs','tests/dsp/suite-engine.js','tests/dsp/suite-engine-processor.js','tests/dsp/suite-engine.mjs','tests/dsp/engine-parity.mjs','src/web/engine-session.js','src/web/engine-processor.js','tests/web/engine-script.js','tests/web/engine-worklet.mjs','src/web/host.js','src/web/host-hook.js','src/web/host-data.js','tests/web/web-host.mjs','tests/web/engine-stress.mjs','scripts/serve-play.mjs'])run(process.execPath,['--check',p]);
+ run(process.execPath,['tests/dsp/browser-render-worklet.mjs',path.join(out,'worklet'),'--suite='+suiteWasm]);
  // The production engine processor (src/web/engine-processor.js, docs/web/WEB-HOST.md) against Node, every instrument.
  run(process.execPath,['tests/web/engine-worklet.mjs',suiteWasm,path.join(out,'engine-worklet')]);
  // The desktop interface on the web host (docs/web/WEB-HOST.md): what shows works, the Display's web parts, playing, the

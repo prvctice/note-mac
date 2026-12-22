@@ -257,6 +257,8 @@ impl Graze {
 /// envelope (+ the optional [`Damper`] at the key up).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TineProfile {
+    /// Reed 71 carries a released reed's motion across the next strike.
+    pub reed_memory: bool,
     /// Exponential output onset seconds (from 0.0001 to `level`).
     pub attack: f64,
     /// Output envelope peak.
@@ -370,6 +372,7 @@ impl TineProfile {
             attack: 0.002,
             level: 1.0,
             release: p.release.min(1.2) * 0.55 + 0.06,
+            reed_memory: false,
             lift: 0.0,
             ratios: [1.0, 1.0, 14.02, 3.98],
             tone: Stages {
@@ -649,6 +652,11 @@ pub(crate) struct State {
     tail_step: f64,
     /// The key (MIDI note) the tine belongs to.
     key: f64,
+    /// A scheduled impact must see the old stroke at contact, not at admission.
+    pub(super) impact_pending: bool,
+    /// Cross the two pickup/filter histories during the physical handoff.
+    joining: bool,
+    yielding_at: f64,
     /// Each source's detune scale (`exp2f`) for the last (detune bits,
     /// audio-rate) it was asked for, and the pan's (cos, sin) for the last
     /// pan: a tine that is not bent or panned in motion pays neither per
@@ -664,7 +672,106 @@ fn exp(from: f32, to: f32, t: f64, begin: f64, end: f64) -> f32 {
     (from as f64 * (to as f64 / from as f64).powf(((t - begin) / (end - begin)).clamp(0.0, 1.0)))
         as f32
 }
+/// The two quadratures of the fundamental, in reed travel units. Velocity
+/// is divided by angular frequency so both components have the same scale.
+pub(super) struct ReedMotion {
+    x: f64,
+    v: f64,
+    age: f64,
+    free: f64,
+}
+
 impl State {
+    pub(super) fn reed_key(&self) -> f64 {
+        self.key
+    }
+
+    /// Only already released reeds qualify. Include both felt-down and
+    /// pedal-held releases, excluding stolen notes and earlier handoffs.
+    pub(super) fn reed_motion(
+        &self,
+        key: f64,
+        at: f64,
+        mode: &Mode,
+        table_size: f64,
+    ) -> Option<ReedMotion> {
+        if !self.profile.reed_memory
+            || self.key != key
+            || !self.started
+            || self.stopped
+            || self.silent
+            || self.yielding_at.is_finite()
+            || !mode.connected
+            || mode.ended
+            || self.start >= at
+        {
+            return None;
+        }
+        let up = if let Some(g) = self.graze {
+            g.start
+        } else {
+            let f = self.fade?;
+            if f.end <= at || f.end - f.start < DAMPER_MIN_RELEASE {
+                return None;
+            }
+            f.start
+        };
+        if up > at {
+            return None;
+        }
+        // The oscillator is already pointing at the next sample, including
+        // any live pitch bend. Read before any lane advances this frame.
+        let angle = mode.oscillator?.phase() * (std::f64::consts::TAU / table_size);
+        let (sin, cos) = angle.sin_cos();
+        let age = at - self.start;
+        let swing = f64::from(self.profile.tone.level(age) * self.envelope(at));
+        Some(ReedMotion {
+            x: swing * sin,
+            v: swing * cos,
+            age,
+            free: at - up,
+        })
+    }
+
+    pub(super) fn yield_reed(&mut self, at: f64) {
+        self.yielding_at = at;
+    }
+
+    /// A reduced one-mode impact. Keep the remaining reed displacement and
+    /// velocity; the hammer supplies a velocity impulse. Short key travel
+    /// limits the impulse and a light strike absorbs less of a ringing reed.
+    /// The transfer constants describe Reed 71's action.
+    pub(super) fn take_reed(&mut self, motion: ReedMotion, mode: &mut Mode) {
+        fn deficit(t: f64) -> f64 {
+            (1.0 + t) * (-t).exp()
+        }
+        let peak = f64::from(self.profile.tone.levels[1] * self.profile.level);
+        if peak < 1e-7 {
+            return;
+        }
+        let travel = 1.0 - 0.13 * deficit(motion.age / 0.040)
+            - 0.105 * deficit(motion.free / 0.025);
+        let hit = peak * travel.sqrt();
+        let incoming = motion.x.hypot(motion.v);
+        let retain = 0.40 + 0.32 * incoming / (peak + incoming);
+        let x = motion.x * retain;
+        let v = hit + motion.v * retain;
+        // No more energy than the two independent components, no pile-up
+        // above one full stroke, and no vanishing key at destructive phase.
+        let cap = hit.hypot(incoming * retain).min(1.26_f64.max(peak));
+        let target = x.hypot(v).clamp(0.48 * hit, cap);
+        let gain = (target / peak) as f32;
+        mode.phase_offset = x.atan2(v) / std::f64::consts::TAU;
+        let tone = &mut self.profile.tone;
+        for level in &mut tone.levels[..=tone.count] {
+            *level *= gain;
+        }
+        // The remaining motion is also felt when the damper next lands.
+        self.swing *= gain;
+        // A barely audible tail does not need to soften the fresh attack.
+        self.joining = incoming > 0.015 * peak;
+    }
+
     pub fn new(
         rate: f64,
         p: VoiceParams,
@@ -728,6 +835,9 @@ impl State {
             silent: false,
             tail_step: profile.tail_decay().map_or(1.0, |k| (k / rate).exp()),
             key: p.midi,
+            impact_pending: false,
+            joining: false,
+            yielding_at: f64::INFINITY,
             scales: [(u32::MAX, false, 0.0); 6],
             pan_for: u32::MAX,
             pan_gains: (0.0, 0.0),
@@ -1206,7 +1316,28 @@ impl State {
         let (cos, sin) = self.pan_gains;
         self.output_value = envelope;
         // The gain after the pickup (the envelope already moved the tine).
-        let heard = if on_tine { 1.0 } else { envelope };
+        let mut heard = if on_tine { 1.0 } else { envelope };
+        if p.reed_memory {
+            // The state transfer above happens before the pickup. Its EMF
+            // differentiator and filters need a few milliseconds to settle.
+            // Use complementary smoothstep weights so the old voice never
+            // doubles the new one and neither boundary has a gain step.
+            let cross = |age: f64| {
+                let u = ((age - 0.001) / 0.005).clamp(0.0, 1.0);
+                (u * u * (3.0 - 2.0 * u)) as f32
+            };
+            if self.joining {
+                heard *= cross(elapsed);
+                self.joining = elapsed < 0.006;
+            }
+            if time >= self.yielding_at {
+                let age = time - self.yielding_at;
+                heard *= 1.0 - cross(age);
+                if age >= 0.006 {
+                    self.silent = true;
+                }
+            }
+        }
         if frame >= onset {
             self.started = true;
         }

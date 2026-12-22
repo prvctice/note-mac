@@ -1,8 +1,7 @@
 /* The Chrome the headless harnesses run: a private copy of the installed Google Chrome with its own bundle identity.
 
    Why: launching /Applications/Google Chrome.app headless makes macOS (LaunchServices) treat Chrome as already running,
-   so while a test runs the owner's Dock click on Chrome activates the windowless test browser and nothing opens
-   (2026-11-14). A copy whose Info.plist says com.note.test-chrome / "NOTE Test Chrome" is a different app to macOS.
+   so while a test runs a Dock click on Chrome activates the windowless test browser and nothing opens. A copy whose Info.plist says com.note.test-chrome / "NOTE Test Chrome" is a different app to macOS.
 
    How: an APFS clone of the installed bundle (cp -c: no extra disk, under half a second) in
    ~/Library/Caches/note-test-chrome, its identifier and name rewritten, and the outer bundle signed ad hoc (the

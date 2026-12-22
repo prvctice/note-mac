@@ -1,4 +1,4 @@
-/* Chords (src/ui/chords.ts; the approved mock: docs/chords/mock on chords/mock): the chord plate at the keyboard's left
+/* Chords (src/ui/chords.ts): the chord plate at the keyboard's left
    end (always beside the keys, one unit with them), the chord names on the keys in Chords mode, and the Chords panel. The
    plate is the rail's language (its caps' face, a lit key its ink at 20 % over the face with the legend in the ink, a
    6 px lamp); the page is the kit's. Inks come from the deal by role (chords.ts sets them). */
@@ -62,10 +62,10 @@
 #chord-plate[data-fit=compact] .cp-edit { display: none; }
 #chord-plate[data-fit=compact] .cp-latch .lamp { position: static; margin-right: 7px; }
 #chord-plate[data-fit=compact] .cp-latch .word { translate: 0 0; }
-/* The Chords key (2026-12-10): the plate's far left key, "Chords" level on its face in the key font and a lamp lit in the
+/* The Chords key: the plate's far left key, "Chords" level on its face in the key font and a lamp lit in the
    on ink while the plate is open (a rail key's open panel). A click folds the plate to it, the same key with its lamp
    dark, and back. Its width is a width, not a flex basis: the plate is sized from its keys' widths, and WebKit (the app)
-   leaves a basis out of that, so a basis alone let the key run under the keys' ‹ (2026-12-10). Compact: one line, the
+   leaves a basis out of that, so a basis alone let the key run under the keys' ‹. Compact: one line, the
    lamp beside the word. */
 #chord-plate .cp-chords { flex: none; width: 64px; box-sizing: border-box; }
 #chord-plate .cp-chords .word, #chord-plate[data-fit=short] .cp-chords .word { translate: 0 3px; }
@@ -78,7 +78,7 @@
 /* Variant B (FOLD_KEY_VARIANT, chords.ts): no Edit key, so the style window narrows to its longest word over Latch. */
 #chord-plate[data-variant=B] .cp-play { grid-template-columns: 84px; }
 #chord-plate[data-variant=B] .cp-style { grid-column: 1; }
-/* Slim (a window under 960: chords.ts sets data-room; DIRECTION.md, The narrow window): the same plate laid out again for
+/* Slim (a window under 960: chords.ts sets data-room): the same plate laid out again for
    the narrow window, not shrunk. Every key keeps its place, its face and its type; the columns narrow (Chords 52, the
    chord keys 40, voicing 2 × 30) and the play column is the style window over Latch alone (Edit has no room: the style
    window's Menu carries Edit chords, as compact's does). 386 wide where the whole plate is 500, so the keys keep an

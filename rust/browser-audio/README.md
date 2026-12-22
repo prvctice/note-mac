@@ -18,33 +18,14 @@ without allocating, freeing PCM, calling application code or performing I/O.
 JavaScript views must be refreshed after memory growth during resource transfer.
 The processor does that before the next pull; growth during pull is a fault.
 
-## Browser services
-
-`src/audio/rust-render-node.js` installs the worklet, supplies platform entropy,
-transfers messages and returns a node with two inputs and two outputs. Nothing
-connects it to speakers automatically. `ready` is separate from node creation:
-an OfflineAudioContext owner may need to start rendering before awaiting it.
-
-Construct while the context is paused. Resume through the adapter's `resume()`:
-it records the actual suspended context clock and processing-buffer budget,
-awaits the processor's receipt, then resumes the context. Concurrent resumes
-share one operation. The renderer permits only that exact observed clock and a
-bounded whole-quantum gap; it never turns an arbitrary underrun into a seek.
-Oscillator, recorded-PCM, filter, cabinet and room histories remain retained.
-Control/stop times remain absolute. A context without `baseLatency` permits only
-the minimum one-quantum budget unless the host supplies an observed budget.
-
-The owner handles lifecycle policy, operation deadlines and recovery. Dispose
-the node before closing its context. Disposal frees resources in the message
-handler, never inside process. An audio fault silences the whole output block;
-the caller receives it and must dispose/recover the stopped processor.
+The player in the browser drives this crate through `src/web/engine-processor.js`
+and `engine-session.js` (feature `desktop`).
 
 ## Numeric API
 
 The ABI version is 2. `note_browser_audio_fields` returns command/event/state
 widths (kinds 0–2), the mixer strip count (3) and the state poll's first meter
-field (4); the processor reports them in `ready` and `rust-render-node.js`
-refuses a renderer whose layout differs from its own.
+field (4).
 Opaque preparation and sample-stage handles have explicit consume/free rules
 documented in `boundary.rs`. Only JavaScript-safe integer clocks are admitted.
 
@@ -70,31 +51,20 @@ The state poll contains audio frames, ownership, faults and cached Rust meters.
 It never advances the audio clock.
 
 The engine-sized parts of the wire follow the engine's track capacity
-(`note_audio_render::TRACKS`, the generated `ENGINE_TRACK_COUNT` on the
-JavaScript side; `RUST_RENDER_WIRE` in `rust-render-node.js`): mixer strips
+(`note_audio_render::TRACKS`): mixer strips
 are every track, then the master at index `TRACKS`; voice destination `TRACKS`
 is the backing bus. Command 11 addresses strip `0..=TRACKS` in field 3;
 command 12 carries five fields per strip (gain, pan, low, mid, high) from field
 3, then `initial`. The state poll's fields 0–13 are fixed and each strip's peak
 and rms follow from field 14, the master last, so a capacity change only
 lengthens it. The website uses tracks 0 and 1 and the master; its unused track
-strips stay at unity. `tests/wire_layout.rs` and `tests/dsp/browser-audio-wire.mjs`
-hold both sides to the same numbers.
+strips stay at unity. `tests/wire_layout.rs` holds the layout to these numbers.
 The separate Rhodes gain query writes family 10: slot, generation, presence,
 published f32 value and actual audio frame. Absence remains distinct from zero;
 the shared voice controller owns the initial-value policy. Voice packet encoding
 and decoding now share `note_audio_render::voice_wire` with that controller.
 
-## Checks and remaining adoption
+## Checks
 
-`npm run test:browser-audio` checks native models, debug/release allocation
-guards, strict lint, WASM compilation and the actual browser AudioWorklet.
-The frozen native replay example uses the browser's exact command clocks and
-checks all four PCM channels byte-for-byte at six rates, with early/late graph
-creation. Separate tests cover input routing, refusals/retries and live-context
-pause/resume with all nine held instruments. No automated test plays speakers.
-
-This is the low-level boundary. The application still needs its main-thread
-Rust control/lease and cache policies connected to these services, its initial
-gesture/readiness and interruption workflows verified, and its existing
-recording/export services adopted before the website switches engines.
+`node scripts/test-browser-audio.mjs` runs this crate's tests and lint, compares the engine built to WebAssembly
+with the native one, and runs it in a real AudioWorklet and the web player. No automated test plays speakers.

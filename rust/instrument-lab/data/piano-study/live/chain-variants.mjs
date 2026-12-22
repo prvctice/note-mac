@@ -1,4 +1,4 @@
-// LIVE.md pass 8: the stock Piano's definition split stage by stage, one id
+// The stock Piano's definition split stage by stage, one id
 // (note-piano-x, so every variant draws the same seeds). Written to
 // artifacts/piano-live/p8/defs/:
 //   voice   the voice alone: no attitude, no room, the bus compressor kept

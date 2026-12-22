@@ -1,4 +1,4 @@
-// LIVE.md pass 10: the seam. A law for every key's partials, carried as
+// The seam. A law for every key's partials, carried as
 // what is heard: per partial frequency, its level (band energy 0.03-0.1 s
 // after the strike, dB) and its energy trajectory (each guard window,
 // decay-guard.mjs WIN, against the first). Measured on the fitted keys'

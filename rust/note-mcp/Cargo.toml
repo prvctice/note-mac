@@ -22,14 +22,6 @@ note-dsp = { path = "../dsp" }
 note-native-audio = { path = "../native-audio" }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip", "preserve_order"] }
 
-# Read only the requested excerpt, including MP3, with macOS's own decoder.
-# These are the same Core Audio bindings used by the desktop audio engine.
-[target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
-objc2-audio-toolbox = { version = "0.3", default-features = false, features = ["std", "ExtendedAudioFile", "objc2-core-audio-types", "objc2-core-foundation"] }
-objc2-core-audio-types = { version = "0.3", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFURL"] }
-
 # Renders and fits run seconds of audio; keep debug builds and tests usable.
 [profile.dev]
 opt-level = 2

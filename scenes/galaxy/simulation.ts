@@ -240,7 +240,7 @@ export function createSimulation(g: GalaxyGL, progs: GalaxyPrograms, o: Simulati
     field.swap();
 
     // A fixed 60 Hz wave clock makes water speed independent of display refresh.
-    // Preserve the original wave response on the approved Night/Pop look.
+    // Preserve the original wave response on the Night/Pop look.
     const coupled = settings.ground === 'water' || settings.ground === 'pool';
     waveAccumulator = coupled ? Math.min(waveAccumulator + dt, 4 / 60) : 0;
     const waveSteps = coupled ? Math.floor((waveAccumulator + 1e-8) * 60) : 1;

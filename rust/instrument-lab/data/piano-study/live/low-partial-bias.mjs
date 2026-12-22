@@ -1,6 +1,6 @@
-// LIVE.md problem 4, second part (run after bass-level-bias.mjs): the bass
+// Run after bass-level-bias.mjs: the bass
 // law keys' lowest partials are a further 3 dB too quiet.
-// BASS.md's radiation law (a high-pass in frequency, corner 89.8 Hz,
+// The bass radiation law (a high-pass in frequency, corner 89.8 Hz,
 // 12.75 dB/oct) gives every unrecorded bass key's partials under ~200 Hz
 // their level. It was fitted as a median in dB over points scattering
 // +-9 dB key to key (F#1's fundamental 11 dB over the law, A1's 17

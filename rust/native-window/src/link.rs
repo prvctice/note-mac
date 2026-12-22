@@ -304,7 +304,7 @@ mod mac {
                 s.read();
                 s.start(host, 0)?;
             } else {
-                host.struck(Some(at), |h| h.loop_command(cmd))?;
+                host.struck(Some(at), |h| h.hand_loop(cmd))?;
                 if play && phase(host) == Phase::Playing && s.sdk.num_peers() == 0 {
                     s.read();
                     s.state.request_beat_at_time(

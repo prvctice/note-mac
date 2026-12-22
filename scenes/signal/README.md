@@ -1,19 +1,13 @@
 # Signal
 
-A note-reactive footage scene in NOTE. Open `?scene=signal&mix=1` or choose Signal in the scene menu.
+Footage that notes break apart and remake: luminance sorting, displaced motion blocks and feedback, with grain and halation. A strong accent can move to the next shot. The visual panel also offers a folder of videos, a camera and street cameras; see [the scene guide](../README.md).
 
-The default mix contains 66 edited excerpts from 48 original takes. Each shuffled pass shows all 48 originals before revisiting alternate excerpts, separates neighboring subjects, and resumes its saved position on a later visit. Most passages last 3.75–5.5 seconds. A strong musical accent can advance in the final quarter of a shot; Previous/Next gives manual control. The original footage is unchanged.
+`app-scene.ts` is the scene, on the shared [WebGL 2 layer](../gl/README.md). `playlist.ts`, `collection.ts` and `shots.ts` choose the excerpts: every original take plays before an alternate excerpt repeats, neighbouring subjects are kept apart, and the position is remembered.
 
-Luminance sorting, displaced motion blocks and temporal feedback destroy and reform the image. Distinct note attacks vary in strength, with regular full-intensity accents; a brief clean glimpse reveals each incoming shot. Sustained audio responds to rises in energy instead of staying at maximum. Source-derived color, saturation, grain, weave and halation surround the effect. Footage covers the stage without letterboxing.
+## Media
 
-Controls select Liquid signal, Rupture or Phosphor; adjust Breakup, Afterimage, Drift and Film character; or open a local image/video for the current tab. Videos play silently beneath the selected instrument or audio track. Local file selections are not persisted.
+The clips are not in Git. A fresh checkout restores them with `node scripts/fetch-signal-media.mjs`, which checks sizes and SHA-256 against `media-manifest.json` (`--check` verifies without downloading). Source attribution is in `assets/CREDITS.md`.
 
-## Validation
+## Development files
 
-Run `node tests/signal-order.mjs`, `node tests/signal-dynamics.mjs`, `node tests/scene-preview.cjs` and `node tests/visualizer-persistence.cjs`. Serve `tests/signal-browser.html` for live media/input checks and `tests/signal-playlist.html` for transitions and navigation. Browser tests are excluded from the release.
-
-The renderer uses WebGL 2 with bounded luminance sorting, motion estimation and double-buffered feedback. Notes and decay use elapsed time. Deactivation pauses media and clears envelopes; activation restores held notes. Only the current and upcoming passages are loaded. Source attribution is in `assets/CREDITS.md`.
-
-## Media storage
-
-Video files are hosted under `https://prvctice.com/note/scenes/signal/assets/` (releases before the system-pass layout: `note/experiments/signal/assets/`) and excluded from Git. A fresh checkout can restore the exact release inputs with `node scripts/fetch-signal-media.mjs`. The manifest records sizes and SHA-256 checksums; existing modified local files are preserved and reported. Run with `--check` to verify local copies without downloading. Then build normally with `node scripts/build-release.mjs --base=/note/`. Posters and the editorial shot list remain in Git.
+`node tests/signal-order.mjs` and `node tests/signal-dynamics.mjs` check the playlist and response. `tests/signal-browser.html` and `tests/signal-playlist.html` are browser harnesses, left out of releases.

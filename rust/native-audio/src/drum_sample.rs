@@ -25,9 +25,11 @@
 //!
 //! **User kits** ([`Kits`], `<data>/drum-kits/<id>.json`): a name and a
 //! [`KitSound`] (the stock kit under the samples, every voice's controls,
-//! choke group and sample). Ids are `user-<n>`, never reused. Deleting one
-//! moves its file to `drum-kits/trash/`; songs never reference a kit, only
-//! its samples, so no song changes. A kit from a kit file (`.notekit`,
+//! choke group and sample). Ids are `user-<n>`, never reused: a song names
+//! the kit it loaded, and must not find another there. Deleting one moves
+//! its file to the Mac's Trash (`drum-kits/.last-id` keeps its number; an
+//! earlier NOTE moved it to `drum-kits/trash/`); a song holds its own copy
+//! of the kit's sounds, so no song changes. A kit from a kit file (`.notekit`,
 //! `note_file::kinds::kit`) is added by [`Kits::adopt`]: a kit with the
 //! same sound is that kit (nothing added), else a new kit, its name made
 //! unique (`Basement kit 2`).
@@ -325,6 +327,8 @@ pub struct UserKit {
     pub sound: KitSound,
 }
 
+/// In the kits' folder: the highest number of a deleted kit.
+const LAST_ID: &str = ".last-id";
 /// The user kits' folder (`<data>/drum-kits`).
 #[derive(Clone, Debug)]
 pub struct Kits {
@@ -393,7 +397,7 @@ impl Kits {
     /// Save `sound` as a new kit called `name`: its id.
     pub fn save(&self, name: &str, sound: KitSound) -> Result<UserKit, String> {
         let name = sanitize_name(name).ok_or("Give the kit a name.")?;
-        // Never reuse an id: past every kit, kept or in the trash.
+        // Never reuse an id: past every kit, kept or deleted.
         let used = |dir: &Path| -> u64 {
             std::fs::read_dir(dir)
                 .into_iter()
@@ -409,7 +413,7 @@ impl Kits {
                 .max()
                 .unwrap_or(0)
         };
-        let next = used(&self.dir).max(used(&self.dir.join("trash"))) + 1;
+        let next = used(&self.dir).max(used(&self.dir.join("trash"))).max(self.last_deleted()) + 1;
         let kit = UserKit {
             id: format!("user-{next}"),
             name,
@@ -455,15 +459,23 @@ impl Kits {
             .ok_or("You have too many kits with this name already.")?;
         Ok((self.save(&free, sound)?, false))
     }
-    /// Move kit `id` to the trash folder (songs keep their samples).
-    pub fn delete(&self, id: &str) -> Result<(), String> {
-        if self.get(id).is_none() {
-            return Err("That kit is gone.".into());
-        }
-        let trash = self.dir.join("trash");
-        std::fs::create_dir_all(&trash)
-            .and_then(|_| std::fs::rename(self.path(id), trash.join(format!("{id}.json"))))
-            .map_err(|e| format!("The kit could not be deleted ({e})."))
+    /// The highest number of a kit that went to the Mac's Trash.
+    fn last_deleted(&self) -> u64 {
+        std::fs::read_to_string(self.dir.join(LAST_ID))
+            .ok()
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or(0)
+    }
+    /// Delete kit `id`: `trash` moves its file away (songs keep their
+    /// samples). Its number is written down first; when either fails the kit
+    /// stays. Answers its name.
+    pub fn delete(&self, id: &str, trash: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<String, String> {
+        let kit = self.get(id).ok_or("That kit is gone.")?;
+        let number = id["user-".len()..].parse().unwrap_or(0).max(self.last_deleted());
+        write_atomic(&self.dir.join(LAST_ID), number.to_string().as_bytes())
+            .and_then(|()| trash(&self.path(id)))
+            .map_err(|_| "macOS couldn't move the kit to the Trash. Nothing was deleted.")?;
+        Ok(kit.name)
     }
 }
 

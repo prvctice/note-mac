@@ -11,17 +11,19 @@
      loads or if it could not load (its fallback), and a Film take films that until Pool is ready.
    - Galaxy (scenes/galaxy) is made at boot by main.ts; its entry adopts the playing surface (#light-canvas). */
 
+import {shimmerCamera, signalCamera} from '../input/shimmer-camera.js';
 import type {NoteSceneRegistryApi, SceneRegistryHost, SceneRegistryLegacyOptions, SceneRegistryLoadHost} from './scene-registry.js';
 import type {NoteSceneQualityApi} from './scene-quality.js';
 import type {AppSettings} from './app-settings.js';
 import type {HeldNote, PulseNote} from './note-bus.js';
-import type {PoolInstrument} from './instrument.js';
+import type {Instrument, PoolInstrument} from './instrument.js';
 import type {NotePrism} from '../../scenes/prism/prism-scene.js';
 import type {NoteSkate} from '../../scenes/walk/skate-scene.js';
 
 /** The scene host the table is defined on: scene-registry.ts's create(), whose contract (entries, the host a scene
     gets, the Scene object) is declared and documented there, once. */
 export type SceneHost = SceneRegistryHost;
+export type SceneInstrument = PoolInstrument & Partial<Pick<Instrument, 'outputLevel' | 'visualLevel'>>;
 /** The catalog as the table reads it (scene-catalog.ts: window.NoteScenes). */
 export type Catalog = Pick<NoteScenesApi, 'byId'>;
 /** The render-scale governors (scene-quality.ts). */
@@ -33,11 +35,13 @@ export interface PageScenes {
   skate: Pick<typeof NoteSkate, 'create'>;
 }
 /** A module scene written before the contract (Night Passage, Constellation, Signal, Aquarium, Living Garden). */
-interface LegacyModule { create(canvas: HTMLCanvasElement, settings: () => unknown): unknown }
+interface LegacyModule { create(canvas: HTMLCanvasElement, settings: () => unknown, options?: {camera: typeof signalCamera}): unknown }
 /** A module scene written to the contract (Pool): create(host, instrument), the instrument it plays and reads. */
 interface SceneModule { create(host: SceneRegistryLoadHost, instrument: PoolInstrument): unknown }
-/** A module scene written to the contract that needs only its host (Shimmer, Murmuration). */
-interface HostModule { create(host: SceneRegistryLoadHost): unknown }
+/** A module scene written to the contract, with optional live input for Shimmer. */
+interface HostModule { create(host: SceneRegistryLoadHost, options?: {camera: typeof shimmerCamera}): unknown }
+/** Metered scenes sample the live output level on demand. */
+interface MeteredModule { create(host: SceneRegistryLoadHost, outputLevel: () => number, seed?: number): unknown }
 /** Cumulus takes a single seed from the host when they open. */
 interface SeededModule { create(host: SceneRegistryLoadHost, options: {start: number}): unknown }
 
@@ -68,8 +72,8 @@ export interface SceneTableOptions {
   galaxy(): unknown;
   /** Pool is a scene of its own (the shared pool renderer); false: Galaxy draws the Pool ground. */
   pool: boolean;
-  /** What Pool uses of the instrument (read when Pool loads). */
-  instrument(): PoolInstrument;
+  /** Pool's controls and the live output meter. */
+  instrument(): SceneInstrument;
   /** Prism and the Dance Floor's walk renderer (scenes/prism, walk). */
   page: PageScenes;
   /** The calm notice a scene that could not load reports to (scene-notice.ts). */
@@ -99,7 +103,8 @@ export function createSceneHost(o: SceneTableOptions): SceneHost {
   // A catalog module arrives untyped (import() of a path string); each kind's create() is the contract above.
   // A module scene written before the contract: create(canvas, settings).
   function sceneModule(id: string, options?: SceneRegistryLegacyOptions) {
-    return legacy(host => importScene(moduleOf(id)).then(module => cancelled(host) ? null : (module as LegacyModule).create(host.canvas, host.settings)), options);
+    return legacy(host => importScene(moduleOf(id)).then(module => cancelled(host) ? null : (module as LegacyModule).create(host.canvas, host.settings,
+      id === 'signal' ? {camera: signalCamera} : undefined)), options);
   }
   // Quality entries get a render-scale governor (scene-quality.js): every scene but Living Garden (its own controller).
   // A governor below 1 lowers the scene's resolution (setRenderScale, or the scale it reads); at 1 nothing changes.
@@ -130,7 +135,7 @@ export function createSceneHost(o: SceneTableOptions): SceneHost {
   // Shimmer (scenes/shimmer) is written to the contract: create(host), on the shared WebGL 2 layer (scenes/gl). It plays
   // Signal's footage, so it waits for its first clip's picture (Galaxy draws until then).
   sceneHost.define({id: 'shimmer', label: 'Shimmer', replay: 'enter', quality: true, awaitReady: true,
-    load: host => importScene(moduleOf('shimmer')).then(module => cancelled(host) ? null : (module as HostModule).create(host))});
+    load: host => importScene(moduleOf('shimmer')).then(module => cancelled(host) ? null : (module as HostModule).create(host, {camera: shimmerCamera}))});
   // Cumulus (scenes/clouds/sky-scene.ts) is written to the contract on the shared WebGL 2 layer. It is not awaited: while
   // its cloud templates load (a local file each, shipped with the app) it shows its own flat ground. Its name is the
   // catalog's (one place: scene-catalog.ts).
@@ -138,6 +143,20 @@ export function createSceneHost(o: SceneTableOptions): SceneHost {
   // open on the same colourway every time.
   sceneHost.define({id: 'cumulus', label: catalog.byId('cumulus')?.name || 'Cumulus', replay: 'enter', quality: true,
     load: host => importScene(moduleOf('cumulus')).then(module => cancelled(host) ? null : (module as SeededModule).create(host, {start: Math.random()}))});
+  for (const id of ['blue-hour', 'static', 'halation']) {
+    sceneHost.define({id, label: catalog.byId(id)!.name, replay: 'enter', quality: true, awaitReady: true, capture: {cadence: 'film'},
+      load: host => importScene(moduleOf(id)).then(module => {
+        if (cancelled(host)) return null;
+        // The film host seeds Math.random, so the shuffled lights replay on export.
+        const seed = id === 'halation' ? Math.floor(Math.random() * 4294967296) : undefined;
+        const level = () => {
+          const instrument = o.instrument();
+          if (id === 'blue-hour' && instrument.visualLevel) return instrument.visualLevel();
+          return instrument.outputLevel?.() ?? 0;
+        };
+        return (module as MeteredModule).create(host, level, seed);
+      })});
+  }
   // Murmuration records each held drawing once, including the original cobalt opening.
   sceneHost.define({id: 'murmuration', label: catalog.byId('murmuration')!.name, replay: 'enter', quality: true, capture: {cadence: 'film'},
     load: host => importScene(moduleOf('murmuration')).then(module => cancelled(host) ? null : (module as HostModule).create(host))});

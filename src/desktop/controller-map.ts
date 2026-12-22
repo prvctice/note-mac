@@ -16,7 +16,7 @@ for (let i = 0; i <= ENGINE_TRACK_COUNT; i++) {
   }
 }
 export const labels = {
-  pad_x: 'Sound X', pad_y: 'Sound Y', k1: 'Sound knob 1', k2: 'Sound knob 2', k3: 'Sound knob 3',
+  pad_x: 'Sound X', pad_y: 'Sound Y', k1: 'Sound knob 1', k2: 'Sound knob 2', k3: 'Sound knob 3', glide: 'Glide',
   pan: 'Pan', level: 'Track level', master: 'Master level',
   level1: 'Fader 1', level2: 'Fader 2', level3: 'Fader 3', level4: 'Fader 4',
   previous: 'Previous track', next: 'Next track', browse: 'Browse instruments', select: 'Choose instrument',
@@ -35,10 +35,28 @@ export interface ControllerView {
 }
 export const isTarget = (v: unknown): v is Target => typeof v === 'string' && Object.hasOwn(labels, v);
 export const isMini = (name: string) => /^(arturia)?minilab37midi$/i.test(name.replace(/\s/g, ''));
-export const continuous = (target: Target) => Object.hasOwn(strips, target) || /^(pad_[xy]|k[123]|pan|level[1-4]?|master)$/.test(target);
+export const continuous = (target: Target) => Object.hasOwn(strips, target) || /^(pad_[xy]|k[123]|glide|pan|level[1-4]?|master)$/.test(target);
 export function direction(value: number) {
   // The main dial can send a relative value centred on 0 or on 64.
   return value === 0 || value === 64 ? 0 : value < 32 || (value > 64 && value < 96) ? 1 : -1;
+}
+
+// Keep a slow detent precise and honor accelerated encoder packets in
+// either of the relative conventions already supported by MIDI Learn.
+// Bound one packet so an ambiguous or noisy value cannot jump the mix.
+export function relativeTicks(value: number) {
+  return direction(value) * Math.min(5, value, Math.abs(value - 64), 128 - value);
+}
+
+// Track faders use a square law below unity. Rounding each relative tick
+// back through that curve traps the encoder at 0 dB. Give each tick a real
+// tenth of a dB there, and stop on unity when crossing it from either side.
+export function relativeLevel(db: number, ticks: number) {
+  if (!ticks) return db;
+  const speed = db < -30 ? 1 : db < -12 ? .5 : db < -3 ? .2 : .1;
+  const next = Math.round((db + speed * ticks) * 10) / 10;
+  if (db * next < 0) return 0;
+  return Math.max(-60, Math.min(6, next)) || 0;
 }
 
 const arturia: Record<number, Target> = {

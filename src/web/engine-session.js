@@ -36,6 +36,7 @@
 //                                          desktop host's loop_hit (WebSession::hit)
 //   {type:'padHit', voice, pad, velocity, step, sound}   a live pad, sounding now (step: the one it recorded, or null)
 //   {type:'drums', kit, level, pan}        the song's drums: its kit's id (null: no drums) and the drums' strip (dB, pan)
+//   {type:'muteGates', mask, deferred}    mute/solo bits, one per track then drums; deferred applies at service
 //   {type:'strip', strip, key, value}      one Mixer strip control as the song control kept it (key 0 level, 1 pan, 2 low,
 //                                          3 mid, 4 high; dB, pan -1..1): the desktop host's set_mixer (WebSession::set_strip)
 //   {type:'strips', strips}                every strip at once ([{level, pan, low, mid, high}], the master without pan), as
@@ -49,13 +50,16 @@
 //
 // No allocation of its own on the audio path beyond the message objects themselves; the engine's own work per
 // message is measured in rust/web-session/tests/allocations.rs.
-export const CONTROL_NAMES = ['pad_x', 'pad_y', 'k1', 'k2', 'k3'];
+export const CONTROL_NAMES = ['pad_x', 'pad_y', 'k1', 'k2', 'k3', 'glide'];
 const SCOPES = {loop: 0, metronome: 1};
 
 export class EngineSession {
   /** `instance`: the instantiated module (no imports); `firstFrame`: the context frame the session joins. */
   constructor(instance, rate, firstFrame = 0, seed = 0x5eed) {
     this.x = instance.exports;
+    // The live looper schedules muted parts too. An older engine would
+    // play them aloud, so report a version mismatch before installing it.
+    if (typeof this.x.note_suite_mute_gates !== 'function') throw Error('NOTE audio engine is out of date. Reload NOTE.');
     this.block = this.x.note_suite_fields(0);
     this.stateFields = this.x.note_suite_fields(1);
     this.meterStart = this.x.note_suite_fields(2);
@@ -105,6 +109,10 @@ export class EngineSession {
       // the default, as on the desktop).
       case 'drums': { const k = m.kit == null ? -1 : this.kits.findIndex(c => c.id === m.kit); refused = x.note_suite_drums(h, m.kit == null ? -1 : k < 0 ? -2 : k, m.level ?? 0, m.pan ?? 0) !== 0; break; }
       // The Mixer (docs/web/WEB-MIXER.md): what the song control's mixer kept.
+      case 'muteGates':
+        refused = !Number.isInteger(m.mask) || m.mask < 0 || m.mask > 0xffffffff ||
+          typeof m.deferred !== 'boolean' || x.note_suite_mute_gates(h, m.mask, m.deferred ? 1 : 0) !== 0;
+        break;
       case 'strip': refused = x.note_suite_strip(h, m.strip, m.key, m.value) !== 0; break;
       case 'strips': {
         refused = !Array.isArray(m.strips);
@@ -208,7 +216,7 @@ export class EngineSession {
   }
   /** The renderer's monitor latency (frames). */
   latency() { return this.x.note_suite_monitor_latency(this.h); }
-  /** Overload relief (the web's only; relief.js): up to `count` voices stop now, in the owner's order (the song's tails
+  /** Overload relief (the web's only; relief.js): up to `count` voices stop now, in a fixed order (the song's tails
       first, the player's own last; never a key the player or the pedal holds). How many stopped. */
   shed(count) { return Math.max(0, this.x.note_suite_shed(this.h, count)); }
   /** The place in relief's order of the last voice it stopped: 1 the song's tails on other tracks, 2 on the armed

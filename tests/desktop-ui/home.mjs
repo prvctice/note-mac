@@ -1,4 +1,4 @@
-// Home (src/ui/home/; docs/ui-pass/start-screen-mock/NOTES.md) on the real desktop page and the fake host: muted headless
+// Home (src/ui/home/) on the real desktop page and the fake host: muted headless
 // Chrome, its own $TMPDIR profile, no app window, no sound. The page draws its own title strip (?strip=1, as the app opens
 // it) unless a check says otherwise.
 //   - NOTE opens with the plate closed; the title strip's Home key toggles it and its lamp follows.
@@ -248,8 +248,11 @@ async function openHome(page, read) {
     const before = await box(read, '#home');
     await page.clickOn('#home .home-toggle');
     assert.deepEqual(await box(read, '#home'), before, 'What’s new keeps Home in place');
-    assert.deepEqual(await read(`[...document.querySelectorAll('#home article h3 span')].map(s => s.textContent)`), versions);
-    check(await read(`document.querySelector('#home .home-updates p').textContent`) === releases[0].notes, 'newest notes first');
+    assert.deepEqual(await read(`[...document.querySelectorAll('#home article h3')].map(s => s.textContent)`), versions);
+    const shown = await read(`[...document.querySelectorAll('#home article')].map(a => [...a.querySelectorAll('h4')].map(h =>
+      [h.textContent, ...[...h.nextElementSibling.children].map(l => '• ' + l.textContent)].join('\\n')).join('\\n\\n'))`);
+    assert.deepEqual(shown, releases.map(r => r.notes), 'every release lists what was added and fixed, as the updater does');
+    check(releases.every(r => r.notes && r.notes.length <= 650), 'no release without notes, or with more than the updater takes');
     await page.key('End');
     await page.waitFor(`__noteHome.plate.updates.scrollTop > 0`, {what: 'scroll through releases with the keyboard'});
     for (const width of [960, 640, 1440]) {

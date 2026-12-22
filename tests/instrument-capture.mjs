@@ -1,4 +1,4 @@
-// The instrument capture as the main window follows it (src/desktop/make.ts; second state-machine pass A1): a capture
+// The instrument capture as the main window follows it (src/desktop/make.ts): a capture
 // is made once, on the edge from running to made, whatever the native side bumps afterwards (the instrument window
 // opening or closing moves its revision). Headless: the real client on a fake bridge (tests/lib/node-desktop.mjs).
 //   node tests/instrument-capture.mjs        (needs npm run build:ts)
@@ -35,7 +35,7 @@ await endMade('user-1', 'Porch guitar');
 assert.deepEqual(made, ['user-1'], 'made once, on the edge to made');
 const said = lines.length;
 await win(false);   // Done: the window closes, native bumps the revision with the instrument still set
-assert.deepEqual(made, ['user-1'], 'closing the window does not select the captured instrument again (A1)');
+assert.deepEqual(made, ['user-1'], 'closing the window does not select the captured instrument again');
 assert.equal(lines.length, said, 'nor says "Captured" a second time');
 // The carrier is published: an assistant or a test reads which capture this page handled and how.
 assert.deepEqual(captureCarrierOf(), {kind: 'ended', started: 1000, outcome: 'made', said: false, selected: true});

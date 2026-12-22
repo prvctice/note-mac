@@ -237,7 +237,7 @@ mod tests {
         port.click.commands.push(command).unwrap();
         renderer.output(&mut output, 2, true);
         assert!(output.iter().all(|s| *s == 0.0));
-        // Skipped and counted; the engine goes on (it used to fault).
+        // Skipped and counted; the engine goes on.
         assert_eq!(port.shared.fault(), None);
         assert_eq!(port.shared.late_starts.load(Ordering::Acquire), 1);
         let mut rejected = false;

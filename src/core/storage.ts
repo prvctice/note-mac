@@ -57,7 +57,15 @@ export interface KeySpec<R, W = R> {
 function text(spec: {key: string; kind?: WebStorageKind; version?: number; holds: string; writer: string}): KeySpec<string | null, string> {
   return {kind: 'local', version: 1, ...spec, decode: t => t, encode: v => String(v), fallback: () => null};
 }
+/** A list of ids, as a JSON array: none when it is not one, and anything in it that is not text left out. */
+function idList(spec: {key: string; holds: string; writer: string}): KeySpec<string[]> {
+  return {kind: 'local', version: 1, ...spec, encode: ids => JSON.stringify(ids), fallback: () => [],
+    decode: t => { const v: unknown = JSON.parse(t); return Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === 'string'))] : undefined; }};
+}
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+interface TracksView { id: string; zoom: number; beat: number }
+export const MAX_TRACKS_VIEWS = 64;
 
 export interface MidiDeviceChoice { id?: unknown; name?: unknown; [key: string]: unknown }
 
@@ -80,8 +88,8 @@ export const STORAGE_KEYS = {
     decode: (t: string) => { const v: unknown = JSON.parse(t); return isRecord(v) ? v : undefined; }, encode: (v: Record<string, unknown>) => JSON.stringify(v),
     fallback: (): Record<string, unknown> => ({}),
   } satisfies KeySpec<Record<string, unknown>>,
-  firstNote: text({key: 'note.first-note.v1', holds: '`\'1\'` once the old first-note hint had been dismissed. No longer written: the scene\'s first-run prompt went on 2026-11-11. Read only: when set, the first-run guide does not start by itself.', writer: 'none (formerly `src/ui/scene-shell.ts`); read by `src/ui/first-run-guide.ts`'}),
-  guide: text({key: 'note.guide.v2', holds: 'The first-run guide: `\'done\'` once it was finished or skipped (v2 since 2026-12-10: the guide could finish unseen under the loading cover, so everyone gets it once more) (it then never starts by itself; Help → Show the guide again still runs it).', writer: '`src/ui/first-run-guide.ts`'}),
+  firstNote: text({key: 'note.first-note.v1', holds: '`\'1\'` once the old first-note hint had been dismissed. No longer written: the scene has no first-run prompt. Read only: when set, the first-run guide does not start by itself.', writer: 'none (formerly `src/ui/scene-shell.ts`); read by `src/ui/first-run-guide.ts`'}),
+  guide: text({key: 'note.guide.v2', holds: 'The first-run guide: `\'done\'` once it was finished or skipped (v2: the v1 guide could finish unseen under the loading cover, so everyone gets it once more) (it then never starts by itself; Help → Show the guide again still runs it).', writer: '`src/ui/first-run-guide.ts`'}),
   soundHint: text({key: 'note.web.sound-hint.v1', holds: 'The website\'s first-visit line (sound starts on the first key or click): `\'1\'` once it went because sound started (the web host\'s audio unlock reached running); it then does not show again. Without storage it shows on each visit.', writer: '`src/ui/web-about.ts` (`soundStartHint`, the website only)'}),
   midiDevice: {
     key: 'note.midi-device.v1', kind: 'local', version: 1,
@@ -94,6 +102,23 @@ export const STORAGE_KEYS = {
   tracksSplit: text({key: 'note.tracks-split.v1', holds: 'Where the Tracks band divides the two lanes, 0–1 (`\'0.500\'`).', writer: '`src/ui/transport-ui.ts`'}),
   tracksHeight: text({key: 'note.tracks-height.v1', holds: 'The Tracks band\'s height as the player dragged it on its top edge, in CSS px (`\'364\'`); the band shows it held to what the window allows now (ruler, one lane and the Drums lane at least; the scene or a docked panel keeps its least). Absent: the automatic height (a double-click on the edge goes back to it).', writer: '`src/ui/tracks-height.ts` (made by `src/ui/transport-ui.ts`)'}),
   tracksFollow: text({key: 'note.tracks-follow.v1', holds: 'The timeline follows the playhead (`\'1\'`, the default) or not (`\'0\'`).', writer: '`src/ui/transport-ui.ts`'}),
+  tracksViews: {
+    key: 'note.tracks-views.v1', kind: 'local', version: 1, coalesceMs: 250,
+    holds: 'Manual zoom and leftmost beat for up to 64 recent Library songs, by ID.', writer: '`src/desktop/songs.ts`',
+    decode: (t: string) => {
+      const rows: unknown = JSON.parse(t);
+      if (!Array.isArray(rows)) return undefined;
+      const views: TracksView[] = [];
+      for (const row of rows.slice(0, MAX_TRACKS_VIEWS)) {
+        if (!isRecord(row)) continue;
+        const {id, zoom, beat} = row;
+        if (typeof id === 'string' && id && typeof zoom === 'number' && zoom > 0 && Number.isFinite(zoom) &&
+            typeof beat === 'number' && beat >= 0 && Number.isFinite(beat)) views.push({id, zoom, beat});
+      }
+      return views;
+    },
+    encode: (views: TracksView[]) => JSON.stringify(views), fallback: (): TracksView[] => [],
+  } satisfies KeySpec<TracksView[]>,
   tracksSnap: text({key: 'note.tracks-snap.v1', holds: 'Dragged notes and parts snap to the grid (`\'1\'`, the default) or land freely (`\'0\'`); one editor preference for every song.', writer: '`src/ui/transport-ui.ts`'}),
   sidePanel: text({key: 'note.side-panel.v1', holds: 'Where the side panels showed last, as JSON `{docked, floating}` (docked: the docked panel\'s id, such as `\'drums\'`, or null; floating: the ids of the panels in windows of their own), or `\'\'` when none showed. The older `{kind: \'docked\' | \'floating\', panel}` is still read.', writer: '`src/ui/side-panel.ts` (the main window\'s host)'}),
   sidePanelPages: text({key: 'note.side-panel-pages.v1', holds: 'Each side panel\'s page as JSON `{[panel]: page}` (such as `{settings: \'midi\'}`), so a panel opens where it was; shared by the main window and a floating panel window.', writer: '`src/ui/side-panel.ts` (the page selector in a panel\'s head, either window)'}),
@@ -102,6 +127,7 @@ export const STORAGE_KEYS = {
   exportFormat: text({key: 'note.export-format.v1', holds: 'The audio format a song was last exported in: `\'wav\'` (the default), `\'aiff\'`, `\'flac\'`, `\'m4a\'` or `\'mp3\'`; Library → Songs → Export… puts focus on it, and File → Export audio… (⇧⌘E) and the Tracks band\'s ⋯ export in it.', writer: '`src/desktop/export.ts` (`rememberAudioFormat`, from the Library\'s Export Menu in `src/ui/panels/library-panel.ts` and Settings → Export)'}),
   exportWavDepth: text({key: 'note.export-wav-depth.v1', holds: 'A WAV or stems export\'s sample format: `\'24\'` (24-bit, the default) or `\'32f\'` (32-bit float, no dither).', writer: '`src/ui/panels/settings-panel.ts` (Settings → Export); read by `src/desktop/export.ts` (`exportSong`)'}),
   exportRate: text({key: 'note.export-rate.v1', holds: 'The sample rate every export renders at: `\'device\'` (the default: the output device\'s rate), `\'44100\'`, `\'48000\'` or `\'96000\'`; M4A and MP3 files stop at 48 kHz.', writer: '`src/ui/panels/settings-panel.ts` (Settings → Export); read by `src/desktop/export.ts` (`exportSong`)'}),
+  exportFinish: text({key: 'note.export-finish.v1', holds: 'How audio and video exports are mastered: `\'asis\'` (the default), `\'warm\'` or `\'loud\'`.', writer: '`src/desktop/export.ts` (`rememberFinish`): the Library\'s Finish menu and the Export window\'s Listen keys'}),
   exportFilm: text({key: 'note.export-film.v1', holds: 'A video export\'s picture, last chosen: `\'1080/30\'` (the default), `\'1080/60\'`, `\'720/30\'` or `\'720/60\'` (height / frames a second).', writer: '`src/ui/video-options.ts` (Export video…\'s options step); read by `src/desktop/export.ts` (`exportSong`)'}),
   outputBuffer: text({key: 'note.output-buffer.v1', holds: 'The Buffer step last chosen in Settings → Audio, as its size at 48 kHz: `\'128\'`, `\'256\'` (the default), `\'512\'` or `\'1024\'` (higher rates scale it to the same milliseconds); NOTE asks for it again once on the next start. Anything else reads as 256.', writer: '`src/desktop/output-choice.ts` (the main window, whenever the engine\'s Buffer step changes: Settings → Audio)'}),
   inputDevice: text({key: 'note.input-device.v1', holds: 'The audio input last chosen for audio tracks, as its device id (`\'\'`: the system default), so NOTE chooses it again once on the next start, before the kept input setup (note.audio-inputs.v1) is applied to it. One that is not connected is let go quietly: NOTE stays on the system default and the choice is kept for when it is back.', writer: '`src/desktop/input-choice.ts` (the main window, whenever the engine\'s selected input changes: Settings → Audio or the track\'s input sheet)'}),
@@ -112,18 +138,21 @@ export const STORAGE_KEYS = {
   midiMappings: text({key: 'note.midi-mappings.v1', holds: 'Per-input MIDI controller assignments and factory control preference.', writer: 'Desktop MIDI Learn'}),
   soundPresets: text({key: 'note.sound-presets.v1', holds: 'Three local Sound presets per instrument, each with its pad and knob positions.', writer: 'Desktop Sound panel'}),
   soundFolders: text({key: 'note.sound-folders.v1', holds: 'The Sound panel\'s instrument folders that are closed, as JSON `{system?: true, custom?: true, builder?: true}` (`\'\'` or absent: all open).', writer: '`src/ui/panels/sound-panel.ts`'}),
+  visualFavorites: idList({key: 'note.visual-favorites.v1', holds: 'The favorite visuals\' ids, in the order they were added (`["prism", "pool"]`). An id this version does not know is not shown and stays.', writer: '`src/ui/scene-shell.ts`'}),
+  visualFolders: idList({key: 'note.visual-folders.v1', holds: 'The Visual panel\'s folders that are closed, of `"favorites"` and `"system"` (absent: both open).', writer: '`src/ui/panels/visual-panel.ts`'}),
   keysTarget: text({key: 'note.keys-target.v1', holds: 'What the computer keys play: `\'instrument\'` (the default: the armed track\'s instrument) or `\'drums\'` (the drum pads), the one value behind every "Keys play" switch; shared by the main window and a floating panel window (each hears the other\'s change as a storage event).', writer: '`src/input/keys-target.ts` (the switch, ⌘K, and the drum panel opening and closing)'}),
   keysInstrument: text({key: 'note.keys-instrument.v1', holds: 'The name of the instrument the keys play when they play the instrument (`\'Electric piano\'`), so a floating panel window\'s "Keys play" switch names it.', writer: '`src/ui/drums-panel.ts` (the main window, from its readout)'}),
   panelBridge: text({key: 'note.panel-bridge.v1', holds: 'What the main window publishes for a panel popped out into its own window, as JSON `{[bridge]: state}` (the Mixer\'s strips: `{mixer: {values, muted, soloed, instruments}}`): the window shows it and follows it (a storage event).', writer: '`src/ui/panel-bridge.ts` (the main window\'s serveBridge)'}),
   panelAsk: text({key: 'note.panel-ask.v1', holds: 'The last action a popped-out panel\'s window asked of the main window, as JSON `{bridge, action, args, id}` (a fader moved: `{bridge: \'mixer\', action: \'set\', args: [\'track0\', {level: -3}]}`): the main window runs it on its own objects (a storage event).', writer: '`src/ui/panel-bridge.ts` (a panel window\'s bridgeClient)'}),
-  songsUndo: text({key: 'note.songs-undo.v1', holds: 'The deleted song\'s undo while it applies, as JSON `{offer: {kind: \'delete\', label, id, wasOpen, revision, expires} | null, id}` (`offer: null`: it was used, or another song action ended it), so ⌘Z or Undo in any window (the main window, the popped-out Library) undoes a song deleted in another.', writer: '`src/desktop/songs.ts` (each window, as its undo is offered or ends; each hears the others\' as a storage event)'}),
+  songsUndo: text({key: 'note.songs-undo.v1', holds: 'The deleted song while it can be brought back (until the next deletion or until NOTE quits), as JSON `{label, id, wasOpen, opened, revision}` (`\'\'`: it is back), so ⌘Z or Undo in any window (the main window, the popped-out Library) undoes a song deleted in another.', writer: '`src/desktop/songs.ts` (each window, as a song is deleted or comes back; each hears the others\' as a storage event)'}),
   panelKeys: text({key: 'note.panel-keys.v1', holds: 'The last instrument key pressed or released in a floating panel window while the keys play the instrument, as JSON `{type: \'keydown\' | \'keyup\', key, code, shift, at}`: the main window, which owns the instrument, hears it (a storage event) and plays it as its own key.', writer: '`src/input/keys-target.ts` (the floating window\'s forwarder)'}),
   sceneAccent: text({key: 'note.scene-accent.v1', holds: 'The scene\'s accent color (`#rrggbb`), so a floating panel window, which has no scene, lights its selection dots in the same color.', writer: '`src/ui/scene-shell.ts`'}),
   panelDeal: text({key: 'note.panel-deal.v1', holds: 'The main window\'s color deal id (`\'sunny\'`), so a floating panel window wears the same inks instead of dealing its own.', writer: '`src/ui/note-deal.ts` (`NoteDeal.share()`, which `src/app.ts` calls in the main window as it loads); read by `src/panel-app.ts`'}),
-  skillWindow: text({key: 'note.skill-window.v1', holds: 'The skill a skill\'s own window shows, by its name (`\'drums-from-a-song\'`): Settings → Skills → Open… writes it before opening the window, and an open window follows it (a storage event).', writer: '`src/desktop/skills.ts` (`skillWindow.open`, from Settings → Skills and the add pop-up); read by `src/ui/skill-window.ts`'}),
+  skillWindow: text({key: 'note.skill-window.v1', holds: 'The skill a skill\'s own window shows, by its name (`\'drums-from-a-song\'`): Settings → Skills → Open writes it before opening the window, and an open window follows it (a storage event).', writer: '`src/desktop/skills.ts` (`skillWindow.open`, from Settings → Skills and the add pop-up); read by `src/ui/skill-window.ts`'}),
   skillsChanged: text({key: 'note.skills-changed.v1', holds: 'The last change to the skills made in another window, as JSON `{at, chosen}` (`chosen`: the skill to choose, or null): Settings → Skills reads its list again (a storage event).', writer: '`src/desktop/skills.ts` (`skillsChanged`, from a skill\'s window and the add pop-up)'}),
   updateChecks: text({key: 'note.update-checks.v1', holds: 'Settings → General → Updates, "Check for updates": `\'0\'` off; absent or anything else on (the default). Only a release build checks (src-tauri/src/settings.rs `release_build`).', writer: '`src/ui/update-notice.ts` (`setUpdateChecks`, from Settings → General); read by the main window\'s notice (each window hears the other\'s change as a storage event)'}),
-  update: text({key: 'note.update.v1', holds: 'The update check\'s memory, as JSON `{checkedAt, latest, dismissed}`: when NOTE last asked for the newest version (ms since 1970; at most once a day), the version the file named then, and the version whose notice was dismissed (its notice never shows again; a newer one does). Unreadable: none (the next check is then due).', writer: '`src/ui/update-notice.ts` (the main window; rules in `src/desktop/update-check.ts`)'}),
+  updateDownloads: text({key: 'note.update-downloads.v1', holds: 'Settings → General → Updates, "Download updates": `\'0\'` off; absent or anything else on (the default). Read only while checks are on: whether NOTE brings a new release onto this Mac by itself.', writer: '`src/ui/update-notice.ts` (`setUpdateDownloads`, from Settings → General)'}),
+  update: text({key: 'note.update.v1', holds: 'The update check\'s memory, as JSON `{checkedAt, latest, dismissed}`: when NOTE last asked for the newest version (ms since 1970; after every launch, then every four hours), the version the file named then, and the version whose notice was dismissed (its notice never shows again; a newer one does). Unreadable: none (the next check is then due).', writer: '`src/ui/update-notice.ts` (the main window; rules in `src/desktop/update-check.ts`)'}),
   displayDeal: text({key: 'note.display-deal.v1', kind: 'session', holds: 'This tab\'s Display color deal id, so the next load deals a different one.', writer: '`src/ui/note-deal.ts`'}),
   signalMix: text({key: 'note.signal.mix.v2', version: 2, holds: 'Signal\'s shot order and position, `{version: 2, order, cursor}` (validated by `playlist.js`).', writer: '`scenes/signal/playlist.js`'}),
 } as const;
@@ -135,7 +164,7 @@ export type WriteValue<K extends StorageKeyId> = Parameters<SpecOf<K>['encode']>
 
 /** Storage outside Web Storage, for the map and the error channel. */
 export const STORAGE_RECORDS = {
-  setups: {where: 'IndexedDB `note-library` v1', key: '`setups`', holds: '`{id, name, updatedAt, snapshot}`; `snapshot` is the instrument’s `captureSetup()`: `{version:1, muted, settings, loop}` (an older one may also hold an `accompaniment`, ignored on restore).', writer: 'none since the website\'s Setups page was removed (stage 11 of the Faceplate pass); saved setups stay in the browser untouched, and `NoteLibrary.saveSetup` / `listSetups` / `deleteSetup` remain'},
+  setups: {where: 'IndexedDB `note-library` v1', key: '`setups`', holds: '`{id, name, updatedAt, snapshot}`; `snapshot` is the instrument’s `captureSetup()`: `{version:1, muted, settings, loop}` (an older one may also hold an `accompaniment`, ignored on restore).', writer: 'none since the website has no Setups page; saved setups stay in the browser untouched, and `NoteLibrary.saveSetup` / `listSetups` / `deleteSetup` remain'},
   takes: {where: 'IndexedDB `note-library` v1', key: '`takes`', holds: 'Take records, schema 2 (below).', writer: '`NoteLibrary.saveTake` / `updateTake`'},
   media: {where: 'IndexedDB `note-library` v1', key: '`media`', holds: '`{id, media: Blob, pcm: {l, r, rate}}` per take, same id as its record.', writer: '`NoteLibrary.saveTake`'},
   loop: {where: 'IndexedDB `note-library` v1', key: '`media` `note:current-loop`', holds: 'The current phrase loop under the reserved id, as `{id, loop}`. A failed save is reported here and says so on the Tracks band.', writer: '`NoteLooper.persist` (`src/record/looper-host.ts`) via `NoteLibrary.saveLoop`'},

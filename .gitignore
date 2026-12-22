@@ -36,6 +36,8 @@ artifacts/
 # Signal videos live on the media host; restore with scripts/fetch-signal-media.mjs.
 scenes/signal/assets/**/*.mp4
 scenes/signal/assets/**/*.partial-*
+scenes/blue-hour/assets/*.mp4
+scenes/blue-hour/assets/*.partial-*
 
 # Local render/QA output from agents and scripts.
 output/
@@ -67,6 +69,11 @@ node_modules/
 /scenes/aquarium/refraction.js
 /scenes/aquarium/shop-light.js
 /scenes/aquarium/water.js
+/scenes/blue-hour/app-scene.js
+/scenes/blue-hour/receiver.js
+/scenes/blue-hour/reels.js
+/scenes/blue-hour/renderer.js
+/scenes/blue-hour/response.js
 /scenes/clouds/ink-colour.js
 /scenes/clouds/ink-deals.js
 /scenes/clouds/looks-build.js
@@ -95,12 +102,18 @@ node_modules/
 /scenes/galaxy/simulation.js
 /scenes/galaxy/types.js
 /scenes/galaxy/weather.js
+/scenes/gl/analog.js
 /scenes/gl/context.js
 /scenes/gl/program.js
 /scenes/gl/random.js
 /scenes/gl/surface.js
 /scenes/gl/targets.js
 /scenes/gl/video-frames.js
+/scenes/halation/app-scene.js
+/scenes/halation/renderer.js
+/scenes/halation/response.js
+/scenes/halation/sequence.js
+/scenes/halation/shaders.js
 /scenes/living-garden/app-scene.js
 /scenes/living-garden/botany.js
 /scenes/living-garden/grass.js
@@ -137,6 +150,9 @@ node_modules/
 /scenes/signal/collection.js
 /scenes/signal/playlist.js
 /scenes/signal/shots.js
+/scenes/static/app-scene.js
+/scenes/static/response.js
+/scenes/static/shaders.js
 /scenes/systems/rust-water.js
 /scenes/systems/water.js
 /scenes/walk/skate-scene.js
@@ -163,6 +179,7 @@ node_modules/
 /src/core/app-settings.js
 /src/core/drum-pulses.js
 /src/core/events.js
+/src/core/families.js
 /src/core/film.js
 /src/core/frame-loop.js
 /src/core/host.js
@@ -253,6 +270,9 @@ node_modules/
 /src/input/rust-key-activation.js
 /src/input/rust-keyboard-input.js
 /src/input/rust-midi.js
+/src/input/shimmer-camera.js
+/src/input/shimmer-roads.js
+/src/input/video-folder.js
 /src/input/zoom-guard.js
 /src/panel-app.js
 /src/platform/index.js
@@ -296,13 +316,17 @@ node_modules/
 /src/ui/drum-lane.js
 /src/ui/drum-machine.js
 /src/ui/drums-panel.js
+/src/ui/edit-menu.js
 /src/ui/export-range.js
 /src/ui/export-window.js
+/src/ui/family-art.js
+/src/ui/family-menu.js
 /src/ui/first-run-guide.js
 /src/ui/frame-motion.js
 /src/ui/get-app.js
 /src/ui/guide-record.js
 /src/ui/guide-replay.js
+/src/ui/hand.js
 /src/ui/home/home-key.js
 /src/ui/home/home-keys.js
 /src/ui/home/home-plate.js
@@ -315,6 +339,8 @@ node_modules/
 /src/ui/keys-play.js
 /src/ui/kit.js
 /src/ui/layer.js
+/src/ui/list-folder.js
+/src/ui/list-glide.js
 /src/ui/mark-view.js
 /src/ui/matrix-text.js
 /src/ui/menu-actions.js
@@ -372,6 +398,8 @@ node_modules/
 /src/ui/tracks-height.js
 /src/ui/transport-ask.js
 /src/ui/transport-ui.js
+/src/ui/unheard-notice.js
+/src/ui/unheard.js
 /src/ui/update-notice.js
 /src/ui/video-options.js
 /src/ui/volume-lane.js

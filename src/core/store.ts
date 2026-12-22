@@ -42,7 +42,7 @@ export interface SessionState {
   /** The MIDI input: the status line and the chosen keyboard's name (main.js). */
   midi: {status: string; device: string | null};
   /** The panel in front (src/ui/layer.ts): 'sound', 'play', 'library', 'devices' or 'mixer' (the panel's group),
-      'record' (the record menu), 'about', or null. */
+      'record' (the record menu), or null. */
   panel: string | null;
   /** The instrument takes input (main.js: the opening scene has presented and no recovery screen is up; also
       the instrument's inputReady). */

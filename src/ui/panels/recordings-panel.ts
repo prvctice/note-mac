@@ -1,4 +1,4 @@
-/* Recordings (docs/ui-pass/PLAN.md stage 11): the website's takes, in the kit shell, docked in the split view. Website
+/* Recordings: the website's takes, in the kit shell, docked in the split view. Website
    only: on the web a take (the Display's ● menu: Film + sound or Sound only) is kept in this browser (IndexedDB, the
    take shelf: src/record/takes.ts), and this is where a visitor plays, renames, downloads or deletes it. The desktop
    keeps songs instead (Library, library-panel.ts). It does not float (floats: false): the takes are this page's. The
@@ -64,7 +64,7 @@ function buildView({view, batch, storage: store}: RecordingsParts): RecordingsVi
   const select = latch('Select', {on: () => selecting, set: v => { if (v) enter(); else leave(); }, compact: true, hint: ['choose takes to download or delete together', 'choose takes together', 'choose takes']});
   select.el.id = 'rec-select';
   const save = key('Download', {compact: true, hint: ['one file, or one zip of them', 'one file or a zip'], run: () => { void saveChosen(); }}); save.id = 'rec-download';
-  const remove = key('Delete', {compact: true, danger: true, hint: ['the chosen takes, after one question', 'the chosen takes'], run: () => { void deleteChosen(); }}); remove.id = 'rec-delete';
+  const remove = key('Delete…', {compact: true, danger: true, hint: ['the chosen takes, after one question', 'the chosen takes'], run: () => { void deleteChosen(); }}); remove.id = 'rec-delete';
   function enter() { selecting = true; chosen.clear(); draw(); }
   function leave() { if (!selecting) return; selecting = false; chosen.clear(); draw(); }
   async function saveChosen() {
@@ -115,10 +115,10 @@ function buildView({view, batch, storage: store}: RecordingsParts): RecordingsVi
   function items(take: Take, name: string, main: () => HTMLElement): MenuItem[] {
     const out: MenuItem[] = [];
     if (take.saveError) out.push({label: 'Retry save', run: () => view.retry(take)}, '-');
-    out.push({label: 'Rename', disabled: !!take.saving, run: () => rename(take, name, main())});
+    out.push({label: 'Rename…', disabled: !!take.saving, run: () => rename(take, name, main())});
     const downloads = view.downloads(take);
     if (downloads.length) out.push('-', {title: 'Download'}, ...downloads.map(d => ({label: d.label, run: () => { say('Preparing ' + d.label + '…'); void d.run().then(() => say(view.note(take))); }})));
-    out.push('-', {label: 'Delete', danger: true, disabled: !!take.saving, run: () => { void view.remove(take).then(done => { if (done) say('“' + name + '” deleted.'); }); }});
+    out.push('-', {label: take.downloaded ? 'Delete' : 'Delete…', danger: true, disabled: !!take.saving, run: () => { void view.remove(take).then(done => { if (done) say('“' + name + '” deleted.'); }); }});
     return out;
   }
   const opened = (m: KitMenu) => { menu = m; };

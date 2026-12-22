@@ -1,5 +1,4 @@
-/* The Drums lane: a slim row under the Tracks band's lanes that shows which drum pattern plays in each bar
-   (docs/drums/mock/drums-lane.png, approved). It is the band's foot lane (NoteTimeline setFoot), so it shares the
+/* The Drums lane: a slim row under the Tracks band's lanes that shows which drum pattern plays in each bar. It is the band's foot lane (NoteTimeline setFoot), so it shares the
    lanes' time axis: zoom, scroll, fit and the edge auto-scroll move it with them.
 
    One block per bar, flat in its pattern's poster ink (drum-model.ts inkFor, the drum panel's own) and labelled in its
@@ -13,7 +12,7 @@
    says "Bar 5 · A2". Everything comes from the drum client's published machine and playhead (drum-client.ts): the same
    data the panel's Song view draws; nothing is kept beside it but the last blocks made from it.
 
-   Its header (transport-ui.ts) carries the drums' Mute and Solo, as a track's header does (the owner, 2026-11-14): the
+   Its header (transport-ui.ts) carries the drums' Mute and Solo, as a track's header does: the
    song's drums strip's (drum_machine.rs DrumStrip), the same switches as the Mixer's Drums strip. strip() reads them,
    latch() sets one (the engine's setStrip; like a track's, no undo step of its own). */
 import type {DrumMachine} from '../platform/protocol.generated.js';

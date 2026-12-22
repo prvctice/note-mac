@@ -58,76 +58,13 @@ pub(crate) const PARAMS: [Param; 7] = [
 const LONGEST_MS: f64 = 20.0;
 /// The read kernel's length, its tabulated fractions and its window.
 pub const TAPS: usize = 16;
-pub const PHASES: usize = 256;
-const KAISER_BETA: f64 = 8.0;
+use super::sinc::Kernel;
 /// Frames every path runs late (the kernel's reach ahead).
 pub const LATENCY: usize = TAPS / 2;
 /// The feedback loop's length beyond the swept delay (seconds): at 48 kHz
 /// the kernel's reach ([`LATENCY`]) and the frame the returned sample waits.
 pub const LOOP_SECONDS: f64 = (LATENCY + 1) as f64 / 48000.0;
 
-/// The tabulated read kernel: row `p` holds the weights of the samples
-/// `TAPS/2 - 1` frames newer to `TAPS/2` frames older than the integer
-/// part, for a fraction `p / PHASES`; rows sum to 1.
-pub(crate) struct Kernel {
-    rows: Box<[[f32; TAPS]]>,
-}
-fn bessel_i0(x: f64) -> f64 {
-    let mut sum = 1.0;
-    let mut term = 1.0;
-    for k in 1..40 {
-        term *= (x / (2.0 * k as f64)).powi(2);
-        sum += term;
-    }
-    sum
-}
-impl Kernel {
-    pub fn new() -> Self {
-        let half = (TAPS / 2) as f64;
-        let rows = (0..=PHASES)
-            .map(|p| {
-                let frac = p as f64 / PHASES as f64;
-                let mut row = [0.0f64; TAPS];
-                for (k, w) in row.iter_mut().enumerate() {
-                    // Sample k sits at delay (integer part) + k - (TAPS/2 - 1).
-                    let t = k as f64 - (half - 1.0) - frac;
-                    let sinc = if t.abs() < 1e-12 {
-                        1.0
-                    } else {
-                        (PI * t).sin() / (PI * t)
-                    };
-                    let r = t / half;
-                    let window = if r.abs() >= 1.0 {
-                        0.0
-                    } else {
-                        bessel_i0(KAISER_BETA * (1.0 - r * r).sqrt()) / bessel_i0(KAISER_BETA)
-                    };
-                    *w = sinc * window;
-                }
-                let sum: f64 = row.iter().sum();
-                row.map(|w| (w / sum) as f32)
-            })
-            .collect();
-        Self { rows }
-    }
-    /// The line's sample `delay` frames (at least `TAPS/2 - 1`) before the
-    /// last push.
-    #[inline]
-    fn read(&self, line: &DelayLine, delay: f64) -> f32 {
-        let whole = delay.floor();
-        let position = (delay - whole) * PHASES as f64;
-        let p = (position as usize).min(PHASES - 1);
-        let t = (position - p as f64) as f32;
-        let (a, b) = (&self.rows[p], &self.rows[p + 1]);
-        let first = whole as usize + 1 - TAPS / 2;
-        let mut sum = 0.0f32;
-        for k in 0..TAPS {
-            let w = a[k] + (b[k] - a[k]) * t;
-            sum += w * line.tap(first + k);
-        }
-        sum
-    }
-}
 
 /// The sweep's shape (the phaser's): the triangle rounded at its turns.
 #[inline]
@@ -163,7 +100,7 @@ pub(crate) struct Flanger {
     reference_step: f64,
     countdown: u32,
     lines: [DelayLine; 2],
-    kernel: Kernel,
+    kernel: &'static Kernel<TAPS>,
     /// The dry path, [`LATENCY`] frames late.
     dry: [[f32; LATENCY]; 2],
     dry_at: usize,
@@ -201,7 +138,7 @@ impl Flanger {
             reference_step: 0.0,
             countdown: 0,
             lines: [DelayLine::new(frames), DelayLine::new(frames)],
-            kernel: Kernel::new(),
+            kernel: super::sinc::flanger(),
             dry: [[0.0; LATENCY]; 2],
             dry_at: 0,
             returned: [0.0; 2],

@@ -1,4 +1,4 @@
-/* La Duelle poster inks. In each set the lit birds are a curated partner of
+/* Poster inks. In each set the lit birds are a curated partner of
    the ground. The next coat enters along the painted edges as a phrase builds. */
 import {inkRGB, type InkName} from '../clouds/looks-ink.js';
 import {PAIRS} from '../clouds/ink-deals.js';
@@ -37,7 +37,7 @@ export function moodIndex(settings: unknown) {
 }
 
 // Paper, body of the light cel, counter colour, cut edge, reflected light, wet light.
-// The two broad masses make a Duelle pairing. Each phrase hands a colour to the next.
+// The two broad masses make a poster pairing. Each phrase hands a colour to the next.
 const racks: readonly (readonly (readonly InkName[])[])[]=[
  [
   ['vermilion','cream','royal','sunny','pink','sunny'],

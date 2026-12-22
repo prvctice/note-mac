@@ -39,6 +39,7 @@ pub mod drawbars;
 pub(crate) mod dynamics;
 mod envelope;
 mod flanger;
+mod sinc;
 pub(crate) mod eq;
 mod impulse;
 pub(crate) mod limiter;
@@ -785,7 +786,7 @@ impl Block {
             Self::Reverb(b) => b.tail_frames(),
             Self::Impulse(b) => b.tail_frames(),
             Self::Delay(b) => b.tail_frames(),
-            Self::Chorus(_) => 2048,
+            Self::Chorus(b) => b.tail_frames(),
             Self::EnvelopeFilter(b) => b.tail_frames(),
             Self::Rotary(b) => b.tail_frames(),
             Self::Motion(b) => b.tail_frames(),
@@ -1034,6 +1035,16 @@ impl Chain {
     /// Prepare `spec` at `rate` (ordinary thread: everything is allocated
     /// here). Values are checked against their ranges.
     pub fn prepare(spec: &ChainSpec, rate: f64) -> Result<Self, ChainError> {
+        Self::prepare_for(spec, rate, false)
+    }
+
+    /// Prepare the strip effects rack. Instrument and character chains keep
+    /// their existing voicing, even when they contain the same block types.
+    pub fn prepare_rack(spec: &ChainSpec, rate: f64) -> Result<Self, ChainError> {
+        Self::prepare_for(spec, rate, true)
+    }
+
+    fn prepare_for(spec: &ChainSpec, rate: f64, rack: bool) -> Result<Self, ChainError> {
         if !rate.is_finite() || !(8000.0..=384_000.0).contains(&rate) {
             return Err(ChainError::Rate);
         }
@@ -1110,8 +1121,8 @@ impl Chain {
                 Kind::Impulse { impulse } => {
                     Block::Impulse(impulse::ImpulseReverb::new(rate, impulse, v)?)
                 }
-                Kind::Delay => Block::Delay(delay::Delay::new(rate, seed, v)),
-                Kind::Chorus { mode } => Block::Chorus(chorus::Chorus::new(rate, *mode, v)),
+                Kind::Delay => Block::Delay(delay::Delay::new(rate, seed, v, rack)),
+                Kind::Chorus { mode } => Block::Chorus(chorus::Chorus::new(rate, *mode, v, rack)),
                 Kind::Width => Block::Width(chorus::Width::new(rate, v)),
                 Kind::Gain => Block::Gain(chorus::Gain::new(rate, v)),
                 Kind::EnvelopeFilter { shape } => {
@@ -1202,7 +1213,14 @@ impl Chain {
     fn sum_tails(&self) -> u64 {
         self.tails
             .iter()
-            .copied()
+            .zip(&self.slots)
+            .filter_map(|(&tail, slot)| {
+                // Keep the full allowance while the switch fades or the
+                // echoes ring. Once off, new dry input cannot feed them.
+                let silent = !slot.on && slot.rested
+                    && matches!(slot.block, Block::Delay(_) | Block::Chorus(_));
+                (!silent).then_some(tail)
+            })
             .fold(0u64, |a, b| a.saturating_add(b))
             .saturating_add(self.latency() as u64)
     }
@@ -1372,7 +1390,13 @@ impl Chain {
     /// cleared state. Allocation-free.
     pub fn set_enabled(&mut self, block: usize, on: bool) -> Result<(), ChainError> {
         let slot = self.slots.get_mut(block).ok_or(ChainError::UnknownParam)?;
+        // A block switched back on during its tail may hear fresh input.
+        // The next bypass gets its entire tail, even if this one never slept.
+        if on && !slot.on {
+            slot.rung = 0;
+        }
         slot.on = on;
+        self.tail = self.sum_tails();
         self.wake();
         Ok(())
     }
@@ -1384,6 +1408,7 @@ impl Chain {
         slot.gain = if on { 1.0 } else { 0.0 };
         slot.rested = !on;
         slot.rung = 0;
+        self.tail = self.sum_tails();
         self.wake();
         Ok(())
     }
@@ -1478,9 +1503,12 @@ impl Chain {
         }
         let mut y = x;
         let ramp = self.ramp;
+        let mut finished = false;
         for (b, slot) in self.slots.iter_mut().enumerate() {
             if !(slot.on && slot.gain == 1.0) {
+                let rested = slot.rested;
                 y = Self::switching(slot, y, keys, ramp, self.tails[b]);
+                finished |= !rested && slot.rested;
                 continue;
             }
             let wet = slot.block.process(y, keys);
@@ -1504,6 +1532,9 @@ impl Chain {
                 };
                 [dry[0] * d + wet[0] * w, dry[1] * d + wet[1] * w]
             };
+        }
+        if finished {
+            self.tail = self.sum_tails();
         }
         [util::flush(y[0]), util::flush(y[1])]
     }
@@ -1564,6 +1595,11 @@ impl Chain {
             if slot.equal_power {
                 slot.rung += 1;
                 if slot.rung > tail {
+                    // A later time change can reach further back than the
+                    // echo just heard. Discard the old history before sleep.
+                    if let Block::Delay(delay) = &mut slot.block {
+                        delay.reset();
+                    }
                     slot.rested = true;
                 }
             } else {

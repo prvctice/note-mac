@@ -4,7 +4,7 @@ use super::{
     as_builders, bool_or, document_text, file_path, instrument_id, object, opt_str, req_str, Ctx, Output, Tool,
 };
 use crate::error::{ToolError, ToolResult};
-use crate::library::{self, field_file, Library, Resolved, CAPTURE, DEFINITION};
+use crate::library::{self, field_file, Library, Resolved, CAPTURE, DEFINITION, REPLACE};
 use crate::util::base64_decode;
 use note_instrument::library::Candidate;
 use note_instrument::{compile, Family, Field};
@@ -54,7 +54,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "put_instrument",
             title: "Put an instrument",
-            description: "Write an instrument into the library as instruments/<id>/definition.json, where the running app picks it up and swaps it in live. The definition is validated first (errors name the JSON path), then written atomically: sample WAVs first, each through a temporary file and a rename, then definition.json last, so the app never sees a half-written file. Samples are WAVs the definition names (file zones, impulse paths), copied from a local path or given as base64. Built-in ids are reserved. A folder's attitude.json / environment.json replace those fields when the app loads it; drop_folder_characters removes them so the definition's own fields play.",
+            description: "Write an instrument into the library as instruments/<id>/definition.json, where the running app picks it up and swaps it in live. The definition is validated first (errors name the JSON path), then written atomically: sample WAVs first, each through a temporary file and a rename, then definition.json last, so the app never sees a half-written file. Samples are WAVs the definition names (file zones, impulse paths), copied from a local path or given as base64. Built-in ids are reserved, and an id the library already has is refused unless overwrite is true. A folder's attitude.json / environment.json replace those fields when the app loads it; drop_folder_characters removes them so the definition's own fields play.",
             schema: || {
                 object(
                     json!({
@@ -70,6 +70,7 @@ pub fn tools() -> Vec<Tool> {
                                 }}},
                         "drop_folder_characters": {"type": "array", "maxItems": 2, "items": {"enum": ["attitude", "environment"]},
                             "description": "Remove the folder's attitude.json / environment.json so this definition's own fields play."},
+                        "overwrite": {"type": "boolean", "description": "Replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."},
                         "prune_samples": {"type": "boolean", "description": "Remove files under samples/ the definition no longer names (default false)."}
                     }),
                     &["definition"],
@@ -103,7 +104,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "patch_instrument",
             title: "Patch an instrument",
-            description: "Change a library instrument without resending it: a JSON Patch (RFC 6902, an array of {op, path, value}: add, remove, replace, move, copy, test; paths like /attitude/chain/1/hiss_db) or a merge patch (RFC 7396, an object merged into the definition; null removes a key). The result is checked as put_instrument checks it and only then written, atomically, so the running app never sees a broken definition; a refused patch changes nothing and names the JSON path. validate_only checks without writing.",
+            description: "Change a library instrument without resending it: a JSON Patch (RFC 6902, an array of {op, path, value}: add, remove, replace, move, copy, test; paths like /attitude/chain/1/hiss_db) or a merge patch (RFC 7396, an object merged into the definition; null removes a key). The result is checked as put_instrument checks it and only then written, atomically, so the running app never sees a broken definition; a refused patch changes nothing and names the JSON path. Before the first change to an instrument, a copy of it goes to the Mac's Trash. validate_only checks without writing.",
             schema: || {
                 object(
                     json!({
@@ -123,7 +124,7 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "remove_instrument",
             title: "Remove an instrument",
-            description: "Remove a library instrument: its folder moves, in one rename, into the library's hidden trash (instruments/.note-mcp-trash, the newest 20 kept), so the app drops it at once and it can still be recovered by hand. Built-ins cannot be removed.",
+            description: "Remove a library instrument: its folder moves to the Mac's Trash, so the app drops it at once and the person can still put it back. Built-ins cannot be removed.",
             schema: || object(json!({"id": instrument_id("A library instrument id.")}), &["id"]),
             read_only: false,
             destructive: true,
@@ -409,13 +410,13 @@ fn copy_advice(compiled: &note_instrument::CompiledInstrument) -> &'static str {
 
 fn put_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     let text = as_builders(&document_text(ctx, &args["definition"], "definition")?);
-    put_checked(ctx, args, text, true)
+    put_checked(ctx, args, text, Write::Put)
 }
 
 /// `validate_instrument`: put_instrument's every check, nothing written.
 fn validate_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     let text = as_builders(&document_text(ctx, &args["definition"], "definition")?);
-    put_checked(ctx, args, text, false)
+    put_checked(ctx, args, text, Write::Nothing)
 }
 
 /// `patch_instrument`: the library definition with a JSON Patch (RFC 6902,
@@ -441,7 +442,8 @@ fn patch_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     }
     let text = document_text(ctx, &doc, "patch")?;
     let validate = bool_or(args, "validate_only", false);
-    let mut out = put_checked(ctx, &json!({"id": id}), text, !validate)?;
+    let write = if validate { Write::Nothing } else { Write::Change };
+    let mut out = put_checked(ctx, &json!({"id": id}), text, write)?;
     out.summary = format!(
         "{} {operations} {} to '{id}'. {}",
         if validate { "Checked" } else { "Applied" },
@@ -455,8 +457,17 @@ fn patch_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     Ok(out)
 }
 
-/// put_instrument's checks on `text`, then (with `write`) its writes.
-fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolResult<Output> {
+/// What `put_checked` does once the definition has passed.
+#[derive(Clone, Copy, PartialEq)]
+enum Write {
+    Nothing,
+    /// A new instrument, or with `overwrite` one in place of another.
+    Put,
+    /// The instrument that has the id, changed.
+    Change,
+}
+/// put_instrument's checks on `text`, then its writes.
+fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: Write) -> ToolResult<Output> {
     let compiled = compile(&text).map_err(|e| ToolError::definition("definition", &e))?;
     let id = compiled.id().to_owned();
     if let Some(given) = opt_str(args, "id") {
@@ -470,6 +481,10 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
     Library::check_instrument_id(&id, "definition.id")
         .map_err(|e| ToolError::at("definition", "$.id", e.message))?;
     let folder = ctx.library.instrument_dir(&id);
+    let existed = folder.join(DEFINITION).is_file();
+    if write == Write::Put && existed && !bool_or(args, "overwrite", false) {
+        return Err(ToolError::arg("overwrite", format!("the library already has '{id}': {REPLACE}")));
+    }
     let dropped: Vec<Field> = args
         .get("drop_folder_characters")
         .and_then(Value::as_array)
@@ -590,7 +605,7 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
     let playable = Library::check_candidate(&folder, &candidate, &views)?;
     let effective_compiled = playable.compiled;
     let needed: Vec<String> = needed(&effective_compiled);
-    if !write {
+    if write == Write::Nothing {
         let info = library::info(&effective_compiled, false);
         let replaces: Vec<String> = kept
             .iter()
@@ -603,11 +618,14 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
                 info["family"].as_str().unwrap_or_default(),
                 if replaces.is_empty() { String::new() } else { format!(" Note: {}.", replaces.join("; ")) }
             ),
-            json!({"valid": true, "id": id, "would_replace": folder.join(DEFINITION).is_file(), "warnings": replaces, "info": info}),
+            json!({"valid": true, "id": id, "would_replace": existed, "warnings": replaces, "info": info}),
         ));
     }
 
-    let existed = folder.join(DEFINITION).is_file();
+    match write {
+        Write::Change => ctx.library.keep_instrument_once(&id)?,
+        _ => ctx.library.keep_instrument(&id)?,
+    }
     let mut written = Vec::new();
     for (file, bytes) in &uploads {
         ctx.library.write_atomic(&folder, file, bytes)?;
@@ -649,11 +667,12 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
     let app = library::library_listing(&effective_compiled);
     Ok(Output::new(
         format!(
-            "{} '{id}' ({}) in {}: wrote {}.{} The person finds it as '{}' in {}. The running app reads it within a second or two (its live state reads pending until then: ask get_instrument again); ask them to pick it there (a refused one is grayed out with its reason).",
+            "{} '{id}' ({}) in {}: wrote {}.{}{} The person finds it as '{}' in {}. The running app reads it within a second or two (its live state reads pending until then: ask get_instrument again); ask them to pick it there (a refused one is grayed out with its reason).",
             if existed { "Replaced" } else { "Added" },
             info["family"].as_str().unwrap_or_default(),
             folder.display(),
             written.join(", "),
+            if existed && write == Write::Put { " The old one is in the Mac's Trash." } else { "" },
             if warnings.is_empty() {
                 String::new()
             } else {
@@ -679,13 +698,10 @@ fn put_checked(ctx: &mut Ctx, args: &Value, text: String, write: bool) -> ToolRe
 
 fn remove_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     let id = req_str(args, "id")?;
-    let trash = ctx.library.remove_instrument(id)?;
+    ctx.library.remove_instrument(id)?;
     Ok(Output::new(
-        format!(
-            "Removed '{id}' from the library; its folder is in {} for now.",
-            trash.display()
-        ),
-        json!({"id": id, "removed": true, "trash": trash.display().to_string()}),
+        format!("Removed '{id}' from the library; its folder is in the Mac's Trash."),
+        json!({"id": id, "removed": true}),
     ))
 }
 

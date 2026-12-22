@@ -1,5 +1,5 @@
-/* The Play panel (docs/ui-pass/PLAN.md stage 5; Key & tempo's layout: DIRECTION.md, The Play panel): Key & tempo, one
-   page and so no page selector (Chords has a panel of its own since 2026-12-10: chords-panel.ts), docked in the split
+/* The Play panel: Key & tempo, one
+   page and so no page selector (Chords has a panel of its own: chords-panel.ts), docked in the split
    view (side-panel.ts) on the desktop and the website, and popped out into a window of its own on the desktop. Its
    state is the main window's: in a window the same view is built in that window's page and driven by the same
    controller over the main window's served state (src/ui/panels/controls-bridge.ts).
@@ -229,7 +229,7 @@ export function buildPlayView(doc: Document): PlayView {
     rest: () => [...timed ? [{label: 'tempo', value: (bpmNum.textContent || '') + ' bpm', ink: 'tempo'} as DisplayPart, {label: 'meter', value: live.meter() + '/4'} as DisplayPart] : [],
         {label: 'key', value: (root.label() || 'C') + (free() || String(scale.current || 'chromatic') === 'chromatic' ? '' : ' ' + lower(SCALE_NAMES[String(scale.current)] || scale.label())), ink: 'tempo'},
         {label: 'mode', value: chordMode() ? 'chords' : lower(mode.label() || 'free'), ink: free() ? undefined : 'on'}],
-    hint: () => ''};   // Key & tempo reads out its parts alone (the approved picture); the key line stays as text (#key-help)
+    hint: () => ''};   // Key & tempo reads out its parts alone; the key line stays as text (#key-help)
 }
 
 /** The view, built as this module is evaluated (before ./core/main.js), parked until Play mounts. */
@@ -245,7 +245,7 @@ const pitchClasses = () => new Set([...live.sounding].map(m => ((m % 12) + 12) %
 
 /** The instrument's half of the view, once main.ts has made it (src/app.ts): Tap taps the tempo, and the tempo window's
     direct entry (sound-controls.ts dispatches note-edit-tempo on a tap or a click; Return or Space on the window): a
-    number field over the window (Return sets it, Esc puts it back, leaving it sets it), as the old card had it. */
+    number field over the window (Return sets it, Esc puts it back, leaving it sets it). */
 export function connectPlay(app: ClickLevel & {tapTempo(): void; readonly tempo: number; setTempo(bpm: number): void; readonly clickBeat?: number | null; readonly loopTiming?: {meter?(): number}},
   TEMPO: {min: number; max: number}, doc: Document = document, bus?: {subscribe(d: NoteDestination): () => void}): void {
   // The live half: the click's beat and the bar's length (as the rail's metronome reads them), and the sounding pitches

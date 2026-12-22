@@ -14,7 +14,7 @@
 //
 // Overload relief (the web's only; relief.js, docs/web/WEB-SPEED.md): the processor times its own work (Date.now()
 // around each quantum's render and the Sound square's preparation, the only clock an AudioWorklet scope has: millisecond steps, but their difference is unbiased,
-// and relief's mean over about 32 quanta is good to a few hundredths of a millisecond; not read with relief off) and relief shortens ringing tails in the owner's order (the song's on other
+// and relief's mean over about 32 quanta is good to a few hundredths of a millisecond; not read with relief off) and relief shortens ringing tails in a fixed order (the song's on other
 // tracks first, the player's own last; never a key the player or the pedal holds) while the engine cannot keep up.
 // What it did is in each state message (relief: {phase, engaged, shed, load, level}; phase 'clear', 'strained' (the
 // picture gives way first) or 'relieving' (voices are shed too, once the strain lasted relief.js GRACE_SECONDS).
@@ -23,10 +23,10 @@
 // per-block work: answered plans, ended voices, timers). What allocates where is measured natively in
 // rust/web-session/tests/allocations.rs: a pull never allocates; a service only when a voice ends (one small
 // allocation) or after a Sound square choice; the heavy work (the first Sound square move builds and prepares the
-// track's chain) happens in a message, and is the one known long call (docs/web/WEB-HOST.md, "Audio thread").
+// track's chain) happens in a message, and is the one known long call (docs/web/WEB-HOST.md, "The audio thread").
 // The processor's own JavaScript makes nothing per quantum: the state, hits and captures messages are objects and
 // arrays it keeps and refills (postMessage copies them as they are when posted), and applied messages leave the queue
-// in place (WEB-SPEED.md, section 6).
+// in place (WEB-SPEED.md, "Nothing allocated on the audio thread").
 import {EngineSession} from './engine-session.js';
 import {createRelief, relieve} from './relief.js';
 import {createServiceHealth, serviceStep, SERVICE_FAILED, SERVICE_RETRIES} from './service-health.js';
@@ -58,7 +58,7 @@ class NoteEngineProcessor extends AudioWorkletProcessor {
     this.quanta = 0;
     this.peakLoad = 0;
     this.session = null;
-    /** The processor's phase (docs/state-machines/web-scenes.md, B4), changed only by `enter`: 'building' (the
+    /** The processor's phase (docs/architecture.md, "State and phases"), changed only by `enter`: 'building' (the
         constructor), 'binding' (built: the instruments' plans are answered in the first quanta, and a key waits while
         one is still waiting), 'ready' (none waits: every key applies at once), 'faulted' (the session could not be built,
         or its render faulted: silence; the error was posted once and nothing sent to it is kept). */

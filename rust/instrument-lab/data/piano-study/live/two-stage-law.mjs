@@ -1,4 +1,4 @@
-// LIVE.md pass 3, problem 7: every partial of every key decays in two
+// Every partial of every key decays in two
 // stages by one physical law (two-stage-law.json, fitted by
 // fit-two-stage.mjs on the recordings' fitted keys, measured by
 // gather-two-stage.mjs with `piano_live twostage`).

@@ -1,7 +1,7 @@
 //! The synthetic low-register study (`piano_felt::song`, five passes) through
 //! the app's engine path (`piano_app::app`) at its fixed controls with the
 //! Pedal knob set, rendered with a long tail after its last note, to check
-//! that nothing grows (docs/piano/LIVE.md, 14). Nothing is played.
+//! that nothing grows. Nothing is played.
 //! usage: song_tail <out.wav> <k2> <tail seconds>
 use note_instrument_lab::piano::DEFINITION;
 use note_instrument_lab::piano_app::{app, write};

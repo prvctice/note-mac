@@ -6,6 +6,7 @@
 //
 //   node tests/desktop-ui/sound-square-own.mjs        (needs a build: npm run build)
 import assert from 'node:assert/strict';
+import {ENGINE_TRACK_COUNT} from '../../src/platform/protocol.generated.js';
 import {sleep} from '../lib/browser.mjs';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 
@@ -24,7 +25,7 @@ await withDesktopPage(async ({page, fake}) => {
   await read(`document.querySelector('#instrument-buttons button.main[data-value="lullaby-test"]').click(), true`);
   await page.waitFor(`(s => (s.audio?.loop?.instruments?.[0] || s.audio?.instrument) === 'lullaby-test')(window.NoteDesktop.snapshot()) && !document.getElementById('sound-square').hidden`, {what: 'Track 1 on the library instrument, the square shown'});
   const instrument = 'lullaby-test';
-  const fields = Array.from({length: 4}, (_, t) => t === 0 ? {instrument, attitude: [.2, .3], environment: [.4, .6]} : {instrument: null, attitude: null, environment: null});
+  const fields = Array.from({length: ENGINE_TRACK_COUNT}, (_, t) => t === 0 ? {instrument, attitude: [.2, .3], environment: [.4, .6]} : {instrument: null, attitude: null, environment: null});
   await fake.set({soundFields: {instrumentFields: fields}});
   await page.waitFor(`(e => !!e && Math.abs(parseFloat(e.style.left) - 20) < 1e-6 && Math.abs(parseFloat(e.style.top) - 60) < 1e-6)(document.querySelector('#sound-square-plane .sound-dot'))`, {what: 'the point at the instrument\'s own axes'});
   assert.equal(await read(`document.getElementById('sound-square-reset').hidden`), true, 'nothing moved yet: no Reset');
@@ -54,7 +55,8 @@ await withDesktopPage(async ({page, fake}) => {
 
   // A song saved before the fix: the track holds Worn cassette and Small wood room. Reset is there; a double-click on
   // the square does the same.
-  await fake.set({soundFields: {tracks: [{attitude: {character: 'worn-cassette', axes: [.274, .35]}, environment: {character: 'small-wood-room', axes: [.559, .4]}}, {}, {}, {}]}});
+  const saved = {attitude: {character: 'worn-cassette', axes: [.274, .35]}, environment: {character: 'small-wood-room', axes: [.559, .4]}};
+  await fake.set({soundFields: {tracks: Array.from({length: ENGINE_TRACK_COUNT}, (_, t) => t === 0 ? saved : {})}});
   await page.waitFor(`!document.getElementById('sound-square-reset').hidden`, {what: 'Reset for the saved song'});
   await fake.clearCommands();
   await read(`document.getElementById('sound-square-plane').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true`);
@@ -62,7 +64,7 @@ await withDesktopPage(async ({page, fake}) => {
   console.log('ok a saved track on Worn cassette comes back to the instrument\'s own sound (double-click)');
 
   // An instrument with no field of its own still starts from the shipped defaults.
-  await fake.set({soundFields: {instrumentFields: Array.from({length: 4}, () => ({instrument: null, attitude: null, environment: null}))}});
+  await fake.set({soundFields: {instrumentFields: Array.from({length: ENGINE_TRACK_COUNT}, () => ({instrument: null, attitude: null, environment: null}))}});
   await sleep(300); await fake.clearCommands();
   await key('ArrowRight');
   await page.waitFor(`!!window.NoteDesktop.snapshot().soundFields.tracks[0].attitude`, {what: 'the fields chosen'});

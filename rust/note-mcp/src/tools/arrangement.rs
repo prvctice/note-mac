@@ -7,10 +7,10 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_song_arrangement", title: "Read the open song's arrangement",
-            description: "Read the running song's tempo, tracks, regions, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and regions are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
+            description: "Read the running song's tempo, tracks, parts, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and parts (`regions`) are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
             schema: || object(json!({
                 "track": track(),
-                "offset":{"type":"integer","minimum":0,"description":"Skip this many notes and regions after filtering (default 0)."},
+                "offset":{"type":"integer","minimum":0,"description":"Skip this many notes and parts after filtering (default 0)."},
                 "limit":{"type":"integer","minimum":1,"maximum":512,"description":"Maximum of each to return (default 128)."}
             }), &[]),
             read_only: true, destructive: false, idempotent: true, long: false,
@@ -18,7 +18,7 @@ pub fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "edit_song_arrangement", title: "Edit the open song's arrangement",
-            description: "Apply one native timeline edit to the song and revision you inspected. Place or edit MIDI notes, choose a take, or move, duplicate, split, loop or trim a region. Automate a track, drums or master with volume keyframes, fade_in, fade_out, duck or clear_volume. The saved edit appears in Tracks and uses ordinary Undo. Read back after editing.",
+            description: "Apply one native timeline edit to the song and revision you inspected. Place or edit MIDI notes, choose a take, or move, duplicate, split, loop or trim a part. Automate a track, drums or master with volume keyframes, fade_in, fade_out, duck or clear_volume. The saved edit appears in Tracks and uses ordinary Undo. Read back after editing.",
             schema: edit_schema,
             read_only: false, destructive: true, idempotent: false, long: false,
             run: |_, args| request("edit_song_arrangement", args),
@@ -87,7 +87,7 @@ fn edit_schema() -> Value {
         object(fields, &required)
     };
     let mut fields = drums::guard_properties();
-    fields.insert("action".into(), json!({"type":"object","description":"Beats count from zero. For place, note beats are relative to at. For edit, return the note id and fields to change. Region layer and take ids come from the current arrangement.","oneOf":[
+    fields.insert("action".into(), json!({"type":"object","description":"Beats count from zero. For place, note beats are relative to at. For edit, return the note id and fields to change. A part's layer and take ids come from the current arrangement.","oneOf":[
         variant("place",json!({"track":track(),"at":beat,"notes":list(placed),"initializeLength":beat}), &["track","at","notes"]),
         variant("edit",json!({"edits":list(edited)}), &["edits"]),
         variant("delete",json!({"ids":list(id.clone())}), &["ids"]),

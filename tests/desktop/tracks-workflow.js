@@ -10,8 +10,8 @@
     await wait(20);
   }};
   const result={success:false,phase:window.__noteTracksPhase,stages:[]};
-  // Piano and Felt are chosen on purpose here (old ids play as they are); the song reopens on the suite's Piano at
-  // their pad positions (tests/desktop/suite.js).
+  // Assign the same stock ids the menus use. Native selection resolves legacy ids
+  // before publishing the acknowledged track instrument.
   const suite=window.__noteSuite;
   const capture=()=>{
     const loop=native().audio.loop;
@@ -27,7 +27,8 @@
       app.countIn=0;app.setTempo(137);
       await window.NoteDesktop.send({type:'countIn',bars:0});
       await until(()=>native().audio.loop.tempo===137,'tempo');
-      check(await app.setTrackInstrument(0,'piano'),'Piano selected');
+      check(await app.setTrackInstrument(0,'note-piano'),'Piano selected');
+      await until(()=>native().audio.instrument==='note-piano','Piano ready');
       app.looper.arm(0);app.looper.record();await until(()=>app.looper.state==='recording','first track recording');
       for(const midi of [60,64]) {
         app.noteOn(midi,.72);await until(()=>app.activeNotes.has(midi),'Piano note ready');
@@ -37,16 +38,20 @@
       app.looper.stop();await until(()=>app.looper.state==='paused','first track pause');
       check(app.looper.notes().filter(n=>n.track===0).length===2,'Two Piano notes recorded');
       result.stages.push({name:'piano',notes:app.looper.notes()});
+      if(app.looper.tracksInUse<2){
+        app.looper.addTrack();await until(()=>app.looper.tracksInUse>=2,'second track available');
+      }
       app.looper.arm(1);await until(()=>app.looper.armed===1,'arm second track');
-      check(await app.setTrackInstrument(1,'lofi'),'Felt selected');
+      check(await app.setTrackInstrument(1,'note-reed-71'),'Reed 71 selected');
+      await until(()=>native().audio.instrument==='note-reed-71','Reed 71 ready');
       app.looper.record();await until(()=>app.looper.state==='overdubbing','second track recording');
       for(const midi of [67,71]) {
-        app.noteOn(midi,.61);await until(()=>app.activeNotes.has(midi),'Felt note ready');
+        app.noteOn(midi,.61);await until(()=>app.activeNotes.has(midi),'Reed 71 note ready');
         await wait(180);app.noteOff(midi);await wait(100);
       }
       app.looper.finish();await until(()=>app.looper.state==='playing','second track finish');
       app.looper.stop();await until(()=>app.looper.state==='paused','second track pause');
-      check(app.looper.notes().some(n=>n.track===1),'Felt notes recorded on their own track');
+      check([67,71].every(midi=>app.looper.notes().some(n=>n.track===1&&n.midi===midi)),'Both Reed 71 notes recorded on their own track');
       await window.__TAURI__.core.invoke('desktop_save');
       result.stages.push({name:'first-save',arrangement:capture()});
       // A normal save must leave the persistence owner open for another edit.
@@ -56,14 +61,14 @@
       await until(()=>app.looper.muted(0) && app.looper.quantized(1)===.25 && native().audio.preferences.mixer?.track1?.pan===.3,'post-save edits');
       await window.__TAURI__.core.invoke('desktop_save');
       result.expected=capture();
-      check(result.expected.instruments[0]==='piano' && result.expected.instruments[1]==='lofi','Independent sound assignments');
+      check(result.expected.instruments[0]==='note-piano' && result.expected.instruments[1]==='note-reed-71','Independent sound assignments');
       result.stages.push({name:'second-save',arrangement:result.expected});
     } else {
       check(app.looper.state==='paused','Reopen is paused');
       check(native().audio.held===0,'Reopen has no held voices');
       result.actual=capture();result.expected=suite.reopened(window.__noteTracksExpected);
       check(JSON.stringify(result.actual)===JSON.stringify(result.expected),'Restored notes, regions, sounds, timing, track controls and mixer match');
-      check(result.actual.instruments.every(id=>suite.ids.includes(id)),'Old sounds reopen on the suite: '+result.actual.instruments.join(', '));
+      check(result.actual.instruments.every(id=>suite.ids.includes(id)),'Tracks reopen on the suite: '+result.actual.instruments.join(', '));
       app.looper.mute(0,false);app.looper.play();
       await until(()=>app.looper.state==='playing','restored playback');
       const sequence=native().receipts.lastSequence;await wait(2500);

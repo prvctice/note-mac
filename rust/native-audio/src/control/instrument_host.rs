@@ -34,7 +34,7 @@ static RECORDED_PIANO: std::sync::atomic::AtomicBool = std::sync::atomic::Atomic
 /// The ids that play the Salamander recordings: the built-in `piano` and
 /// `felt` (`lofi`), and the signature `bedroom-felt` (a `samples` source).
 pub const RECORDED_PIANO_IDS: [&str; 3] = ["piano", "lofi", "bedroom-felt"];
-/// The product synthesizes its pianos (docs/piano/LIVE.md, problem 0): from
+/// The product synthesizes its pianos: from
 /// now on, in this process, an id that would play recorded piano audio
 /// resolves to the suite instrument it migrates to (`note-piano`), so no
 /// path (an old song, MCP, restored preferences) can play a recording. The
@@ -85,8 +85,8 @@ impl From<Instrument> for Choice {
 }
 pub(super) struct InstrumentHost {
     pub core: selection::Selection,
-    /// What the player plays: one value (native-audio #15, native-window-dsp
-    /// #15). Written only through [`InstrumentHost::choose`].
+    /// What the player plays: one value. Written only through
+    /// [`InstrumentHost::choose`].
     choice: Choice,
     /// The built-in the preferences save: the selected one, or the last one
     /// before a custom definition was chosen (settings persist built-ins
@@ -158,6 +158,15 @@ impl InstrumentHost {
     pub fn builtin(&self) -> Instrument {
         self.builtin
     }
+    /// Keep `choice`'s own sound for when it is played.
+    fn stash(&mut self, choice: Choice, sound: SoundSettings) {
+        match choice {
+            Choice::Custom(id) => {
+                self.custom_sounds.insert(id, sound);
+            }
+            Choice::Builtin(kind) => self.sounds[kind.code() as usize] = Some(sound),
+        }
+    }
     pub(super) fn custom(&self) -> Option<&str> {
         match &self.choice {
             Choice::Custom(id) => Some(id),
@@ -200,7 +209,7 @@ impl Host {
         }
         let choice = instrument.into();
         self.instrument_command(selection::Command::Select(choice.id().into()))?;
-        self.recall_empty_position()
+        self.recall_empty_position(self.armed_track())
     }
     pub fn set_track_instrument(
         &mut self,
@@ -214,8 +223,18 @@ impl Host {
         self.instrument_command(selection::Command::SetTrack {
             track: FieldValue::Number(track as f64),
             id: choice.id().into(),
-        })
-        .map(|_| ())
+        })?;
+        self.recall_empty_position(track)
+    }
+    /// Put back `choice`'s own Release, Tone and Reverb, whether it is the
+    /// one played now or not. The monitor level stays.
+    pub(super) fn restore_voice(&mut self, choice: Choice, sound: SoundSettings) -> Result<()> {
+        if self.plays_choice(&choice) {
+            let volume = self.sound.volume;
+            return self.set_sound(SoundSettings { volume, ..sound });
+        }
+        self.instruments.stash(choice, sound);
+        self.settings_changed()
     }
     pub(super) fn plays_choice(&self, choice: &Choice) -> bool {
         &self.instruments.choice == choice
@@ -225,9 +244,8 @@ impl Host {
         self.instruments.choice.clone()
     }
     /// Run the queued "follow the armed track" now, so a snapshot taken next
-    /// names the instrument the player will hear (native-window-dsp #15:
-    /// before, a session published the old selection for a pump after
-    /// arming another track).
+    /// names the instrument the player will hear (unsettled, a session would
+    /// publish the old selection for a pump after arming another track).
     pub fn settle_selection(&mut self) -> Result<()> {
         self.flush_instrument_follow()
     }
@@ -324,6 +342,9 @@ impl Host {
         sound
     }
     pub(super) fn instrument_for(&mut self, owner: bus::Owner) -> Result<Choice> {
+        if owner == bus::Owner::Loop(None) && self.recall.preview.is_some() {
+            if let Some(r) = &self.recall.review { return Ok(r.choice.clone()); }
+        }
         if let bus::Owner::Loop(Some(track)) = owner {
             let result = self.instrument_command(selection::Command::Track(FieldValue::Number(
                 f64::from(track),
@@ -341,6 +362,7 @@ impl Host {
         if self.instruments.follow_queued && !self.stopped() {
             self.instruments.follow_queued = false;
             self.instrument_command(selection::Command::FollowNow)?;
+            self.recall_empty_position(self.armed_track())?;
         }
         Ok(())
     }
@@ -472,12 +494,7 @@ impl Host {
                 sound.release = number(values[1].clone())? / 1000.0;
                 sound.brightness = number(values[2].clone())? / 8500.0;
                 sound.reverb = number(values[3].clone())?;
-                match self.instruments.choice.clone() {
-                    Choice::Custom(id) => {
-                        self.instruments.custom_sounds.insert(id, sound);
-                    }
-                    Choice::Builtin(kind) => self.instruments.sounds[kind.code() as usize] = Some(sound),
-                }
+                self.instruments.stash(self.instruments.choice.clone(), sound);
             }
             E::StoredSound(id) => {
                 *incoming = match choice(&id)? {
@@ -708,8 +725,8 @@ mod tests {
             selection::Advance::Failed(selection::Failure::Disposed)
         ));
     }
-    /// native-window-dsp #15: after arming another track, the published
-    /// selection lagged a pump. The session settles the follow before it
+    /// After arming another track the published selection must not lag a
+    /// pump. The session settles the follow before it
     /// publishes, so the snapshot names what the player will hear.
     #[test]
     fn a_settled_selection_publishes_the_armed_tracks_instrument_at_once() {
@@ -848,9 +865,8 @@ mod tests {
         let (_renderer, mut host) = fixture();
         let data = json!({"version":2,"length":4,"layers":[{"track":0,"notes":[{"id":1,"midi":60,"velocity":0.7,"beat":0,"duration":1}]}],"instruments":["Unknown sound",null]});
         let document = note_core::loop_format::sanitize(&data, 2).unwrap().into();
-        assert!(host
-            .loop_command(looper::Command::Load(document, String::new()))
-            .is_err());
+        let answer = host.loop_command(looper::Command::Load(document, String::new()));
+        assert!(matches!(answer, Ok(looper::Response::Bool(false))));
         assert_eq!(
             host.snapshot().looper.unwrap().state.state,
             looper::Mode::Empty

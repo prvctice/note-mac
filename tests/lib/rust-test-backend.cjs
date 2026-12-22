@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const {freshWasm} = require('./wasm-fresh.cjs');
 
 let loaded;
 function loadRustTestBackend() {
@@ -11,6 +12,7 @@ function loadRustTestBackend() {
   const root = path.resolve(__dirname, '..', '..');
   const binary = path.join(root, 'assets/wasm/note_core.wasm');
   if (!fs.existsSync(binary)) throw Error('Rust test backend is not built. Run npm run build:rust.');
+  freshWasm(root, ['note_core.wasm']);
   const module = new WebAssembly.Module(fs.readFileSync(binary));
   assert.deepEqual(WebAssembly.Module.imports(module), [], 'portable Rust core needs no host imports');
   const {exports} = new WebAssembly.Instance(module);

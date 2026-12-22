@@ -1,4 +1,4 @@
-// LIVE.md pass 8, item 2: what each stage of the rest chain does to single
+// What each stage of the rest chain does to single
 // notes (soft, the laptop's 0.7, loud): level and the balance above 2 kHz
 // against below (20-150 ms after the strike), and, for A3, whether what it
 // adds above 2 kHz sits at the strings' partials (tone, harmonics of tone)

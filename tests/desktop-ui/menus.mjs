@@ -1,5 +1,4 @@
-// Menus behave as desktop menus (docs/ui-pass/DIRECTION.md: the kit's dot-matrix Menu is the one menu of the app, approved
-// 2026-11-11), on the real desktop page and the fake host, headless and muted. For each kind of call site: it floats in
+// Menus behave as desktop menus (the kit's dot-matrix Menu is the one menu of the app), on the real desktop page and the fake host, headless and muted. For each kind of call site: it floats in
 // the page's top layer (a popover child of the page, never inside a list or a panel), wholly on screen (it flips and
 // clamps), at the pointer on a right-click and under its key otherwise; a thing's ⋯ and its right-click give the same
 // items; the keys work (Down, Up, Home, End, typeahead, Return) and Escape closes it back to its key; a press outside
@@ -20,7 +19,7 @@ const MENU = `(() => { const m = document.querySelector('.kit-pop [role=menu]');
     box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], view: [innerWidth, innerHeight]}; })()`;
 function free(m, what) {
   assert.ok(m, what + ': a Menu');
-  assert.equal(m.screen, true, what + ': the approved screen form');
+  assert.equal(m.screen, true, what + ': the screen form');
   assert.ok(m.top && m.parent && !m.inPanel, what + ': floats in the top layer, not inside a list or panel ' + J(m));
   const [l, t, r, b] = m.box, [W, H] = m.view;
   assert.ok(l >= 0 && t >= 0 && r <= W && b <= H, what + ': wholly on screen ' + J(m.box) + ' in ' + J(m.view));

@@ -774,14 +774,13 @@ mod tests {
                 start: 0.0,
                 end: 4.0,
                 notes: vec![],
-                audio: Some(crate::loop_format::AudioClip {
-                    id: "take-3".into(),
-                    at: -0.5,
-                }),
+                audio: Some(crate::loop_format::AudioClip::new("take-3", -0.5)),
                 loop_end: None,
                 group: None,
                 take: None,
                 active: None,
+                wheels: vec![],
+                moves: vec![],
             }],
         };
         assert!(e.accept_region_clip(1, clip));
@@ -825,6 +824,8 @@ mod tests {
                 group: None,
                 take: None,
                 active: None,
+                wheels: vec![],
+                moves: vec![],
             }],
         }
     }

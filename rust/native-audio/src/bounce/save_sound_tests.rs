@@ -20,7 +20,7 @@
 //!   every octave band within 1.5 dB (measured: 0.04 dB and 0.18 dB).
 //! - The track itself is not changed, and nothing in the library is
 //!   written over.
-use super::live_tests::{bands, live_session, owner_preferences, render_all, scratch};
+use super::live_tests::{bands, live_session, player_preferences, render_all, scratch};
 use super::tests::RATE;
 use crate::library::{
     self,
@@ -90,7 +90,7 @@ struct Heard {
 /// song rendered as it was and again on the saved instrument at rest.
 fn saved_and_heard(dir: &Path, id: &str, track: Value, name: &str) -> (Heard, String) {
     let original = song(id, track);
-    let mut live = live_session(dir, &owner_preferences(), &original, 0);
+    let mut live = live_session(dir, &player_preferences(), &original, 0);
     let before = live.bounce.host.sound_snapshot().song;
     let saved = live.bounce.host.saved_sound(0).unwrap();
     assert_eq!(live.bounce.host.sound_snapshot().song, before, "the track is not changed");
@@ -105,7 +105,7 @@ fn saved_and_heard(dir: &Path, id: &str, track: Value, name: &str) -> (Heard, St
     let super::live_tests::Live { bounce, library, .. } = live;
     let (heard, rendered) = render_all(bounce);
     drop(library);
-    let again = live_session(dir, &owner_preferences(), &song(&made.id, json!({})), 0);
+    let again = live_session(dir, &player_preferences(), &song(&made.id, json!({})), 0);
     let super::live_tests::Live { bounce, library, .. } = again;
     let (copy, copied) = render_all(bounce);
     drop(library);

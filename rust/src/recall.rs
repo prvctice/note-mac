@@ -26,6 +26,8 @@ pub enum RecallRange {
 pub enum RecallAction {
     Open,
     Select { token: u32, range: RecallRange },
+    Trim { token: u32, from: f64, to: f64 },
+    Take { token: u32 },
     Listen { token: u32 },
     Stop { token: u32 },
     Keep { token: u32 },
@@ -44,6 +46,14 @@ pub struct RecallView {
     pub range: RecallRange,
     pub instrument: String,
     pub count: usize,
+    pub from: f64,
+    pub to: f64,
+    pub duration: f64,
+    pub alternative: bool,
+    pub mixed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub wait_seconds: Option<f64>,
     pub seconds: f64,
     pub track: Option<usize>,
     pub at: f64,
@@ -58,6 +68,8 @@ pub struct Strike {
     pub beat: f64,
     pub velocity: f32,
     pub midi: u8,
+    // Index into the host's bounded history of instrument and control states.
+    pub sound: u16,
 }
 
 pub struct Memory {
@@ -82,6 +94,17 @@ impl Memory {
         self.held.fill(None);
     }
     pub fn event(&mut self, on: bool, midi: u8, velocity: f64, at: f64, beat: Option<f64>) {
+        self.event_with_sound(on, midi, velocity, at, beat, 0);
+    }
+    pub fn event_with_sound(
+        &mut self,
+        on: bool,
+        midi: u8,
+        velocity: f64,
+        at: f64,
+        beat: Option<f64>,
+        sound: u16,
+    ) {
         if midi > 127 || !at.is_finite() || !velocity.is_finite() {
             return;
         }
@@ -106,8 +129,18 @@ impl Memory {
                 end: at,
                 beat: beat.unwrap_or(-1.),
                 midi,
+                sound,
                 velocity: velocity.clamp(0., 1.) as f32,
             });
+        }
+    }
+    /// Drop extreme, uninterrupted holds before a retired sound slot can
+    /// wrap to a different instrument. Completed notes roll out at CAP.
+    pub fn retire_held(&mut self, sound: u16) {
+        for slot in &mut self.held {
+            if slot.is_some_and(|n| n.sound == sound) {
+                *slot = None;
+            }
         }
     }
     pub fn freeze(&self, now: f64) -> Vec<Strike> {
@@ -130,6 +163,8 @@ impl Memory {
 
 pub struct Phrase {
     pub notes: Vec<Strike>,
+    pub origin: f64,
+    pub chase_from: f64,
     pub seconds: f64,
     pub at: f64,
 }
@@ -146,6 +181,7 @@ impl Phrase {
             };
         let mut notes: Vec<_> = frozen.iter().filter(|n| n.end > edge).copied().collect();
         let head = notes.first()?;
+        let chase_from = head.start;
         let origin = head.start.max(edge);
         let at = if head.start < edge {
             0.
@@ -157,7 +193,55 @@ impl Phrase {
             n.end = (n.end - origin).max(n.start + MIN_GATE);
         }
         let seconds = notes.iter().map(|n| n.end).fold(0., f64::max);
-        Some(Self { notes, seconds, at })
+        Some(Self {
+            notes,
+            seconds,
+            at,
+            origin,
+            chase_from,
+        })
+    }
+    // Trim against the complete frozen range every time. Snap leading silence
+    // to the first attack so the stored beat and preview cursor stay together.
+    // A held note at the left edge restarts there. Never lengthen a short note.
+    fn trimmed(&self, from: f64, to: f64, tempo: f64) -> Option<Self> {
+        if !from.is_finite()
+            || !to.is_finite()
+            || from < 0.
+            || to > self.seconds + 1e-8
+            || to <= from
+        {
+            return None;
+        }
+        let mut notes: Vec<_> = self
+            .notes
+            .iter()
+            .copied()
+            .filter(|n| n.end.min(to) - n.start.max(from) >= MIN_GATE - 1e-9)
+            .collect();
+        let head = *notes.first()?;
+        let offset = head.start.max(from);
+        let at = if head.beat < 0. {
+            0.
+        } else {
+            head.beat + (offset - head.start) * tempo / 60.
+        };
+        for note in &mut notes {
+            note.start = (note.start - offset).max(0.);
+            note.end = note.end.min(to) - offset;
+        }
+        let seconds = notes.iter().map(|n| n.end).reduce(f64::max)?;
+        Some(Self {
+            notes,
+            seconds,
+            at,
+            origin: self.origin + offset,
+            chase_from: if head.start == 0. {
+                self.chase_from
+            } else {
+                self.origin + head.start
+            },
+        })
     }
     fn marks(&self) -> Vec<[f64; 3]> {
         self.notes
@@ -167,9 +251,17 @@ impl Phrase {
             .collect()
     }
     pub fn midi(&self, tempo: f64, instrument: String) -> Vec<u8> {
+        self.midi_with_wheels(tempo, instrument, &[])
+    }
+    pub fn midi_with_wheels(
+        &self,
+        tempo: f64,
+        instrument: String,
+        wheels: &[crate::loop_format::WheelPoint],
+    ) -> Vec<u8> {
         use crate::session::{midi, MidiOptions, MidiTrack, TrackEvent};
         let rate = 48000.;
-        let events = self
+        let mut events: Vec<_> = self
             .notes
             .iter()
             .map(|n| TrackEvent::On {
@@ -179,6 +271,36 @@ impl Phrase {
                 end: Some(n.end * rate),
             })
             .collect();
+        let mut previous = (8192, None);
+        for point in wheels {
+            let f = point.beat * 60. / tempo * rate;
+            if point.bend != previous.0 {
+                // Session MIDI expresses pitch in semitones, with 8191
+                // steps for two semitones above centre.
+                let bend = (f64::from(point.bend) - 8192.) * 2. / 8191.;
+                events.push(TrackEvent::Bend { f, bend });
+            }
+            if let Some(y) = point.pad_y.filter(|_| point.pad_y != previous.1) {
+                events.push(TrackEvent::Cc {
+                    f,
+                    cc: 1.,
+                    value: y.into(),
+                });
+            }
+            previous = (point.bend, point.pad_y);
+        }
+        // Do not leave the receiving instrument bent after the final release.
+        let f = self.seconds * rate;
+        if previous.0 != 8192 {
+            events.push(TrackEvent::Bend { f, bend: 0. });
+        }
+        if previous.1.is_some_and(|y| y != 0) {
+            events.push(TrackEvent::Cc {
+                f,
+                cc: 1.,
+                value: 0.,
+            });
+        }
         midi(&MidiOptions {
             bpm: tempo,
             rate,
@@ -201,6 +323,8 @@ impl RecallAction {
     pub fn token(self) -> Option<u32> {
         match self {
             Self::Close { token }
+            | Self::Trim { token, .. }
+            | Self::Take { token }
             | Self::Select { token, .. }
             | Self::Keep { token }
             | Self::Stop { token }
@@ -271,6 +395,12 @@ impl<C> Review<C> {
             track,
             range,
             count: phrase.notes.len(),
+            from: 0.,
+            duration: phrase.seconds,
+            to: phrase.seconds,
+            wait_seconds: None,
+            alternative: false,
+            mixed: false,
             at: phrase.at,
             seconds: phrase.seconds,
             marks: phrase.marks(),
@@ -303,10 +433,27 @@ impl<C> Review<C> {
     pub fn select(&mut self, range: RecallRange) -> Result<(), String> {
         let phrase = Phrase::select(&self.frozen, range).ok_or("Play a few notes first.")?;
         self.view.range = range;
+        self.view.from = 0.;
+        self.view.duration = phrase.seconds;
+        self.view.to = phrase.seconds;
         self.view.count = phrase.notes.len();
         self.view.seconds = phrase.seconds;
         self.view.at = phrase.at;
         self.view.marks = phrase.marks();
+        self.phrase = Arc::new(phrase);
+        Ok(())
+    }
+    pub fn trim(&mut self, from: f64, to: f64) -> Result<(), String> {
+        let full =
+            Phrase::select(&self.frozen, self.view.range).ok_or("Play a few notes first.")?;
+        let phrase = full
+            .trimmed(from, to, self.tempo)
+            .ok_or("Include at least one note in the selection.")?;
+        self.view.from = (phrase.origin - full.origin).max(0.);
+        self.view.to = (self.view.from + phrase.seconds).min(full.seconds);
+        self.view.count = phrase.notes.len();
+        self.view.seconds = phrase.seconds;
+        self.view.at = phrase.at;
         self.phrase = Arc::new(phrase);
         Ok(())
     }
@@ -335,6 +482,8 @@ impl<C> Review<C> {
             group: None,
             take: None,
             active: None,
+            wheels: vec![],
+            moves: vec![],
         }
     }
 }
@@ -342,6 +491,62 @@ impl<C> Review<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trim_preserves_the_original_song_anchor_and_can_be_widened() {
+        let mut m = Memory::default();
+        for (note, start, beat) in [(60, 10., 7.), (64, 11., 1.), (62, 13., 5.)] {
+            m.event_with_sound(true, note, 0.61, start, Some(beat), 13);
+            m.event(false, note, 0., start + 0.5, None);
+        }
+        let mut r = Review::new(m.freeze(14.), (), "Reed".into(), 7, Some(0), 1, 120.).unwrap();
+        r.trim(0.8, 1.25).unwrap();
+        assert_eq!(
+            (r.view.at, r.view.from, r.view.to, r.view.count),
+            (1., 1., 1.25, 1)
+        );
+        assert_eq!(
+            (
+                r.view.marks.len(),
+                r.phrase.notes[0].midi,
+                r.phrase.notes[0].sound
+            ),
+            (3, 64, 13)
+        );
+        for (a, b) in [(f64::NAN, 2.), (-1., 1.), (0., 9.), (2., 2.), (2., 2.5)] {
+            assert!(r.trim(a, b).is_err());
+            assert_eq!(r.view.from, 1.);
+        }
+        r.trim(1.25, 3.5).unwrap();
+        assert_eq!((r.view.at, r.view.count), (1.5, 2));
+        r.trim(0., r.view.duration).unwrap();
+        assert_eq!((r.view.at, r.view.count), (7., 3));
+    }
+    #[test]
+    fn midi_export_retains_pitch_modulation_and_centres_the_receiver() {
+        let mut m = Memory::default();
+        m.event(true, 61, 0.73, 1., None);
+        m.event(false, 61, 0., 2., None);
+        let p = Phrase::select(&m.freeze(2.), RecallRange::Fifteen).unwrap();
+        let data = p.midi_with_wheels(
+            120.,
+            "Reed".into(),
+            &[
+                crate::loop_format::WheelPoint {
+                    beat: 0.1,
+                    bend: 0,
+                    pad_y: Some(94),
+                },
+                crate::loop_format::WheelPoint {
+                    beat: 1.,
+                    bend: 16383,
+                    pad_y: None,
+                },
+            ],
+        );
+        for msg in [[0xe0, 0, 0], [0xb0, 1, 94], [0xe0, 127, 127], [0xe0, 0, 64]] {
+            assert!(data.windows(3).any(|v| v == msg), "{msg:?}");
+        }
+    }
     #[test]
     fn bounded_for_hours_and_for_bursts() {
         let mut m = Memory::default();

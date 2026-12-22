@@ -1,4 +1,4 @@
-/* NoteTimeline (note-timeline.js): the Tracks band's lanes. Flat and open (BRIEF, REVISION 1): no
+/* NoteTimeline (note-timeline.js): the Tracks band's lanes. Flat and open: no
    well, no bevel. The canvas paints two faint strips straight on the casing, the ruler above them and
    the notes; it reads the text colours, the font and --note-casing from here. */
 .note-timeline{position:relative}

@@ -12,12 +12,15 @@ use std::{
     time::Instant,
 };
 type Result<T> = std::result::Result<T, String>;
+#[cfg(target_os = "macos")]
+mod hal;
 mod output_guard;
 mod output_worker;
 #[cfg(test)]
 mod playback_soak;
 mod renderer_owner;
 mod test_sound;
+pub(crate) mod timing;
 pub use crate::lifecycle::{Lifecycle, Phase as LifecyclePhase};
 pub use output_worker::Reply as OutputReply;
 pub use output_worker::State as OutputStatus;
@@ -41,8 +44,7 @@ pub struct OutputInfo {
     pub buffer_requested: Option<u32>,
 }
 /// The Buffer choices in Settings → Audio, each named by its size at 44.1
-/// and 48 kHz (the owner's setting: it supersedes the recording plan's
-/// decision 8, which chose the buffer automatically).
+/// and 48 kHz (the player's setting, not chosen automatically).
 pub const BUFFER_STEPS: [u32; 4] = [128, 256, 512, 1024];
 /// The choice a user who never touched Buffer has: 256 frames at 48 kHz,
 /// the size NOTE asked for before the buffer was a setting.
@@ -246,6 +248,11 @@ struct StreamNotices {
     /// buffer's period in thousandths (`fetch_max` per callback; the worker
     /// takes it with `swap(0)`).
     worst_share: AtomicU32,
+    /// What the device and its stream add after the hardware has a frame
+    /// ([`timing::latency_ns`]): the worker reads it when the stream opens and
+    /// again whenever it may have moved; the callback stamps its buffers with
+    /// it.
+    latency_ns: AtomicU64,
 }
 /// What the worker reads: playing, or lost (and why).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -515,6 +522,7 @@ impl DeviceSession {
                 }
                 host.attach_audio_tracks(tracks)?;
             }
+            host.attach_preview(renderer.attach_preview());
             // The drum pads play from the first touch.
             host.ready_drum_pads()?;
         }
@@ -559,7 +567,10 @@ impl DeviceSession {
         self.hard_muted
     }
     pub fn set_monitor(&mut self, enabled: bool) {
-        let enabled = enabled && !self.hard_muted && self.output_available;
+        if enabled && !self.output_available {
+            return; // Off until its device is back, and then as it was.
+        }
+        let enabled = enabled && !self.hard_muted;
         if enabled {
             if !self.monitor_enabled() {
                 self.output.cancel_test_sound();
@@ -567,11 +578,7 @@ impl DeviceSession {
             self.output.clear_monitor_trip();
         }
         self.audible |= enabled;
-        self.host
-            .port
-            .shared
-            .monitor_enabled
-            .store(enabled, Ordering::Release);
+        self.output.set_monitor(enabled);
     }
     /// Called only on confirmed interactive window close. The monitor uses
     /// its normal fade. The song, recorded audio and mixer tails keep rendering.
@@ -592,12 +599,7 @@ impl DeviceSession {
         }
         let output = self.output.state();
         if self.output_available && !output.available {
-            self.host.release_player()?;
-            self.host
-                .loop_command(note_core::looper::Command::Stop(String::new()))?;
-            self.host.stop_playback()?;
-            self.host
-                .click_command(note_core::click_controller::Command::Stop)?;
+            self.host.output_lost()?;
         }
         self.output_available = output.available;
         self.device_name = output.info.name;

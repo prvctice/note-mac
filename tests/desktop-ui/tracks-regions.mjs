@@ -1,5 +1,5 @@
-// Parts on one to four tracks, headless (the owner's crash of 2026-11-12: "Rust region gestures returned invalid
-// values" while resizing on Track 1): the real desktop page on the fake desktop host (tests/lib/fake-desktop.mjs), muted
+// Parts on one to four tracks, headless (resizing on Track 1 must not fail with "Rust region gestures returned invalid
+// values"): the real desktop page on the fake desktop host (tests/lib/fake-desktop.mjs), muted
 // headless Chrome with its own $TMPDIR profile. No app window, no sound. Trusted pointer and key events only.
 //   For a song of N = 1, 2, 3 and 4 tracks, a part on every track (Tracks 3 and 4 included):
 //   - its left and right edges trim, its loop grip loops it, and it moves up and down past the first and the last lane

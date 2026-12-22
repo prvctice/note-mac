@@ -1,4 +1,4 @@
-/* The page's window globals: the only ones left (Phase 5b). Modules import what they use from the module that owns it
+/* The page's window globals: the only ones left. Modules import what they use from the module that owns it
    (src/app.ts is the page's one module entry); what stays global is what cannot be imported: classic scripts and
    inline scripts that run during parse, another page's or the worker's needs, injected data, and the test facade.
    Declarations only (no import or export at the top level), one per global, each with who needs it and why. */
@@ -20,6 +20,8 @@ interface NoteRecoveryApi {
   /** A webglcontextlost on `target` is the app's own business, not an interruption: a canvas the app has already
       removed from the page (a scene it released), or one main.ts's graphics() recovers. */
   recovers(target: EventTarget | null): boolean;
+  /** The browser deferred layout notifications to the next frame. */
+  deferredResize(event: ErrorEvent): boolean;
 }
 declare var NoteRecovery: NoteRecoveryApi;
 
@@ -47,18 +49,20 @@ interface CatalogSceneRecord {
   looks: SceneLook[];
   settings: string[];
   subject?: SceneSubject;
-  /** Its place in the owner's order (the Visual panel's list). */
+  /** Its place in `list`. */
   index: number;
 }
 interface NoteScenesApi {
   /** Present after the required Rust catalog policy has been installed. */
   readonly backend?: 'rust';
   readonly groups: {name: string; scenes: CatalogSceneRecord[]}[];
+  /** The order of a first visit: a new page opens on the first, and the welcome tour goes through them. */
   readonly list: CatalogSceneRecord[];
+  /** The same scenes as the Visual panel lists them: the newest first. */
+  readonly panel: CatalogSceneRecord[];
   byProgram(number: number): CatalogSceneRecord | null;
   byId(id: unknown): CatalogSceneRecord | null;
   index(id: unknown): number;
-  step(id: unknown, delta: number): CatalogSceneRecord | null;
   /** An id, an alias ('galaxy', 'dance-floor', …) or a legacy ground ('dark', 'paper', …). */
   resolve(idOrAlias: unknown): CatalogSceneRecord | null;
   posterUrl(id: unknown): string | null;

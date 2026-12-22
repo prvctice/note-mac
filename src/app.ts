@@ -1,12 +1,12 @@
 /* NOTE's one module entry (index.html's only module tag) and its composition root: what the page is made of, in the
    order it is made.
 
-   1. The imports evaluate the modules in the order their own tags ran before Phase 5b (a module evaluates once, the
+   1. The imports evaluate the modules in the order their own tags once ran (a module evaluates once, the
       first time the graph reaches it). The ones above main.js run code as they evaluate (the audio engine and its voices,
       the boot scenes, the Display's deal, …), so their order is kept; tests/typescript-build.mjs checks it.
    2. main.js builds the instrument as it evaluates (src/core/main.ts) and exports its API and parts.
    3. The interface below is made from the factories imported after main.js (they evaluate nothing), in the order their
-      modules used to run, each handed what it uses. A surface that needs one made after it reaches it only from events,
+      modules run, each handed what it uses. A surface that needs one made after it reaches it only from events,
       through the forward links declared first.
    4. The interface hands the instrument what its own events reach (connectInterface), and under ?test the page
       publishes the test facade, window.__vizi (src/core/test-facade.ts).
@@ -28,11 +28,12 @@ import '../scenes/prism/prism-scene.js';
 import '../scenes/walk/skate-scene.js';
 // The musical expression, the looper, the Display's deal and faces.
 import './input/note-expression.js';
+import {FOLDER_CHANNEL} from './input/video-folder.js';
 import './record/note-looper.js';
 import {NoteDeal} from './ui/note-deal.js';
 // The desktop bridge and what its host can do (src/desktop/capabilities.ts): the timeline reads the host's capabilities,
 // so both evaluate here, ahead of it (and of the Sound panel, which imports them too).
-import {desktop, onMenu, subscribe as onDesktopState, subscribeEvents as onDesktopEvents, snapshot as desktopSnapshot, webExportMidi, webSongFileBridge, desktopSend, desktopEnsure, fail as desktopFail} from './desktop/client.js';
+import {desktop, onMenu, subscribe as onDesktopState, subscribeEvents as onDesktopEvents, snapshot as desktopSnapshot, webExportMidi, webSongFileBridge, desktopSend, desktopEnsure, desktopEditMenu, desktopCanPlay, fail as desktopFail} from './desktop/client.js';
 import {createPicturePressureFeed} from './core/picture-pressure.js';
 import {applyDesktopCapabilities, desktopCapabilities} from './desktop/capabilities.js';
 // The desktop app's page: the frame's own margins (styles/instrument-tokens.css, note-desktop).
@@ -91,10 +92,12 @@ import {registerDrumsPanel} from './ui/drums-panel.js';
 import {PANELS, panelEntries} from './ui/panel-registry.js';
 import {connectDoors} from './ui/panel-doors.js';
 import {connectMenuActions, type MenuActions} from './ui/menu-actions.js';
+import {connectClipboard, watchEdits, inText} from './ui/edit-menu.js';
 import {connectHome} from './ui/home/home.js';
 import {connectUpdateNotice} from './ui/update-notice.js';
 import {settingsBridge} from './desktop/settings.js';
 import {replayGuide} from './ui/guide-replay.js';
+import {connectSongViews} from './desktop/songs.js';
 import {openSongFile, connectSongFiles, type SongFiles} from './desktop/song-files.js';
 import {connectInstrumentFiles, importInstrumentFile} from './desktop/instrument-files.js';
 import {importKit, importChain} from './desktop/library-files.js';
@@ -106,6 +109,8 @@ import {startIntro} from './ui/note-intro.js';
 import {connectGuide} from './ui/first-run-guide.js';
 import type {DrumClient} from './drums/drum-client.js';
 import {createNavigation} from './ui/release-ui.js';
+import {connectUnheard} from './ui/unheard-notice.js';
+import {keysTarget} from './input/keys-target.js';
 import {connectWebAbout, soundStartHint} from './ui/web-about.js';
 // The test facade (?test only).
 import {createTestFacade} from './core/test-facade.js';
@@ -151,7 +156,10 @@ const transport = createTransport({instrument, looperHost: parts.looperHost, ui,
   // ⋯ → Shortcuts opens Help's Keyboard shortcuts (the app and the web host); a page with no host keeps the band's own sheet.
   openShortcuts: desktop ? () => { sidePanel.show('help', {page: 'shortcuts'}); } : null});
 // Songs stay put while ● opens an input for a take (as during the pass itself).
-if (transport) platform.songs()?.holdWhile(() => transport.preparing());
+if (transport && songsOnDesktop) {
+  songsOnDesktop.holdWhile(() => transport.preparing());
+  connectSongViews(songsOnDesktop, transport.timeline);
+}
 if (songsOnDesktop && desktopCapabilities.songFiles) songFiles = connectSongFiles({songs: songsOnDesktop, say: (text, alert) => voice(text, false, alert)});
 // Instrument files (src/desktop/instrument-files.ts): the ones from Finder join the library as they come.
 if (songsOnDesktop && desktopCapabilities.songFiles) connectInstrumentFiles();
@@ -191,18 +199,30 @@ if (desktop && desktopCapabilities.popOut) serveControls({...soundPanels, tempo:
 // bridge, panel-bridge.ts): the scene shell runs every choice, so the scene here follows at once.
 if (desktop && desktopCapabilities.popOut && shell) {
   const visual = shell.visual;
-  const bridge = serveBridge('visual', {state: () => visual.state(), actions: {choose: (id: string) => visual.choose(id), look: (id: string) => visual.look(id), subject: (value: string) => visual.subject(value)}});
+  const bridge = serveBridge('visual', {state: () => visual.state(), actions: {choose: (id: string) => visual.choose(id), look: (id: string) => visual.look(id), subject: (value: string) => visual.subject(value),
+    favorite: (id: string, on: boolean) => visual.favorite(id, on), camera: (device: string | null) => visual.camera(device), road: (id: string) => visual.road(id),
+    shuffleCameras: (on: boolean) => visual.shuffleCameras(on),
+    folder: () => visual.folder(), stepFolder: (direction: number) => visual.stepFolder(direction),
+    mirror: (on: boolean) => visual.mirror(on)}});
   visual.subscribe(() => bridge.changed());
+  // File handles travel by structured clone, never via the persistent panel bridge.
+  if (typeof BroadcastChannel === 'function') {
+    const folders = new BroadcastChannel(FOLDER_CHANNEL);
+    folders.onmessage = ({data}) => {
+      if (data?.scene === visual.state()?.scene && Array.isArray(data.files)) visual.folder(data.files);
+    };
+    window.addEventListener('pagehide', () => folders.close(), {once: true});
+  }
   // The scene travels with the song (src/desktop/song-scene.ts): reported as it changes, shown when a song opens with its own.
   connectSongScene(visual);
 }
 // The live data the Library's, Settings' and Sound's foot screens draw (src/ui/panels/foot-live.ts).
 connectFootLive({instrument, looper: () => parts.looperHost?.looper || null, bus: parts.bus});
 // Every panel of the table but the drums (registered with its rail cap below): the desktop has all but the website's
-// own (Recordings, Audio & MIDI), the website all but the desktop's (DIRECTION.md, Desktop and web).
+// own (Recordings, Audio & MIDI), the website all but the desktop's.
 const panelParts = {document, desktop: !!desktop, visual: shell?.visual ?? null, open: (id: string, page?: string) => { sidePanel.show(id as Parameters<SidePanelHost['show']>[0], page ? {page} : undefined); }, takes: {view: parts.takesView, batch: parts.takes,
   storage: {status: () => NoteLibrary.storageStatus(), protect: () => NoteLibrary.protect()}}};
-// A host without a capability has no panel for it (desktopCapabilities: the web host's play-only page).
+// A host without a capability has no panel for it (desktopCapabilities: the web host's page).
 const panelNeeds: Record<string, boolean> = {settings: desktopCapabilities.audioSettings, library: desktopCapabilities.files, mixer: desktopCapabilities.mixer,
   chords: !!desktop && desktopCapabilities.chords && desktopCapabilities.tracks};
 for (const entry of panelEntries()) if (entry.id !== 'drums' && panelNeeds[entry.id] !== false && !(desktop ? 'webOnly' in entry && entry.webOnly : entry.desktopOnly)) sidePanel.register(entry.make(panelParts));
@@ -254,10 +274,19 @@ if (desktop) {
     songFiles: songFiles && {open: () => { void songFiles?.open(); }, save: () => { void songFiles?.save(); }, importMidi: () => { void songFiles?.importMidi(); },
       importInstrument: () => { void importInstrumentFile('choose'); }, importKit: () => { void importKit(); }, importChain: () => { void importChain(); }},
     say: (text, alerting) => voice(text, false, alerting), onMenu});
+  // The Edit menu follows what has the focus. A side panel keeps the clipboard keys to itself, so its items too.
+  connectClipboard(document, () => sidePanel.edits() ?? (document.activeElement?.closest('#side-panel,[role=menu],[role=dialog],dialog') ? null : transport?.edits ?? null));
+  watchEdits({document, send: desktopEditMenu, follow: fn => { onDesktopState(fn); onMenu(fn); }, now: () => {
+    if (inText(document)) return {duplicate: false, split: false, delete: true};
+    const at = sidePanel.edits() ?? transport?.edits;
+    return {duplicate: !!at?.can('duplicate'), split: !!transport?.edits.can('split'), delete: !!at?.can('delete')};
+  }});
   // Saved preferences that went back to their defaults as they were read (rust/native-window persistence.rs
   // read_preferences): said once, in the one voice.
   // A failure to read them: an alert.
   { const said = new Set<string>(); onDesktopState(state => { const n = state.storage?.notice; if (n && !said.has(n)) { said.add(n); voice(n, false, true); } }); }
+  // The output's device was lost, or came back, by itself: a loss is an alert, a return is news.
+  { let said: string | null = null; onDesktopState(state => { const n = state.output?.notice ?? null; if (n !== said) { said = n; if (n) voice(n, false, !!state.output?.error); } }); }
   // The picture gives way to the sound (src/core/picture-pressure.ts): the host's audio pressure (the web worklet's
   // relief; the desktop's overrun and late-note counts once the engine publishes them) and a take that records reach the
   // picture governor on every events poll; it reports only changes.
@@ -268,6 +297,9 @@ if (desktop) {
     connectInputChoice();
   }
 }
+// The armed track cannot be heard: the Display, the Mixer key and, once played into, a line (src/ui/unheard-notice.ts).
+if (desktop && transport) connectUnheard({document, window, bus: parts.bus, instrument, looperHost: parts.looperHost, display: transport.display,
+  keys: keysTarget(), panels: sidePanel, snapshot: () => desktopSnapshot, subscribe: onDesktopState, canPlay: desktopCanPlay});
 // A recording dropped on the window (desktop): one quiet line on the scene while it is captured, then the result. The
 // new instrument is selected (main.ts) and plays at once; nothing opens over the scene.
 // The capture's lines (src/desktop/make.ts): carried while its window is closed as a keyed toast that stays; how it
@@ -277,19 +309,18 @@ platform.instrumentCapture()?.onLine((line, working, kind) => { if (working) not
 connectGuide({document, window, desktop: !!desktop, bus: parts.bus, sidePanel, looperHost: parts.looperHost, drums: drumClient});
 // The loading cover lifts once the opening scene has presented.
 startIntro();
-// Focus rings, About, the take player's layer, Enter/Space on the keys, the tempo readout's arrows. On a host that is not
-// the desktop app (the website) the NOTE mark opens "NOTE on the web" instead of About, and a first visit says that sound
-// starts on the first key or click (src/ui/web-about.ts).
-const player = createNavigation({instrument, parts, about: desktopCapabilities.desktopApp ? undefined : 'elsewhere'});
+// Focus rings, the take player's layer, key activation and tempo controls.
+const player = createNavigation({instrument, parts});
 if (!desktopCapabilities.desktopApp) {
-  const mark = document.getElementById('about-toggle');
+  // Only the website adds a button over the mark painted by the Display.
+  const rail = document.getElementById('instrument-rail');
   // Its Help key opens the Help panel, as Home's does in the app (the web has no Home or menu bar).
-  const about = mark ? connectWebAbout({document, window, bus: parts.bus, opener: mark, help: sidePanel.has('help') ? () => { sidePanel.show('help', {page: 'playing'}); } : null}) : null;
+  const about = rail ? connectWebAbout({document, window, bus: parts.bus, rail, help: sidePanel.has('help') ? () => { sidePanel.show('help', {page: 'playing'}); } : null}) : null;
   if (about) {
     // The rail's Download key, at its right where the Mixer's (which the web lacks) would be, before the keys': a
     // Display cap with the download glyph, opening the same plate (its Get the app key). Sound's Builder folder carries
     // a Download key that opens it too (sound-panel.ts).
-    const rail = document.getElementById('instrument-rail'), keys = document.getElementById('corner-br');
+    const keys = document.getElementById('corner-br');
     if (rail && keys) {
       const get = document.createElement('button');
       get.type = 'button'; get.id = 'web-download'; get.textContent = 'Download';

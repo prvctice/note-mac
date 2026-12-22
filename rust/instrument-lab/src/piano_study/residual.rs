@@ -150,11 +150,11 @@ pub struct Knock {
     /// positive: right later), ms, and the correlation there.
     pub lag_ms: f64,
     pub lag_correlation: f64,
-    /// M4: the same over +-3 ms (the +-1.5 ms search clips in the middle
+    /// The same over +-3 ms (the +-1.5 ms search clips in the middle
     /// of the keyboard), ms, and the correlation there.
     pub lag_wide_ms: f64,
     pub lag_wide_correlation: f64,
-    /// M4: each channel's octave bands over -5..45 ms, dBFS, corrected as
+    /// Each channel's octave bands over -5..45 ms, dBFS, corrected as
     /// `bands_db` is (the mean of their powers is `bands_db`'s power).
     pub bands_left_db: Vec<f64>,
     pub bands_right_db: Vec<f64>,

@@ -1,4 +1,4 @@
-/* One line of text that several owners write (docs/state-machines/README.md pattern 8, ts-ui #18). Each writer is an
+/* One line of text that several owners write (docs/architecture.md, "State and phases"). Each writer is an
    owner with a rule, instead of the last writer winning one slot and a stale message staying until someone else
    writes:
    - hold(owner, text, priority): a line that lasts while its owner's state does; release(owner) ends it. The highest
@@ -8,7 +8,7 @@
      moment over a later notice), and an empty say ends only a passing notice (or a state line), never an error.
    The line renders through `show`, so each surface keeps its own element, live-region and styling rules. */
 
-/** A message in forms, longest first (DIRECTION.md: hints are shortened, never cut), carried as one string through the
+/** A message in forms, longest first (hints are shortened, never cut), carried as one string through the
     lines: formsText(...) joins them, printForms(el, text) prints the longest that fits el's one line (else the shortest). */
 export const FORM_SEP = '\u001f';
 export const formsText = (...forms: string[]): string => forms.filter(Boolean).join(FORM_SEP);
@@ -18,7 +18,7 @@ export function printForms(el: HTMLElement, text: string): string {
   for (const f of list) { el.textContent = f; if (el.scrollWidth <= el.clientWidth + 1) return f; }
   return el.textContent || '';
 }
-/** One voice says what went wrong and what to do next (finding 12): a refusal in its forms. The engine's and the app's
+/** One voice says what went wrong and what to do next: a refusal in its forms. The engine's and the app's
     refusals that do not say what to do get their next step here; any other line keeps its words, its first sentence as
     its short form. */
 const NEXT: [RegExp, (text: string) => string[]][] = [

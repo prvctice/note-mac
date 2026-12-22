@@ -1,5 +1,5 @@
-//! The player controls: the pad (`pad_x`, `pad_y`) and three knobs (`k1`,
-//! `k2`, `k3`) a definition declares as macros
+//! The player controls: the pad (`pad_x`, `pad_y`), three knobs (`k1`,
+//! `k2`, `k3`) and a synth's `glide` a definition declares as macros
 //! (`note_instrument::CONTROL_NAMES`), and a track's values for them
 //! ([`TrackControls`], kept in the song's sound for the instrument they were
 //! set on). A note reads them at its start; a track whose instrument has
@@ -23,7 +23,7 @@ pub struct PlayerControl {
 pub fn player_controls(compiled: &CompiledInstrument) -> Vec<PlayerControl> {
     note_instrument::CONTROL_NAMES
         .iter()
-        .filter_map(|name| compiled.macros().iter().find(|m| m.name == *name))
+        .filter_map(|name| compiled.macros().iter().find(|m| m.name == *name && m.is_player_control()))
         .map(|m| PlayerControl {
             name: m.name.clone(),
             label: m.label.clone(),

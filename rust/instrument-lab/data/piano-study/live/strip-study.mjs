@@ -1,4 +1,4 @@
-// LIVE.md pass 10, B.2: what a felt strip between hammer and string does.
+// What a felt strip between hammer and string does.
 // Stulov's measured hammer (without its rate term) on the key's own string
 // at the laptop's layer (11, 1.98 m/s by the fitted speeds), with and
 // without a strip of wool felt in series (hammer-sim.mjs `strip`):

@@ -138,8 +138,8 @@ fn main() -> Result<(), String> {
 /// left then right) to `<dir>/<id>-<k2>.f32`.
 fn dump(dir: &str) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    // DUMP_WITH_EP=1 adds the Electric piano itself (LIVE.md section 27: the
-    // Piano's own change checked against the other eight).
+    // DUMP_WITH_EP=1 adds the Electric piano itself (the Piano's own change checked against the
+    // other eight).
     let with_ep = std::env::var("DUMP_WITH_EP").is_ok();
     for id in OTHERS
         .iter()

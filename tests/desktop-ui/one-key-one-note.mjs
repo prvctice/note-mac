@@ -1,5 +1,4 @@
-// One key press is one note: exactly one note-on and one note-off reach the native session (the owner, 2026-11-16, a
-// "da dum" he heard on the Piano: it was his headphones, but nothing checked that a press sends one note).
+// One key press is one note: exactly one note-on and one note-off reach the native session.
 // Headless, on the real desktop page and the fake desktop host (muted, no app window):
 //   - a computer key tapped (40 ms), held (600 ms) and held with the system's key repeat (repeated keyDown events with
 //     `autoRepeat`, as macOS sends them): one 'on' and one 'off' each, the same pitch, the off after the on;

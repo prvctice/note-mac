@@ -55,9 +55,9 @@ impl OutputGuard {
 
         let frames = output.len() / channels;
         let stale = elapsed.as_secs_f64() * f64::from(rate) > (2 * frames) as f64;
-        // Never deliver the prefix of a damaged block. The monitor must be
-        // explicitly enabled again after an invalid or severely late buffer.
-        let mut bad = stale;
+        // A missed deadline invalidates only this block. Still scan it to
+        // latch unsafe samples even if the callback also ran late.
+        let mut bad = false;
         let mut nonzero = 0;
         let rise = 1.0 / (rate as f32 * 0.010);
         for frame in output.chunks_exact_mut(channels) {
@@ -76,11 +76,13 @@ impl OutputGuard {
             }
         }
         if bad {
-            self.gate.monitor_trip(stale);
+            self.gate.monitor_trip();
             shared.monitor_enabled.store(false, Ordering::Release);
         }
-        // Stop may have arrived while rendering or converting the buffer.
-        if bad
+        // Deliver no prefix. After a delay, the next on-time block ramps
+        // from zero. Never re-enable monitoring or clear a Stop here.
+        if stale
+            || bad
             || self.gate.output_cut()
             || self.gate.cut_revision() != cut
             || !shared.monitor_enabled.load(Ordering::Acquire)
@@ -92,6 +94,9 @@ impl OutputGuard {
         nonzero
     }
 }
+
+#[cfg(test)]
+mod midi_recovery;
 
 #[cfg(test)]
 mod tests {
@@ -126,13 +131,76 @@ mod tests {
         assert!(block[0] > 0.0 && block[0] < 0.01);
     }
     #[test]
-    fn invalid_clipped_or_late_buffer_mutes_even_after_play() {
+    fn late_buffers_are_silent_and_fresh_audio_fades_back_in() {
+        for (rate, frames, late_ms) in [(44_100, 882, 41), (48_000, 256, 15)] {
+            let shared = Shared::default();
+            shared.monitor_enabled.store(true, Ordering::Release);
+            let gate = Lifecycle::default();
+            let mut guard = OutputGuard::new(gate.clone());
+            let mut block = vec![0.5f32; frames * 2];
+            let limit = Duration::from_nanos((2_000_000_000 * frames as u64) / u64::from(rate));
+            assert_eq!(
+                guard.finish(&mut block, 2, rate, limit, &shared),
+                block.len() as u64
+            );
+            for n in [1, 5, 1] {
+                for _ in 0..n {
+                    block.fill(0.5);
+                    assert_eq!(
+                        guard.finish(&mut block, 2, rate, Duration::from_millis(late_ms), &shared),
+                        0
+                    );
+                    assert!(block.iter().all(|&x| x == 0.0));
+                    assert!(shared.monitor_enabled.load(Ordering::Acquire));
+                    assert_eq!(gate.monitor_notice(), None);
+                }
+                block.fill(0.5);
+                assert_eq!(
+                    guard.finish(&mut block, 2, rate, Duration::ZERO, &shared),
+                    block.len() as u64
+                );
+                assert!(block[0] > 0.0 && block[0] < 0.01);
+                assert_eq!(block[0], block[1]);
+                assert!(*block.last().unwrap() > 0.25);
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_buffer_cannot_override_user_mute_or_stop() {
+        for stop in [true, false] {
+            let shared = Shared::default();
+            shared.monitor_enabled.store(true, Ordering::Release);
+            let gate = Lifecycle::default();
+            let mut guard = OutputGuard::new(gate.clone());
+            let mut block = [0.5f32; 1764];
+            guard.finish(&mut block, 2, 44100, Duration::from_millis(41), &shared);
+            if stop {
+                gate.cut_output();
+            } else {
+                shared.monitor_enabled.store(false, Ordering::Release);
+            }
+            block.fill(0.5);
+            assert_eq!(
+                guard.finish(&mut block, 2, 44100, Duration::ZERO, &shared),
+                0
+            );
+            assert_eq!(block, [0.; 1764]);
+            assert_eq!(shared.monitor_enabled.load(Ordering::Acquire), stop);
+            assert_eq!(gate.output_cut(), stop);
+            assert_eq!(gate.monitor_notice(), None);
+        }
+    }
+
+    #[test]
+    fn invalid_or_clipped_buffer_mutes_even_after_play() {
         for (x, delay) in [
             (f32::NAN, 0),
             (f32::INFINITY, 0),
             (-1., 0),
             (1., 0),
-            (0.4, 15),
+            (f32::NAN, 15),
+            (-1., 15),
         ] {
             let shared = Shared::default();
             shared.monitor_enabled.store(true, Ordering::Release);
@@ -143,7 +211,10 @@ mod tests {
             guard.finish(&mut block, 2, 48000, Duration::from_millis(delay), &shared);
             assert_eq!(block, [0.; 512]);
             assert!(!shared.monitor_enabled.load(Ordering::Acquire));
-            assert!(gate.monitor_notice().is_some());
+            assert_eq!(
+                gate.monitor_notice(),
+                Some("Sound muted after invalid or clipped output")
+            );
             gate.resume_output_after(u64::MAX);
             block.fill(0.7);
             guard.finish(&mut block, 2, 48000, Duration::ZERO, &shared);

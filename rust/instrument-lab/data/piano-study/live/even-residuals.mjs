@@ -1,4 +1,4 @@
-// LIVE.md pass 11, step 6: each fitted key's own character against the even
+// Each fitted key's own character against the even
 // law, kept as data (not played). Per fitted key:
 //   level  the key's partials' energy over 0.03-0.1 s as its refit tables
 //          give it, minus the law's at that key (even-law.mjs E0, both

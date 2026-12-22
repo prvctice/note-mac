@@ -61,13 +61,24 @@ pub enum SoundAction {
         track: Option<u8>,
     },
     /// Move a track's player controls (the pad's `pad_x`, `pad_y`, the
-    /// knobs `k1`, `k2`, `k3`; each 0..1) for the instrument it plays. The
+    /// knobs `k1`, `k2`, `k3`, `glide`; each 0..1) for the instrument it plays. The
     /// reply describes the track's chain, as for every sound action; the
     /// values come back in the published state (`tracks[t].controls`).
     Controls {
         track: u8,
         #[cfg_attr(feature = "typescript", ts(type = "Record<string, number>"))]
         values: std::collections::BTreeMap<String, f64>,
+        /// The drag it belongs to, when the hand is still on (`letGo`
+        /// follows).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional, type = "number"))]
+        gesture: Option<u64>,
+    },
+    /// The drag `gesture` on track `track`'s pad or knobs let go.
+    LetGo {
+        track: u8,
+        #[cfg_attr(feature = "typescript", ts(type = "number"))]
+        gesture: u64,
     },
 }
 /// A character document in the list.
@@ -101,6 +112,14 @@ pub struct SoundState {
     pub song_layout: u64,
     /// What could not be applied when a song opened.
     pub notice: Option<String>,
+    /// Per track, the pad and knob values heard in place of `tracks`'
+    /// (recorded movement playing, or a hand holding it). Absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "typescript",
+        ts(as = "Option<Vec<std::collections::BTreeMap<String, f64>>>", optional)
+    )]
+    pub moving: Vec<std::collections::BTreeMap<String, f64>>,
     /// Each field's axis words: x low, x high, y low, y high.
     pub poles: SoundPoles,
     /// Per track: the fields its instrument has of its own (a library

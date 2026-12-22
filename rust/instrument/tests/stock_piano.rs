@@ -155,7 +155,7 @@ fn the_pad_runs_from_a_felt_piano_through_the_grand_to_the_open_lid() {
 fn the_knobs_voice_the_hammer_lift_the_damper_and_drive_the_tape() {
     let compiled = compile(PIANO).unwrap();
     // Hammer: the felt's voicing, in octaves of its stiffness (a quarter as
-    // stiff to four times, LIVE.md pass 10), softer in the middle. The
+    // stiff to four times), softer in the middle. The
     // tables hold the fundamental's loudness by construction, so the voice
     // takes no make-up gain across the knob.
     let rest = at(&compiled, &[], 60.0, 0.6);
@@ -219,7 +219,7 @@ fn the_old_pianos_sit_where_they_sounded() {
     assert!((0.18..0.21).contains(&grand.felt));
     assert!((-1.0..-0.87).contains(&grand.hardness));
     // The Felt and the bedroom felt at the muffled side: most of the felt
-    // strip in (pass 10: the strip is the felt side, no lowpass), the
+    // strip in (the strip is the felt side, no lowpass), the
     // hammer near its fitted felt.
     for old in ["lofi", "bedroom-felt"] {
         let p = migrated(old, 60.0, 0.6);
@@ -332,7 +332,7 @@ fn sha1(data: &[u8]) -> String {
 /// doubles the voice's own strings, board or image (no
 /// open-strings bank, no soundboard, no widening: the image block only
 /// keeps the low end in the middle), the cassette all but off, no glue to
-/// speak of. Version 5's room is the website's (`docs/piano/M10.md`): about
+/// speak of. Version 5's room is the website's: about
 /// its Grand's at rest, deeper toward Muffled as its Felt's, a hall at the
 /// top, a small room at the bottom, and none of the low end.
 #[test]
@@ -367,11 +367,10 @@ fn at_rest_it_is_the_tested_voice_in_the_websites_rooms() {
     assert!(at("attitude.record.drive_db", &[(4, 1.0)]) >= 12.0);
     assert!(at("attitude.deck.wow", &[(4, 1.0)]) >= 0.3);
     assert!(at("attitude.glue.ratio", &[(4, 1.0)]) >= 2.5);
-    // The room (night-10, the coordinator's shape after the owner's "it's
-    // just a dry piano"): a small, tight room at the bottom (about 0.5 s), a
+    // The room, so the piano does not sound dry: a small, tight room at the bottom (about 0.5 s), a
     // live room at rest you hear without listening for it (a little over a
     // second), a big room at the top (near 3 s), its level rising with the
-    // pad (LIVE.md 13's quieter room was masked by the piano's own release).
+    // pad (a quieter room is masked by the piano's own release).
     let decay = at("environment.room.decay", &[]);
     let mix = at("environment.room.mix", &[]);
     assert!((1.0..1.4).contains(&decay), "{decay}");
@@ -392,7 +391,7 @@ fn at_rest_it_is_the_tested_voice_in_the_websites_rooms() {
         let along: Vec<f64> = (0..=20).map(|i| at(&id, &[(1, 0.05 * f64::from(i))])).collect();
         assert!(along.windows(2).all(|w| w[1] >= w[0]), "{id} rises along the pad: {along:?}");
     }
-    // The room depends on pad y only (LIVE.md 15): the felt is a strip of
+    // The room depends on pad y only: the felt is a strip of
     // wool between hammer and string, which does not change the room, so
     // every room parameter at every pad x is its value at x 0.5 (version 6
     // made the room deeper toward the felt side and drier at the edge, as
@@ -416,7 +415,7 @@ fn at_rest_it_is_the_tested_voice_in_the_websites_rooms() {
     assert!((2.6..3.4).contains(&at("environment.room.decay", &[(1, 1.0)])));
     assert!((0.4..0.6).contains(&at("environment.room.decay", &[(1, 0.0)])));
     // The room's lows: the deepest notes (under about 110 Hz) stay out of it,
-    // so the Pedal held through his Nov 7 song does not drive the guard
+    // so the Pedal held through a whole song does not drive the guard
     // (with no cut it peaked at -0.5 dBFS); above them its low end is kept,
     // centred: the wet sound mono below 200 Hz and up.
     assert!(at("environment.room.low_cut", &[]) <= 120.0);

@@ -1,4 +1,4 @@
-// The website's first-visit line (src/ui/web-about.ts soundStartHint; docs/state-machines/web-scenes.md B1, left there):
+// The website's first-visit line (src/ui/web-about.ts soundStartHint; docs/architecture.md, "State and phases"):
 // it goes, and stores that it went, only when the web host says sound runs (health's audioUnlock 'running'), not at the
 // first gesture: a key the browser refused, or pressed while the engine loaded, leaves it up. On a fake DOM, with the
 // host's snapshot as the test gives it. No browser, nothing plays.

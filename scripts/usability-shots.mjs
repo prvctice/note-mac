@@ -30,7 +30,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {launch, sleep} from '../tests/lib/browser.mjs';
 import {installFakeDesktop, openExportWindow} from '../tests/lib/fake-desktop.mjs';
-import {SONG, ARRANGE, arrangeKit} from './desktop-ui-shots.mjs';
+import {acceptWholeSong, SONG, ARRANGE, arrangeKit} from './desktop-ui-shots.mjs';
 import {DESKTOP_PAGES, pageOf} from '../tests/lib/page-sizes.mjs';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url)).replace(/[\/]+$/, '');
@@ -229,8 +229,6 @@ async function desktopSweep({page, fake, visit, match, log}) {
       if (wav) { await page.click(wav.x, wav.y); await settle(1200); await shoot('export-done'); } else await escapeAll(); }
     await closePanel();
   }
-  // About (the one dialog).
-  if (want('about')) { await page.clickOn('#about-toggle'); await settle(600); await shoot('about'); await page.key('Escape'); await settle(400); }
 }
 
 /** A floating panel's own page (panel.html?panel=…), at one size. */
@@ -335,7 +333,7 @@ async function exportSweep({out, checks}) {
     const done = async () => { await win.clickOn('#export-done'); await page.waitFor(`!__fakeDesktop.state().dialogs.export.open`, {what: 'Done'}); await win.close(); win = null; await sleep(400); };
     await shot(page, 'main-before-export');
     await fake.set({exportMs: 4000, exportHold: 'preparing', exportSheetMs: 0});
-    await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
+    await page.eval(`window.NoteDesktop.menu('export-audio'), true`); await acceptWholeSong(page);
     await open();
     await at('preparing', `e.dataset.phase === 'preparing'`);
     await fake.set({exportHold: .42});
@@ -344,11 +342,11 @@ async function exportSweep({out, checks}) {
     await win.clickOn('#export-stop');
     await at('stopped', `e.dataset.state === 'stopped'`); await done();
     await fake.set({exportHold: null, exportMs: 0});
-    await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
+    await page.eval(`window.NoteDesktop.menu('export-audio'), true`); await acceptWholeSong(page);
     await open();
     await at('finished', `e.dataset.state === 'finished'`); await done();
     await fake.set({exportMs: 300, exportFail: 'The file could not be written: the disk is full.'});
-    await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
+    await page.eval(`window.NoteDesktop.menu('export-audio'), true`); await acceptWholeSong(page);
     await open();
     await at('failed', `e.dataset.state === 'failed'`); await done();
   } catch (error) {

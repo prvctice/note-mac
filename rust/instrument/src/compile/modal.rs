@@ -155,6 +155,8 @@ pub(crate) struct Plan {
     bowed: Option<BowedPlan>,
     /// An analog voice's ladder, envelopes and glide.
     ladder: Option<LadderPlan>,
+    /// The lowpass's glide (seconds) and mono, note expressions.
+    glide: Option<[usize; 2]>,
     pan: Option<usize>,
     level: usize,
     /// The `max_length` end rule: sources stop at 9 s and report source end.
@@ -332,6 +334,7 @@ pub(crate) fn plan(c: &mut Compiler, obj: &Obj) -> Result<Plan> {
     let mut tremolo = None;
     let mut string_loss = None;
     let mut ladder: Option<LadderPlan> = None;
+    let mut glide: Option<[usize; 2]> = None;
     let mut pan = None;
     for block in &chain {
         let kind_obj = block.node().map()?;
@@ -349,7 +352,19 @@ pub(crate) fn plan(c: &mut Compiler, obj: &Obj) -> Result<Plan> {
                 }
                 let lp = block
                     .node()
-                    .object(&["type", "cutoff", "q", "sweep", "string_loss"])?;
+                    .object(&["type", "cutoff", "q", "sweep", "string_loss", "glide", "mono"])?;
+                if lp.get("glide").is_some() || lp.get("mono").is_some() {
+                    if ladder.is_some() || string.is_some() || bowed.is_some() {
+                        return Err(block.node().error(
+                            ErrorKind::Unsupported,
+                            "a lowpass glides a voice of modes alone (a ladder has its own glide)",
+                        ));
+                    }
+                    glide = Some([
+                        c.opt_param(&lp, "glide", note, NONNEG, 0.0)?,
+                        c.opt_param(&lp, "mono", note, UNIT, 0.0)?,
+                    ]);
+                }
                 if let Some(n) = lp.get("string_loss") {
                     string_loss = Some(c.param(n.node(), note, STRING_LOSS)?);
                 }
@@ -440,6 +455,7 @@ pub(crate) fn plan(c: &mut Compiler, obj: &Obj) -> Result<Plan> {
         string,
         bowed,
         ladder,
+        glide,
         pan,
         level,
         max_length,
@@ -646,7 +662,17 @@ impl Plan {
                 None => None,
             },
             string: match &self.string {
-                Some(s) => Some(s.evaluate(&|i| get(i, &env))?),
+                Some(s) => {
+                    let mut profile = s.evaluate(&|i| get(i, &env))?;
+                    // Only Pocket Bass couples the string and body through the bridge.
+                    if inst.interaction == Some(super::Interaction::CoupledBridge) && profile.players == 1 {
+                        profile.pluck_body = inst
+                            .macro_value(controls, "k2")
+                            .unwrap_or(0.0)
+                            .clamp(0.0, 1.0) as f32;
+                    }
+                    Some(profile)
+                }
                 None => None,
             },
             bowed: match &self.bowed {
@@ -655,6 +681,13 @@ impl Plan {
             },
             synth: match &self.ladder {
                 Some(l) => Some(l.evaluate(&|i| get(i, &env))?),
+                None => None,
+            },
+            glide: match self.glide {
+                Some([seconds, mono]) => Some(note_dsp::instrument::Glide {
+                    seconds: get(seconds, &env)? as f32,
+                    mono: get(mono, &env)? > 0.5,
+                }),
                 None => None,
             },
             initialize_at_admission: self.initialize_at_admission,
@@ -839,6 +872,12 @@ fn string_plan(c: &mut Compiler, node: crate::json::Node) -> Result<StringPlan> 
     })
 }
 impl Plan {
+    pub(super) fn can_couple_bridge(&self) -> bool {
+        self.string.as_ref().is_some_and(|s| !s.bow)
+    }
+    pub(super) fn can_free_run(&self) -> bool {
+        self.modes.len() == 4 && self.ladder.is_some() && self.drift.is_some()
+    }
     /// The voice plays a string from the engine's partial banks.
     pub(crate) fn has_string(&self) -> bool {
         self.string.is_some()
@@ -847,9 +886,13 @@ impl Plan {
     pub(crate) fn has_bowed(&self) -> bool {
         self.bowed.is_some()
     }
-    /// Whether this note plays one at a time (its ladder's `mono`).
+    /// Whether this note plays one at a time (its filter's `mono`).
     pub(crate) fn mono(parts: &ProfileParts) -> bool {
-        parts.synth.is_some_and(|s| s.mono)
+        parts.synth.is_some_and(|s| s.mono) || parts.glide.is_some_and(|g| g.mono)
+    }
+    /// Whether a legato note takes the lowpass and level of its own key.
+    pub(crate) fn glides(&self) -> bool {
+        self.glide.is_some()
     }
     /// Whether a held note follows any control (a `live` list).
     pub(crate) fn has_live(&self) -> bool {
@@ -919,6 +962,7 @@ impl StringPlan {
             },
             body,
             body_count: self.body.len(),
+            pluck_body: 0.0,
             players: get(self.players)?.round() as usize,
             detune: f(self.detune)?,
             stagger: f(self.stagger)?,

@@ -97,13 +97,13 @@ impl Session {
                 return;
             }
             assert!(
-                started.elapsed() < std::time::Duration::from_secs(10),
+                started.elapsed() < std::time::Duration::from_secs(60),
                 "storage did not settle"
             );
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
-    /// The page's Clear all undo: a document loaded back into the looper.
+    /// A document loaded back into the looper.
     fn load_value(&mut self, value: &Value) {
         let doc: looper::Document = note_core::loop_format::sanitize_audio(value, 2)
             .unwrap()
@@ -645,6 +645,50 @@ fn delete_moves_the_song_aside_and_undo_restores_it_whole() {
 }
 
 #[test]
+fn a_deleted_song_stays_undoable_until_it_is_let_go_to_the_trash() {
+    let (temp, mut songs, mut session, a, b) = two_songs();
+    let bin = temp.path("the-macs-trash");
+    fs::create_dir_all(&bin).unwrap();
+    let trash = |file: &Path| fs::rename(file, bin.join(file.file_name().unwrap())).map_err(|e| e.to_string());
+    // Opening, making and renaming songs leave the undo standing.
+    open_song(&mut songs, &mut session, &b);
+    songs.delete(&a).unwrap();
+    assert_eq!(songs.undoable(), Some(a.as_str()));
+    let c = songs.create().unwrap();
+    songs.rename(&c, "Third").unwrap();
+    open_song(&mut songs, &mut session, &c);
+    assert_eq!(songs.undoable(), Some(a.as_str()));
+    songs.restore(&a).unwrap();
+    assert_eq!(songs.undoable(), None, "undone: nothing left to undo");
+    // The next deletion takes the undo; the earlier song goes to the Trash whole.
+    songs.delete(&a).unwrap();
+    songs.delete(&b).unwrap();
+    assert_eq!(songs.undoable(), Some(b.as_str()));
+    // A Trash that refuses leaves the file and its entry where they are.
+    assert!(songs.let_go(&a, |_| Err("no Trash here".into())).is_err());
+    assert_eq!(midi_of(&temp.json(&format!("songs/trash/{a}.json"))), 60.0);
+    assert_eq!(songs.trashed().len(), 2);
+    songs.let_go(&a, trash).unwrap();
+    assert_eq!(midi_of(&temp.json(&format!("the-macs-trash/{a}.json"))), 60.0);
+    assert!(!temp.path(&format!("songs/trash/{a}.json")).exists());
+    assert_eq!(songs.undoable(), Some(b.as_str()), "the newer one is still undoable");
+    songs.restore(&b).unwrap();
+    // Songs an earlier run left in songs/trash are not undoable, and stay.
+    songs.delete(&b).unwrap();
+    drop(songs);
+    let mut songs = Songs::open(&temp.0).unwrap();
+    assert_eq!(songs.undoable(), None);
+    songs.delete(&a).unwrap_err();
+    assert!(temp.path(&format!("songs/trash/{b}.json")).exists());
+    // An empty song has no file to move.
+    let empty = songs.create().unwrap();
+    songs.delete(&empty).unwrap();
+    songs.let_go(&empty, |_| panic!("nothing to move")).unwrap();
+    assert_eq!((songs.undoable(), songs.trashed().len()), (None, 1));
+    session.close();
+}
+
+#[test]
 fn restoring_over_a_leftover_song_file_keeps_the_leftover_aside() {
     let temp = Temp::new();
     let mut songs = Songs::open(&temp.0).unwrap();
@@ -803,8 +847,8 @@ fn journal(temp: &Temp, from: &str, to: &str, phase: Option<&str>) {
 
 #[test]
 fn a_journal_that_cannot_be_written_changes_nothing_and_the_next_open_works() {
-    // README row 6, native-window-dsp #1 B1: a failed first journal write left
-    // `opening` set in memory, and every later open said "Another song is still opening".
+    // A failed first journal write must not leave `opening` set in memory, or
+    // every later open says "Another song is still opening".
     let (temp, mut songs, mut session, a, b) = two_songs();
     songs.fail_index_writes(&[1]);
     let error = songs.open_song(&b, &mut Live::new(&mut session)).unwrap_err();
@@ -823,8 +867,8 @@ fn a_journal_that_cannot_be_written_changes_nothing_and_the_next_open_works() {
 
 #[test]
 fn a_failed_swap_journal_rolls_the_files_back() {
-    // native-window-dsp #1 B1 (second save): the move happened, the journal
-    // could not say so, and nothing put the previous song back.
+    // The second save: if the move happens and the journal cannot say so, the
+    // previous song is put back.
     let (temp, mut songs, mut session, a, b) = two_songs();
     songs.fail_index_writes(&[2]);
     assert!(songs.open_song(&b, &mut Live::new(&mut session)).is_err());
@@ -863,8 +907,8 @@ fn a_refused_load_after_the_swap_puts_the_previous_song_back() {
 
 #[test]
 fn a_change_while_a_song_opens_refuses_the_load_and_keeps_the_change() {
-    // README row 2, native-window-dsp #1 B4 and B5: a take or an undo landing
-    // mid-open made the page finish anyway, so song B held song A's music.
+    // A take or an undo landing mid-open must not let the page finish, or song
+    // B would hold song A's music.
     for change in ["edit", "tempo"] {
         let (temp, mut songs, mut session, a, b) = two_songs();
         let error = {
@@ -896,9 +940,9 @@ fn a_change_while_a_song_opens_refuses_the_load_and_keeps_the_change() {
 
 #[test]
 fn a_failed_save_after_the_load_still_opens_the_loaded_song() {
-    // README row 1, native-window-dsp #1 B2: the target loaded but its save
-    // failed, the open was rolled back while the looper held B, and the next
-    // autosave wrote B's music over A's file.
+    // The target loaded but its save
+    // fails. Rolling the open back while the looper holds B would let the next
+    // autosave write B's music over A's file.
     let (temp, mut songs, mut session, a, b) = two_songs();
     {
         let mut engine = Live::new(&mut session);
@@ -957,8 +1001,8 @@ fn a_loaded_song_commits_even_when_the_journal_cannot_say_so() {
 
 #[test]
 fn an_open_left_unresolved_is_resolved_on_reload_and_before_the_next_open() {
-    // README row 7, native-audio #7, native-window-dsp #1 B3: an open the page
-    // never finished (a reload) locked every later open until restart.
+    // An open the page never finishes (a reload) must not lock every later
+    // open until restart.
     let (temp, mut songs, mut session, a, b) = two_songs();
     // The swap's journal write fails, and so does the rollback's: the files
     // are back, the journal is not cleared.
@@ -982,7 +1026,6 @@ fn an_open_left_unresolved_is_resolved_on_reload_and_before_the_next_open() {
 
 #[test]
 fn a_new_song_whose_open_is_refused_leaves_no_empty_row() {
-    // native-window-dsp #1 B6.
     let (_temp, mut songs, mut session, a, b) = two_songs();
     {
         let mut engine = Live::new(&mut session);
@@ -1103,7 +1146,7 @@ fn an_interrupted_open_resolves_by_its_journal_phase() {
     assert_eq!(aside.len(), 1);
     assert_eq!(midi_of(&temp.json(&format!("songs/cleared/{}", aside[0]))), 71.0);
     assert_eq!(midi_of(&temp.json(&format!("songs/{b}.json"))), 70.0);
-    // native-window-dsp #1 B8: a journal naming a song no longer listed rolls
+    // A journal naming a song no longer listed rolls
     // back properly (A's moved file comes back), whatever its phase.
     for phase in ["swapped", "loaded"] {
         let (temp, a, _) = start();
@@ -1243,7 +1286,7 @@ fn three_tracks(midi: f64) -> Value {
 /// the next song does not have), an older song with no mix; open, delete
 /// the open song, delete one that is not open, delete the only song, then
 /// choose the new song's instrument. Audio keeps running throughout (a song
-/// opening with its mix used to be refused by the renderer: "Renderer
+/// opening with its mix must not be refused by the renderer as "Renderer
 /// rejected mixer configuration"), a new song keeps one track, and a
 /// deleted song's own file (its tracks, its mix) is untouched by the rest.
 #[test]

@@ -7,7 +7,7 @@ use super::characters::{apply_to, write_character};
 use super::render::{input_file, limits};
 use super::{bool_or, instrument_id, opt_str, req_str, Ctx, Output, Tool};
 use crate::error::{ToolError, ToolResult};
-use crate::library::{Library, Staging};
+use crate::library::{Library, Staging, REPLACE};
 use crate::worker;
 use note_instrument::library::{character_id, MAX_CHARACTER_BASE};
 use note_instrument::{ApplyMode, Field};
@@ -47,7 +47,7 @@ pub fn tools() -> Vec<Tool> {
                 let mut p = serde_json::Map::new();
                 p.insert("id".into(), instrument_id("The new library instrument's id."));
                 p.insert("room".into(), json!({"enum": ["auto", "baked", "dry"]}));
-                p.insert("overwrite".into(), json!({"type": "boolean", "description": "Replace a library instrument with this id (default false)."}));
+                p.insert("overwrite".into(), json!({"type": "boolean", "description": "Replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."}));
                 let p = common(p);
                 json!({"type": "object", "additionalProperties": false, "properties": p, "required": ["recording", "id"]})
             },
@@ -68,7 +68,7 @@ pub fn tools() -> Vec<Tool> {
                 p.insert("apply_to".into(), instrument_id("Apply them to this built-in or library instrument."));
                 p.insert("fields".into(), json!({"type": "array", "minItems": 1, "maxItems": 2, "items": {"enum": ["attitude", "environment"]}, "description": "Which fields to apply (default both)."}));
                 p.insert("save_as".into(), instrument_id("With apply_to: write the result as this new library instrument (required for a built-in)."));
-                p.insert("overwrite".into(), json!({"type": "boolean", "description": "Replace existing library characters, or the save_as instrument (default false)."}));
+                p.insert("overwrite".into(), json!({"type": "boolean", "description": "Replace the library characters that have these ids, or the save_as instrument; the old ones go to the Mac's Trash (default false)."}));
                 let p = common(p);
                 json!({"type": "object", "additionalProperties": false, "properties": p, "required": ["recording", "id"]})
             },
@@ -187,7 +187,7 @@ fn capture_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     if target.exists() && !overwrite {
         return Err(ToolError::arg(
             "id",
-            format!("the library already has '{id}' (overwrite replaces it)"),
+            format!("the library already has '{id}': {REPLACE}"),
         ));
     }
     let (answer, staged) = fit(ctx, args, &id, false)?;
@@ -205,6 +205,7 @@ fn capture_instrument(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
                      "analysis_summary": answer["analysis_summary"]})));
     }
     let staged_folder = PathBuf::from(answer["folder"].as_str().unwrap_or_default());
+    ctx.library.keep_instrument(&id)?;
     let files = ctx.library.publish(&staged_folder, &id)?;
     drop(staged);
     let resolved = ctx.library.resolve(&id, "id")?;
@@ -284,7 +285,7 @@ fn capture_character(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
             if ctx.library.character_path(&cid).exists() {
                 return Err(ToolError::arg(
                     "id",
-                    format!("the library already has a character '{cid}' (overwrite replaces it)"),
+                    format!("the library already has the character '{cid}': {REPLACE}"),
                 ));
             }
         }

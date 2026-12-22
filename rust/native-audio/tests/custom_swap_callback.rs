@@ -85,8 +85,7 @@ fn native_callback_swaps_custom_definitions_without_allocating_or_freeing() {
     let mut buses = std::collections::BTreeSet::new();
     for block in 0..4000u64 {
         let now = port.shared.frame.load(Ordering::Acquire) as f64 / f64::from(RATE);
-        // A publication every 5 blocks: faster than the twelve custom buses
-        // drain, so plans both bind at once and wait.
+        // Keep publishing as notes hold and earlier generations drain.
         if block % 5 == 0 {
             if let Some(plan) = plans.next() {
                 port.commands.install_plan(plan).unwrap();
@@ -133,7 +132,8 @@ fn native_callback_swaps_custom_definitions_without_allocating_or_freeing() {
                         },
                     })
                     .unwrap();
-                held.push((token, block + 30));
+                // Hold long enough to keep the additional tail buses busy.
+                held.push((token, block + 68));
             }
         }
         held.retain(|(token, until)| {
@@ -197,8 +197,6 @@ fn native_callback_swaps_custom_definitions_without_allocating_or_freeing() {
         buses.len()
     );
     // Swaps outpace the buses draining: plans both bind at once and wait.
-    // (With twelve buses publications come every 5 blocks, so more notes
-    // meet a replaced generation and are refused: 400 rather than 500.)
     assert!(bound >= 100 && waited > 0 && retired >= 150 && started > 400 && captured > 10_000);
     assert_eq!(buses.len(), note_dsp::instrument::CUSTOM_BUSES);
 }

@@ -33,7 +33,7 @@
     if(result.phase==='record') {
       app.countIn=0;await send({type:'countIn',bars:0});
       app.setTempo(120);await until(()=>native().audio.loop.tempo===120,'tempo');
-      check(await app.setTrackInstrument(0,'piano'),'Piano selected');
+      check(await app.setTrackInstrument(0,'note-piano'),'Piano selected');
       app.looper.arm(0);app.looper.record();await until(()=>app.looper.state==='recording','piano recording');
       for(const midi of [60,64,67]) {
         app.noteOn(midi,.7);await until(()=>app.activeNotes.has(midi),'Piano note');

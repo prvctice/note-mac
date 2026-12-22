@@ -1,4 +1,4 @@
-// Part editing in the desktop timeline, headless (docs/recording/ARRANGE-PLAN.md, seams C and E): the real desktop page
+// Part editing in the desktop timeline, headless: the real desktop page
 // on the fake desktop host (tests/lib/fake-desktop.mjs), whose looper holds real audio parts, in muted headless Chrome
 // with its own $TMPDIR profile. No app window, no sound. Trusted pointer and key events only.
 //   1. A MIDI part that starts mid-bar drags to bar 1 and starts at beat 0.

@@ -1,4 +1,4 @@
-/* The foot pass's live data (docs/ui-pass/DIRECTION.md, Screens; the foot display's graphics): what the Library's, the
+/* The foot pass's live data (the foot display's graphics): what the Library's, the
    Settings' and the Sound panel's screens draw, from what the instrument already has. src/app.ts connects it once the
    instrument exists (connectFootLive); a page without the instrument (a panel window) has none, and those screens keep
    their one-line form.

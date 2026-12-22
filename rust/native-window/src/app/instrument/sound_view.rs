@@ -237,7 +237,7 @@ impl SoundView {
             if outside {
                 self.finish_entry(selected, sound);
                 if before != *sound {
-                    handle.send(Command::SetSound(*sound));
+                    handle.send(Command::SetSound(*sound, None));
                 }
             }
             self.drag = None;
@@ -519,7 +519,7 @@ impl SoundView {
             self.finish_entry(selected, sound);
         }
         if before != *sound {
-            handle.send(Command::SetSound(*sound));
+            handle.send(Command::SetSound(*sound, None));
         }
         if organ_before != *organ {
             handle.send(Command::SetOrgan(organ.clone()));

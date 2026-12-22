@@ -31,7 +31,7 @@ Run these commands from the repository root with Node 22 or newer. The optional 
 ```sh
 npm ci --prefix packages
 npm run build:parts
-npm run test:parts
+node packages/test.mjs
 ```
 
 This replaces `dist/parts/` with the gallery, UI and color folders. For the full toolkit, install Rust and run
@@ -39,7 +39,7 @@ This replaces `dist/parts/` with the gallery, UI and color folders. For the full
 ```sh
 rustup target add wasm32-unknown-unknown
 npm run build:parts -- --audio
-npm run test:parts -- --browser
+node packages/test.mjs --browser
 ```
 
 The browser checks use Chrome. They test a temporary copy of the output, including the code in the gallery.

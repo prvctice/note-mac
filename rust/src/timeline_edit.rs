@@ -316,7 +316,7 @@ pub fn clamp_move(notes: &[Sample], mut movement: Movement, length: f64) -> Move
 pub const GRID_PX: f64 = 12.0;
 /// How near (pixels) a neighbouring part's edge pulls a dragged edge onto it.
 pub const MAGNET_PX: f64 = 8.0;
-/// The editing grid at a zoom (D4), shared by notes, parts, trims, loops,
+/// The editing grid at a zoom, shared by notes, parts, trims, loops,
 /// paste, split and the grid lines drawn: a sixteenth, an eighth, a beat or
 /// a bar (`bar` beats), the finest whose lines stand [`GRID_PX`] apart.
 pub fn grid_step(pixels_per_beat: f64, bar: f64) -> f64 {
@@ -333,7 +333,7 @@ pub fn grid_step(pixels_per_beat: f64, bar: f64) -> f64 {
         .find(|step| step * pixels_per_beat >= GRID_PX - 1e-9)
         .unwrap_or(bar)
 }
-/// Where a dragged beat lands (D4): with `free` (⌥) exactly where it is;
+/// Where a dragged beat lands: with `free` (⌥) exactly where it is;
 /// else on the nearest of `edges` (neighbouring parts' edges) within
 /// `magnet` beats; else on the nearest line of `grid`.
 pub fn snap_beat(beat: f64, grid: f64, edges: &[f64], magnet: f64, free: bool) -> f64 {
@@ -352,7 +352,7 @@ pub fn snap_beat(beat: f64, grid: f64, edges: &[f64], magnet: f64, free: bool) -
     }
 }
 /// Where a part of `width` beats lands when dragged to start at `start`
-/// (D4): its start or its end on a neighbour's edge within `magnet`
+/// its start or its end on a neighbour's edge within `magnet`
 /// (whichever is nearer), else its start on the grid; ⌥ (`free`) moves it
 /// exactly. Returns the new start.
 pub fn snap_part(start: f64, width: f64, grid: f64, edges: &[f64], magnet: f64, free: bool) -> f64 {

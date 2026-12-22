@@ -1,6 +1,5 @@
-//! Each track owns its whole sound (the owner: "If I have two tracks of
-//! piano, they should each have their own settings. They shouldn't
-//! share."). Two tracks on the stock Piano at very different pads and
+//! Each track owns its whole sound: two tracks of one instrument have their
+//! own settings and share none. Two tracks on the stock Piano at very different pads and
 //! knobs: each track's output is what that part plays alone at its own
 //! controls, whichever track the player has armed, in the session and in
 //! the export; editing one track never moves the other; the song keeps
@@ -11,7 +10,7 @@
 //! renders are compared by their octave-band balance and tail length
 //! ([`compare`]), not sample for sample.
 use super::live_tests::{
-    compare, compare_tails, export_setup, live_session, owner_preferences, render_all, scratch,
+    compare, compare_tails, export_setup, live_session, player_preferences, render_all, scratch,
     two_piano_song, Live, RATE,
 };
 use super::*;
@@ -21,10 +20,8 @@ use crate::render::Renderer;
 use note_core::loop_format;
 use note_core::looper::{self, Command};
 use serde_json::{json, Value};
-use std::fs::{self, File};
-use std::io::BufWriter;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::fs;
+use std::path::Path;
 
 /// `song` with only track `keep`'s part (the other track still names the
 /// Piano and keeps its pad and knobs; it has no notes).
@@ -60,7 +57,7 @@ fn played_and_exported(
     armed: usize,
     before: impl FnOnce(&mut Live),
 ) -> (Vec<[f32; 2]>, Vec<[f32; 2]>, usize) {
-    let mut live = live_session(dir, &owner_preferences(), song, armed);
+    let mut live = live_session(dir, &player_preferences(), song, armed);
     before(&mut live);
     let view = live.bounce.host.snapshot().looper.unwrap();
     let exported = Song::from_session(
@@ -298,18 +295,18 @@ fn two_tracks_at_the_same_controls_sound_as_their_two_solos_summed() {
 /// ring-out's threshold leaves, not music: under [`super::SILENCE_DBFS`]
 /// (rms, and in every octave band), at most the tail cap.
 ///
-/// Since the ring-out threshold rose to -70 dBFS (exports end with the
-/// music, 2026-11-13), a mix 6 dB over each solo near its end crosses it
+/// With the ring-out threshold at -70 dBFS (exports end with the
+/// music), a mix 6 dB over each solo near its end crosses it
 /// later than either solo, by the ring's decay (0.5 s for an Organ through
 /// a fast Leslie and the room): ring under the threshold, not a part lost.
 ///
-/// Why not a bound on the tails' lengths (written when the threshold was
-/// -90 dBFS): a render's tail ends once no sample has passed the threshold
+/// Why not a bound on the tails' lengths: with a threshold of -90 dBFS a
+/// render's tail ends once no sample has passed the threshold
 /// for half a second, and near its end the tail was the rooms' late
 /// residue at about -100 dBFS rms, decorrelated, which passed -90 only in
 /// scattered peaks. The mix holds two tracks'
 /// residue and a solo one, so its last stray peak falls later, by chance:
-/// 0.57 s here after the decay refit (62a00008), where the mix is only
+/// 0.57 s here, where the mix is only
 /// 1.3 dB over the longer solo at its end and falls 11 dB/s (a level and
 /// decay bound allows 0.1 s plus margin). The half-second bound this
 /// replaces broke on that, not on any difference in the music.
@@ -437,7 +434,7 @@ fn each_tracks_controls_save_and_reopen_on_their_own_track() {
     let dir = scratch("round-trip");
     let mut song = two_piano_song(["note-piano", "note-piano"]);
     song["sound"] = json!(null);
-    let mut live = live_session(&dir, &owner_preferences(), &song, 0);
+    let mut live = live_session(&dir, &player_preferences(), &song, 0);
     let set = set_both(&mut live);
     let view = live.bounce.host.snapshot().looper.unwrap();
     let document = view.document.as_ref().clone().unwrap();
@@ -457,7 +454,7 @@ fn each_tracks_controls_save_and_reopen_on_their_own_track() {
     let mut saved = serde_json::to_value(&document).unwrap();
     saved["bpm"] = json!(114.0);
     drop(live);
-    let mut reopened = live_session(&dir, &owner_preferences(), &saved, 1);
+    let mut reopened = live_session(&dir, &player_preferences(), &saved, 1);
     for track in 0..2 {
         assert_eq!(
             held(&mut reopened, track, &set[track]),
@@ -481,7 +478,7 @@ fn a_drums_only_songs_track_controls_hold_and_save() {
         "layers": [],
         "drums": serde_json::to_value(note_core::drum_machine::DrumMachine::default()).unwrap(),
     });
-    let mut live = live_session(&dir, &owner_preferences(), &song, 0);
+    let mut live = live_session(&dir, &player_preferences(), &song, 0);
     let view = live.bounce.host.snapshot().looper.unwrap();
     assert!(view.document.as_ref().as_ref().unwrap().layers.is_empty());
     let set = set_both(&mut live);
@@ -504,97 +501,6 @@ fn a_drums_only_songs_track_controls_hold_and_save() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// Not a test: the two-piano song (track 0 the high part at a bright,
-/// open pad; track 1 the low part, muffled, in a big room) and each part
-/// alone, rendered through the export path into `NOTE_CHAINS_OUT` as
-/// `<NOTE_CHAINS_TAG>-<name>.wav`, with the session's armed track
-/// `NOTE_CHAINS_ARMED` (default 1). Prints each render's loudness, true
-/// peak, octave bands, tail, how long the bounce took to render, and the
-/// song against its two solos summed.
-#[test]
-#[ignore]
-fn render_track_chains() {
-    use super::tests::{lufs, true_peak};
-    let out = PathBuf::from(std::env::var("NOTE_CHAINS_OUT").unwrap());
-    let tag = std::env::var("NOTE_CHAINS_TAG").unwrap();
-    let armed: usize = std::env::var("NOTE_CHAINS_ARMED").map_or(1, |a| a.parse().unwrap());
-    let dir = scratch("render-chains");
-    let song = two_piano_song(["note-piano", "note-piano"]);
-    let mut renders = Vec::new();
-    for (name, song) in [
-        ("song", song.clone()),
-        ("solo-track0-high-bright", solo(&song, 0)),
-        ("solo-track1-low-muffled", solo(&song, 1)),
-    ] {
-        // Each solo with the session on its own track (its own chain
-        // before and after); the song with `armed`.
-        let armed = match name {
-            "song" => armed,
-            n if n.contains("track0") => 0,
-            _ => 1,
-        };
-        let live = live_session(&dir, &owner_preferences(), &song, armed);
-        let cost = live.instruments.read(|set| {
-            set.custom("note-piano")
-                .and_then(|c| c.compiled().chain().map(|chain| chain.cost()))
-        });
-        println!(
-            "MEASURE {tag} the stock Piano's bus chain costs {cost:?} units (budget {} per bus)",
-            note_instrument::chain::bus_cost::MAX_BUS
-        );
-        let view = live.bounce.host.snapshot().looper.unwrap();
-        let exported = Song::from_session(
-            &view,
-            live.bounce.host.music_settings(),
-            live.bounce.host.selected_choice(),
-        )
-        .unwrap();
-        let export = Bounce::prepare(exported, &export_setup(&live, &dir)).unwrap();
-        drop(live);
-        let started = Instant::now();
-        let (frames, rendered) = render_all(export);
-        let took = started.elapsed().as_secs_f64();
-        let song_frames = rendered.song_frames as usize;
-        let path = out.join(format!("{tag}-{name}.wav"));
-        let mut w = WavFile::new(
-            BufWriter::new(File::create(&path).unwrap()),
-            Format::Float32,
-            RATE,
-        )
-        .unwrap();
-        w.write(&frames).unwrap();
-        w.finish().unwrap();
-        let tail = (frames.len() - song_frames) as f64 / f64::from(RATE);
-        println!(
-            "MEASURE {tag} {name} armed={armed}: {:.2} LUFS, true peak {:.2} dBTP, tail {tail:.2} s, \
-             render {took:.3} s for {:.2} s of audio, bands song {:?} tail {:?} -> {}",
-            lufs(&frames[..song_frames]),
-            20.0 * true_peak(&frames).log10(),
-            frames.len() as f64 / f64::from(RATE),
-            super::live_tests::bands(&frames[..song_frames])
-                .iter()
-                .map(|b| (b * 10.0).round() / 10.0)
-                .collect::<Vec<_>>(),
-            super::live_tests::bands(&frames[song_frames..])
-                .iter()
-                .map(|b| (b * 10.0).round() / 10.0)
-                .collect::<Vec<_>>(),
-            path.display()
-        );
-        renders.push((frames, song_frames));
-    }
-    let both = sum(&renders[1].0, &renders[2].0);
-    let worst = std::panic::catch_unwind(|| {
-        compare(
-            &format!("MEASURE {tag} sum check"),
-            &both,
-            &renders[0].0,
-            renders[0].1,
-        )
-    });
-    println!("MEASURE {tag} sum check (song vs solos summed, worst band dB song/tail): {worst:?}");
-    fs::remove_dir_all(dir).unwrap();
-}
 /// A song's saved mutes survive reopening it (the session's load path),
 /// on the armed track too. Arming a muted track unmutes it on purpose
 /// (`Looper::arm`: the player hears the track they work on), which is what

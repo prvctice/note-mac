@@ -45,7 +45,8 @@ export function createDesktopSoundSquare(): SoundSquareModel {
   }
   const axesOf = (track: number, field: SoundField): [number, number] | null => own(track, field)?.axes || start(track, field)?.axes || null;
   // A drag: the field's choice once, then the latest position (the bridge coalesces the moves).
-  let choosing: Promise<void> | null = null, latest: [number, number] | null = null;
+  // Two tracks can be making their first choices at once on a slow bridge.
+  const choosing = new Map<number, {instrument: string; latest: [number, number]}>();
   async function send(track: number, [x, y]: [number, number]): Promise<void> {
     for (const [field, value] of [['attitude', x], ['environment', y]] as [SoundField, number][]) {
       const axes = axesOf(track, field);
@@ -56,12 +57,17 @@ export function createDesktopSoundSquare(): SoundSquareModel {
   function move(x: number, y: number): void {
     desktopEnsure();
     const track = armed();
-    latest = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
-    if (choosing) return;
+    const latest: [number, number] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+    const pending = choosing.get(track), instrument = instrumentOf(track);
+    if (pending?.instrument === instrument) { pending.latest = latest; return; }
     const missing = (['attitude', 'environment'] as SoundField[]).filter(f => !own(track, f));
     if (!missing.length) { void send(track, latest).catch(fail); return; }
-    choosing = (async () => {
+    const request = {instrument, latest};
+    choosing.set(track, request);
+    const current = () => choosing.get(track) === request && instrumentOf(track) === instrument;
+    void (async () => {
       for (const field of missing) {
+        if (!current()) return;
         const from = start(track, field);
         if (!from) continue;
         if (from.own) await desktopSound({kind: 'own', track, field});
@@ -73,13 +79,14 @@ export function createDesktopSoundSquare(): SoundSquareModel {
       // The published state now names the choices; send where the point is, and again while the drag moved on
       // during that send (a move made meanwhile only updates `latest`), so the square rests where the drag ended.
       const startTime = performance.now();
-      while (missing.some(f => !own(track, f) && start(track, f)) && performance.now() - startTime < 2000) await new Promise(r => setTimeout(r, 20));
-      for (let sent: [number, number] | null = null; latest && latest !== sent;) { sent = latest; await send(track, sent); }
-    })().catch(fail).finally(() => { choosing = null; });
+      while (current() && missing.some(f => !own(track, f) && start(track, f)) && performance.now() - startTime < 2000) await new Promise(r => setTimeout(r, 20));
+      for (let sent: [number, number] | null = null; current() && request.latest !== sent;) { sent = request.latest; await send(track, sent); }
+    })().catch(fail).finally(() => { if (choosing.get(track) === request) choosing.delete(track); });
   }
-  // The track's fields go: the instrument plays as it was made (an instrument chosen in the panel; the Reset key).
-  function release(): void {
+  // The track's fields go: the instrument plays as it was made (the Reset key; one chosen anywhere opens so by itself).
+  function reset(): void {
     const track = armed();
+    choosing.delete(track);
     if (!own(track, 'attitude') && !own(track, 'environment')) return;
     void (async () => {
       for (const field of ['attitude', 'environment'] as SoundField[])
@@ -103,8 +110,7 @@ export function createDesktopSoundSquare(): SoundSquareModel {
     // A room of its own: the track's, or the instrument's (a definition with an environment skips the song's room).
     ownRoom: () => !!own(armed(), 'environment') || !!ownField(armed(), 'environment'),
     moved: () => !!own(armed(), 'attitude') || !!own(armed(), 'environment'),
-    reset: release,
-    release,
+    reset,
     onChange(fn) { listeners.add(fn); },
   };
 }

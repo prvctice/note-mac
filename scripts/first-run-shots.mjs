@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Pictures of the first-run guide as built (src/ui/first-run-guide.ts), for comparison with the approved mock stills
-// (artifacts/first-run/*.png, docs/ui-pass/first-run-mock/). The real desktop page on the fake host in muted headless
+// Pictures of the first-run guide as built (src/ui/first-run-guide.ts). The real desktop page on the fake host in
+// muted headless
 // Chrome (its own profile, removed after), reached by the real actions a first-time user takes. Device scale 2.
 //   node scripts/first-run-shots.mjs [out-dir]      (default artifacts/first-run/build; needs npm run build:ts)
 // Also the website's page (no fake host): what its guide shows (web-*.png).

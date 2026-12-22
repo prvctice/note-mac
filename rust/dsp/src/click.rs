@@ -4,14 +4,13 @@
 //! already scheduled clicks and produces a separate mono monitor signal, upmixed
 //! 1:1 to stereo. It never writes an instrument, recording, room or master bus.
 //!
-//! The sound (the owner, 2026-12-11: the old 840 Hz sine blip was lost under
-//! his piano at any setting) is a woodblock or rim knock built to sit where a
-//! piano is thin: a sub-millisecond broadband tick, a pitched wooden body with
+//! The sound is a woodblock or rim knock built to sit where a piano is thin, so it is heard under
+//! one: a sub-millisecond broadband tick, a pitched wooden body with
 //! its energy at 1.5 to 4 kHz, a little low knock for weight, all gone within
 //! about 40 ms and faded to exact silence by [`SOURCE_END`]. The accent is a
 //! fourth higher and 3 dB louder. [`voice`] is the whole sound as a function of
-//! frames since the onset; the website's Web Audio click (src/audio/metronome.ts)
-//! plays the same numbers.
+//! frames since the onset. The app and the website both play it through this
+//! renderer.
 //!
 //! [`BEAT_PEAK`] and [`ACCENT_PEAK`] are the raw peaks. At 25% metronome
 //! volume, the click bus gain (0.5) and default monitor volume (0.85) put a

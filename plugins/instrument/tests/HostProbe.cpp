@@ -1,6 +1,9 @@
-// Exercise the installed AU or a built VST3 through its real plug-in interface.
+// Exercise a built or installed AU, or a built VST3, through its real plug-in interface.
 // This process never opens an audio device or a MIDI port. All output stays in memory.
 #include <juce_audio_processors/juce_audio_processors.h>
+#if JUCE_MAC
+ #include <AudioToolbox/AudioToolbox.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -22,6 +25,30 @@ constexpr int choices = 11; // Legacy Instrument lane. Studio Piano uses slot 0,
 constexpr float silence = 1.0e-6f;
 using Event = std::pair<int, MidiMessage>;
 
+#if JUCE_PLUGINHOST_AU
+// Registers a built component with this process alone, under a subtype of its
+// own, so nothing is installed and an installed copy is never the one loaded.
+String registerBuiltComponent (const File& bundle)
+{
+    const auto path = bundle.getFullPathName();
+    const auto url = CFURLCreateFromFileSystemRepresentation (nullptr,
+        reinterpret_cast<const UInt8*> (path.toRawUTF8()), (CFIndex) path.getNumBytesAsUTF8(), true);
+    const auto loaded = url != nullptr ? CFBundleCreate (nullptr, url) : nullptr;
+    check (loaded != nullptr && CFBundleLoadExecutable (loaded), "Could not load " + path);
+    const auto list = static_cast<CFArrayRef> (CFBundleGetValueForInfoDictionaryKey (loaded, CFSTR ("AudioComponents")));
+    check (list != nullptr && CFArrayGetCount (list) == 1, "Expected one AudioComponents entry");
+    const auto entry = static_cast<CFDictionaryRef> (CFArrayGetValueAtIndex (list, 0));
+    const auto name = static_cast<CFStringRef> (CFDictionaryGetValue (entry, CFSTR ("factoryFunction")));
+    check (name != nullptr, "Missing factory function");
+    const auto factory = reinterpret_cast<AudioComponentFactoryFunction> (CFBundleGetFunctionPointerForName (loaded, name));
+    check (factory != nullptr, "Factory function not exported");
+    const AudioComponentDescription built { kAudioUnitType_MusicDevice, 'Ntpr', 'Prvc', 0, 0 };
+    check (AudioComponentRegister (&built, CFSTR ("prvctice: NOTE Instruments"), 0x000103, factory) != nullptr,
+           "Could not register the built component");
+    return "AudioUnit:Synths/aumu,Ntpr,Prvc";
+}
+#endif
+
 struct Host
 {
     std::unique_ptr<AudioPluginFormat> format;
@@ -37,6 +64,8 @@ struct Host
             format = std::make_unique<AudioUnitPluginFormat>();
             if (target == "AU")
                 identifier = "AudioUnit:Synths/aumu,Ntin,Prvc";
+            else
+                identifier = registerBuiltComponent (File (identifier));
         }
         else
        #endif
@@ -61,11 +90,27 @@ struct Instance
         check (plugin != nullptr, "Could not instantiate " + error);
         plugin->setNonRealtime (true);
         plugin->prepareToPlay (rate, maxBlock);
+        offline (true);
         check (plugin->acceptsMidi() && plugin->getTotalNumOutputChannels() == 2
                && plugin->getTotalNumInputChannels() == 0, "Expected MIDI in and stereo audio out");
     }
 
     ~Instance() { plugin->releaseResources(); }
+
+    // JUCE's AU host keeps setNonRealtime to itself. Tell the unit as a DAW does.
+    void offline (bool yes)
+    {
+        plugin->setNonRealtime (yes);
+       #if JUCE_PLUGINHOST_AU
+        if (host.format->getName() == "AudioUnit")
+        {
+            const UInt32 value = yes ? 1 : 0;
+            check (AudioUnitSetProperty (static_cast<AudioUnit> (plugin->getPlatformSpecificData()),
+                       kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, 0, &value, sizeof (value)) == noErr,
+                   "Could not switch offline rendering");
+        }
+       #endif
+    }
 
     AudioProcessorParameter& param (const String& name)
     {
@@ -90,7 +135,7 @@ struct Instance
                   int* onset = nullptr, double* energy = nullptr)
     {
         constexpr std::array<int, 7> sizes { 512, 1, 31, 64, 127, 256, 511 };
-        AudioBuffer<float> audio (2, maxBlock);
+        juce::AudioBuffer<float> audio (2, maxBlock);
         MidiBuffer midi;
         int start = 0;
         size_t index = 0;
@@ -166,6 +211,108 @@ void checkSounds (Host& host)
     }
 }
 
+void checkLaterSounds (Host& host)
+{
+    for (int i = 1; i <= 3; ++i)
+    {
+        Instance synth (host, 48000);
+        auto& more = synth.param ("More instruments");
+        check (more.getNumSteps() == 5 && more.getValue() < 0.01f, "Incorrect later instrument lane");
+        synth.automate ("More instruments", float (i) / 4);
+        const auto peak = synth.render (24000, { { 379, MidiMessage::noteOn (1, 48, 0.83f) } });
+        const auto name = more.getText (more.getValue(), 64);
+        std::cout << "  " << name << "  peak " << peak << std::endl;
+        check (peak > 1.0e-5f, "Silent instrument " + name);
+    }
+}
+
+// The plug-in's own state inside the wrapping each format's host expects.
+MemoryBlock wrapState (Host& host, const MemoryBlock& current, const MemoryBlock& own)
+{
+    MemoryBlock result;
+   #if JUCE_PLUGINHOST_AU
+    if (host.format->getName() == "AudioUnit")
+    {
+        // A binary property list with the plug-in's state as one of its values.
+        const auto data = CFDataCreate (nullptr, static_cast<const UInt8*> (current.getData()), (CFIndex) current.getSize());
+        const auto parsed = CFPropertyListCreateWithData (nullptr, data, kCFPropertyListMutableContainers, nullptr, nullptr);
+        check (parsed != nullptr && CFGetTypeID (parsed) == CFDictionaryGetTypeID(), "Unexpected Audio Unit state");
+        const auto value = CFDataCreate (nullptr, static_cast<const UInt8*> (own.getData()), (CFIndex) own.getSize());
+        CFDictionarySetValue ((CFMutableDictionaryRef) parsed, CFSTR ("jucePluginState"), value);
+        const auto written = CFPropertyListCreateData (nullptr, parsed, kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+        check (written != nullptr, "Could not write Audio Unit state");
+        result.append (CFDataGetBytePtr (written), (size_t) CFDataGetLength (written));
+        for (const void* object : { (const void*) written, (const void*) value, (const void*) parsed, (const void*) data })
+            CFRelease (object);
+        return result;
+    }
+   #endif
+    ignoreUnused (current);
+    XmlElement root ("VST3PluginState");
+    root.createNewChildElement ("IComponent")->addTextElement (own.toBase64Encoding());
+    AudioProcessor::copyXmlToBinary (root, result);
+    return result;
+}
+
+// A project holding an instrument of the person's own, on a Mac without it.
+MemoryBlock projectWith (const MemoryBlock& file, const String& id)
+{
+    MemoryBlock own;
+    {
+        MemoryOutputStream out (own, false);
+        out.writeInt (0x4e544931);
+        out.writeInt (4);
+        out.writeInt (0);
+        for (int i = 0; i < 5; ++i) out.writeFloat (0);
+        out.writeFloat (-6);
+        out.writeInt (1);
+        out.writeInt (0);
+        out.writeInt (1);
+        out.writeInt (4); // The loaded instrument
+        out.writeFloat (0); // Glide
+        out.writeInt (file.isEmpty() ? 2 : 1);
+        out.writeString (id);
+        out.writeString ("Tape Bell");
+        out.writeString ("");
+        if (! file.isEmpty())
+        {
+            out.writeInt ((int) file.getSize());
+            out.write (file.getData(), file.getSize());
+        }
+    }
+    return own;
+}
+
+void checkLoaded (Host& host, const File& fixture)
+{
+    MemoryBlock file, current;
+    check (fixture.loadFileAsData (file), "Missing fixture " + fixture.getFullPathName());
+    const auto note = MidiMessage::noteOn (1, 48, 0.8f);
+    for (const bool embedded : { true, false })
+    {
+        Instance a (host, 48000);
+        a.plugin->getStateInformation (current);
+        const auto state = wrapState (host, current,
+            projectWith (embedded ? file : MemoryBlock(), embedded ? "tape-bell" : "not-on-this-mac"));
+        a.plugin->setStateInformation (state.getData(), (int) state.getSize());
+        const auto peak = a.render (24000, { { 100, note } });
+        std::cout << "  " << (embedded ? "Embedded instrument" : "Missing instrument") << "  peak " << peak << std::endl;
+        check (a.param ("More instruments").getValue() > 0.99f, "Loaded lane not restored");
+        if (! embedded)
+        {
+            check (peak < silence, "Another sound stood in for a missing instrument");
+            continue;
+        }
+        check (peak > 1.0e-4f, "Silent loaded instrument");
+        MemoryBlock saved;
+        a.plugin->getStateInformation (saved);
+        check (saved.getSize() > file.getSize(), "The instrument left the project");
+        Instance b (host, 48000);
+        b.plugin->setStateInformation (saved.getData(), (int) saved.getSize());
+        check (b.render (24000, { { 100, note } }) > 1.0e-4f, "Saved instrument silent when reopened");
+    }
+}
+
 void checkPianoBounce (Host& host)
 {
     // A fresh instance and a restored instance take the two host paths.
@@ -174,7 +321,7 @@ void checkPianoBounce (Host& host)
     for (int model = 0; model <= 1; ++model)
     {
         Instance live (host, 48000), bounce (host, 48000);
-        live.plugin->setNonRealtime (false);
+        live.offline (false);
         live.automate ("Piano model", (float)model);
         MemoryBlock state;
         live.plugin->getStateInformation (state);
@@ -200,6 +347,43 @@ void checkPianoBounce (Host& host)
     }
     check (std::abs (energy[1] - energy[0]) > 0.001 * energy[0], "The two pianos sound identical");
     std::cout << "  Piano and Studio Piano, live and restored bounce energy " << energy[0] << " " << energy[1] << std::endl;
+}
+
+struct Transport final : AudioPlayHead
+{
+    Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setIsPlaying (playing);
+        return info;
+    }
+    bool playing = false;
+};
+
+void checkTransport (Host& host)
+{
+    // Stopping the DAW lifts the keys and the pedal. The sound rings out, and
+    // the next bounce of the same phrase comes out the same.
+    Transport transport;
+    Instance a (host, 48000);
+    a.plugin->setPlayHead (&transport);
+    double energy[2] = {};
+    for (auto& sum : energy)
+    {
+        transport.playing = true;
+        const auto held = a.render (24000, {
+            { 0, MidiMessage::controllerEvent (1, 64, 127) },
+            { 0, MidiMessage::noteOn (1, 48, 0.8f) },
+            { 90, MidiMessage::noteOn (1, 64, 0.8f) }
+        }, 0, nullptr, &sum);
+        transport.playing = false;
+        const auto ringing = a.render (480);
+        std::cout << "  Transport stopped, playing " << held << "  just after " << ringing << std::endl;
+        check (ringing > held * 0.1f, "Stopping the transport cut the sound");
+    }
+    check (energy[0] == energy[1], "Two bounces of one phrase differ");
+    a.render (48000 * 18);
+    check (a.render (480) < 1.0e-4f, "Stuck note after the transport stopped");
 }
 
 void checkEditor (Host& host)
@@ -328,17 +512,21 @@ int main (int argc, char** argv)
     try
     {
        #if JUCE_WINDOWS
-        check (argc == 2, "Usage: NoteHostProbe <path.vst3>");
+        check (argc == 2 || argc == 3, "Usage: NoteHostProbe <path.vst3> [file.noteinstrument]");
         Host host { juce::String (argv[1]) };
        #else
-        check (argc == 2, "Usage: NoteHostProbe <path.vst3 | AU | installed.component>");
+        check (argc == 2 || argc == 3,
+               "Usage: NoteHostProbe <path.vst3 | AU | built.component> [file.noteinstrument]");
         Host host (juce::String::fromUTF8 (argv[1]));
        #endif
         checkSounds (host);
+        checkLaterSounds (host);
+        if (argc == 3) checkLoaded (host, File::getCurrentWorkingDirectory().getChildFile (String (argv[2])));
         checkTiming (host);
         checkPianoBounce (host);
         checkPiano (host, 0.f); // Existing Piano
         checkPiano (host, 1.f); // Studio Piano
+        checkTransport (host);
         checkEditor (host);
         for (const int rate : { 44100, 48000, 96000 })
             checkSession (host, rate);

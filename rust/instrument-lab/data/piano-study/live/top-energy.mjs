@@ -1,5 +1,5 @@
-// LIVE.md pass 10, A: the top keys' energy in 0.05-0.6 s and 0.6-1.5 s
-// after the strike (pass 3's measure for problem 7), engine (voice, held 4 s)
+// The top keys' energy in 0.05-0.6 s and 0.6-1.5 s
+// after the strike (the measure for top keys that ring too long), engine (voice, held 4 s)
 // minus recording, each re its own 0-50 ms energy so the absolute gain
 // cancels. usage: node top-energy.mjs <tag> <layer>
 import { readWav } from './wav.mjs';

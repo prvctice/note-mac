@@ -25,10 +25,10 @@
     },
     {
       "name": "pad_y",
-      "label": "Leslie",
+      "label": "Rotary",
       "poles": [
-        "leslie slow",
-        "leslie fast"
+        "rotary slow",
+        "rotary fast"
       ],
       "default": 0.25
     },

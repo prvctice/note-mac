@@ -33,11 +33,11 @@ advance(.36);assert(held.has(60));advance(.06);assert(!held.has(60));loop.clear(
 }
 console.log('PASS looper: first-note start, beat boundary, repeat, overdub, overlapping pitch, undo, pause, tempo change, interruption and cleanup');
 // A note that extends over the seam plays its wrapped tail, and undo keeps phase.
-// Seed that actual duration: cycle recording closes a take at its exact boundary;
-// the former fixture accidentally relied on a late timer tick extending the take.
+// Seed that actual duration: cycle recording closes a take at its exact boundary,
+// so the take does not rely on a late timer tick extending it.
 bpm=120;loop.load({version:2,length:1,layers:[
-  {track:0,notes:[{beat:0,duration:.2,midi:60,velocity:.6}]},
-  {track:0,notes:[{beat:.8,duration:.5,midi:67,velocity:.8}]}]});
+  {track:0,notes:[{beat:0,duration:.2,midi:60,velocity:.6}]}]});
+loop.addNote(0,{beat:.8,duration:.5,midi:67,velocity:.8});
 loop.play();assert(held.has(67),'wrapped note sounds at the start');advance(.16);assert(!held.has(67),'wrapped note releases at its recorded time');advance(.25);assert(held.has(67),'wrapped note attacks near the end');
 loop.undo();assert(Math.abs(state.beat-.82)<1e-8,'undo preserves loop phase');assert(!held.has(67));loop.clear();
 console.log('PASS loop seam sustain and phase-preserving undo');
@@ -56,10 +56,10 @@ const flat=loop.notes();assert.equal(loop.notes(),flat,'same array while nothing
 assert.deepEqual(plain(flat.map(n=>[n.midi,n.track,n.layer])),[[60,1,0],[64,0,1],[67,1,2]]);
 loop.record();loop.capture(true,72,.5);advance(.1);let live=loop.notes();const open=live.find(n=>n.open);
 assert.equal(live.length,4);assert.equal(open.midi,72);assert.equal(open.track,1);assert.equal(open.layer,3);assert(Math.abs(open.duration-.2)<.03,'open note grows with time');
-loop.capture(false,72);live=loop.notes();assert(live[3].draft&&!live[3].open);loop.undo();assert.equal(loop.notes(),flat,'discarded overdub leaves the cache');
-// Cycle recording: a wrap keeps the pass so far as a take, closing held notes into it; undo mid-overdub drops only the pass under way.
+loop.capture(false,72);live=loop.notes();assert(live[3].draft&&!live[3].open);loop.undo();assert.deepEqual(plain(loop.notes()),plain(flat),'the overdub undone, the notes are as they were');
+// Cycle recording: a wrap keeps the pass so far as a take, closing held notes into it; undo mid-overdub ends the recording and takes all of it back; redo returns it.
 loop.record();loop.capture(true,74,.5);advance(1);assert(!loop.notes().some(n=>n.open),'a wrap closes held notes into the kept take');
-loop.undo();assert.equal(loop.layerCount,4,'kept takes stay');assert.equal(loop.notes().at(-1).midi,74);
+loop.undo();assert.equal(loop.layerCount,3);loop.redo();assert.equal(loop.layerCount,4,'the take is back');assert.equal(loop.notes().at(-1).midi,74);
 loop.clear();assert.equal(loop.notes().length,0);
 console.log('PASS looper tracks: arm routing, overdub track flip, notes() cache with draft and open notes');
 {
@@ -75,7 +75,7 @@ console.log('PASS looper tracks: arm routing, overdub track flip, notes() cache 
   two.mute(0,true);two.arm(0);assert(!two.muted(0),'arming unmutes');two.mute(1,true);two.arm(1);two.record();assert(!two.muted(1),'recording into a muted track unmutes it');two.undo();
   changes=0;two.clearTrack(1);assert.equal(two.layerCount,1);assert(!on.has(64));assert(on.has(60));assert.equal(two.state,'playing');assert.equal(changes,1);
   two.clearTrack(1);assert.equal(changes,1,'clearing an empty track changes nothing');
-  two.load({version:2,length:4,layers:[{track:1,notes:[n(0,1,64)]},{track:0,notes:[n(2,1,60)]}]});two.undo();assert.deepEqual(plain(two.snapshot().layers.map(l=>l.track)),[1],'undo pops the newest layer, whichever track');
+  two.load({version:2,length:4,layers:[{track:1,notes:[n(0,1,64)]},{track:0,notes:[n(2,1,60)]}]});assert(!two.canUndo);two.undo();assert.deepEqual(plain(two.snapshot().layers.map(l=>l.track)),[1,0],'a song just opened has nothing to undo');two.deleteNote(two.notes().find(n=>n.track===0).id);
   two.play();two.clearTrack(1);assert.equal(two.state,'empty');assert.equal(two.layerCount,0);assert.equal(on.size,0);assert.equal(t2,null);
 }
 console.log('PASS looper tracks: mute releases and skips, unmute resyncs, arm/record unmute, clearTrack, undo across tracks');
@@ -256,10 +256,10 @@ console.log('PASS looper note edits: edit/delete/add clamp, snap on quantized tr
   // Undo while sounding swaps notes without hanging any.
   l.clear();l.load({version:2,length:4,layers:[{track:0,notes:[{...nt(0,4,60),id:1}]}]});l.play();l.editNote(1,{midi:61});assert(r.on.has(61));
   l.undo();assert(r.on.has(60)&&!r.on.has(61),'undo resyncs');l.redo();assert(r.on.has(61)&&!r.on.has(60),'redo resyncs');
-  // Capped at 100 steps; load and clear drop the history.
+  // Capped at 100 steps; load drops the history, clear is a step in it.
   for(let i=1;i<=105;i++)l.editNote(1,{beat:i/1000});for(let i=0;i<100;i++)l.undo();assert.equal(l.notes()[0].beat,.005,'only the last 100 steps undo');
-  l.load(l.snapshot());assert(!l.canRedo);l.undo();assert.equal(l.state,'empty','a loaded loop undoes its newest layer');assert(l.canRedo);l.redo();assert.equal(l.layerCount,1);
-  l.clear();assert(!l.canUndo&&!l.canRedo);
+  l.load(l.snapshot());assert(!l.canUndo&&!l.canRedo);l.undo();assert.equal(l.layerCount,1,'a song just opened has nothing to undo');assert(!l.canRedo);
+  l.clear();assert.equal(l.state,'empty');assert(l.canUndo);l.undo();assert.equal(l.layerCount,1,'the cleared song is back');l.redo();assert.equal(l.state,'empty');
 }
 console.log('PASS looper history: undo/redo across passes, edits, deletes, adds, quantize, clearTrack, setLength; mutes/solos excluded; cap; resync');
 // Solo: while any track is soloed the others are silent; separate from mute; saved.
@@ -377,12 +377,13 @@ console.log('PASS looper robustness: setLoop publishes, loop on mid tape keeps t
   l.stop();
 }
 {
-  // A recording that keeps one pass is a plain layer; undo mid-recording keeps the takes so far, newest active.
+  // A recording that keeps one pass is a plain layer; undo mid-recording ends it and takes its takes back, redo returns them.
   const r=rig(),{l}=r;l.load({version:2,length:4,layers:[{track:0,notes:[nt(0,.5,48)]}]});l.play();
   l.record();l.capture(true,60,.5);r.go(.2);l.capture(false,60);r.go(2);r.go(2);l.finish();
   assert.equal(l.layerCount,2);assert.deepEqual(plain(l.takes(0)),[],'one take kept: a plain layer');assert(!('group' in plain(l.snapshot()).layers[1]));
   l.record();l.capture(true,62,.5);r.go(.2);l.capture(false,62);r.go(2);l.capture(true,64,.5);r.go(.2);l.capture(false,64);r.go(2);l.capture(true,65,.5);
-  l.undo();assert.equal(l.state,'playing');assert.deepEqual(plain(l.takes(0)[0].takes.map(t=>[t.take,t.active])),[[1,false],[2,true]],'undo mid-recording keeps the takes so far');
+  l.undo();assert.equal(l.state,'playing');assert.equal(l.layerCount,2);assert.deepEqual(plain(l.takes(0)),[]);
+  l.redo();assert.deepEqual(plain(l.takes(0)[0].takes.map(t=>[t.take,t.active])),[[1,false],[2,false],[3,true]],'the takes are back, the one under way too');
   const g=l.takes(0)[0].group;l.record();l.capture(true,67,.5);r.go(.2);l.capture(false,67);r.go(2);l.capture(true,69,.5);r.go(.2);l.capture(false,69);l.finish();
   assert(l.takes(0)[1].group>g,'a new recording is a new group');
   // Loop off: no takes (a linear overdub).
@@ -436,7 +437,7 @@ console.log('PASS looper instruments: per-track ids, published, saved only with 
   base();undoable('split',()=>assert.equal(l.regionSplit(0,2),true));assert.deepEqual([at(0),at(1),at(2)],[[1],[2.5],[4]],'the right part right after');
   assert.equal(l.regionSplit(0,.5),false,'nothing on the left');assert.equal(l.regionSplit(0,9),false,'nothing on the right');
   base();l.editNote(1,{duration:3});l.regionSplit(0,2);assert.deepEqual(at(0),[1],'a note crossing the split stays whole on the left');
-  // A live loop (D3): the part repeats to its loop end and every repeat plays it as it is; no note is copied.
+  // A live loop: the part repeats to its loop end and every repeat plays it as it is; no note is copied.
   base();undoable('loop',()=>assert.equal(l.regionLoop(0,3),true));assert.deepEqual(at(0),[1,2.5],'the part keeps its own notes');assert.equal(l.regions()[0].loopEnd,16);assert.equal(l.length,16);
   assert.equal(l.regionLoop(0,3),false,'already looping there');assert.equal(l.regionLoop(0,0),true,'0 ends the loop');assert.equal(l.regions()[0].loopEnd,undefined);
   l.undo();assert.equal(l.regions()[0].loopEnd,16);l.undo();assert.equal(l.length,8,'undo brings the length back');

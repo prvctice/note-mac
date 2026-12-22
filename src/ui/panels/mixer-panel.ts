@@ -1,4 +1,4 @@
-/* The Mixer panel (docs/ui-pass/PLAN.md stage 7; the approved pictures docs/ui-pass/mock/mixer-screens*.png): the channel
+/* The Mixer panel: the channel
    strips, docked in the split view (side-panel.ts) on the desktop and the website. It does not float (floats: false):
    its values are the main window's engine's. The rail's Mixer is its door (panel-doors.ts, wired in src/app.ts).
 
@@ -28,14 +28,14 @@
    strips are disabled and the display says why. The meters are read about twenty times a second only while the Mixer
    shows (docked), and not at all under reduced motion.
 
-   The display (the foot pass): the EQ curve of one strip, the one used last (pressed, keys, the
-   wheel; at rest and on opening, Master), in
+   The display: the EQ curve of one strip, the one used last (pressed, keys, the
+   wheel on a chosen fader, which alone moves it: scrolling past a fader scrolls the panel; at rest and on opening, Master), in
    its ink, over the readout line naming it and its three gains (strip Track 1 · low −2.0 · mid 0.0 · high +1.5); the
    strips' own windows show their levels. The Drums strip has no EQ: then no curve, and the one-line display reads
    strip Drums · pan C. A touched control names itself with its strip (track 1 high, +1.5 dB) and says that a
    double-click resets it.
 
-   Live (the owner, 2026-11-14: "Right now you can see where the EQ is, but you can't see what's playing"; desktop): while
+   Live (desktop): while
    the Mixer shows (docked, or in its own window) the engine analyses the shown strip (a track, or Master: the whole mix)
    in third-octave bands (rust/dsp spectrum.rs, a tap off the strip's output, Message spectrum; the meters lane brings it).
    Under the curve its bands stand as columns of lamps from the floor, in the strip's ink a step dimmer than the curve
@@ -46,7 +46,7 @@
    Ids (the tests' and anything else's): each strip section is data-channel=<ch>; each knob's slider is
    mixer-<ch>-<high|mid|low|pan>, each fader's slider mixer-<ch>-level. */
 import type {SidePanel, PanelContext, SidePanelHost} from '../side-panel.js';
-import {h, knob, fader, latch, key, inked, FADER, FOOT, MORE_H} from '../kit.js';
+import {h, knob, fader, latch, key, inked, FADER, FOOT, MORE_H, fmtDb, fmtPan} from '../kit.js';
 import type {DisplayPart, TouchInfo, GraphicPainter, Words} from '../kit.js';
 import {ENGINE_TRACKS, TRACK_COUNT, trackChannel, trackIds, trackName, trackLabel, tracksShown} from '../../core/tracks.js';
 import {NoteDeal} from '../note-deal.js';
@@ -55,6 +55,7 @@ import type {Instrument} from '../../core/instrument.js';
 import type {LooperHost} from '../../record/looper-host.js';
 import type {DrumMachine, DrumStripChange} from '../../platform/protocol.generated.js';
 import {desktop, snapshot as desktopSnapshot, subscribe as desktopSubscribe, desktopDrum, desktopSend, fail} from '../../desktop/client.js';
+import {asGesture, handGesture} from '../hand.js';
 import {SPECTRUM_CENTRES} from '../../platform/protocol.generated.js';
 import {stripOf, inkFor} from '../../drums/drum-model.js';
 import {nextGesture} from '../../drums/drum-client.js';
@@ -110,7 +111,7 @@ export interface MixerView {
   sync(): void;
   /** Back to Master's curve (the panel opens). */
   rested(): void;
-  /** The page shown (desktop: 'mix' or 'effects'; the racks, docs/ui-pass/DIRECTION.md Racks). */
+  /** The page shown (desktop: 'mix' or 'effects'; the racks). */
   page(page: string | null): void;
   /** Counts the results and refusals said (a new one is shown over a touched control's own words). */
   saidCount(): number;
@@ -121,15 +122,11 @@ export const MIXER_PAGES = [{id: 'mix', title: 'Mix'}, {id: 'effects', title: 'E
 const STRIPS_SHORT = 302;
 /** The least width the slim rack's row of units needs whole (its name key, four compact knobs with their values, ⋯). */
 const SLIM_W = 560;
-/** The Effects page's display in its tall form: its curve and live spectrum (the approved B2), at least this high. */
+/** The Effects page's display in its tall form: its curve and live spectrum, at least this high. */
 const FX_DISPLAY = 172;
 
 const {FLOOR} = FADER;
 const MINUS = '−';
-/** dB as the strips print it (no unit: the strip says dB once, in its window); off reads −∞. */
-export const fmtDb = (db: number): string => !(db > FLOOR) ? MINUS + '∞' : (db > 0.04 ? '+' : db < -0.04 ? MINUS : '') + Math.abs(db).toFixed(1);
-/** Pan as the strips print it: C, or L or R and a percentage. */
-export const fmtPan = (v: number): string => Math.abs(v) < .005 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100);
 const parseDb = (text: string): number => { const t = String(text).trim().replace(MINUS, '-').replace(/\s*dB$/i, ''); if (/^-?(inf|∞)$/i.test(t)) return FLOOR; return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN; };
 const parsePan = (text: string): number => { const t = String(text).trim().toUpperCase(); if (t === 'C' || t === '0') return 0; const m = t.match(/^([LR])\s*(\d+(?:\.\d+)?)$/); if (m) return (m[1] === 'L' ? -1 : 1) * Math.min(100, +m[2]) / 100; const n = Number(t); return Number.isFinite(n) ? Math.max(-1, Math.min(1, Math.abs(n) > 1 ? n / 100 : n)) : NaN; };
 const DEFAULTS: Values = {level: 0, pan: 0, low: 0, mid: 0, high: 0, mute: false, solo: false};
@@ -414,7 +411,7 @@ export function connectMixer(o: MixerOptions): MixerView {
   el.dataset.tall = String(FULL);      // under it the shell is short
   el.dataset.page = 'mix';
 
-  // ===== The racks (desktop; docs/ui-pass/DIRECTION.md, Racks).
+  // ===== The racks (desktop).
   const rackStrip = (s: Strip): RackStrip => s.ch.track != null ? {kind: 'track', track: s.ch.track} : s.ch.drums ? {kind: 'drums'} : {kind: 'master'};
   const theChosen = (): Strip => chosen && !chosen.el.hidden ? chosen : strips.find(s => !s.el.hidden) ?? strips[strips.length - 1];
   const infoOf = (s: Strip) => ({strip: rackStrip(s), name: s.ch.name, ink: s.ink, pair: s.el.style.getPropertyValue('--kit-ink-pair') || '#151515'});
@@ -709,7 +706,7 @@ export function mixerPanel(_doc: Document): SidePanel {
     // A refusal or a result just said shows at once, over the words of a control under the pointer.
     if (view.saidCount() !== heard) { heard = view.saidCount(); ctx.display?.release(); } ctx.display?.rest(view.rest()); ctx.display?.graphic(view.graphic()); ctx.status(view.hint()); };
   return {
-    // It pops out (stage H): in its own window its strips are the main window's, through the mixer bridge (serveMixer,
+    // It pops out: in its own window its strips are the main window's, through the mixer bridge (serveMixer,
     // remoteMixer below).
     id: 'mixer', title: 'Mixer',
     // Desktop: Mix (the strips) and Effects (the racks); the page is remembered (the side panel's pages).
@@ -753,8 +750,8 @@ export function serveMixer(o: Pick<MixerOptions, 'instrument' | 'looperHost'>): 
       inUse: tracksShown(lp() as Parameters<typeof tracksShown>[0]),
       names: tracks.map(t => trackLabel(lp() as Parameters<typeof trackLabel>[0], t))}),
     actions: {
-      set: ((ch: string, patch: Partial<Values>) => { m()?.set(ch, patch); }) as (...a: never[]) => void,
-      reset: ((ch: string) => { m()?.reset(ch); }) as (...a: never[]) => void,
+      set: ((ch: string, patch: Partial<Values>, gesture?: number) => { asGesture(gesture, () => m()?.set(ch, patch)); }) as (...a: never[]) => void,
+      reset: ((ch: string, gesture?: number) => { asGesture(gesture, () => m()?.reset(ch)); }) as (...a: never[]) => void,
       mute: ((t: number, on: boolean) => { lp()?.mute(t, on); }) as (...a: never[]) => void,
       solo: ((t: number, on: boolean) => { lp()?.solo(t, on); }) as (...a: never[]) => void,
     }});
@@ -769,8 +766,8 @@ export function remoteMixer(native: {snapshot(): {configuration?: {mixerStrips?:
   const st = () => b.state();
   const mixer = {
     get: (ch: string) => ({...DEFAULTS, ...(st()?.values[ch] ?? {})}),
-    set: (ch: string, patch: Partial<Values>) => { b.ask('set', ch, patch); },
-    reset: (ch: string) => { b.ask('reset', ch); },
+    set: (ch: string, patch: Partial<Values>) => { b.ask('set', ch, patch, handGesture()); },
+    reset: (ch: string) => { b.ask('reset', ch, handGesture()); },
     meter(ch: string) {
       if (!metering) { metering = true; void native.send({type: 'metering', enabled: true}).catch(() => { metering = false; }); }
       const i = native.snapshot().configuration?.mixerStrips?.indexOf(ch) ?? -1, r = i >= 0 ? native.snapshot().audio?.meters?.[i] : null;

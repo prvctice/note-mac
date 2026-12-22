@@ -36,13 +36,13 @@
 //!   (each over its own readable partials, and paired: over the partials
 //!   both have a decay reading for, so a render's clean weak partials that
 //!   the recording's noise hides do not dilute its share). Beside the late
-//!   decay (M3): the same read only where the recording's partial stands
+//!   decay: the same read only where the recording's partial stands
 //!   20 dB over its own floor, the render over the same span.
 //! - **Attack**: 10-90 % rise time, the first 100 ms envelope (1 ms RMS, dB
 //!   re peak, RMS difference), the knock's level against the note, its
 //!   duration (log2 ratio) and its octave-band shape.
 //! - **Stereo**: correlation (broadband and per band) and balance.
-//! - **The image (M4)**: per time window (0-50 ms, 50-500 ms, 0.5-3 s)
+//! - **The image**: per time window (0-50 ms, 50-500 ms, 0.5-3 s)
 //!   and octave band, the zero-lag correlation and the left-minus-right
 //!   balance ([`super::analyze::ImageWindow`]). The image's correlation
 //!   error is, per window, the mean of `|render - recording|` over the
@@ -57,9 +57,9 @@ use super::{band_powers, db, onset, third_octave_centres, usable_end, Signal, St
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// How a render is lined up with its recording (BASS2.md).
+/// How a render is lined up with its recording.
 ///
-/// - **Threshold** (every scorecard before BASS2): each signal's analysis
+/// - **Threshold** (the default): each signal's analysis
 ///   reads from its own onset, the first sample at -30 dB under its peak;
 ///   the windows compared are the render's onset moved by its waveform
 ///   cross-correlation within +-5 ms. A lead-in that crosses the threshold
@@ -202,7 +202,7 @@ pub struct Score {
     pub partial_shape_db: f64,
     pub decay_early_log2: f64,
     pub decay_late_log2: f64,
-    /// M3: the late decay read only where the recording's partial stands
+    /// The late decay read only where the recording's partial stands
     /// 20 dB over its own floor, the render read over the same span
     /// (median |log2 T60 ratio| over partials 1-8). Beside
     /// `decay_late_log2`, whose recording readings bend into the room's
@@ -218,14 +218,14 @@ pub struct Score {
     pub knock_vs_note_db: (f64, f64),
     pub knock_duration_log2: f64,
     pub knock_shape_db: f64,
-    /// M3: the knock's time to fall 10 dB under its peak and its centroid
+    /// The knock's time to fall 10 dB under its peak and its centroid
     /// (render, recording), ms and Hz, as the analysis reads them.
     pub knock_duration_10db_ms: (f64, f64),
     pub knock_centroid_hz: (f64, f64),
     pub correlation: (f64, f64),
     pub correlation_bands: ([f64; 3], [f64; 3]),
     pub balance_db: (f64, f64),
-    /// M4: the image's correlation and balance errors (windows by octave
+    /// The image's correlation and balance errors (windows by octave
     /// bands, recording-power weighted), and its weighted correlation
     /// (render, recording).
     pub image_correlation_error: f64,
@@ -234,34 +234,34 @@ pub struct Score {
     /// The image's correlation error per window (0-50 ms, 50-500 ms,
     /// 0.5-3 s).
     pub image_correlation_windows: Vec<f64>,
-    /// M4: the knock per channel (render, recording): lag over +-3 ms
+    /// The knock per channel (render, recording): lag over +-3 ms
     /// (positive: right later), the correlation there, left minus right.
     pub knock_lag_ms: (f64, f64),
     pub knock_lag_correlation: (f64, f64),
     pub knock_balance_db: (f64, f64),
-    /// BASS: the peaks off the transverse partials above 300 Hz over
+    /// The peaks off the transverse partials above 300 Hz over
     /// 50-550 ms (the longitudinal motion's phantoms), dB re the window's
     /// total (floored at -80), and their power-weighted centre, Hz (render,
     /// recording).
     pub phantom_db: (f64, f64),
     pub phantom_hz: (f64, f64),
-    /// BASS: the steady level of the partials under 100 Hz over 50-550 ms,
+    /// The steady level of the partials under 100 Hz over 50-550 ms,
     /// the render (level-matched) minus the recording, mean dB (NaN with
     /// none).
     pub low_partial_db: f64,
-    /// BASS: the energy off the partials in the 31.5 and 63 Hz octave
+    /// The energy off the partials in the 31.5 and 63 Hz octave
     /// bands over 50-550 ms, the render (level-matched) minus the
     /// recording, mean dB.
     pub low_ring_db: f64,
-    /// ATTACK: how the note arrives, render / recording (see
+    /// How the note arrives, render / recording (see
     /// [`super::arrival`]).
     pub front: (super::arrival::Front, super::arrival::Front),
-    /// ATTACK: the three bands' growth from the first sound, render
+    /// The three bands' growth from the first sound, render
     /// against recording, RMS dB ([`super::arrival::shape`]).
     pub shape_db: f64,
 }
 
-/// The BASS readings of a render against its recording (see [`Score`]'s
+/// The bass readings of a render against its recording (see [`Score`]'s
 /// `phantom_db`, `phantom_hz`, `low_partial_db` and `low_ring_db`):
 /// `gain_db` is what level-matches the render.
 pub fn bass_errors(

@@ -1,4 +1,4 @@
-/* The drum machine panel (docs/drums/PLAN.md package P; the approved pictures and MOTION.md in docs/drums/mock/): the
+/* The drum machine panel: the
    Pattern view (the pattern's numeral and numbers, kit, length, swing, record quantize and page, the 12 × 16 step grid
    with its glyphs, the glyph key that turns into a description of the hovered step, the voice's sound and the selected
    step) and the Song view (pattern chips, the bars painted with a chosen pattern, the bar inspector). It mounts into the
@@ -12,7 +12,7 @@
    memory, so it runs the same docked and floating. What is only this panel's (the voice and step chosen, the page, the
    bank shown, the song's brush) lives here and is never part of the song.
 
-   Faceplate (docs/ui-pass/DIRECTION.md; the approved picture docs/ui-pass/mock/drums-screens.png): the body is built
+   Faceplate: the body is built
    from the kit (src/ui/kit.ts) in rows that flow top to bottom: the pattern row (its name in its ink, its numbers a
    compact selector whose keys stand on the step columns), the settings (each a kit control under its label), the grid,
    then the voice and the step. Only the grid (and the Song page's bars and bar inspector) is laid out in picture
@@ -27,7 +27,7 @@
    draws a selection rectangle, or moves the selection when it starts on a selected hit; ⌥-drag paints. Delete removes
    the selection, ⌥ and an arrow move it, ⌘C ⌘V ⌘D copy and duplicate it, and the inspector edits every selected step.
 
-   Motion (MOTION.md): the app's own timings, flat. Keys drop and darken as the kit's do; the lit plates glide over
+   Motion: the app's own timings, flat. Keys drop and darken as the kit's do; the lit plates glide over
    --note-dur-glide; a hit at the playhead swaps to cream and grows by its velocity, easing back over 120 ms; a painted
    hit rises from its dot in the 200 ms press-in's steps; a newly selected step's outline pops in over --note-dur; a
    cued pattern is a flat block of its ink; the grid fades across when a pattern takes over. Reduced motion keeps the
@@ -42,8 +42,9 @@ import {NoteStorage} from '../core/storage.js';
 import {PAD_KEYS, type DrumPads} from '../drums/drum-pads.js';
 import type {KeysTargetState} from '../input/keys-target.js';
 import {createKeysPlay, type KeysPlaySwitch} from './keys-play.js';
+import type {EditName, EditTarget} from './edit-menu.js';
 import {NOTHING_TO_PLAY} from './transport-ask.js';
-import {dealKit, key as kitKey, latch, selector, picker, windowed, knob, reading, labelled, readout, field, contextMenu, result, scroller as kitScroller, type Option, type KnobOptions, type PanelDisplay, type DisplayPart, type Words, type MenuItem} from './kit.js';
+import {dealKit, fmtDb, fmtPan, key as kitKey, latch, selector, picker, windowed, knob, reading, labelled, readout, field, contextMenu, result, scroller as kitScroller, type Option, type KnobOptions, type PanelDisplay, type DisplayPart, type Words, type MenuItem} from './kit.js';
 import {FACE_S, measure} from './display-glyphs.js';
 import {alert as notifyAlert, toast as notifyToast, confirm as notifyConfirm} from './notify.js';
 import {openMenu} from './kit.js';
@@ -59,7 +60,7 @@ const PATTERNS_HINT = ['Colored numbers hold patterns', 'Color = pattern'];
 const EMPTY_FORMS = [EMPTY_PATTERN, 'Click steps, then press Play', 'Click steps to write'];
 const MINUS = '−';
 const QUANTIZE: readonly [DrumQuantize, string][] = [['off', 'Off'], ['sixteenth', '1/16'], ['thirtySecond', '1/32'], ['triplet', 'Triplet']];
-/** Length steps in fours (4 … 64: every length the old list offered, and the ones between); a typed one snaps to them. */
+/** Length steps in fours (4 … 64); a typed one snaps to them. */
 const LENGTH_STEP = 4;
 const FILL_EVERY: readonly (number | null)[] = [null, 2, 4, 8, 16];
 const reduced = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -88,8 +89,8 @@ export function formatParam(param: DrumLockParam, v: number): string {
   switch (param) {
     case 'tune': return signed(Math.round(v), ' st');
     case 'decay': { const ms = 40 * Math.pow(50, v); return (ms < 100 ? Math.round(ms) : Math.round(ms / 10) * 10) + ' ms'; }
-    case 'level': return v <= 0.001 ? 'Off' : signed(Math.round(20 * Math.log10(v)), ' dB');
-    case 'pan': { const p = Math.round(v * 100); return p === 0 ? 'Center' : (p < 0 ? 'L ' : 'R ') + Math.abs(p); }
+    case 'level': return fmtDb(20 * Math.log10(v)) + ' dB';
+    case 'pan': return fmtPan(v);
     default: return pct(v);
   }
 }
@@ -134,7 +135,7 @@ const GRID_H = rowY(VOICES - 1) + 22 + 4;
 function layoutFor(width: number): Layout {
   const W = Math.max(MIN_W, Math.floor(width)), wide = W >= 860;
   const gridRight = wide ? W - SIDE_W - 24 : W - 24;
-  // The sixteen step columns share the width (finding 29: a wide panel is not a third empty), up to MAX_PITCH; the
+  // The sixteen step columns share the width (a wide panel is not a third empty), up to MAX_PITCH; the
   // names keep their column (a little narrower in a narrow window). Narrower than the columns can hold at 12, the body
   // scrolls across (under MIN_W only).
   const sx = W < 400 ? 112 : 120, fit = Math.floor((gridRight - sx + 5) / 16);
@@ -179,6 +180,8 @@ export interface DrumMachineOptions {
 }
 export interface DrumMachinePanel {
   keys(e: KeyboardEvent): boolean;
+  /** The Edit menu's commands on the steps (edit-menu.ts). */
+  readonly edits: EditTarget;
   focusRoot(): HTMLElement | null;
   unmount(): void;
   /** Show a bar (Song view: it is chosen, as a click on it chooses it) or a pattern (Pattern view: its bank). The Tracks
@@ -240,7 +243,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   };
   const muted = (v: number): boolean => { const m = machine(); return !!m && !audible(m, v); };
 
-  // ===== Your own sounds (docs/ui-pass/DIRECTION.md, Your own drum sounds; the engine's sampler: DrumClient.sample).
+  // ===== Your own sounds (the engine's sampler: DrumClient.sample).
   // A pad plays the kit's sound or yours; a kit can mix them; kits you save sit after the built-in ones.
   const pad = (v: number): DrumPadSource => {
     const published = client.samples?.pads[v]; if (published) return published;
@@ -294,7 +297,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
 
   // ===== The kit: the one the song's drums name (machine.kitSource: the engine's, saved and undone with the song) and
   // whether the pads' sound moved since (client.kitChanged: the engine's DrumState.kitChanged), the picker's lamp. The
-  // panel keeps neither (A2, docs/state-machines/ts-ui.md): another song, an undo or the other window cannot leave it
+  // panel keeps neither (docs/architecture.md, "State and phases"): another song, an undo or the other window cannot leave it
   // naming a kit the song's pads are not.
   const savedKitId = (): string | null => { const s = machine()?.kitSource; return s?.kind === 'saved' ? s.id : null; };
   const kitChanged = (): boolean => !!machine() && !!client.kitChanged;
@@ -342,7 +345,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     nameKit(k.name, 'Rename kit', async name => { if (name === k.name) return; if (await sampleDo({kind: 'renameKit', id: k.id, name})) say(result('Renamed.')); });
   }
   async function deleteKit(k: DrumKit): Promise<void> {
-    const sure = await notifyConfirm(`Delete the kit \u201c${k.name}\u201d?`, {detail: 'Songs that use its sounds keep them. The kit itself can\u2019t be brought back.', action: 'Delete'});
+    const sure = await notifyConfirm(`Delete the kit \u201c${k.name}\u201d?`, {detail: 'Songs that use its sounds keep them. It goes to the Trash, so you can still get it back from there.', action: 'Delete'});
     if (!sure || !(await sampleDo({kind: 'deleteKit', id: k.id}))) return;
     say(result(`Deleted \u201c${k.name}\u201d`));
   }
@@ -350,7 +353,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       (desktop) writes it with its samples as one .notekit file (src/desktop/library-files.ts). */
   const kitContext = (k: DrumKit): MenuItem[] => [{label: 'Rename…', run: () => renameKit(k)},
     ...(libraryFilesHere() ? [{label: 'Export kit…', run: () => { void exportKit(k.id, k.name); }}, '-' as const] : []),
-    {label: 'Delete kit', danger: true, run: () => void deleteKit(k)}];
+    {label: 'Delete kit…', danger: true, run: () => void deleteKit(k)}];
   /** The kit picker's Menu: the built-in kits, your kits, then saving. */
   function kitItems(): MenuItem[] {
     const m = machine(), stock = client.kits.filter(k => !k.user), mine = client.kits.filter(k => k.user), yours = userKit();
@@ -1741,7 +1744,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     }
   }
 
-  // ===== Names: a pattern goes by its slot (A3) until it is given one (setName); a quiet edit in place, on a double-click
+  // ===== Names: a pattern goes by its slot (such as A3) until it is given one (setName); a quiet edit in place, on a double-click
   // of its numeral or chip (or Return on the numeral): Return keeps it, Esc lets it go, an empty name goes back to the slot.
   const named = (slot: number): boolean => !!patternOf(machine(), slot).name;
   const label = (slot: number): string => patternLabel(patternOf(machine(), slot));
@@ -1924,11 +1927,24 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       return true;
     }
     if (mode !== 'pattern' || e.shiftKey || e.altKey) return false;
-    if (k === 'c') return copy();
-    if (k === 'v') return paste();
-    if (k === 'd') return duplicate();
-    return false;
+    const name = ({x: 'cut', c: 'copy', v: 'paste', d: 'duplicate', a: 'selectAll'} as Record<string, EditName>)[k];
+    return !!name && edits.run(name);
   }
+  // The panel's edits, for its keys and for the menu bar while the panel has the focus.
+  const RUN: Partial<Record<EditName, () => boolean>> = {cut, copy, paste, duplicate, delete: deleteSelection, selectAll};
+  const edits: EditTarget = {
+    can: name => mode === 'pattern' && !!RUN[name] && (name === 'paste' ? !!clip : name === 'delete' || name === 'cut' ? !!selectedRows().length
+      : name === 'selectAll' ? shown().lanes.some(l => l.steps?.length) : true),
+    run: name => edits.can(name) && RUN[name]!(),
+  };
+  /** Every step of the shown pattern, on all its pages. */
+  function selectAll(): boolean {
+    setSelection(shown().lanes.flatMap((lane, voice) => (lane.steps || []).filter(s => s.at < laneLength(shown(), voice)).map(s => ({voice, at: s.at}))));
+    syncAll();
+    return true;
+  }
+  /** Copy, then Delete, of the selected steps. */
+  function cut(): boolean { ui.scope = 'steps'; return copy() && deleteSelection(); }
   function copy(): boolean {
     const p = shown(), list = selectedRows();
     if (ui.scope === 'steps' && list.length) {
@@ -1952,50 +1968,48 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const steps = [...keep, ...fits].sort((x, y) => x.at - y.at);
     send(o.length != null ? {kind: 'setLaneSteps', pattern: slot, voice, steps, length: o.length} : {kind: 'setLaneSteps', pattern: slot, voice, steps}, g);
   }
+  /** Copies that would pass the end of their row, or the last row, are refused whole, in the Tracks' words. */
+  const roomFor = (p: DrumPattern, voice: number, at: number): boolean => voice < VOICES && at < Math.min(MAX_STEPS, laneLength(p, voice));
+  const noRoom = (words: string): true => { say(words); return true; };
   function paste(): boolean {
     if (!clip) return false;
-    const g = client.gesture(), slot = shownSlot();
+    const g = client.gesture(), slot = shownSlot(), NO_ROOM = 'Not enough room for the notes';
     if (clip.kind === 'pattern') { send({kind: 'paste', to: slot, pattern: clip.pattern}, g); return true; }
-    if (clip.kind === 'row') { writeLane(ui.voice, clip.steps, g, {clear: true, length: clip.length ?? 0}); return true; }
+    if (clip.kind === 'row') {
+      const end = clip.length ?? shown().length;
+      if (clip.steps.some(s => s.at >= end)) return noRoom(NO_ROOM);
+      writeLane(ui.voice, clip.steps, g, {clear: true, length: clip.length ?? 0}); return true;
+    }
     // Steps: from the selection's first step and top row (or the page's first step on the chosen voice).
     const sel = selectedRows(), from = sel.length ? Math.min(...sel.flatMap(r => r.steps)) : ui.page * 16, top = sel.length ? sel[0].voice : ui.voice;
-    const pasted: Picked[] = [];
-    for (const row of [...new Set(clip.steps.map(s => s.row))].sort((a, b) => a - b)) {
-      const voice = top + row; if (voice >= VOICES) continue;
-      const list = clip.steps.filter(s => s.row === row).map(s => ({...s, at: from + s.offset}));
-      writeLane(voice, list, g);
-      const len = laneLength(shown(), voice);
-      for (const s of list) if (s.at < len) pasted.push({voice, at: s.at});
-    }
-    setSelection(pasted);
+    if (clip.steps.some(s => !roomFor(shown(), top + s.row, from + s.offset))) return noRoom(NO_ROOM);
+    for (const row of [...new Set(clip.steps.map(s => s.row))].sort((a, b) => a - b))
+      writeLane(top + row, clip.steps.filter(s => s.row === row).map(s => ({...s, at: from + s.offset})), g);
+    setSelection(clip.steps.map(s => ({voice: top + s.row, at: from + s.offset})));
     syncAll();
     return true;
   }
   function duplicate(): boolean {
-    const g = client.gesture(), p = shown(), slot = shownSlot();
+    const g = client.gesture(), p = shown(), slot = shownSlot(), NO_ROOM = 'No room after the notes';
     if (ui.scope === 'pattern') {
+      const m = machine(); if (m && freeSlot(m) == null) return noRoom('No room for another pattern');
       void client.send({kind: 'duplicate', from: slot}, g).then(to => { if (to != null && to >= 0) { ui.bank = bankOf(to); send({kind: 'select', pattern: to}, g); } }, () => {});
       return true;
     }
     const sel = selectedRows();
     if (ui.scope === 'steps' && sel.length) {
       // The selected steps again, flush after themselves (every row by the same span).
-      const all = sel.flatMap(r => r.steps), span = Math.max(...all) - Math.min(...all) + 1, copies: Picked[] = [];
-      for (const r of sel) {
-        const list = r.steps.map(at => ({...stepAt(p, r.voice, at)!, at: at + span}));
-        writeLane(r.voice, list, g);
-        const len = laneLength(shown(), r.voice);
-        for (const s of list) if (s.at < len) copies.push({voice: r.voice, at: s.at});
-      }
-      setSelection(copies);
+      const all = sel.flatMap(r => r.steps), span = Math.max(...all) - Math.min(...all) + 1;
+      if (sel.some(r => r.steps.some(at => !roomFor(p, r.voice, at + span)))) return noRoom(NO_ROOM);
+      for (const r of sel) writeLane(r.voice, r.steps.map(at => ({...stepAt(p, r.voice, at)!, at: at + span})), g);
+      setSelection(sel.flatMap(r => r.steps.map(at => ({voice: r.voice, at: at + span}))));
       syncAll();
       return true;
     }
     // The voice's row on this page, again on the next page (the pattern grows to hold it).
-    const from = ui.page * 16, to = from + 16;
-    if (to >= MAX_STEPS) return true;
+    const from = ui.page * 16, to = from + 16, lane = p.lanes[ui.voice]?.steps || [], own = p.lanes[ui.voice]?.length;
+    if (to >= MAX_STEPS || own != null && lane.some(s => s.at >= from && s.at < to && s.at + 16 >= own)) return noRoom(NO_ROOM);
     if (p.length < to + 16) send({kind: 'setPattern', pattern: slot, change: {length: Math.min(MAX_STEPS, to + 16)}}, g);
-    const lane = p.lanes[ui.voice]?.steps || [];
     const list = [...lane.filter(s => s.at < to || s.at >= to + 16), ...lane.filter(s => s.at >= from && s.at < to).map(s => ({...s, at: s.at + 16}))];
     writeLane(ui.voice, list, g, {clear: true});
     return true;
@@ -2029,7 +2043,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   void doc.fonts?.ready.then(() => { if (alive && root.isConnected) { syncAll(); fit(); } });
 
   return {
-    keys,
+    keys, edits,
     focusRoot: () => null,
     unmount() { alive = false; unDrag(); soundFit.disconnect(); if (dropVoice != null) client.dropTarget?.(null); slotWatch.disconnect(); if (slotFrame) win.cancelAnimationFrame(slotFrame); if (moveFrame) win.cancelAnimationFrame(moveFrame); for (const id of timers) win.clearTimeout(id); timers.clear(); unsubscribe(); unKeys(); releasePads(); keysSwitch?.dispose(); resize.disconnect(); unpage(); root.remove(); tools?.remove(); o.status?.(''); o.display?.rest([]); },
     show(target) {

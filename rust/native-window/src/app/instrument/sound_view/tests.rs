@@ -63,7 +63,7 @@ impl Rig {
             .textures_delta
             .clear();
         for command in self.receiver.try_iter() {
-            if let Command::SetSound(s) = command {
+            if let Command::SetSound(s, _) = command {
                 self.host.set_sound(s).unwrap();
             }
             self.sent.push(command);
@@ -336,7 +336,7 @@ fn leaving_a_value_commits_before_closing_or_selecting_another_instrument() {
     let setting = r
         .sent
         .iter()
-        .position(|c| matches!(c,Command::SetSound(s)if(s.reverb-0.11).abs()<1e-9))
+        .position(|c| matches!(c,Command::SetSound(s, _)if(s.reverb-0.11).abs()<1e-9))
         .expect("Commit the previous instrument's edit");
     let select = r
         .sent

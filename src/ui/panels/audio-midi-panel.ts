@@ -1,4 +1,4 @@
-/* Audio & MIDI (docs/ui-pass/PLAN.md stage 11; DIRECTION.md, Desktop and web): the website's one settings page, for the
+/* Audio & MIDI: the website's one settings page, for the
    browser's permissions, in the kit shell, docked in the split view. Website only (the desktop's are Settings → Audio
    and MIDI, settings-panel.ts); it does not float (floats: false). Its door is the Sound panel's head (the key
    "Audio & MIDI", sound-panel.ts, website only); the "Input on" indicator a connected input shows on the rail opens it

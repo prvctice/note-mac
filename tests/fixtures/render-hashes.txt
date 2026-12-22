@@ -23,6 +23,9 @@ suite note-bass                                  00e3ae71a3a97cd5 74400
 suite note-synth                                 daf4e8270fc2593b 74400
 suite note-strings                               14043396dd70abea 74400
 suite note-star-saw                              978671b111f7aff6 74400
+suite note-reed-71                               288d85b0fc2a20b1 74400
+suite note-pocket-bass                           298a15f03281aa4f 74400
+suite note-parlor-poly                           d07ce11b7c00e71a 74400
 kit note-kit-basement                            9e1f92b3b05f1d8d 74400
 kit note-kit-boom                                42bdf95e50a66c94 74400
 kit note-kit-tight                               30109ee99342fcbb 74400

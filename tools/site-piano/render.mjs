@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The website's piano, rendered offline and silently (docs/piano/M10.md).
+// The website's piano, rendered offline and silently.
 //
 // prvctice.com plays the Salamander recordings through Web Audio: its Felt (`lofi`) and Grand piano voices
 // (src/audio/audio-suite.ts on master), each through the suite bus (gain, compressor, trim), the one 2.4 s

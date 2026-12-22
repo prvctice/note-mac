@@ -59,10 +59,11 @@ function layer(value: unknown, audio = false): unknown {
   const source = object(value);
   if (!source) return null;
   // An audio part's take (version 3, read by a host with audio tracks only).
-  const clip = audio && source.audio !== undefined ? {audio: object(source.audio) ? fields(object(source.audio)!, ['id', 'at']) : scalar(source.audio)} : {};
+  const clip = audio && source.audio !== undefined ? {audio: object(source.audio) ? fields(object(source.audio)!, ['id', 'at', 'tempo']) : scalar(source.audio)} : {};
   return {...fields(source, ['track', 'group', 'take', 'active', 'trimmed', 'loopEnd']), ...clip,
     ...(source.span === undefined ? {} : {span:Array.isArray(source.span) ? source.span.map(scalar) : scalar(source.span)}),
-    notes: Array.isArray(source.notes) ? source.notes.map(note) : scalar(source.notes)};
+    notes: Array.isArray(source.notes) ? source.notes.map(note) : scalar(source.notes),
+    ...(source.moves === undefined ? {} : {moves: structuredClone(source.moves)})};
 }
 function stored(value: StoredLoop | null | undefined, audio = false): {data: unknown; instruments: unknown[]} {
   const source = object(value);

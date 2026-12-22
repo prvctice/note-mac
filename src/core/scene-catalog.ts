@@ -16,7 +16,7 @@
     return 'assets/scenes/' + id + '.' + (ext || 'jpg') + '?v=2';
   }
 
-  // Entries are grouped for reading; the Visual panel's order is ORDER below. `module` is the ES
+  // Entries are grouped for reading; their orders are ORDER and PANEL below. `module` is the ES
   // module a scene loads from (main.js imports it when the scene opens; the release
   // build publishes it with everything it imports); scenes without one are page scripts.
   var SCENES = [
@@ -36,13 +36,18 @@
       tagline: 'Slow cosmic trails', accent: '#b9a4ff',
       howTo: 'Each note blooms a new color; drag to swirl the cloud.'
     },
+    {
+      id: 'blue-hour', name: 'Blue Hour', group: 'Water', poster: poster('blue-hour'), module: 'scenes/blue-hour/app-scene.js',
+      tagline: 'Three seas in one exposure', accent: '#79c6eb',
+      howTo: 'Play a note. The picture drifts out of tune, then settles.'
+    },
     // ---- Film ----
     {
       id: 'signal', name: 'Signal', group: 'Film', poster: poster('signal'), module: 'scenes/signal/app-scene.js',
       tagline: 'Film in motion', accent: '#ff8a5c',
       howTo: 'Low notes drag, high notes shred; hard chords cut the shot.'
     },
-    // Shimmer plays Signal's footage (the owner's own clips, from Signal's folder: scenes/shimmer/app-scene.ts CLIPS).
+    // Shimmer plays Signal's footage (its own clips, from Signal's folder: scenes/shimmer/app-scene.ts CLIPS).
     {
       id: 'shimmer', name: 'Shimmer', group: 'Film', poster: poster('shimmer'), module: 'scenes/shimmer/app-scene.js',
       tagline: 'Light caught in the wind', accent: '#f2c230',
@@ -79,6 +84,16 @@
     },
     // ---- Light ----
     {
+      id: 'static', name: 'Static', group: 'Light', poster: poster('static'), module: 'scenes/static/app-scene.js',
+      tagline: 'Analog video feedback', accent: '#8e9cff',
+      howTo: 'Play a few chords to pull a new picture out of the static.'
+    },
+    {
+      id: 'halation', name: 'Halation', group: 'Light', poster: poster('halation'), module: 'scenes/halation/app-scene.js',
+      tagline: 'Stars on videotape', accent: '#ffa3bd',
+      howTo: 'Play a low note and watch the flash melt into gold.'
+    },
+    {
       id: 'prism', name: 'Prism', group: 'Light', poster: poster('prism'),
       tagline: 'Reflections and refractions', accent: '#f0cf73',
       howTo: 'Touch anywhere to play; drag with a mouse to spin it.'
@@ -88,8 +103,7 @@
       tagline: 'Pure light in orbit', accent: '#8fb4ff',
       howTo: 'Every note stirs the globe; hold a chord to gather currents.'
     }
-    // Ink was taken out by the owner, 2026-11-14 ("I want ink removed"; DIRECTION.md, The visuals' choices).
-    // Nature (id skate) was taken out by the owner, 2026-11-19 ("get rid of the nature scene").
+    // Ink and Nature (id skate) are not scenes any more.
   ] as CatalogSceneRecord[];
 
   // ---- Subjects ----
@@ -108,6 +122,11 @@
     ]},
     overflow: {key: 'overflowContent', label: 'Dancers', options: [
       {value: 'tim', label: 'Tim'}, {value: 'balls', label: 'Disco balls'}
+    ]},
+    halation: {key: 'halationLights', label: 'Lights', options: [
+      {value: 'shuffle', label: 'Shuffle'}, {value: 'all', label: 'All lights'},
+      {value: 'rays', label: 'Sunburst'}, {value: 'prism', label: 'Soft focus'},
+      {value: 'silver', label: 'Silver'}, {value: 'spray', label: 'Glitter'}
     ]},
     murmuration: {key: 'murmurationMood', label: 'Mood', options: [
       {value: 'one-wind', label: 'One Wind'}, {value: 'brass', label: 'Brass'},
@@ -154,12 +173,18 @@
       galaxy('deep', 'Deep', 'tide', false, false, 0, [1.4, 1.0, 2.2, 0.06, 0.08, 0.5, 0.05, 0.85, 0.35, 'rain', 0.8]),
       galaxy('trip', 'Trip', 'bloom', false, false, 0.85, [2.3, 0.8, 1.8, 0.35, 0.04, 1.1, 0, 0.2, 1.0, 'breeze', 0.6])
     ],
-    // Signal and Living Garden offer no choices (the owner, 2026-11-14: "I don't want settings for Signal, I don't want
-    // settings for Living Garden"). Each shows the one look a fresh install showed (Signal's Liquid, the Garden's Breeze):
+    // Signal and Living Garden offer no choices. Each shows the one look a fresh install showed (Signal's Liquid, the Garden's Breeze):
     // their keys are fixed below, so a look saved before plays as that default.
     signal: [],
     // Shimmer has no settings: its look follows the playing.
     shimmer: [],
+    halation: [
+      look('warm', 'Medium', {halationHeat: 1}),
+      look('soft', 'Low', {halationHeat: .45}),
+      look('hot', 'High', {halationHeat: 1.3})
+    ],
+    static: [],
+    'blue-hour': [],
     passage: [
       look('metro', 'Metro', {passageStock: 'metro', passageShutter: 0.64, passagePace: 0.45, passageFilm: 0.58}),
       look('sodium', 'Sodium', {passageStock: 'sodium', passageShutter: 0.85, passagePace: 0.3, passageFilm: 0.8}),
@@ -202,7 +227,7 @@
   function fixed(v: unknown): SceneSettingSpec { return {default: v, fixed: true}; }
   var unit = function (v: number) { return num(v, 0, 1, .01); };
   var SETTINGS: Record<string, {own: Record<string, SceneSettingSpec>; shared?: string[]}> = {
-    // Signal's look is fixed at Liquid (no choices: the owner, 2026-11-14); its source still follows its own actions.
+    // Signal's look is fixed at Liquid (no choices); its source still follows its own actions.
     signal: {own: {signalBreakup: fixed(.78), signalMemory: fixed(.78), signalMotion: fixed(.65), signalTape: fixed(.6),
       signalMode: fixed('flow'),
       signalSource: pick('portfolio', ['portfolio'])}},
@@ -214,10 +239,10 @@
       constellationGlow: unit(.75), constellationExposures: unit(.6), constellationRotation: unit(.5), constellationDensity: unit(.6), constellationFilm: unit(.5)}},
     aquarium: {own: {aquariumLook: pick('opal', ['original', 'opal']), aquariumFilm: unit(.85), aquariumPrism: unit(.65), aquariumDepth: unit(.95),
       aquariumLight: unit(.8), aquariumGlass: unit(0), aquariumSoftness: unit(.70), aquariumStretch: unit(.78), aquariumPace: num(.85, 0, 1.5, .01), aquariumWarmth: unit(.18)}},
-    // Living Garden's look is fixed at Breeze (no choices: the owner, 2026-11-14).
+    // Living Garden's look is fixed at Breeze (no choices).
     garden: {own: {gardenRain: fixed(.16), gardenSoftness: fixed(.14), gardenBreeze: fixed(.75)}},
     // Galaxy: the fluid light renderer (main.js), whose looks are its presets. The defaults
-    // are Tim's dialed-in Flow (2026-09-03): big dense cloud, short trails, light tracers.
+    // are the tuned Flow look: big dense cloud, short trails, light tracers.
     cloud: {own: {exposure: num(2.6, .4, 3.2, .05), trails: unit(.42), size: num(2.0, .5, 2.2, .05), drift: num(.1, 0, 2, .05), grain: num(.06, 0, .2, .005),
       print: unit(.07), cloud: num(2.0, 0, 2, .02), trace: unit(.2), mono: flag(false), glyph: flag(false),
       colorMode: pick('primary', ['cobalt', 'primary', 'spectrum', 'neon', 'tide', 'ember', 'bloom', 'scan']),
@@ -228,6 +253,7 @@
     // walkMode is 'overflow' while the Dance Floor shows (it follows the scene); the migrations read it to move Dance Floor
     // saves made when it was Nature's walk mode.
     overflow: {own: {overflowContent: pick('tim', ['tim', 'balls']), walkMode: {default: 'nature', options: ['nature', 'overflow'], fallback: 'nature', world: true}}},
+    halation: {own: {halationLights: pick('shuffle', SUBJECTS.halation.options.map(o => o.value)), halationHeat: num(1, 0, 1.35, .05)}},
     murmuration: {own: {murmurationMood: pick('one-wind', SUBJECTS.murmuration.options.map(o => o.value))}},
     prism: {own: {prismObject: pick('logo', ['star', 'heart', 'halo', 'logo']), prismGlass: num(.45, 0, 1, .05),
       prismLighting: pick('warm', ['warm', 'daylight', 'cool', 'noir']), prismMaterial: pick('metal', ['metal', 'gold', 'glass'])}}
@@ -277,7 +303,20 @@
   // These stable wrappers remain safe to capture while the classic catalog loads.
   function forSceneLooks(merged: Bag, id: string, fn: (look: Bag) => void) { return policy().forSceneLooks(merged, id, fn); }
   function migrateSettings<S extends SceneSettingsBag>(merged: S, saved: unknown, defaults: Readonly<SceneSettingsBag>): S {
-    return policy().migrateSettings(merged, saved, defaults);
+    const result = policy().migrateSettings(merged, saved, defaults);
+    // The layered ocean replaces the earlier Blue Hour and its Sky picker.
+    // Migrate both saved spellings before the host checks for unknown grounds.
+    const state: Bag = result;
+    if (state.world === 'open-water' || state.ground === 'open-water') {
+      state.world = state.ground = 'blue-hour';
+    }
+    if (state.worlds) delete state.worlds['open-water'];
+    forSceneLooks(result, 'blue-hour', look => { delete look.blueHourSky; });
+    // Recover both the active and remembered light in older Halation previews.
+    forSceneLooks(result, 'halation', look => {
+      if (look.halationLights === 'foil') look.halationLights = SPECS.halationLights.default;
+    });
+    return result;
   }
 
   SCENES.forEach(function (s) {
@@ -286,10 +325,12 @@
     if (SUBJECTS[s.id]) s.subject = SUBJECTS[s.id];
   });
 
-  // The Visual panel, welcome tour and next/previous controls follow this order.
-  var ORDER = ['murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+  // The first visit follows this order: the scene a new page opens on is its first, and the welcome tour goes through it.
+  var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+  // The Visual panel's order, and next/previous: the newest first. A new visual goes to the front of this list.
+  var PANEL = ['halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
   // Keep existing set lists working when the panel moves. Append new MIDI assignments here.
-  var PROGRAMS = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration'];
+  var PROGRAMS = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation'];
   SCENES.sort(function (a, b) { return ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
 
   var GROUP_NAMES = ['Water', 'Film', 'Worlds', 'Light'];
@@ -301,6 +342,7 @@
   SCENES.forEach(function (s, i) { BY_ID[s.id] = s; s.index = i; });
 
   var ALIASES: Record<string, string> = {
+    'open-water': 'blue-hour',
     'galaxy': 'cloud',
     'dance-floor': 'overflow',
     'dancefloor': 'overflow',
@@ -322,14 +364,6 @@
     return scene ? scene.index : -1;
   }
 
-  function step(id: unknown, delta: number) {
-    var i = index(id);
-    if (i === -1) return null;
-    var n = SCENES.length;
-    var next = ((i + delta) % n + n) % n;
-    return SCENES[next];
-  }
-
   function resolve(idOrAlias: unknown) {
     if (typeof idOrAlias !== 'string' || !idOrAlias) return null;
     if (BY_ID[idOrAlias]) return BY_ID[idOrAlias];
@@ -349,11 +383,11 @@
   const api = {
     groups: GROUPS,
     list: SCENES,
+    panel: PANEL.map(function (id) { return BY_ID[id]; }),
     byId: byId,
     byProgram: (number: number) => Number.isInteger(number) && number >= 0 && number < PROGRAMS.length
       ? byId(PROGRAMS[number]) : null,
     index: index,
-    step: step,
     resolve: resolve,
     posterUrl: posterUrl,
     lookFor: lookFor,

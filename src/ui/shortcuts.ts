@@ -11,7 +11,7 @@ export type Shortcut = readonly [keys: string, what: string];
 export const TRANSPORT_SHORTCUTS: readonly Shortcut[] = [['⌘R', 'Record / stop'], ['Space', 'Play / stop'], ['Return', 'To the start'], ['⌘Z', 'Undo'], ['⇧⌘Z', 'Redo']];
 /** The Tracks band's keys: they act on what the band shows. */
 export const TRACKS_SHORTCUTS: readonly Shortcut[] = [
-  ['⌫', 'Delete the selected part or notes (a track: clear)'], ['⌘A', 'Select all notes'], ['Esc', 'Deselect'], ['⌘C', 'Copy'],
+  ['⌫', 'Delete the selected part or notes (a track: clear)'], ['⌘A', 'Select all notes'], ['Esc', 'Deselect'], ['⌘X', 'Cut'], ['⌘C', 'Copy'],
   ['⌘V', 'Paste at the playhead'], ['⌘D', 'Duplicate, flush after it'], ['⌘E', 'Split a part at the playhead'], ['← →', 'Nudge a grid step (⇧ a bar)'],
   ['↑ ↓', 'Semitone (⇧ octave)'], ['⌥↑ ⌥↓', 'Velocity: louder, softer (⇧ a bigger step)'], ['Drag', 'Snaps to the grid or a nearby part'],
   ['⌥-drag part', 'Copy a part from its strip or empty space'], ['Drag then ⌥', 'Invert snap for this drag'], ['Drag ↻', 'Repeat a part: its loop grip, top right'], ['⌥-drag ↕', 'Velocity: up or down on a note (the selection with it)'], ['⌘= ⌘−', 'Zoom in / out'], ['⌘0', 'Zoom to fit the song']];
@@ -30,7 +30,7 @@ export function bandShortcuts(exports: boolean, app = false): Shortcut[] {
 /** The drum panel's keys (drum-machine.ts: its ⌘ chords and Esc; the letters play pads while the keys play drums). */
 export const DRUMS_SHORTCUTS: readonly Shortcut[] = [
   ['⌘K', 'Keys play the drums or the instrument'], ['⌫', 'Delete the selected steps'], ['⌥← ⌥→', 'Move the selected steps a step'],
-  ['⌥↑ ⌥↓', 'Move the selected steps to another voice'], ['⌘C', 'Copy the selected steps'], ['⌘V', 'Paste them'], ['⌘D', 'Duplicate them'],
+  ['⌥↑ ⌥↓', 'Move the selected steps to another voice'], ['⌘A', 'Select every step'], ['⌘X', 'Cut the selected steps'], ['⌘C', 'Copy the selected steps'], ['⌘V', 'Paste them'], ['⌘D', 'Duplicate them'],
   ['Esc', 'Deselect'], ['⌥-drag', 'Paint steps']];
 /** The panels' keys. */
 export const PANEL_SHORTCUTS: readonly Shortcut[] = [['⌘B', 'Open or close the drums'], ['⇧⌘H', 'Home: your songs, help, settings and the assistant'], ['⌘,', 'Settings'],

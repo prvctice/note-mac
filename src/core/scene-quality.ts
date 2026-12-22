@@ -93,7 +93,7 @@ function holding<T extends SceneQualityGovernor | SceneQualityController>(inner:
     set(target, key, value) { return Reflect.set(target, key, value, target); },
   });
 }
-/* ===== The picture governor's own layer (docs/web/WEB-SPEED.md, "Picture cost pass, 2026-11-22")
+/* ===== The picture governor's own layer (docs/web/WEB-SPEED.md, "The picture governor")
 
    The Rust model above steps the scale from the MEAN frame interval over 2 s windows: it misses hitches and cannot hear
    the audio. Around every automatic governor (create() with mode 'auto') this layer adds a second, faster limit, the

@@ -1,4 +1,4 @@
-// A visual taken out (Ink, 2026-11-14; DIRECTION.md, The visuals' choices) and the two visuals without choices, on the
+// A visual taken out (Ink) and the two visuals without choices, on the
 // website page (muted headless Chrome, its own profile, no window):
 //   - a stored "Ink" (or its old name "Paper") opens the default visual, Murmuration, with no error; ?scene=ink too;
 //   - a Signal or Living Garden look saved before plays as its one look (Liquid, Breeze).
@@ -28,7 +28,7 @@ try {
       localStorage.setItem(k, JSON.stringify(s.value ? {...s, value: v} : v)); return true; })()`);
     await open('');
     assert.equal(await read(`__vizi.sceneWorld`), 'murmuration', `a stored "${old}" opens the default visual`);
-    ok(`a stored "${old}" opens Constellation`);
+    ok(`a stored "${old}" opens Murmuration`);
   }
   await open('&scene=ink');
   assert.notEqual(await read(`__vizi.sceneWorld`), 'ink', '?scene=ink opens no Ink');

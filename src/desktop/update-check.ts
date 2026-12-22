@@ -2,11 +2,11 @@
    fetches and verifies offers in src-tauri/src/update/feed.rs. Browser
    fetches here exercise the standalone test fixtures only. */
 export const UPDATE_URL = 'https://prvctice.com/note/version.json';
-/** At most one check in this long. */
-export const DAY_MS = 24 * 60 * 60 * 1000;
+/** While NOTE stays open it checks again after this long. It also checks after every launch. */
+export const EVERY_MS = 4 * 60 * 60 * 1000;
 /** The first check waits this long after launch, so it never competes with NOTE starting. */
 export const FIRST_CHECK_MS = 20_000;
-/** While NOTE stays open it asks itself this often whether a day has passed (no request unless one has). */
+/** While NOTE stays open it asks itself this often whether a check is due, and retries one that failed. */
 export const TICK_MS = 60 * 60 * 1000;
 /** A check that has not answered in this long is given up. */
 export const FETCH_TIMEOUT_MS = 10_000;
@@ -43,9 +43,10 @@ export function compareVersions(a: string, b: string): number | null {
 /** `latest` is newer than `current` (false when either is not a version). */
 export const isNewer = (latest: string, current: string): boolean => (compareVersions(latest, current) ?? 0) > 0;
 
-/** A check is due: never checked, a day or more since, or a last check in the future (the clock was set back). */
+/** A check is due: never checked, four hours or more since, or a last check in the future (the clock was set back).
+    A minute short counts, so an hourly timer is not a whole hour late. */
 export function due(checkedAt: number | null, now: number): boolean {
-  return checkedAt == null || !Number.isFinite(checkedAt) || now - checkedAt >= DAY_MS || checkedAt > now;
+  return checkedAt == null || !Number.isFinite(checkedAt) || now - checkedAt >= EVERY_MS - 60_000 || checkedAt > now;
 }
 
 /** What NOTE keeps between launches (note.update.v1): when it last checked, the newest version the file named then, and
@@ -92,7 +93,7 @@ export function noticeFor(m: UpdateMemory, current: string): string | null {
   return m.latest && isNewer(m.latest, current) && m.latest !== m.dismissed ? m.latest : null;
 }
 
-/** One turn of the check: when a day has passed, ask (and remember asking, whatever the answer); a failed ask keeps the
+/** One turn of the check: when one is due, ask (and remember asking, whatever the answer); a failed ask keeps the
     newest version known before. Then what to show. */
 export async function checkForUpdate(o: {current: string; memory: UpdateMemory; now: number; url?: string; fetch?: Fetch}): Promise<{memory: UpdateMemory; show: string | null; asked: boolean}> {
   let memory = o.memory;

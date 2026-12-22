@@ -86,11 +86,10 @@ const C3: f64 = 130.8128;
 
 /// It speaks at once: by 10-15 ms after the key the note is within 6 dB
 /// of its loudest (default controls, the laptop keyboard's velocity).
-/// Was "the first 5 ms": since the front of the note follows velocity
-/// (2026-11-13, docs/instruments/analog-synth.md, "Velocity and the front
-/// of the note") the amplifier's attack at the laptop's 0.7 is 8.5 ms at
-/// rest (was 5.2), the softer front the owner asked for: the first 5 ms
-/// now read -13.1 dB against a peak of -5.7 (5 ms windows on C3's 7.6 ms
+/// The front of the note follows velocity (docs/instruments/analog-synth.md, "Velocity and the
+/// front of the note"): the amplifier's attack at the laptop's 0.7 is 8.5 ms at rest, a soft front:
+/// the
+/// first 5 ms read -13.1 dB against a peak of -5.7 (5 ms windows on C3's 7.6 ms
 /// period swing a few dB either way), 10-15 ms -5.8. A note still arrives
 /// inside the 20 ms a player hears as at once.
 #[test]
@@ -207,6 +206,7 @@ fn glide_slides_legato_notes_only() {
                 .command(Command::Legato {
                     id: VoiceId(1),
                     midi: 60.0,
+                    tone: None,
                 })
                 .unwrap();
         }

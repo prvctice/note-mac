@@ -1,7 +1,7 @@
 //! A key played in the browser sounds 2 ms after the quantum it is applied
 //! in, not the desktop's 12 ms: the web session applies the key on the
 //! renderer's own thread at a quantum boundary, so the desktop control
-//! thread's lead buys nothing there (docs/web/WEB-SPEED.md, section 8).
+//! thread's lead buys nothing there (docs/web/WEB-SPEED.md, "Latency and recovery details").
 //! The desktop's parity renders (rust/native-audio web_session_parity) keep
 //! the session's default, the desktop's 12 ms.
 #![cfg(feature = "desktop")]

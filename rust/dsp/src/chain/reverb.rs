@@ -36,8 +36,7 @@
 //!   low band is dropped and the mid's raised to carry its power, so the
 //!   room's low end is kept, in the middle, as a real room's reverberant lows are heard on
 //!   headphones without the swim of a wide decorrelated bass. Use it in
-//!   place of `low_cut`, which removes the room's lows from its input
-//!   (docs/piano/LIVE.md, 13).
+//!   place of `low_cut`, which removes the room's lows from its input.
 use super::util::{DelayLine, Lfo, Smooth};
 use super::{Param, Stereo, CONTROL_FRAMES};
 use crate::biquad::{Biquad, Coefficients, Kind};

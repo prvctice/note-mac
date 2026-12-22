@@ -1,5 +1,4 @@
-/* Alerts and toasts (docs/ui-pass/DIRECTION.md, Alerts and toasts; Tim, 2026-11-11: "toast and alerts etc options should
-   appear as pop ups like a normal app would"). Every message outside a panel is one of two kinds, as in a normal Mac app:
+/* Alerts and toasts, which pop up as in a normal app. Every message outside a panel is one of two kinds, as in a normal Mac app:
 
    - An ALERT: anything that failed, was refused or needs a decision. On the desktop a native alert attached to the
      window that asked (src-tauri/src/alert.rs desktop_alert): the sentence as its message, what to do next as its
@@ -167,6 +166,25 @@ function webAlert(parts: {message: string; detail: string}, action?: string): Pr
     try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
     ok.focus();
   });
+}
+/** A question with two answers, each named: the kit's own sheet on the desktop too (the native alert names only one of
+    its keys). Resolves true for yes, false for no (and Escape), null when the asker closes it because the question no
+    longer stands. */
+export function question(message: string, detail: string, yes: string, no: string): {answer: Promise<boolean | null>; close(): void} {
+  let chosen: boolean | null = false;
+  const w = window as unknown as {__noteAlerts?: {message: string; detail: string; confirm?: string}[]};
+  (w.__noteAlerts ||= []).push({message, detail, confirm: yes}); log('alert', message + (detail ? ' ' + detail : ''));
+  const dialog = document.createElement('dialog'); dialog.className = 'kit note-alert note-question'; dialog.setAttribute('role', 'alertdialog');
+  const m = h('p', 'note-alert-message', message), d = h('p', 'note-alert-detail', detail);
+  m.id = 'note-question-message'; dialog.setAttribute('aria-labelledby', m.id);
+  if (!detail) d.hidden = true;
+  const ok = key(yes, {primary: true, run: () => { chosen = true; dialog.close(); }});
+  dialog.append(m, d, h('div', 'note-alert-keys', key(no, {run: () => dialog.close()}), ok));
+  dealKit(dialog); document.body.append(dialog);
+  const answer = new Promise<boolean | null>(resolve => dialog.addEventListener('close', () => { dialog.remove(); resolve(chosen); }));
+  try { dialog.showModal(); } catch (_) { dialog.setAttribute('open', ''); }
+  ok.focus();
+  return {answer, close: () => { if (dialog.open) { chosen = null; dialog.close(); } }};
 }
 /** Which a message is: an alert (it failed, was refused or needs a decision) or a toast (news). Its caller says. */
 export type NoticeKind = 'alert' | 'toast';

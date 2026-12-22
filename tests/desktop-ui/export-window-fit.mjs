@@ -1,4 +1,4 @@
-// The Export window fits its fixed size (docs/ui-pass/DIRECTION.md, The Export window; src/ui/export-window.ts), headless:
+// The Export window fits its fixed size (src/ui/export-window.ts), headless:
 // muted headless Chrome, the fake desktop host, no app window, no sound. The main page exports (the menu bar's Export
 // audio…) and the Export window's page opens as the native side opens it, at 460 x 264 (src-tauri/src/panels.rs
 // EXPORT_WIDTH, EXPORT_HEIGHT), in each of its states: preparing, rendering held at 42 %, stopped, finished and failed,
@@ -48,6 +48,10 @@ try {
     await sleep(400);
     let asked = (await fake.state()).dialogs.export?.asked ?? 0, win = null;
     const open = async () => {
+      await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
+      await page.waitFor("!!document.querySelector('dialog.export-range[open]')", {what: 'export range'});
+      await page.clickOn('.export-presets button[value=song]');
+      await page.clickOn('dialog.export-range button.primary');
       await page.waitFor(`(d => !!d && d.asked > ${asked} && d.open)(__fakeDesktop.state().dialogs.export)`, {what: 'the Export window asked for', timeout: 10000});
       asked++;
       win = await fake.exportWindow(launched);
@@ -66,7 +70,6 @@ try {
     };
     try {
       await fake.set({exportMs: 4000, exportHold: 'preparing', exportSheetMs: 0});
-      await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
       await open();
       await at('preparing', `e.dataset.phase === 'preparing'`, 'preparing');
       await fake.set({exportHold: .42});
@@ -75,12 +78,10 @@ try {
       await at('stopped', `e.dataset.state === 'stopped'`, 'stopped');
       await close();
       await fake.set({exportHold: null, exportMs: 0});
-      await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
       await open();
       await at('finished', `e.dataset.state === 'finished'`, 'finished');
       await close();
       await fake.set({exportMs: 300, exportFail: 'The file could not be written: the disk is full.'});
-      await page.eval(`window.NoteDesktop.menu('export-audio'), true`);
       await open();
       await at('failed', `e.dataset.state === 'failed'`, 'failed');
       await close();

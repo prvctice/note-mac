@@ -52,6 +52,7 @@ pub(crate) struct Chorus {
     mode: ChorusMode,
     p: [Smooth; 5],
     lines: [DelayLine; 2],
+    reader: super::sinc::Reader,
     /// The slow sweep's and the shimmer's phases (cycles, 0..1); each
     /// voice and channel reads them at its own offset.
     sweep: f64,
@@ -76,13 +77,14 @@ fn wet_highpass(rate: f64) -> Biquad {
     )
 }
 impl Chorus {
-    pub fn new(rate: f64, mode: ChorusMode, v: &[f64]) -> Self {
+    pub fn new(rate: f64, mode: ChorusMode, v: &[f64], rack: bool) -> Self {
         let frames = ((30.0 + 10.0 * 1.3) / 1000.0 * rate) as usize + 8;
         Self {
             rate,
             mode,
             p: std::array::from_fn(|i| Smooth::new(v[i], rate, CHORUS[i].smoothing)),
             lines: [DelayLine::new(frames), DelayLine::new(frames)],
+            reader: super::sinc::Reader::new(rate, rack),
             sweep: 0.0,
             shimmer: 0.0,
             highpass: [[wet_highpass(rate); 2]; 2],
@@ -115,7 +117,7 @@ impl Chorus {
             let (average, level) = match self.mode {
                 ChorusMode::Chorus => {
                     let m = sine(sweep + 0.25 * c * spread);
-                    let v = f64::from(self.lines[ch].read(delay + depth * 0.5 * (1.0 + m)));
+                    let v = f64::from(self.reader.read(&self.lines[ch], delay + depth * 0.5 * (1.0 + m)));
                     (v, 1.0)
                 }
                 ChorusMode::Ensemble => {
@@ -127,7 +129,7 @@ impl Chorus {
                         // field: the left takes the right's offset.
                         let fast = sine(shimmer + voice + (1.0 - c) * spread / 6.0);
                         let d = delay + depth * 0.5 * (1.0 + slow) + depth * 0.1 * (1.0 + fast);
-                        sum += f64::from(self.lines[ch].read(d));
+                        sum += f64::from(self.reader.read(&self.lines[ch], d));
                     }
                     (sum / 3.0, 3.0_f64.sqrt())
                 }
@@ -163,6 +165,28 @@ impl Chorus {
             f.idle();
         }
     }
+    pub fn tail_frames(&self) -> u64 {
+        // The furthest read is delay + depth (+ 20% shimmer on ensemble).
+        // Bound the entire glide, including negative feedback and its return
+        // one frame later. The wet high-pass adds a few ms per pass.
+        let upper = |p: Smooth| p.value.max(p.target());
+        let depth = match self.mode {
+            ChorusMode::Chorus => 1.0,
+            ChorusMode::Ensemble => 1.2,
+        };
+        let sweep_ms = upper(self.p[2]) + depth * upper(self.p[1]);
+        let feedback = self.p[4].value.abs().max(self.p[4].target().abs());
+        let passes = if feedback <= 1e-7 {
+            1.0
+        } else {
+            (-7.0 / feedback.log10()).ceil()
+        };
+        // -140 dB through the loop, including the interpolator's ten older
+        // samples. Allow the 180 Hz wet filters to finish their own decay.
+        let period = (sweep_ms + 4.0) * 0.001 * self.rate + 11.0;
+        (period * passes + 0.025 * self.rate).ceil() as u64
+    }
+
     pub fn reset(&mut self) {
         for l in self.lines.iter_mut() {
             l.clear();

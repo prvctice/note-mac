@@ -1,5 +1,4 @@
-// The playhead follows the snap key (the owner, 2026-11-13: "the white bar… the time marker, it stays to grid even with
-// the snap to grid option turned off"). Headless, on the real desktop page and the fake desktop host (muted, no app
+// The playhead follows the snap key: with snap off it does not stay on the grid. Headless, on the real desktop page and the fake desktop host (muted, no app
 // window), at the 1440 × 900 window, at two zooms:
 //   - Snap off: a click in the ruler, and a drag along it, put the playhead exactly under the pointer (within a pixel's
 //     worth of beats), off the grid.

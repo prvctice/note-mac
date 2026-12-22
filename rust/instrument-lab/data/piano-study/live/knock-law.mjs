@@ -1,4 +1,4 @@
-// LIVE.md pass 8, item 6: the knock's own velocity law, from the energy
+// The knock's own velocity law, from the energy
 // between the strings' partials (harm.mjs rec16: per sampled key and layer,
 // the third-octave bands' energy in bins no partial owns, 20-150 ms after
 // the strike, and the same bins' floor in the file's tail). Per key and
@@ -7,8 +7,8 @@
 // then s and q as quadratics in the key per band (every sampled key; the Eb
 // keys held out and scored). Written: knock-law.json, the per-band laws,
 // for a later bake of the knock's modes and noise bands (their level at a
-// strike = the table's + s x + q x^2 at the band's frequency) in place of
-// pass 4's coupling of the knock to the strings' contact law.
+// strike = the table's + s x + q x^2 at the band's frequency) in place of the coupling of the
+// knock to the strings' contact law.
 // Caveat: 20-150 ms is the knock's ring and its noise's tail, not its first
 // milliseconds; the law is the between-partial sound's, which is what a
 // listener hears of the knock after the strike.

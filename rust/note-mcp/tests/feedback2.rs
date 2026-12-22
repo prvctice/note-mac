@@ -1,5 +1,4 @@
-//! The engineer's second round (ENGINEER-FEEDBACK-2026-11-15): each test
-//! here would have caught one complaint. Temporary library, scratch and
+//! More session needs: each test here catches one reported problem. Temporary library, scratch and
 //! support folders only.
 mod common;
 #[allow(dead_code, clippy::all)]
@@ -302,12 +301,12 @@ fn live_reads_what_the_running_app_made_of_each_instrument() {
     assert_eq!(mine["live"]["state"], "refused");
     assert_eq!(mine["live"]["reason"], "its zone file is missing");
     // A new version written while the app's file still describes the old
-    // one (E1, second audit): the answer is "pending", never the old
+    // one: the answer is "pending", never the old
     // version's state, and says what the app last made of the old one.
     std::fs::write(&file, serde_json::to_vec(&status("playing", Value::Null)).unwrap()).unwrap();
     let mut again = common::builtin_as("glass", "my-bells", "My bells");
     again["origin"] = json!("builder");
-    let p = s.ok("put_instrument", json!({"definition": again}));
+    let p = s.ok("put_instrument", json!({"definition": again, "overwrite": true}));
     assert_eq!(p["live"]["known"], false, "{}", p["live"]);
     assert_eq!(p["live"]["state"], "pending", "{}", p["live"]);
     assert_eq!(p["live"]["before"]["state"], "playing");

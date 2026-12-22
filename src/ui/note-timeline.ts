@@ -1,4 +1,4 @@
-/* NoteTimeline: the Tracks band's lanes, GarageBand-like (docs/timeline-pass/TRACKS-SPEC.md). Rust owns note
+/* NoteTimeline: the Tracks band's lanes, GarageBand-like. Rust owns note
    selection and drag transactions, edit plans and viewport policy; this host supplies Canvas and DOM input.
    One canvas: a ruler with the cycle bar on top, then two piano-roll lanes on a fixed timeline that runs from
    bar 1 left to right. The playhead moves across it; with Follow on, the view follows when the playhead passes 75% of
@@ -10,7 +10,7 @@
    the strip that opens the takes (onTakes): looping passes never pile up. A note is a bar on its pitch row, the bar as
    tall as the row, so a chord reads as separate rows: one row per semitone over the lane's range while rows stay
    ≥11px, else only the rows of the pitches used. Blocks are flat: the track's ink, radius 3.5, a pixel apart on a
-   row, 11/600 pair-ink letters. Flat (BRIEF, REVISION 1): no gloss, glow or bevel. Styles: note-timeline.css (tokens).
+   row, 11/600 pair-ink letters. Flat: no gloss, glow or bevel. Styles: note-timeline.css (tokens).
 
    Selection, one at a time: notes (click, shift-click, a marquee from a region's body or an empty lane), a region
    (click its body or its strip), or a track (select({kind:'track'}), the band's header). Selected things wear the
@@ -40,7 +40,7 @@
    scroll under a held drag does the same. Release, Esc or a lost pointer stop it with the drag.
      view.follow, view.setFollow(on), view.split, view.setSplit(r), view.setRulerInset(px) (the ruler's right px kept clear)
      view.selection() -> {kind: 'notes'|'region'|'track'|null, track, ids, layer, start, end}; view.select(s)
-     view.run(name) -> {done, message?}: 'delete', 'selectAll', 'copy', 'paste', 'duplicate', 'split', 'nudge:Arrow…'
+     view.run(name) -> {done, message?}: 'delete', 'selectAll', 'cut', 'copy', 'paste', 'duplicate', 'split', 'nudge:Arrow…'
        (shift: 'nudge:Arrow…:big'), 'cycleToSelection', 'deselect', 'velocity:up' / 'velocity:down' (a step louder or
        softer; ':big' a bigger one), 'velocity:set:<1–127>' (the selection to one value). view.can(name): whether it applies
        now ('velocity:set' for any value).
@@ -84,9 +84,10 @@ import {createTimelineViewport} from './rust-timeline-view.js';
 import {createTimelineNotes,type NoteCommandName,type NoteCommandInput,type NoteAction,type RangeInput,type RegionGesture} from './rust-timeline-notes.js';
 import type {EditReceipt} from '../platform/protocol.generated.js';
 import type {EditGate} from '../record/transport-phase.js';
-import {inPass,phaseOf} from '../record/transport-phase.js';
+import type {PastedClip} from '../record/note-looper.js';
+import {inPass,phaseOf,PASS_REFUSAL as PASS} from '../record/transport-phase.js';
 import {createNoteAudition,type AuditionSink,type AuditionNote} from './note-audition.js';
-import {waveformColumns, takeEnd, type WaveformPeaks} from './audio-waveform.js';
+import {waveformColumns, takeEnd, takeClock, followTempo, type WaveformPeaks, type PartTempo, type TakeTempo} from './audio-waveform.js';
 import {canvasScale,canvasSide} from './canvas-size.js';
 import {createFrameCap} from '../core/frame-loop.js';
 import {LIMITS} from '../record/loop-format.js';
@@ -107,14 +108,14 @@ export type TimelineCommittedNote = TimelineNote & {id: number};
 export interface TimelineRegion {
   track: number; layer: number; start: number; end: number; group?: number | null; take?: number | null;
   takeCount?: number; active?: boolean; live?: boolean; moveLimits?: readonly [number,number]; reach?: number; bar?: number; repeatLimit?: number;
-  /** An audio part: the take it plays and the song beat of its first sample. */
-  audio?: {id: string; at: number};
+  /** An audio part: the take it plays, the song beat of its first sample and the tempo it is counted at (AudioClip). */
+  audio?: {id: string} & PartTempo;
   /** The part's name while the song is open (the engine's key): a selection follows it. */
   key?: number;
   /** A live loop: the part repeats from `end` to here. */
   loopEnd?: number;
 }
-export interface TimelineTrackInfo {notes: number; muted?: boolean; soloed?: boolean; name?: string | null}
+export interface TimelineTrackInfo {notes: number; layers?: number; muted?: boolean; soloed?: boolean; name?: string | null}
 export interface TimelineLooper {
   readonly revision?:number;
   commitTimeline?(action:NoteAction,revision:number):Promise<EditReceipt>;
@@ -177,6 +178,8 @@ export interface TimelineHit {
   ruler?: true; beat?: number; cycle?: TimelineCycleZone | null; divider?: true; track?: number; note?: TimelineNote;
   /** A part: its layer, what the point is on (strip, loop grip, a trim edge), its block (x0–x1, y0–y1) and visible end (x2). */
   region?: number; strip?: boolean; loop?: boolean; edge?: 'start' | 'end' | null; x0?: number; x1?: number; x2?: number; y0?: number; y1?: number;
+  /** The ✕ of a file on its way in: the import it stops. */
+  cancel?: number;
 }
 export interface TimelineTakesEvent {track: number; group: number | null; rect: {left: number; top: number; right: number; bottom: number}}
 /** notes: the right-click was on a note, which is now in the selection (the Menu offers its velocity). */
@@ -185,9 +188,15 @@ export interface TimelineViewChange {zoom: number; follow: boolean; split: numbe
 /** A host's audio tracks, as the lanes read them (src/ui/audio-track-ui.ts AudioTracks). */
 export interface TimelineAudio {
   kind(track: number): 'midi' | 'audio';
-  take(id: string): {state: 'recording' | 'loading' | 'ready' | 'missing'; seconds: number} | null;
+  take(id: string): {state: 'recording' | 'loading' | 'ready' | 'missing'; seconds: number} & TakeTempo | null;
   peaks(id: string): WaveformPeaks | null;
+  /** Files on their way in, drawn on their lanes with a way to stop them, and (matching) parts whose audio is being
+      made for the song's tempo; name: the file's, empty for a part that was recorded. */
+  state?(): {imports: readonly {id: number; track: number; at: number; name: string; progress: number; matching: boolean}[]} | null;
+  cancelImport?(id: number): void;
 }
+/** Audio files held over the lanes: the pointer (client px), ⌥, and what is held (the first file's name, how many). */
+export interface TimelineHeld {x: number; y: number; alt: boolean; name: string; count: number}
 export interface TimelineOptions {
   looper: TimelineLooper;
   midiOnly?: () => boolean;
@@ -198,8 +207,11 @@ export interface TimelineOptions {
   onContext?: ((event: TimelineContextEvent) => void) | null;
   onView?: ((view: TimelineViewChange) => void) | null;
   onSelect?: ((selection: TimelineSelection) => void) | null;
+  /** The cycle bar was clicked: turn the loop on or off. */
+  onLoop?: (() => void) | null;
   onError?: (text:string)=>void;
-  onMessage?: (text:string)=>void;
+  /** `refused`: why an edit did nothing. */
+  onMessage?: (text:string,refused?:boolean)=>void;
   /** Audio tracks (desktop): their parts draw as waveforms and trim at their edges. */
   audio?: TimelineAudio | null;
   follow?: boolean;
@@ -221,7 +233,10 @@ export interface TimelineRect {left: number; top: number; right: number; bottom:
 /** The lanes' scroll: offset (px scrolled), max (0: they fit, no scroll), each lane's laid-out height. */
 /** The lanes as drawn: their scroll, how far they can scroll, each lane's height; moving while they ease after an add or a remove. */
 export interface TimelineLanes {offset: number; max: number; heights: number[]; moving?: boolean}
+type SongView = {zoom: number; beat: number};
 export interface TimelineView {
+  /** Switch the local editing view without moving the playhead. Remember only navigation by hand. */
+  setSongView(view: SongView | undefined, remember: (zoom: number, beat: number) => void): void;
   setActive(on: boolean): void;
   resize(): boolean;
   scrollBy(px: number): void;
@@ -236,8 +251,12 @@ export interface TimelineView {
   /** The beat under canvas x (px from the canvas's left), as the pointer gestures read it. */
   beatAt(x: number): number;
   selection(): TimelineSelection;
-  run(name: string): TimelineRunResult;
-  can(name: string): boolean;
+  /** A track menu edits a selection on its own lane, and pastes onto that lane. */
+  run(name: string, menuTrack?: number): TimelineRunResult;
+  can(name: string, menuTrack?: number): boolean;
+  /** Why an edit does nothing now, in words to say: a pass is running, or what was copied belongs on another kind of
+      track. Null when it applies, or when there is nothing it would act on. */
+  refusal(name: string, menuTrack?: number): string | null;
   cancel(): boolean;
   setRulerInset(px: number): void;
   /** The slim lane under the lanes (null: none): see TimelineFoot. */
@@ -247,6 +266,8 @@ export interface TimelineView {
   /** The lanes' scroll (see TimelineLanes); scrollLanes(dy) moves it (true when it moved). */
   readonly lanes: TimelineLanes;
   scrollLanes(dy: number): boolean;
+  /** Reveal a header and its lane without arming or selecting the track. */
+  revealLane(track: number): void;
   readonly zoom: number; readonly follow: boolean; readonly split: number; readonly snap: boolean; readonly ring: string;
   /** How far out the zoom goes now (the song in about 90% of the width; ZOOM.min for a short one) and how far in. */
   readonly zoomRange: {min: number; max: number};
@@ -254,6 +275,10 @@ export interface TimelineView {
   readonly auditioning: AuditionNote | null;
   trackInks(): {bg: string; fg: string}[];
   hit(x: number, y: number): TimelineHit | null;
+  /** Show where audio files held over the lanes would land (null: nothing held), as a dragged part shows it, and answer
+      that place: the lane under the pointer (null: the engine takes the first empty track) and the beat. Null when the
+      pointer is not over the lanes. */
+  dropFiles(held: TimelineHeld | null): {lane: number | null; at: number} | null;
   /** A lane's pitch rows as last drawn (top to bottom: high to low), each row's height, and whether letters carry
       the octave; null for a lane with no rows (an audio lane, or nothing to show). */
   rows(track: number): {pitches: number[]; height: number; edit: boolean; octaves: boolean; y(midi: number): number} | null;
@@ -324,7 +349,9 @@ type Listener = [EventTarget, string, (e: never) => void, AddEventListenerOption
 // The gesture under way, by kind. Exclusive: every kind lists the others' fields as absent, so a field reads on any.
 type DragKind =
   | {kind: 'locate'; pointer: number; preview: number | null}
-  | {kind: 'length' | 'cycle'; pointer: number}
+  | {kind: 'length'; pointer: number}
+  // tap: where a press on the bar's body began, until it travels (a click turns the loop on or off).
+  | {kind: 'cycle'; pointer: number; tap?: Point}
   | {kind: 'split'; pointer: number; from: number; moved: boolean}
   | {kind: 'pan'; pointer: number; x: number; x0: number; tap: boolean}
   | {kind: 'pinch'; dist: number; zoom: number; mid: number}
@@ -341,7 +368,7 @@ type Drag = Exclusive<DragKind>;
 type DragStart = Drag extends infer D ? D extends {pointer: number} ? Omit<D, 'pointer'> : never : never;
 
 export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
-  // The La Duelle poster inks and this load's deal (note-deal.js): each track is a curated pair, a block ink and
+  // The poster inks and this load's deal (note-deal.js): each track is a curated pair, a block ink and
   // its letter ink; the cycle bar wears the deal's loop ink, as the Display's ↻ does.
   const POSTER=NoteDeal.INK;
   const NAMES=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'],SHARP=[0,1,0,1,0,0,1,0,1,0,1,0];
@@ -357,7 +384,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
   const AUTO_EDGE=40,AUTO_SLOW=40,AUTO_FAST=640,AUTO_DEEP=2.5;
   // The ruler's bar numbers stand at least this far apart (px); thinned to every 2, 4, 8… bars when zoomed out.
   const LABEL_AIR=14;
-  // The foot lane (setFoot): its height (the approved mock's, a third of a lane), the corner of its blocks. The highlight
+  // The foot lane (setFoot): its height (a third of a lane), the corner of its blocks. The highlight
   // follows the playhead directly.
   const FOOT=30,FOOT_RADIUS=4;
   // A note's letter goes beside a note too short to hold it only while a beat is this wide (px).
@@ -369,6 +396,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
   const WAITING=8;
   // A live loop's repeats of a note part: its tints at this share of their strength.
   const REPEAT_INK=.55;
+  const UNDO_KEY=/Mac|iP/.test(globalThis.navigator?.platform||'')?'⌘Z':'Ctrl+Z';
   // ⌥-drag from a note's body decides between velocity and a fine move after this much travel.
   const VELOCITY_TRAVEL=5;
   // A lane per track the song uses (the band's count: laneCount(), lane(): timeline-edit.ts; the looper's tracksInUse,
@@ -396,7 +424,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
   const css=(c:Rgb,a=1)=>a===1?`rgb(${c[0]|0},${c[1]|0},${c[2]|0})`:`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
   const over=(c:Rgb,a:number,b:Rgb):Rgb=>[c[0]*a+b[0]*(1-a),c[1]*a+b[1]*(1-a),c[2]*a+b[2]*(1-a)];
 
-  function create(host:HTMLElement,{looper,midiOnly=()=>false,tempo=()=>120,deal=NoteDeal.current,meter=()=>BAR,onTakes=null,onContext=null,onView=null,onSelect=null,onError,onMessage,audio=null,follow:followAt=true,split:splitAt=.5,snap:snapAt=true,onSnap=null,audition:auditionSink=null,onLanes=null,onVelocity=null}:TimelineOptions={} as TimelineOptions):TimelineView{
+  function create(host:HTMLElement,{looper,midiOnly=()=>false,tempo=()=>120,deal=NoteDeal.current,meter=()=>BAR,onTakes=null,onContext=null,onView=null,onSelect=null,onLoop=null,onError,onMessage,audio=null,follow:followAt=true,split:splitAt=.5,snap:snapAt=true,onSnap=null,audition:auditionSink=null,onLanes=null,onVelocity=null}:TimelineOptions={} as TimelineOptions):TimelineView{
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d')!;
     canvas.className='note-timeline-canvas';canvas.setAttribute('aria-hidden','true');
     host.classList.add('note-timeline');host.appendChild(canvas);
@@ -410,12 +438,11 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     // The lanes' scroll (the frame's budget, instrument-tokens.css): while the lanes area is shorter than every lane at
     // --lane-min, the model lays the lanes out at that height and the band shows a window on them, the ruler and the foot
     // pinned. lanesY: how far they are scrolled; lanesMax: how far they can be; 0 and 0 when they fit.
-    // Whole lanes (DIRECTION.md, The frame's budget: Whole lanes): while they scroll, the lanes share the view so that a
+    // Whole lanes (Whole lanes): while they scroll, the lanes share the view so that a
     // whole number of them fills it exactly (each at least --lane-min) and the scroll moves a lane at a time (lanesStep:
     // a lane and its gap); the lanes are even meanwhile (the user's split given back after).
     // The split is the player's only with exactly two lanes (userSplit: Track 1's share, dragged on the divider and
-    // remembered); one lane takes the whole height, and three or four share it evenly (DIRECTION.md, Lanes for one to
-    // four tracks).
+    // remembered); one lane takes the whole height, and three or four share it evenly.
     let lanesStep=0,wheelAt=0,wheelLast=0,wheelSum=0;
     let volumeHeight=0,volumeOffset=0;
     let lanesY=0,lanesMax=0,laneMin=64;
@@ -452,6 +479,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     let count=lanesOf();setLanes(count);
     let userSplit=clamp(Number.isFinite(+splitAt)?+splitAt:.5,SPLIT_MIN,SPLIT_MAX);
     const splitFor=(n:number)=>n===2&&!lanesStep?userSplit:n>1?1/n:.5;
+    let restore:SongView|undefined,manualView=false,rememberView:((zoom:number,beat:number)=>void)|null=null;
     let model=viewport=createTimelineViewport(count,followAt!==false,splitFor(count));
     const notes=noteOwner=createTimelineNotes();
     // The note being auditioned (note-audition.ts): only while the engine takes edits and no pass runs, so a preview
@@ -468,7 +496,9 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     }
     // An edit sent to the native engine and not yet answered is Rust's: notes.state.committing (its one gesture). Keys
     // pressed meanwhile wait here, in order, and run once it settles (row 23: never swallowed, never lost).
-    const waiting:string[]=[];
+    const waiting:{name:string;menuTrack?:number;cut:boolean}[]=[];
+    // The copied parts are audio.
+    let clipAudio=false;
     const committing=()=>notes.state.committing;
     // A press that would edit (or select, which ends the commit's preview) while an edit commits waits here too, the
     // newest one: it runs once the commit settles, as the press it is if its button is still held, else as the click it
@@ -499,7 +529,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     const ringHex=named.some(i=>i.bg.toLowerCase()===POSTER.sunny)?POSTER.white:POSTER.sunny,ring=rgb(ringHex);
     // A track's ink at a tint over a lane colour, opaque (flat: overlapping regions merge into one block).
     function tint(t:number,a:number,bg:Rgb){const k=tracks[t],key=a+'|'+bg.join();let p=k.paints.get(key);if(!p){p=css(over(k.bg,a,bg));k.paints.set(key,p);}return p;}
-    // A note's velocity, drawn (DIRECTION.md, A note's velocity): a level along the foot of its block, in its letter ink
+    // A note's velocity, drawn: a level along the foot of its block, in its letter ink
     // (the pair), as long as the block is wide times the velocity (1–127 of 127), never under VELOCITY_LEAST px so the
     // softest note still shows one. Its thickness follows the row (velocityBar): 2 px on a lettered row, 1 on a short one, none under 4. The block
     // keeps its full flat ink, so the lane reads as it always did; the letter stands above the level.
@@ -512,6 +542,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     // Rust's editor owns the note ids and the selected part (sel is the ids as last observed, for painting); the page
     // holds only a selected track header. The kind is read from those, never kept beside them (ts-ui #7).
     let sel:ReadonlySet<number>=new Set<number>();let selTrack:number|null=null;
+    let selectedIds:readonly number[]|undefined;
     // The selection last told to onSelect (kind and track): nothing is selected at first.
     let told2='null:null';
     const selKind=():TimelineSelection['kind']=>notes.regions.selection!=null?'region':sel.size?'notes':selTrack!=null?'track':null;
@@ -624,7 +655,10 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     let keptLane=-1;
     function keepInView(t:number){
       if(t===keptLane)return;keptLane=t;
-      if(!(lanesMax>0)||t<0)return;
+      revealLane(t);
+    }
+    function revealLane(t:number){
+      if(dead||!(lanesMax>0)||t<0)return;
       const b=model.laneBox(),top=b.top[t],h=b.h[t],area=H-footSpace;if(top==null||h==null)return;
       let y=lanesY;if(top-y<RULER)y=top-RULER;else if(top+h-y>area)y=top+h-area;
       y=clamp(y,0,lanesMax);if(Math.abs(y-lanesY)>.01){lanesY=y;lanesTold();}
@@ -670,7 +704,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     // Where the music is: the looper's position (a loop's phase, the first take counting up), and whether it runs.
     function where(){
       const st=looper?looper.state:'empty',L=looper&&looper.length||0,b=looper?looper.beat:null;
-      const running=b!=null&&Number.isFinite(b);
+      // Desktop publishes beat zero even while paused. Follow needs the actual playback edge.
+      const running=st!=='paused'&&st!=='empty'&&b!=null&&Number.isFinite(b);
       let play=looper&&Number.isFinite(looper.position)?looper.position:0;
       if(st==='empty'&&!L)play=0;
       return {st,L,running,play,recording:st==='recording'||st==='overdubbing',loop:!looper||looper.loop!==false};
@@ -681,6 +716,38 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       if(canCycle()){const c=looper.cycle!;return {start:Math.max(0,+c.start||0),end:+c.end||L};}
       return {start:0,end:L};
     }
+    // ===== Audio files held over the lanes. The preview lands as the engine will place them: the first on the lane
+    // under the pointer (else, over notes or the drum lane, the first empty track), the others on the tracks below.
+    let held:{x:number;y:number;alt:boolean;name:string;count:number}|null=null;
+    // The ✕ of each file coming in, as last drawn.
+    const cancels:{id:number;x:number;y:number;w:number;h:number}[]=[];
+    function landing(){
+      if(!held||!geo||held.x<0||held.x>W||held.y<RULER||held.y>H)return null;
+      const hover=laneAt(held.y),parts=looper.regions()||[],info=looper.trackInfo?.()||[];
+      const coming=audio?.state?.()?.imports||[];
+      const notes=(t:number)=>!!info[t]?.notes;
+      const empty=(t:number)=>!info[t]?.layers&&!parts.some(r=>lane(r.track)===t)&&!coming.some(i=>i.track===t);
+      let next=hover>=0&&!notes(hover)?hover:-1;
+      for(let t=0;next<0&&t<ENGINE_TRACKS;t++)if(empty(t))next=t;
+      const tracks:number[]=[];
+      for(let t=next;t>=0&&t<ENGINE_TRACKS&&tracks.length<held.count;t++)if(!notes(t))tracks.push(t);
+      // As a part lands: a neighbour's edge near the pointer, else the grid; ⌥ (or snap off) where the pointer is.
+      const loose=free(held.alt),grid=gridStep(),raw=Math.max(0,beatOf(held.x));
+      let at=raw,near=8/model.pixelsPerBeat,edged=false;
+      if(!loose){
+        for(const r of parts)if(lane(r.track)===tracks[0])for(const edge of [r.start,r.loopEnd??r.end])
+          if(Math.abs(edge-raw)<=near){near=Math.abs(edge-raw);at=edge;edged=true;}
+        if(!edged)at=Edit.snapBeat(raw,grid,false);
+      }
+      return {hover,tracks,at:Math.max(0,at),free:loose,grid};
+    }
+    // A label cut to the room it has.
+    function cut(f:string,text:string,room:number){
+      if(width(f,text)<=room)return text;
+      let n=text.length;while(n>1&&width(f,text.slice(0,n)+'…')>room)n--;
+      return text.slice(0,n)+'…';
+    }
+
     // Regions: the looper's own, active takes only (a take group shows the take it plays; the others are not drawn,
     // so looping passes never pile up); the pass being recorded ends at the playhead. loopEnd: a live loop's end (its
     // repeats run from end to it), else null.
@@ -745,7 +812,14 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       keepInView(typeof armed==='number'?armed:-1);
       let regionEnd=-Infinity;for(const r of regs)regionEnd=Math.max(regionEnd,r.end,r.loopEnd??r.end);
       if(reach>regionEnd)regionEnd=reach;
+      // A song can open with Tracks closed. Wait for the first laid-out frame and let the
+      // viewport clamp to the actual extent. Follow resumes on the next play, as after a pan.
+      if(restore){
+        placeView(restore.zoom,restore.beat,L,play,false,regionEnd);
+        restore=undefined;queueMicrotask(lanesTold);
+      }
       let easing=model.advance(dt,L,play,running,regionEnd,!!drag,reduced);const viewBeats=(W-4)/model.pixelsPerBeat;
+      if(manualView){manualView=false;rememberView?.(model.zoom,model.scroll);}
       // Lanes on their way after an add or a remove: the headers follow them each frame.
       if(tween){easing=true;if(onLanes)onLanes(lanesView());}
 
@@ -781,7 +855,10 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // the loop ends earlier. Dragging a loop still uses only the upper strip.
       if(endBeat>0&&fn(looper,'setLength')){
         const x=px(xOf(endBeat));
-        ctx.fillStyle=css(tone.cream,.9);ctx.fillRect(x-2,CYCLE_ZONE,2,RULER-CYCLE_ZONE);
+        const emphasis=drag?.kind==='length'||endHot;
+        ctx.fillStyle=emphasis?'#fff':css(tone.cream,.97);
+        const stem=emphasis?3:2;
+        ctx.fillRect(x-stem,CYCLE_ZONE,stem,RULER-CYCLE_ZONE);
         ctx.fillRect(x-7,CYCLE_ZONE,7,2);ctx.fillRect(x-7,RULER-2,7,2);
         ctx.font=tone.ruler;ctx.fillText('End',x+6,CYCLE_Y+CYCLE_H+1);
       }
@@ -881,7 +958,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           for(let n=1;n<=LIMITS.repeats&&span>0&&g.start+n*span<extent-1e-9;n++){
             const a=g.start+n*span,b=Math.min(g.end+n*span,extent),ax=px(xOf(a))+2,aw=Math.max(2,px(xOf(b))-ax);
             if(ax>W||ax+aw<0)continue;
-            if(g.audio)paintAudio(t,{id:g.audio.id,at:g.audio.at+n*span},a,b,ax,aw,rTop,rH,muted,silent(a),laneBg,true);
+            if(g.audio)paintAudio(t,{...g.audio,at:g.audio.at+n*span},a,b,ax,aw,rTop,rH,muted,silent(a),laneBg,true);
             else{
               ctx.fillStyle=repeatBg;rrect(ax,rTop,aw,rH,6);ctx.fill();
               ctx.save();rrect(ax,rTop,aw,rH,6);ctx.clip();ctx.fillStyle=repeatStrip;ctx.fillRect(ax,rTop,aw,STRIP);ctx.restore();
@@ -920,38 +997,73 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           }
         }
         // Notes: a bar on its row, as long as it lasts, one row tall (a hair of air between rows).
-        const list=lanes[t]=[] as LaneNote[];
-        if(r){
+        const list=lanes[t];
+        // The clip excludes whole lanes when the band scrolls. Their row geometry above is
+        // still needed for marquee selection, but none of their blocks can be hit or painted.
+        if(r&&y0+lh>RULER&&y0<H-footSpace){
           const h=Math.max(2,rp-(rp>=11?1.5:1)),rad=Math.min(3.5,h/2);
+          let visible=0;
+          const moving=drag&&(drag.kind==='move'||drag.kind==='resize'?notes.state.moved:drag.kind==='marquee'?notes.state.marquee?.moved:drag.kind==='region'?regionPreview?.moved:drag.moved);
           const put=(n:TimelineNote,b:number,d:number,midi=n.midi)=>{
             const x=xOf(b),wd=Math.max(3,d*model.pixelsPerBeat-1); // a pixel of air before the next note on the row
             if(x>W||x+wd<0)return;
             const sounding=(running||n.open)&&!muted&&!soloOut&&play>=b-1e-6&&play<b+d+.02;
             const y=yOf!(midi);if(y==null||Number.isNaN(y))return;
-            list.push({x,y:y+(rp-h)/2,w:wd,h,midi,note:n.open||n.draft?null:n,pop:sounding&&!(drag&&(drag.kind==='move'||drag.kind==='resize'?notes.state.moved:drag.kind==='marquee'?notes.state.marquee?.moved:drag.kind==='region'?regionPreview?.moved:drag.moved)&&sel.has(n.id!)),sel:n.id!=null&&sel.has(n.id),
-              past:noteLength>0&&!n.open&&!n.draft&&b>=noteLength-1e-6,dim:!copying&&!!regionPreview?.moved&&regionPreview.gesture==='move'&&n.layer===regionPreview.layer,vel:velocityOf(n)});
+            // Reuse just the last frame's visible slots. Every block is projected again,
+            // including its current voice and selection. A missing tx means no label.
+            const e=list[visible]??={x,y,w:wd,h,midi,note:null,pop:false,sel:false,past:false,dim:false,vel:0};
+            visible++;
+            e.x=x;e.y=y+(rp-h)/2;e.w=wd;e.h=h;e.midi=midi;e.tx=undefined;
+            e.note=n.open||n.draft?null:n;e.vel=velocityOf(n);
+            e.sel=n.id!=null&&sel.has(n.id);e.pop=sounding&&!(moving&&e.sel);
+            e.past=noteLength>0&&!n.open&&!n.draft&&b>=noteLength-1e-6;
+            e.dim=!copying&&!!regionPreview?.moved&&regionPreview.gesture==='move'&&n.layer===regionPreview.layer;
           };
           const add=(n0:TimelineNote)=>{
-            if(trimmedAway(n0))return;
+            if(trimming&&trimmedAway(n0))return;
             // A loop being dragged draws its own repeats (below); a trim drops the repeats it ends.
             if(n0.repeat&&regionPreview?.moved&&regionPreview.layer===n0.layer&&regionPreview.gesture!=='move')return;
             const n=shown(n0),e=n.beat+n.duration;
             if(noteLength>0&&w.loop&&e>noteLength+1e-6&&n.beat<noteLength){put(n0,n.beat,noteLength-n.beat,n.midi);put(n0,0,e-noteLength,n.midi);}else put(n0,n.beat,n.duration,n.midi);
           };
           const s=sorted[t];
-          if(preview()||regionPreview?.repeat&&regionPreview.times>0)for(const n of s)add(n);
-          else for(let i=first(s,b0-span[t]-1);i<s.length&&s[i].beat<=b1;i++)add(s[i]);
+          if(regionPreview?.repeat&&regionPreview.times>0)for(const n of s)add(n);
+          else{
+            // While dragging notes, include their original positions in the sorted window.
+            // They may have entered the view from either side. Keep their original paint order.
+            const editingNotes=preview();
+            let lo=b0-span[t]-1,hi=b1;
+            if(editingNotes){
+              lo-=3/ppb; // even a very short block is three pixels wide
+              for(const p of editingNotes.previews){
+                const original=byId.get(p.id);
+                if(original&&lane(original.track)===t){
+                  lo=Math.min(lo,original.beat);hi=Math.max(hi,original.beat);
+                }
+              }
+            }
+            let i=first(s,lo);
+            for(;i<s.length&&s[i].beat<=hi;i++)add(s[i]);
+            // The old full preview also shows tails crossing the loop end back to beat zero.
+            if(editingNotes&&w.loop&&noteLength>0&&b0<=span[t]+3/ppb){
+              for(i=Math.max(i,first(s,noteLength-span[t]));i<s.length&&s[i].beat<noteLength;i++)add(s[i]);
+            }
+          }
           if(part?.track===t)for(const n of restored)put(n,n.beat,n.duration);
           for(const n of live[t])add(n);
+          list.length=visible;
           // Letters: inside the bar where they fit; else just after it, on the region, when the row is clear.
           // Letters carry the octave ("C4") when the lane's pitches span an octave or more, so two Cs never read alike.
           const fs=clamp(Math.round(h*.85),8,11),font=`600 ${fs}px ${tone.font}`,base=fs*.36,lettered=h>=7.5,octaves=used.length>1&&used[used.length-1]-used[0]>=12;
-          const rows=new Map<number,LaneNote[]>();for(const e of list){let a=rows.get(e.midi);if(!a)rows.set(e.midi,a=[]);a.push(e);}
+          const rows=new Map<number,LaneNote[]>();if(!muted)for(const e of list){let a=rows.get(e.midi);if(!a)rows.set(e.midi,a=[]);a.push(e);}
           for(const a of rows.values()){
-            a.sort((p,q)=>p.x-q.x);
+            // Committed blocks already arrive in time order. Only projections, live
+            // passes and loop tails can interleave them.
+            for(let i=1;i<a.length;i++)if(a[i].x<a[i-1].x){a.sort((p,q)=>p.x-q.x);break;}
+            if(!lettered)continue;
+            const name=octaves?OCTAVE(a[0].midi):NAMES[mod(a[0].midi,12)],tw=width(font,name);
             for(let i=0;i<a.length;i++){
-              const e=a[i],name=octaves?OCTAVE(e.midi):NAMES[mod(e.midi,12)],tw=width(font,name);
-              if(!lettered||muted)continue;
+              const e=a[i];
               if(e.w>=tw+8){e.tx=e.x+Math.min(5,(e.w-tw)/2);e.inside=true;}
               // Beside a short note only while a beat is wide enough to read them by (zoomed far out, notes are bars).
               else if(model.pixelsPerBeat>=LETTER_BESIDE){const next=i+1<a.length?a[i+1].x:Infinity;if(next-(e.x+e.w)>=tw+6)e.tx=e.x+e.w+3,e.inside=false;}
@@ -968,7 +1080,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           // Selected notes: a ring a hair outside the bar (the bar keeps its inks).
           ctx.lineWidth=1.5;ctx.strokeStyle=css(ring);
           for(const e of list)if(e.sel){rrect(e.x-2.25,e.y-2.25,e.w+4.5,e.h+4.5,rad+2);ctx.stroke();}
-        }
+        }else list.length=0;
         // The selected region wears the ring round its block; the selected track round its lane.
         ctx.lineWidth=1.5;ctx.strokeStyle=css(ring);
         // (Not the faint block a moving part leaves behind: the ring travels with it.)
@@ -986,7 +1098,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // recording whose first overview has not arrived): a hairline where its waveform will be.
       // A live loop's repeat (repeat): the part's inks turned over, flat: an outline, strip and waveform of the ink on
       // the lane, so it reads as the part again without a second solid block.
-      function paintAudio(t:number,clip:{id:string,at:number},start:number,end:number,rx:number,rw:number,top:number,h:number,muted:boolean,silent:boolean,laneBg:Rgb,repeat=false){
+      function paintAudio(t:number,clip:{id:string}&PartTempo,start:number,end:number,rx:number,rw:number,top:number,h:number,muted:boolean,silent:boolean,laneBg:Rgb,repeat=false){
         const k=tracks[t],take=audio?.take(clip.id)??null,missing=!take||take.state==='missing',alpha=ctx.globalAlpha;
         if(silent&&!muted)ctx.globalAlpha=alpha*.38;
         if(missing||muted){
@@ -1008,7 +1120,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         const ink=muted?tint(t,.35,laneBg):css(repeat?k.bg:k.fg);
         const peaks=amp>1?audio!.peaks(clip.id):null;
         ctx.save();rrect(rx,top,rw,h,6);ctx.clip();ctx.fillStyle=ink;
-        const cols=peaks?waveformColumns(peaks,{start,end,at:clip.at},tempo()||120,{scroll:model.scroll,pixelsPerBeat:model.pixelsPerBeat,origin:2,width:W}):[];
+        const {bpm,at}=takeClock(clip,start,take,tempo()||120);
+        const cols=peaks?waveformColumns(peaks,{start,end,at},bpm,{scroll:model.scroll,pixelsPerBeat:model.pixelsPerBeat,origin:2,width:W}):[];
         if(cols.length){
           // One shape: along the tops left to right, back along the bottoms; a column of silence keeps a 1px line.
           ctx.beginPath();
@@ -1017,7 +1130,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           ctx.closePath();ctx.fill();
         }else if(amp>1){
           // No overview yet: the hairline it will grow from, over the part's sounding span.
-          const a=Math.max(xOf(Math.max(start,clip.at)),rx),b=Math.min(xOf(take.seconds>0?Math.min(end,takeEnd(clip.at,take.seconds,tempo()||120)):end),rx+rw);
+          const a=Math.max(xOf(Math.max(start,at)),rx),b=Math.min(xOf(take.seconds>0?Math.min(end,takeEnd(at,take.seconds,bpm)):end),rx+rw);
           if(b>a){ctx.globalAlpha=ctx.globalAlpha*.5;ctx.fillRect(a,mid-.5,b-a,1);}
         }
         ctx.restore();ctx.globalAlpha=alpha;
@@ -1026,20 +1139,26 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // Keep their normal ink, mute treatment and labels while deferring their fill.
       function paintNotes(t:number,list:readonly LaneNote[],late:boolean){
         const k=tracks[t],laneBg=t===armed?tone.laneArmed:tone.lane,muted=!!info[t]?.muted,soloOut=!muted&&info.some((q,i)=>i!==t&&q?.soloed)&&!info[t]?.soloed;
+        const normal=css(k.bg),sounding=css(k.pop),letter=css(k.fg),litLetter=css(k.popText);
+        if(muted){ctx.lineWidth=1;ctx.setLineDash([2,2]);ctx.strokeStyle=tint(t,.6,laneBg);}
+        let fill='';
         for(const e of list){
           const deferred=!!(regionPreview?.repeat&&regionPreview.times>0&&e.note?.layer===regionPreview.layer);
           if(deferred!==late)continue;
           rrect(e.x,e.y,e.w,e.h,Math.min(3.5,e.h/2));
-          if(muted){ctx.lineWidth=1;ctx.setLineDash([2,2]);ctx.strokeStyle=tint(t,.6,laneBg);ctx.stroke();ctx.setLineDash([]);continue;}
-          if(e.past||soloOut||e.dim)ctx.globalAlpha=.38;
-          ctx.fillStyle=css(e.pop?k.pop:k.bg);ctx.fill();
+          if(muted){ctx.stroke();continue;}
+          const faded=e.past||soloOut||e.dim,ink=e.pop?sounding:normal;
+          if(faded)ctx.globalAlpha=.38;
+          if(fill!==ink)ctx.fillStyle=fill=ink;
+          ctx.fill();
           // Its velocity: the level along its foot (velocityBar), on whole device pixels inside the block (a level that
           // straddled two pixel rows would print as two faint ones), clipped to the block's corners.
           const bh=velocityBar(e.h);
-          if(bh){const foot=Math.floor((e.y+e.h)*dpr)/dpr;ctx.save();ctx.clip();ctx.fillStyle=css(e.pop?k.popText:k.fg);ctx.fillRect(e.x,foot-bh,Math.max(VELOCITY_LEAST,e.w*clamp(e.vel,0,1)),bh);ctx.restore();}
-          if(e.tx!=null){ctx.font=e.font!;ctx.fillStyle=e.inside?css(e.pop?k.popText:k.fg):css(e.pop?k.pop:k.bg);ctx.fillText(e.label??NAMES[mod(e.midi,12)],e.tx,e.y+(e.h-(e.inside?bh:0))/2+e.base!);}
-          ctx.globalAlpha=1;
+          if(bh){const foot=Math.floor((e.y+e.h)*dpr)/dpr;ctx.save();ctx.clip();ctx.fillStyle=e.pop?litLetter:letter;ctx.fillRect(e.x,foot-bh,Math.max(VELOCITY_LEAST,e.w*clamp(e.vel,0,1)),bh);ctx.restore();}
+          if(e.tx!=null){ctx.font=e.font!;ctx.fillStyle=fill=e.inside?(e.pop?litLetter:letter):ink;ctx.fillText(e.label??NAMES[mod(e.midi,12)],e.tx,e.y+(e.h-(e.inside?bh:0))/2+e.base!);}
+          if(faded)ctx.globalAlpha=1;
         }
+        if(muted)ctx.setLineDash([]);
       }
       function paintRegionNotes(t:number,copiesOnly:boolean){
         const geo=laneGeo[t]?.r;
@@ -1067,7 +1186,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           const a=xOf(b.start+n*span+b.delta),e=xOf(Math.min(b.end+n*span,source.loopEnd)+b.delta);
           ctx.fillStyle=tint(t,TINT*1.6*REPEAT_INK,laneBg);rrect(px(a)+1,y0,Math.max(2,px(e)-px(a)-1),h,6);ctx.fill();
         }
-        if(clip)paintAudio(t,{id:clip.id,at:clip.at+b.delta},b.start+b.delta,b.end+b.delta,px(x0),Math.max(2,px(x1)-px(x0)),y0,h,!!info[t]?.muted,false,laneBg);
+        if(clip)paintAudio(t,{...clip,at:clip.at+b.delta},b.start+b.delta,b.end+b.delta,px(x0),Math.max(2,px(x1)-px(x0)),y0,h,!!info[t]?.muted,false,laneBg);
         else{ctx.fillStyle=tint(t,TINT*1.6,laneBg);rrect(x0,y0,x1-x0,h,6);ctx.fill();}
         ctx.restore();
         const o=clip?-1.5:.75;ctx.lineWidth=1.5;ctx.strokeStyle=css(ring);rrect(x0+o,y0+o,x1-x0-2*o,h-2*o,clip?7.5:6);ctx.stroke();
@@ -1088,7 +1207,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         ctx.setLineDash([3,3]);ctx.lineWidth=1.5;ctx.strokeStyle=css(tracks[b.track].bg,.8);
         for(let i=1;i<=LIMITS.repeats&&len>0&&b.start+i*len<end-1e-9;i++){
           const a=b.start+i*len,e=Math.min(b.end+i*len,end),x0=px(xOf(a)),x1=px(xOf(e));
-          if(clip){ctx.setLineDash([]);paintAudio(b.track,{id:clip.id,at:clip.at+i*len},a,e,x0+1,Math.max(2,x1-x0-1),y0,h,!!info[b.track]?.muted,false,laneBg,true);ctx.setLineDash([3,3]);}
+          if(clip){ctx.setLineDash([]);paintAudio(b.track,{...clip,at:clip.at+i*len},a,e,x0+1,Math.max(2,x1-x0-1),y0,h,!!info[b.track]?.muted,false,laneBg,true);ctx.setLineDash([3,3]);}
           else{ctx.fillStyle=tint(b.track,TINT*.7,laneBg);rrect(x0+1,y0,Math.max(2,x1-x0-2),h,6);ctx.fill();
             ctx.strokeStyle=css(tracks[b.track].bg,.8);ctx.lineWidth=1.5;rrect(x0+1.75,y0+.75,Math.max(2,x1-x0-3.5),h-1.5,6);ctx.stroke();}
         }
@@ -1122,6 +1241,48 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         const off=auto?(model.scroll-auto.scroll)*model.pixelsPerBeat:0;
         const [x0,y0]=[marquee.from[0]-off,marquee.from[1]],[x1,y1]=[marquee.to[0]-off,marquee.to[1]],x=Math.min(x0,x1),y=Math.min(y0,y1),mw=Math.abs(x1-x0),mh=Math.abs(y1-y0);
         ctx.fillStyle=css(tone.cream,.07);ctx.fillRect(x,y,mw,mh);ctx.strokeStyle=css(tone.cream,.55);ctx.lineWidth=1;ctx.strokeRect(px(x)+.5,px(y)+.5,px(mw),px(mh));
+      }
+
+      // Files held over the lanes: a block where each would start (a bar wide: its length is not known until it is
+      // read), ringed as a moved part is, and the first saying what lands where. A track not shown yet (the import adds
+      // it) is previewed on the lane under the pointer, named as new.
+      const land=landing(),spot=(t:number)=>t<count?t:land&&land.hover>=0?land.hover:count-1;
+      if(land){
+        const x0=xOf(land.at),wide=Math.max(24,model.meter*model.pixelsPerBeat),f=`500 12px ${tone.font}`;
+        land.tracks.forEach((t,i)=>{
+          if(i&&t>=count)return;
+          const v=spot(t),y0=top(v)+2,h=laneH(v)-4;
+          ctx.fillStyle=tint(t,TINT*1.6,v===armed?tone.laneArmed:tone.lane);rrect(x0,y0,wide,h,6);ctx.fill();
+          ctx.lineWidth=1.5;ctx.strokeStyle=css(ring);rrect(x0+.75,y0+.75,wide-1.5,h-1.5,6);ctx.stroke();
+        });
+        const first=land.tracks[0],v=first==null?Math.max(0,land.hover>=0?land.hover:count-1):spot(first);
+        const bar=Math.floor(land.at/model.meter+1e-9)+1,beat=Math.round((land.at-(bar-1)*model.meter+1)*100)/100;
+        const where=first==null?'No empty track':[first>=count?'New '+trackLabel(looper,first):first!==land.hover?trackLabel(looper,first):'',
+          'bar '+bar+(beat>1?' · beat '+beat:''),land.free?'free':'grid '+fmtGrid(land.grid)].filter(Boolean).join(' · ');
+        const more=held!.count>1?' and '+(held!.count-1)+' more':'',room=W-14;
+        const label=cut(f,held!.name,Math.max(40,room-width(f,more+' · '+where)))+more+' · '+where;
+        const tw=width(f,label),lx=clamp(x0+6,4,Math.max(4,W-tw-14)),y0=top(v)+2;
+        ctx.fillStyle=css(tone.casing,.85);rrect(lx,y0+STRIP+6,tw+10,16,4);ctx.fill();ctx.font=f;ctx.fillStyle=css(tone.cream);ctx.fillText(label,lx+5,y0+STRIP+18);
+      }
+      // Files coming in, and parts whose audio is being made for the song's tempo: on the lane where they stand, how far
+      // along, and for a file ✕ to stop it.
+      cancels.length=0;
+      const coming=audio?.state?.()?.imports||[],stacked:number[]=[];
+      for(const c of coming){
+        const v=Math.min(c.track,count-1),k=stacked[v]=(stacked[v]??-1)+1;
+        const f=`500 12px ${tone.font}`,ph=Math.min(28,laneH(v)-6),y0=top(v)+3+k*(ph+2),percent=Math.round(clamp(c.progress,0,1)*100)+'%';
+        const lead=c.matching?'Matching ':'Importing ',tail=(c.track>=count?' to '+trackLabel(looper,c.track):'')+' · '+percent;
+        const name=cut(f,c.name||'tempo',Math.max(48,Math.min(220,W-60-width(f,lead+tail)))),stop=c.matching?12:38;
+        const label=lead+name+tail,pw=Math.min(W-8,Math.max(width(f,label)+stop,model.meter*model.pixelsPerBeat)),x0=clamp(xOf(c.at),4,Math.max(4,W-pw-4));
+        ctx.fillStyle=css(tone.casing,.92);rrect(x0,y0,pw,ph,6);ctx.fill();
+        ctx.lineWidth=1.5;ctx.strokeStyle=css(tracks[c.track].bg);rrect(x0+.75,y0+.75,pw-1.5,ph-1.5,6);ctx.stroke();
+        ctx.fillStyle=css(tracks[c.track].bg);ctx.fillRect(x0+6,y0+ph-6,Math.max(0,pw-stop+2)*clamp(c.progress,0,1),2);
+        ctx.font=f;ctx.fillStyle=css(tone.cream);ctx.fillText(label,x0+8,y0+ph/2+2);
+        if(c.matching)continue;
+        const s=Math.min(20,ph-4),sx=x0+pw-s-4,sy=y0+(ph-s)/2,m=sx+s/2,n=sy+s/2;
+        ctx.fillStyle=css(tone.cream,.14);rrect(sx,sy,s,s,4);ctx.fill();
+        ctx.strokeStyle=css(tone.cream);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(m-4,n-4);ctx.lineTo(m+4,n+4);ctx.moveTo(m+4,n-4);ctx.lineTo(m-4,n+4);ctx.stroke();
+        cancels.push({id:c.id,x:sx,y:sy,w:s,h:s});
       }
 
       ctx.restore();
@@ -1200,6 +1361,15 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     function kick(){if(!active||dead||raf)return;raf=requestAnimationFrame(frame);}
 
     // ===== Zoom, scroll, follow and split
+    function setSongView(view:SongView|undefined,remember:(zoom:number,beat:number)=>void){
+      if(dead)return;
+      if(rememberView){
+        // Note IDs and track slots may be reused in the next song.
+        waiting.length=0;deferred=null;cancel(false);select(null);
+        view??={zoom:1,beat:0};
+      }
+      restore=view;rememberView=remember;manualView=false;reach=-Infinity;kick();
+    }
     // An edit gesture under way is dropped by a change of the view (each function
     // keeps the test inline: the viewport parity fixture extracts them one by one).
     function zoomTo(z:number,x?:number|null){
@@ -1208,7 +1378,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       const old=model.scaleAt(model.zoom);if(!old)return;
       // The scale is captured before where(); current view state is read after it.
       const play=x==null?where().play:0;if(dead)return;
-      if(model.zoomTo(z,x,play,old)){reach=-Infinity;kick();told();}
+      if(model.zoomTo(z,x,play,old)){reach=-Infinity;manualView=true;kick();told();}
     }
     const zoomBy=(f:number,x?:number|null)=>zoomTo(model.zoom*f,x);
     function zoomFit(){
@@ -1217,13 +1387,13 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       let end=looper.length||0;for(const r of looper.regions()||[])end=Math.max(end,+r.end||0,+(r.loopEnd??0)||0);
       if(dead)return;
       if(!end){zoomTo(1,0);if(!dead)model.resetScroll();return;}
-      reach=-Infinity;model.fit(end);kick();told();
+      reach=-Infinity;model.fit(end);manualView=true;kick();told();
     }
     // A scroll by hand during a drag that runs along time (a wheel or trackpad under a held part) moves the view under
     // it, and the dragged thing keeps the pointer's place in the song (dragged); any other drag of an edit is dropped.
     function scrollBy(px:number){
-      if(drag&&auto){if(model.pan(px)){dragged();kick();}return;}
-      if(drag&&(drag.kind==='move'||drag.kind==='resize'||drag.kind==='marquee'||drag.kind==='region'||drag.kind==='cycle'||drag.kind==='length'))cancel();if(model.pan(px))kick();}
+      if(drag&&auto){if(model.pan(px)){manualView=true;dragged();kick();}return;}
+      if(drag&&(drag.kind==='move'||drag.kind==='resize'||drag.kind==='marquee'||drag.kind==='region'||drag.kind==='cycle'||drag.kind==='length'))cancel();if(model.pan(px)){manualView=true;kick();}}
     function onWheel(e:WheelEvent){
       if(!active)return;
       const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,unit=e.deltaMode===1?16:e.deltaMode===2?W:1;
@@ -1237,6 +1407,13 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     function setSplit(v:number){if(drag&&(drag.kind==='move'||drag.kind==='resize'||drag.kind==='marquee'||drag.kind==='region'||drag.kind==='cycle'||drag.kind==='length'))cancel();
       const next=clamp(Number.isFinite(+v)?+v:.5,SPLIT_MIN,SPLIT_MAX);if(Math.abs(next-userSplit)<1e-9)return;userSplit=next;
       if(count===2&&!lanesStep)model.setSplit(next);kick();told();}
+    // Set the extent first (the zoom's floor), then the zoom around the left edge, then the beat.
+    function placeView(zoom:number,beat:number,length:number,play:number,running:boolean,end:number){
+      model.advance(0,length,play,running,end,true,reduced);
+      model.zoomTo(zoom,2,play,model.scaleAt(model.zoom));
+      model.advance(0,length,play,running,end,true,reduced);
+      if(Math.abs(model.scroll-beat)>1e-9)model.pan((beat-model.scroll)*model.pixelsPerBeat);
+    }
     // ===== The song's lanes: one more or one fewer (its tracksInUse moved: an add, a remove, an undo, a song opened). The
     // viewport is made anew for the new count with the view as it was (its zoom, scroll and follow, its pause by hand), the
     // gesture under way is dropped, a selected track that went is let go, and the lanes are laid out once at the new count.
@@ -1252,11 +1429,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       next.setMeter(meter);
       layLanes();
       if(W){
-        // The extent first (the zoom's floor), then the zoom about the left edge, then the scroll; the pause as it was.
-        next.advance(0,w.L,w.play,w.running,end,true,reduced);
-        next.zoomTo(zoom,2,w.play,next.scaleAt(next.zoom));
-        next.advance(0,w.L,w.play,w.running,end,true,reduced);
-        if(Math.abs(next.scroll-scroll)>1e-9)next.pan((scroll-next.scroll)*next.pixelsPerBeat);
+        placeView(zoom,scroll,w.L,w.play,w.running,end);
         if(!paused){next.setFollow(!follow);next.setFollow(follow);}
       }
       // The lanes that stay start where they were; a new one from nothing under the last.
@@ -1281,7 +1454,10 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     const selected=():TimelineCommittedNote[]=>[...sel].map(id=>byId.get(id)).filter(Boolean) as TimelineCommittedNote[];
     function selChanged(schedule=true){if(dead)return;const k=selKind()+':'+selTrack;if(k!==told2){told2=k;if(onSelect)onSelect(selection());}if(schedule)kick();}
     function observedSelection(){
-      sel=new Set(notes.state.ids);
+      if(selectedIds!==notes.state.ids){
+        selectedIds=notes.state.ids;
+        sel=new Set(selectedIds);
+      }
     }
     function observeNotes(all:readonly TimelineNote[],force=false){
       notes.sync(all,{length:looper.length||0,loop:looper.loop!==false,
@@ -1365,31 +1541,79 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         pixelsPerBeat:model.pixelsPerBeat,...(value!=null?{value}:{})};
     }
     // Host capability checks surround the shared application decisions.
-    function can(name:string):boolean{
+    function can(name:string,menuTrack?:number):boolean{
+      if(name==='cut')return selKind()!=='track'&&can('copy',menuTrack)&&can('delete',menuTrack);
       const command=commandName(name);if(!command)return false;
+      // A multi-track selection belongs to each lane carrying one of its notes.
+      if(menuTrack!=null&&(!isLane(menuTrack)||(command!=='paste'&&!editing(menuTrack))))return false;
       const s=selection(),method=command==='paste'&&notes.commands.clipboardKind==='regions'?'regionsPaste':s.kind==='region'?({copy:'regionsCopy',duplicate:'regionDuplicate',delete:'regionDelete',split:'regionSplit'}as const)[command as 'copy']:null;
       if(method&&!fn(looper,method)||command==='cycle'&&!canCycle()||command==='paste'&&notes.commands.clipboardKind==='notes'&&looper.length===0&&!fn(looper,'setLength'))return false;
-      // Copied notes never land on an audio track (copied parts land on a track of their kind: the engine's rule).
-      if(audio&&command==='paste'&&notes.commands.clipboardKind==='notes'&&audioLane(s.track??lane(looper.armed)))return false;
+      if(command==='paste'&&wrongTrack(menuTrack))return false;
       // While an edit commits, a command that applies to the selection is taken and waits its turn (run() queues it);
       // one that does not is left to the page, as it would be now.
       if(committing())return waiting.length<WAITING&&notes.commandApplies(command,commandInput());
       return notes.canCommand(command,commandInput());
     }
-    function editorCommand(name:NoteCommandName,big=false,value?:number):TimelineRunResult{
-      const plan=notes.planCommand(name,commandInput(big,value));
+    // What was copied lands only on a track of its kind (the engine's rule): the words that say so, or null where it can.
+    function wrongTrack(menuTrack?:number):string|null{
+      const kind=notes.commands.clipboardKind;if(!audio||kind==='none')return null;
+      const sound=kind==='regions'&&clipAudio;
+      if(audioLane(menuTrack??selection().track??lane(looper.armed))===sound)return null;
+      return sound?'Choose an audio track to paste this part.':'Choose a notes track to paste '+(kind==='regions'?'this part.':'these notes.');
+    }
+    function refusal(name:string,menuTrack?:number):string|null{
+      const command=name==='cut'?'delete':commandName(name),kind=selKind();
+      if(!command||!editable())return null;
+      if(open())return command==='paste'?wrongTrack(menuTrack):null;
+      if(command==='selectAll'||command==='deselect'||command==='copy'&&kind!=='region')return null;
+      const applies=command==='paste'?notes.commands.clipboardKind!=='none':kind==='notes'||kind==='region'||kind==='track'&&name==='delete';
+      return applies?PASS:null;
+    }
+    function planPaste(track:number){
+      // Rust gives selected notes and parts priority over the supplied track. Set them
+      // aside just for planning, so the destination's own quantize grid applies. The
+      // existing selection survives a refusal and changes only on a successful paste.
+      const before=selection(),input=commandInput();
+      if(before.kind==='notes'||before.kind==='region')notes.clear();
+      try{return notes.planCommand('paste',{...input,track});}
+      finally{
+        if(before.kind==='notes')notes.select(before.ids);
+        else if(before.kind==='region')notes.selectRegion(before.layer);
+      }
+    }
+    function editorCommand(name:NoteCommandName,big=false,value?:number,menuTrack?:number,cut=false):TimelineRunResult{
+      const plan=name==='paste'&&menuTrack!=null?planPaste(menuTrack):notes.planCommand(name,commandInput(big,value));
       if(!plan||plan.status==='unavailable')return {done:false};
       if(plan.status==='noRoom')return {done:false,message:name==='duplicate'?'No room after the notes':'Not enough room for the notes'};
       if(plan.status==='copied'){
         const count=notes.commands.clipboard;
-        return {done:true,message:'Copied '+count+(count===1?' note':' notes')};
+        return {done:true,...(cut?{}:{message:'Copied '+count+(count===1?' note':' notes')})};
       }
       const action=plan.action;
       if(!action){observedSelection();selTrack=null;selChanged();return {done:true};}
       // A velocity step or value is confirmed where the eye already is: the Display reads the selection (onVelocity).
-      return applyEditorAction(action,plan.revision);
+      return applyEditorAction(action,plan.revision,cut);
     }
-    function applyEditorAction(action:NoteAction,revision=notes.state.revision):TimelineRunResult{
+    // What a finished edit says: what went, and the key that brings it back. `cut`: the edit is half of a Cut (its copy
+    // says nothing by itself).
+    function saidOf(action:NoteAction,cut:boolean):string|undefined{
+      const gone=(what:string,word=cut?'cut':'deleted')=>what+' '+word+' · '+UNDO_KEY+' to undo';
+      switch(action.kind){
+        case 'regionCopy':return cut?undefined:'Copied the part';
+        case 'regionDelete':return gone('Part');
+        case 'delete':return gone(action.ids.length===1?'Note':action.ids.length+' notes');
+        case 'clearTrack':return gone(trackLabel(looper,action.track),'cleared');
+        default:return undefined;
+      }
+    }
+    // Copied parts are audio (they land on an audio track) or notes.
+    function acceptParts(clip:unknown,revision:number):boolean{
+      const done=notes.acceptRegionClip(clip,revision);
+      if(done)clipAudio=!!(clip as PastedClip).regions?.some(r=>r?.audio);
+      return done;
+    }
+    function applyEditorAction(action:NoteAction,revision=notes.state.revision,cut=false):TimelineRunResult{
+      const said=(done:boolean)=>{const message=done?saidOf(action,cut):undefined;return {done,...(message?{message}:{})};};
       if(looper.commitTimeline){
         // A finished gesture is already committing; a key or menu command starts committing here. Anything else under
         // way refuses it.
@@ -1397,27 +1621,29 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         void looper.commitTimeline(action,revision).then(receipt=>{
           if(dead)return;freshNotes(true);
           if(receipt.clipboard!==undefined){
-            if(!notes.acceptRegionClip(receipt.clipboard,revision))throw Error('This part changed while copying. Try copying it again.');
-            onMessage?.('Copied the region');
+            if(!acceptParts(receipt.clipboard,revision))throw Error('This part changed while copying. Try copying it again.');
           }
           if('region' in receipt)select(receipt.region==null?null:{kind:'region',layer:receipt.region});
           else if(receipt.selection)setSelection(receipt.selection);
-          if(action.kind==='regionDelete')onMessage?.('Region deleted');
-          if(action.kind==='clearTrack')onMessage?.(trackLabel(looper,action.track)+' cleared');
-        }).catch(error=>{if(!dead)onError?.(error instanceof Error?error.message:String(error));}).finally(()=>{
+          const words=saidOf(action,cut);if(words)onMessage?.(words);
+        }).catch(error=>{
+          // A Cut whose copy was refused deletes nothing.
+          if(cut)for(let i=waiting.length;i--;)if(waiting[i].cut)waiting.splice(i,1);
+          if(!dead)onError?.(error instanceof Error?error.message:String(error));
+        }).finally(()=>{
           if(!dead){notes.settle();freshNotes(true);kick();drain();}
         });return {done:true};
       }
       switch(action.kind){
         case 'edit':return {done:!!looper.editNotes!(action.edits)};
-        case 'delete':Edit.remove(looper,action.ids);setSelection([]);return {done:true};
+        case 'delete':Edit.remove(looper,action.ids);setSelection([]);return said(true);
         case 'cycle':looper.setCycle!(action.start,action.end);return {done:true};
         case 'length':looper.setLength!(action.length);return {done:true};
         case 'locate':looper.locate!(action.at);kick();return {done:true};
         case 'chooseTake':return {done:!!looper.chooseTake?.(action.group,action.take)};
         case 'regionMove':return {done:Edit.regionMove(looper,action.layer,action.delta,action.track)};
         case 'regionLoop':return {done:Edit.regionLoop(looper,action.layer,action.times)};
-        case 'regionCopy':{const done=notes.acceptRegionClip(looper.regionsCopy!([action.layer]),revision);return {done,...(done?{message:'Copied the region'}:{})};}
+        case 'regionCopy':return said(acceptParts(looper.regionsCopy!([action.layer]),revision));
         case 'regionPaste':{
           const made=looper.regionsPaste!(action.clip,{track:action.track,beat:action.at});
           if(made&&made.length)select({kind:'region',layer:made[0]});return {done:!!made};
@@ -1430,9 +1656,9 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
           if(Number.isInteger(layer))select({kind:'region',layer});
           return {done:Number.isInteger(layer)};
         }
-        case 'regionDelete':{const done=Edit.regionDelete(looper,action.layer);if(done)select(null);return {done,...(done?{message:'Region deleted'}:{})};}
+        case 'regionDelete':{const done=Edit.regionDelete(looper,action.layer);if(done)select(null);return said(done);}
         case 'regionSplit':{const done=Edit.regionSplit(looper,action.layer,action.at);if(done)select(null);return {done};}
-        case 'clearTrack':Edit.clearTrack(looper,action.track);return {done:true,message:trackLabel(looper,action.track)+' cleared'};
+        case 'clearTrack':Edit.clearTrack(looper,action.track);return said(true);
         case 'regionTrim':return {done:!!looper.regionTrim?.(action.layer,action.start,action.end)};
         case 'deleteTake':return {done:false}; // the takes menu sends it to the looper itself
         case 'place':{
@@ -1448,22 +1674,28 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     }
     // Keys and menus share one Rust planner and clipboard. Hosts execute its
     // document actions and project the acknowledged selection for painting.
-    function run(name:string):TimelineRunResult{
-      if(committing()){
-        if(!can(name))return {done:false};
-        waiting.push(name);return {done:true};
+    function run(name:string,menuTrack?:number,cut=false):TimelineRunResult{
+      if(name==='cut'){
+        // Copy, then Delete. The copy changes nothing in the song, so it is one undo step. A part's copy is the engine's
+        // to answer: its Delete waits for that (drain), and goes with it if it is refused.
+        if(!can('cut',menuTrack))return {done:false};
+        const copied=run('copy',menuTrack,true);return copied.done?run('delete',menuTrack,true):copied;
       }
-      if(drag||!editable())return {done:false};freshNotes();if(!can(name))return {done:false};
+      if(committing()){
+        if(!can(name,menuTrack))return {done:false};
+        waiting.push({name,menuTrack,cut});return {done:true};
+      }
+      if(drag||!editable())return {done:false};freshNotes();if(!can(name,menuTrack))return {done:false};
       const command=commandName(name),part=name.split(':')[2];
       if(command==='velocity'&&!Number.isFinite(+part))return {done:false};
-      return command?editorCommand(command,part==='big',command==='velocity'?+part:undefined):{done:false};
+      return command?editorCommand(command,part==='big',command==='velocity'?+part:undefined,menuTrack,cut):{done:false};
     }
     // The keys that waited for a commit run in order once it settles; one that starts its own commit leaves the rest
     // waiting for that one. A key that no longer applies (its selection went with the edit) does nothing, as it would
     // have pressed now.
     function drain(){
       while(waiting.length&&!committing()&&!dead){
-        const name=waiting.shift()!,r=run(name);
+        const {name,menuTrack,cut}=waiting.shift()!,r=run(name,menuTrack,cut);
         if(r.message)onMessage?.(r.message);
       }
       if(deferred&&!committing()&&!dead){
@@ -1502,13 +1734,17 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     // ===== DOM capture and the remaining timeline gestures. Note move/resize
     // lifecycle lives in Rust; its entries here retain only kind and pointer ID.
     // drag is the platform gesture under way, null when idle:
-    //   locate (the ruler), cycle (draw, move or resize the cycle), length (the end, with no cycle range), split (the
+    //   locate (the ruler), cycle (draw, move or resize the cycle; a click on its bar turns the loop on or off), length (the end, with no cycle range), split (the
     //   divider), pan and pinch (touch), marquee (from a region's body or an empty lane), region (a part's gesture:
     //   its strip moves it, its loop grip loops it, an edge trims it; Rust's pressRegion), move and resize (a note). A
     //   press that has not travelled MOVED px only selects.
     // Each holds pointer capture and ends one of two ways: end() commits it (pointerup), cancel() drops it and changes
     // nothing (Esc, pointercancel, lost capture, the window losing focus, the band closing).
     const touches=new Map<number,Point>();
+    // A press, while a pass runs, on something a drag would edit: it only selects, and a drag says why nothing moves,
+    // once for the press.
+    let shut:{pointer:number;x:number;y:number}|null=null;
+    const shutAt=(e:PointerEvent,p:Point)=>{if(editable()&&!open())shut={pointer:e.pointerId,x:p.x,y:p.y};};
     const local=(e:MouseEvent):Point=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
     function rangeInput():RangeInput {
       // The engine refuses a cycle or length change while a take records (overdub too: it would misalign the take), so
@@ -1522,9 +1758,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     }
     // A locate is the transport's (the looper's locate: on the desktop host the one ticketed transport request, as Return's
     // to the start), never an edit: it takes no turn in the edit lane, waits for no commit and is never refused as stale.
-    // The playhead follows the snap key as every pointer gesture does (the owner, 2026-11-13: "the time marker, it stays
-    // to grid even with the snap to grid option turned off"): snap on, it lands on the beat (and the song's start within
-    // 24 px of it), as before; snap off (or ⌥ held with snap on, the gestures' own reversal), exactly under the pointer.
+    // The playhead follows the snap key as every pointer gesture does: snap on, it lands on the beat (and the song's start within
+    // 24 px of it); snap off (or ⌥ held with snap on, the gestures' own reversal), exactly under the pointer.
     // A live locate restarts held notes and drum hits. Pointer movement and
     // auto-scroll must never audition the beats crossed along the way.
     function locateTarget(x:number,alt:boolean):number|null{
@@ -1555,10 +1790,16 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     function onDivider(y:number){if(!geo||count!==2||geo.lb.top.length!==2||lanesStep>0)return false;const {top,h}=geo.lb;return y>=top[0]+h[0]-3&&y<top[1]+3;}
     function noteAt(x:number,y:number){
       const t=laneAt(y);if(t<0)return null;
+      // A short row can fit inside its neighbour's hit padding. The topmost
+      // painted hit wins, then the nearest block within the old tolerance.
       const list=lanes[t];
-      for(let i=list.length-1;i>=0;i--){const e=list[i];if(!e.note||e.note.id==null)continue;
-        if(x>=e.x-1&&x<=e.x+e.w+1&&y>=e.y-2&&y<=e.y+e.h+2)return {n:e.note as TimelineCommittedNote,track:t,edge:e.w>=10&&x>=e.x+e.w-EDGE};}
-      return null;
+      let hit:LaneNote|null=null,best=Infinity;
+      for(let i=list.length-1;i>=0;i--){
+        const e=list[i];if(e.note?.id==null||x<e.x-1||x>e.x+e.w+1||y<e.y-2||y>e.y+e.h+2)continue;
+        const dx=Math.max(e.x-x,x-e.x-e.w,0),dy=Math.max(e.y-y,y-e.y-e.h,0),distance=dx*dx+dy*dy;
+        if(distance<best){best=distance;hit=e;if(!distance)break;}
+      }
+      return hit?{n:hit.note as TimelineCommittedNote,track:t,edge:hit.w>=10&&x>=hit.x+hit.w-EDGE}:null;
     }
     // A take badge answers a target BADGE_HIT wide from its left (it is drawn about 30px wide), only in its own band:
     // the strip it sits on, from the lane's top. Below the strip the part's notes and empty rows keep their presses and
@@ -1593,7 +1834,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     function trimLimits(r:TimelineRegion){
       if(!r.audio)return {lo:0,hi:Math.max(r.end,looper.length||0)};
       const take=audio?.take(r.audio.id),at=r.audio.at;
-      return {lo:Math.max(0,at),hi:take&&take.seconds>0?takeEnd(at,take.seconds,tempo()||120):r.end};
+      return {lo:Math.max(0,at),hi:take&&take.seconds>0?takeEnd(at,take.seconds,followTempo(r.audio,take)??(tempo()||120)):r.end};
     }
     function pitchAt(t:number,y:number){
       const g=laneGeo[t];if(!g||!g.r)return null;
@@ -1603,6 +1844,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     }
 
     function begin(e:PointerEvent,g:DragStart){
+      setEndHot(false);
       drag={...g,pointer:e.pointerId};try{canvas.setPointerCapture(e.pointerId);}catch(_){}
       auto=ALONG.has(g.kind)?{...local(e),alt:e.altKey,scroll:model.scroll,limit:g.kind==='locate'||g.kind==='marquee'?songEnd():LIMITS.beats,t:0}:null;
     }
@@ -1655,7 +1897,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       }
       else if(d.kind==='length'||d.kind==='cycle'){
         freshNotes(true);notes.observeRange(rangeInput());const plan=notes.finishRange();
-        try{if(plan?.action)applyEditorAction(plan.action,plan.revision);}finally{if(!dead&&!looper.commitTimeline)notes.settle();}
+        try{if(plan?.action)applyEditorAction(plan.action,plan.revision);else if(d.kind==='cycle'&&d.tap)onLoop?.();}
+        finally{if(!dead&&!looper.commitTimeline)notes.settle();}
       }
       else if(d.kind==='split'){if(d.moved){userSplit=model.split;told();}}
       else if(d.kind==='marquee'){
@@ -1691,10 +1934,14 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // selects. The press's preventDefault keeps the focus where it was otherwise (the docked drums' grid, whose
       // Delete erases a step), so a part selected here could not be deleted from the keyboard.
       if(!host.contains(document.activeElement))host.focus({preventScroll:true});
-      const p=local(e),touch=e.pointerType==='touch';
+      const p=local(e),touch=e.pointerType==='touch';shut=null;
+      const stop=cancels.find(c=>p.x>=c.x&&p.x<=c.x+c.w&&p.y>=c.y&&p.y<=c.y+c.h);
+      if(stop){e.preventDefault();audio?.cancelImport?.(stop.id);return;}
       if(touch){
         touches.set(e.pointerId,p);
         if(touches.size===2){ // a second finger turns the gesture into a pinch; what the first was doing is dropped
+          // A pinch ends without end(), so stop the held note and edge scrolling now.
+          audition.stop();auto=null;deferred=null;
           if(drag&&(drag.kind==='move'||drag.kind==='resize'||drag.kind==='marquee'||drag.kind==='region'||drag.kind==='cycle'||drag.kind==='length')){
             notes.cancel();observedSelection();
             if(drag.kind==='marquee'){selTrack=null;selChanged();}
@@ -1717,7 +1964,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       const zone=cycleZone(p.x,p.y);
       if(zone){
         e.preventDefault();freshNotes(true);
-        if(notes.pressRange(zone,p.x,beatOf(p.x),model.pixelsPerBeat,rangeInput()))begin(e,{kind:zone==='length'?'length':'cycle'});
+        if(notes.pressRange(zone,p.x,beatOf(p.x),model.pixelsPerBeat,rangeInput()))begin(e,zone==='length'?{kind:'length'}:{kind:'cycle',tap:zone==='body'?p:undefined});
+        else shutAt(e,p);
         kick();return;
       }
       if(p.y<RULER){
@@ -1741,7 +1989,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         // and the selection it is in instead (up louder, down softer): undecided until it travels (onMove).
         const id=hit.n.id,g=laneGeo[t],resize=!!hit.edge&&!touch,row=g&&g.r?g.r.rp:12;freshNotes(true);
         // No edits now (a pass runs): the press selects the note (⇧ adds it), and nothing moves.
-        if(!open()){setSelection(e.shiftKey&&!touch?[...sel,id]:[id]);return;}
+        if(!open()){setSelection(e.shiftKey&&!touch?[...sel,id]:[id]);shutAt(e,p);return;}
         // Selecting never changes the lane's rows (above), so the drag measures pitch in the rows the press saw.
         const started=notes.press(id,p.x,p.y,model.pixelsPerBeat,row,resize,e.shiftKey&&!touch,false);
         observedSelection();selTrack=null;selChanged();
@@ -1757,6 +2005,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // on an audio part, which has no notes to marquee) moves it. Rust's pressRegion owns the gesture.
       if(reg&&(reg.edge||reg.loop||reg.strip||reg.box.audio||(e.altKey&&!touch))){
         e.preventDefault();select({kind:'region',layer:reg.box.layer});
+        if(!open()){shutAt(e,p);return;}
         const source=regionOf(reg.box.layer);
         const gesture:RegionGesture=reg.edge==='start'?'trimStart':reg.edge==='end'?'trimEnd':reg.loop?'loop':'move';
         if(!source||source.active===false||gesture==='move'&&!canMove())return;
@@ -1778,13 +2027,19 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       freshNotes(true);
       if(notes.beginMarquee(p.x,p.y,e.shiftKey&&selKind()==='notes'))begin(e,{kind:'marquee',region:reg?reg.box.layer:null});
     }
+    // The loop has its own colour. Give just the song-end grip a neutral
+    // highlight without scheduling extra frames for each pointer movement.
+    let endHot=false;
+    function setEndHot(on:boolean){if(endHot!==on){endHot=on;kick();}}
     function hover(p:Point,alt=false){
+      const zone=cycleZone(p.x,p.y);
+      setEndHot(zone==='length');
       let c='',title='';
       if(footSpace&&p.y>=H-FOOT){const b=footAt(p.x);if(b){c='pointer';title=b.title;}}
       if(canvas.title!==title)canvas.title=title;
       if(title||footSpace&&p.y>=H-FOOT){if(canvas.style.cursor!==c)canvas.style.cursor=c;return;}
-      const zone=cycleZone(p.x,p.y);
       if(zone==='length')canvas.title='Drag to set the song end · Undo to restore';
+      else if(zone==='body'&&onLoop)canvas.title=`Click to turn the loop ${looper.loop?'off':'on'} · Drag to move it`;
       if(zone)c=zone==='body'?'grab':zone==='new'?'crosshair':'ew-resize';
       else if(p.y<RULER&&fn(looper,'locate'))c='pointer';
       else if(onDivider(p.y))c='row-resize';
@@ -1801,6 +2056,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       if(dead)return;
       const p=local(e);
       if(touches.has(e.pointerId))touches.set(e.pointerId,p);
+      if(shut?.pointer===e.pointerId&&Math.hypot(p.x-shut.x,p.y-shut.y)>MOVED){shut=null;onMessage?.(PASS,true);}
       if(!drag){hover(p,e.altKey);return;}
       const d=drag;
       if(d.kind==='pinch'){if(touches.size===2){const [a,b]=[...touches.values()];zoomBy((d.zoom*(Math.hypot(a.x-b.x,a.y-b.y)||1)/d.dist)/model.zoom,d.mid);}return;}
@@ -1814,6 +2070,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     // their press: the pointer goes to them where the press would see it (vx); the ruler's beat is the screen's.
     function motionAt(d:Drag,p:Point,alt:boolean){
       if(d.kind==='length'||d.kind==='cycle'){
+        if(d.kind==='cycle'&&d.tap&&Math.hypot(p.x-d.tap.x,p.y-d.tap.y)>MOVED)d.tap=undefined;
         freshNotes();notes.observeRange(rangeInput());if(!notes.ranges.dragging){cancel();return;}
         notes.rangeMotion(vx(p.x),beatOf(p.x));kick();
       }
@@ -1831,7 +2088,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     }
     function onUp(e:PointerEvent){
       if(dead)return;
-      touches.delete(e.pointerId);
+      touches.delete(e.pointerId);if(shut?.pointer===e.pointerId)shut=null;
       if(deferred&&deferred.down.pointerId===e.pointerId&&!deferred.up){
         const {pointerId,pointerType,button,clientX,clientY,shiftKey,altKey}=e;
         deferred.up={pointerId,pointerType,button,clientX,clientY,shiftKey,altKey,preventDefault(){}};return;
@@ -1867,7 +2124,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       const from=notes.regions.preview?.track;
       return audio&&from!=null&&audioLane(t)!==audioLane(from)?null:t;
     }
-    function onCancel(e:PointerEvent){touches.delete(e.pointerId);if(deferred?.down.pointerId===e.pointerId)deferred=null;if(drag&&(drag.kind==='pinch'||drag.pointer===e.pointerId))cancel();}
+    function onCancel(e:PointerEvent){touches.delete(e.pointerId);shut=null;if(deferred?.down.pointerId===e.pointerId)deferred=null;if(drag&&(drag.kind==='pinch'||drag.pointer===e.pointerId))cancel();}
     function onLost(e:PointerEvent){
       if(deferred?.down.pointerId===e.pointerId&&!deferred.up)deferred=null; // gone from us while held: nothing to replay
       if(drag&&drag.kind!=='pinch'&&drag.pointer===e.pointerId){
@@ -1882,9 +2139,10 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       if(!active)return;
       const p=local(e);
       if(onDivider(p.y)){setSplit(.5);return;}
-      if(!open()||!fn(looper,'addNote')||e.altKey&&regionAt(p.x,p.y))return;
+      if(!editable()||!fn(looper,'addNote')||e.altKey&&regionAt(p.x,p.y))return;
       const t=laneAt(p.y);if(t<0||audioLane(t)||noteAt(p.x,p.y)||badgeHit(p.x,p.y))return;
       const r=regionAt(p.x,p.y);if(r&&r.strip||r&&r.edge)return;
+      if(!open()){onMessage?.(PASS,true);return;}
       const beat=beatOf(p.x),midi=pitchAt(t,p.y),grid=Edit.grid(looper,t);
       if(looper.commitTimeline){
         // The native host: the shared edit model plans the note (its grid step, inside the song) against a looper that
@@ -1902,7 +2160,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       const id=Edit.add(looper,t,beat,midi,grid);
       if(id!=null)setSelection([id]);
     }
-    const onBlur=()=>{if(deferred&&!deferred.up)deferred=null;cancel();};
+    const leaveEnd=()=>setEndHot(false);
+    const onBlur=()=>{leaveEnd();if(deferred&&!deferred.up)deferred=null;cancel();};
     // A right-click on a lane: the part under it is selected (as a click on it selects it), then the band opens its Menu
     // there (onContext). Not during a drag, nor on the ruler, the divider or the foot.
     const onContextMenu=(e:MouseEvent)=>{
@@ -1923,7 +2182,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     let gz=1;
     const onGesture=(e:GestureLike)=>{if(dead)return;e.preventDefault();if(e.type==='gesturestart')gz=1;else{zoomBy(e.scale/gz);gz=e.scale;}};
     listeners=[[canvas,'wheel',onWheel,{passive:false}],[canvas,'pointerdown',onDown],[canvas,'pointermove',onMove],[canvas,'pointerup',onUp],
-      [canvas,'pointercancel',onCancel],[canvas,'lostpointercapture',onLost],[canvas,'dblclick',onDouble],[canvas,'contextmenu',onContextMenu],[canvas,'gesturestart',onGesture],
+      [canvas,'pointerleave',leaveEnd],[canvas,'pointercancel',onCancel],[canvas,'lostpointercapture',onLost],[canvas,'dblclick',onDouble],[canvas,'contextmenu',onContextMenu],[canvas,'gesturestart',onGesture],
       [canvas,'gesturechange',onGesture],[root,'blur',onBlur]];
     canvas.style.touchAction='none';
     for(const [target,type,f,o] of listeners)target.addEventListener(type,f as EventListener,o);
@@ -1931,7 +2190,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
     function setActive(on:boolean){
       on=!!on;if(dead||on===active)return;active=on;
       if(on){readTokens();if(dead)return;resize();if(dead)return;lastFrame=0;model.activate();kick();}
-      else{cancel();if(raf)cancelAnimationFrame(raf);raf=0;tellVelocity();}
+      else{leaveEnd();cancel();if(raf)cancelAnimationFrame(raf);raf=0;tellVelocity();}
     }
     ro=typeof ResizeObserver==='function'?new ResizeObserver(()=>resize()):null;
     if(ro)ro.observe(host);
@@ -1941,7 +2200,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         if(volumeHeight===height&&volumeOffset===offset)return;
         volumeHeight=height;volumeOffset=offset;kick();
       },
-      setActive,resize,scrollBy,zoomBy,zoomTo,zoomFit,setFollow,setSplit,select,selection,run,can,cancel,
+      setActive,resize,setSongView,scrollBy,zoomBy,zoomTo,zoomFit,setFollow,setSplit,select,selection,run:(name,menuTrack)=>run(name,menuTrack),can,refusal,cancel,
       // Snap to grid, the view's own preference (the band remembers it: onSnap).
       setSnap(on){on=!!on;if(dead||on===snap)return;snap=on;kick();onSnap?.(snap);},
       get snap(){return snap;},
@@ -1953,6 +2212,7 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       setFoot(f){if(dead||f===foot)return;foot=f;kick();},
       get footSpace(){return footSpace;},
       get lanes(){return lanesView();},scrollLanes,
+      revealLane(t){const old=lanesY;revealLane(t);if(old!==lanesY)kick();},
       get zoom(){return model.zoom;},get follow(){return model.follow;},get split(){return userSplit;},
       get zoomRange(){return {min:Math.min(model.zoomMin,ZOOM_MAX),max:ZOOM_MAX};},
       get ring(){return ringHex;},
@@ -1963,6 +2223,8 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
       // {track} in a lane, {ruler: true, beat, cycle} on the ruler, {divider: true}, null elsewhere.
       hit(x,y){
         if(!geo||x<0||y<0||x>W||y>H)return null;
+        const stop=cancels.find(c=>x>=c.x&&x<=c.x+c.w&&y>=c.y&&y<=c.y+c.h);
+        if(stop)return {cancel:stop.id};
         if(footSpace&&y>=H-FOOT)return {foot:footAt(x)};
         if(y<RULER)return {ruler:true,beat:beatOf(x),cycle:cycleZone(x,y)};
         if(onDivider(y))return {divider:true};
@@ -1971,6 +2233,16 @@ export const NoteTimeline: NoteTimelineApi = (function(root: typeof globalThis){
         for(let i=list.length-1;i>=0;i--){const e=list[i];if(e.note&&x>=e.x&&x<=e.x+e.w&&y>=e.y&&y<=e.y+e.h)return {track,note:e.note};}
         const r=regionAt(x,y);if(r)return {track,region:r.box.layer,strip:r.strip,loop:!!r.loop,...(r.edge?{edge:r.edge}:{}),x0:r.box.x0,x1:r.box.x1,x2:r.box.x2,y0:r.box.y0,y1:r.box.y1};
         return {track};
+      },
+      dropFiles(next){
+        if(dead)return null;
+        const was=held;held=null;
+        // Only over the lanes themselves: a menu or a sheet above them is not them.
+        if(next&&active&&document.elementFromPoint(next.x,next.y)===canvas){const p=local({clientX:next.x,clientY:next.y} as MouseEvent);held={x:p.x,y:p.y,alt:next.alt,name:next.name,count:next.count};}
+        const land=landing();
+        if(!land)held=null;
+        if(held||was)kick();
+        return land&&{lane:land.hover>=0?land.hover:null,at:land.at};
       },
       velocity(){return active?velocityReading():null;},
       noteRect(id){const e=drawnNotes(new Set([id]))[0];return e?clientRect(e):null;},

@@ -1,10 +1,10 @@
-/* The Visual panel (DIRECTION.md, The Visual panel; the owner, 2026-11-13: "the visual menu seems a bit out of place being
-   the only one that doesn't open from the side"): the scenes, and beside them the chosen scene's own choices (its look
+/* The Visual panel, which opens from the side as the other menus do: the scenes, and beside them the chosen scene's own choices (its look
    and its subject), docked in the split view (side-panel.ts) on the desktop and the website, and popped out into a window
-   of its own on the desktop. It replaces the scene tray that rose into the keyboard's slot.
+   of its own on the desktop.
 
-   Its state is the main window's scene shell's (src/ui/scene-shell.ts, the `visual` source): the catalogue in its order
-   (scene-catalog.ts ORDER), the scene on screen, its looks and subject and which are chosen. Docked, the panel reads that
+   Its state is the main window's scene shell's (src/ui/scene-shell.ts, the `visual` source): the catalogue, the favorites
+   first and then the newest first (scene-catalog.ts PANEL), the scene on screen, its looks and subject and which are
+   chosen. Docked, the panel reads that
    source directly; in its own window (src/panel-app.ts) the same view reads it over the panel bridge (panel-bridge.ts,
    'visual': src/app.ts serves it), and a choice made there is run by the main window's shell, so the scene beside or
    behind it changes at once and both windows show the same thing.
@@ -14,19 +14,34 @@
        row chosen switches the scene at once (a film recording asks first, as the tray did). The list takes the room
        first, always: its column runs the body's height and scrolls in itself with its cue when it cannot show whole
        (data-want); narrow (under TWO_FROM inside), the list stands whole over the choices and the body scrolls.
+     - favorites: a star at a row's end (and its right-click Menu) moves the visual to the end of Favorites, a folder over
+       System, as Sound's folders are (list-folder.ts); off, it goes back to its place in System. With no favorites the
+       list is plain, without folders; a folder with nothing in it does not show. The star fills, dot by dot, and then
+       its row travels to its new place as the others make room (list-glide.ts); the list never scrolls for a press, and
+       the row that ends up under a still pointer waits for it to move.
      - beside it, past a hairline, the chosen scene's name over its choices: Look (a selector) and its subject (a
-       selector under the subject's own label: Floating, Dancers, Shape, Centre). A scene with neither (Signal,
-       Living Garden) shows its picture alone; only assistive tech is told it has nothing to choose.
+       selector under the subject's own label: Floating, Dancers, Shape, Centre). Signal and Shimmer also offer video sources.
+       Every visual's choices are laid out the same way: two keys a row, all of one size.
+       A scene without choices shows its picture alone; only assistive tech is told it has nothing to choose.
      - the display: `visual` the scene's name, `look`, and the subject; while a row or key is touched it names it. Where
        the room is left over once the list shows whole (its own window), the display grows a picture of the scene's
        poster in lamps of the deal's visual ink.
-   No words describe a scene (the owner, 2026-11-11: "They don't make any sense anymore").
+   No words describe a scene.
 
    Hooks the tests read: the view is .vis-view (data-layout two | stack); each row's button carries data-scene-id and
-   aria-pressed; the selectors are .vis-look and .vis-subject (kit selectors: role radio, aria-checked). */
+   aria-pressed, its star is .vis-star (aria-pressed); a folder is .sound-folder-group with data-folder favorites or
+   system; the selectors are .vis-look and .vis-subject (kit selectors: role radio, aria-checked). */
 import type {SidePanel, PanelContext} from '../side-panel.js';
-import {h, row, selector, section, labelled, scroller, reports, list as kitList, SCREEN_PITCH} from '../kit.js';
-import type {DisplayPart} from '../kit.js';
+import type {CameraState} from '../../input/shimmer-camera.js';
+import {desktopVideoFolders} from '../../desktop/capabilities.js';
+import {followFolderClip, videoFiles, videoLibrary, FOLDER_CHANNEL} from '../../input/video-folder.js';
+import {liveCredit, ROADS, shuffleCredit} from '../../input/shimmer-roads.js';
+import {h, key, iconKey, row, selector, picker, latch, section, labelled, scroller, reports, contextMenu, SCREEN_PITCH} from '../kit.js';
+import type {DisplayPart, MenuItem} from '../kit.js';
+import {listFolder} from '../list-folder.js';
+import {atRest, listGlide} from '../list-glide.js';
+import {navigateFamilies} from '../family-menu.js';
+import {NoteStorage} from '../../core/storage.js';
 import {bridgeClient} from '../panel-bridge.js';
 import {paint, paintField, UNLIT} from '../display-motion.js';
 import {NoteDeal} from '../note-deal.js';
@@ -39,14 +54,19 @@ declare module '../side-panel.js' {
 export interface VisualScene { readonly id: string; readonly name: string; readonly poster: string }
 /** The scene shell's state for the panel (plain JSON: it crosses the panel bridge). */
 export interface VisualState {
+  /** Every scene as the list shows them: the favorites, then the rest. */
   readonly scenes: readonly VisualScene[];
+  /** The favorites' ids, in the order they were added. */
+  readonly favorites: readonly string[];
   /** The scene on screen. */
   readonly scene: string;
+  readonly lookLabel?: string;
   readonly looks: readonly {readonly id: string; readonly name: string}[];
   /** The chosen look (null: the scene's values match none of them, or it has none). */
   readonly look: string | null;
   readonly subject: {readonly label: string; readonly options: readonly {readonly value: string; readonly label: string}[]} | null;
   readonly subjectValue: string | null;
+  readonly camera?: CameraState;
 }
 /** Where the panel reads and sends: the scene shell in the main window, the bridge in a window of its own. */
 export interface VisualSource {
@@ -54,8 +74,22 @@ export interface VisualSource {
   subscribe(fn: () => void): () => void;
   /** Switch to a scene. */
   choose(id: string): void;
+  /** Make a scene a favorite, or not. */
+  favorite(id: string, on: boolean): void;
   look(id: string): void;
   subject(value: string): void;
+  camera(device: string | null): void;
+  folder(files?: File[]): void;
+  stepFolder(direction: number): void;
+  road(id: string): void;
+  shuffleCameras(on: boolean): void;
+  mirror(on: boolean): void;
+}
+
+function clipClock(seconds: number): string {
+  const whole = Math.floor(seconds), minutes = Math.floor(whole / 60);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return (minutes < 60 ? minutes : Math.floor(minutes / 60) + ':' + two(minutes % 60)) + ':' + two(whole % 60);
 }
 
 /** The main window's source over the panel bridge (a popped-out Visual panel's window). */
@@ -65,12 +99,24 @@ export function remoteVisual(): VisualSource {
     state: () => b.state(),
     subscribe(fn) { return b.subscribe(() => fn()); },
     choose(id) { b.ask('choose', id); },
+    favorite(id, on) { b.ask('favorite', id, on); },
     look(id) { b.ask('look', id); },
     subject(value) { b.ask('subject', value); },
+    camera(device) { b.ask('camera', device); },
+    folder(files) {
+      if (!files) { b.ask('folder'); return; }
+      const channel = new BroadcastChannel(FOLDER_CHANNEL);
+      try { channel.postMessage({scene: b.state()?.scene, files: videoFiles(files)}); }
+      finally { channel.close(); }
+    },
+    stepFolder(direction) { b.ask('stepFolder', direction); },
+    road(id) { b.ask('road', id); },
+    shuffleCameras(on) { b.ask('shuffleCameras', on); },
+    mirror(on) { b.ask('mirror', on); },
   };
 }
 
-// ===== The scene's picture: its poster on a screen in lamps of the deal's visual ink (the old tray's posters, said in
+// ===== The scene's picture: its poster on a screen in lamps of the deal's visual ink (the scenes' posters, said in
 // the faceplate's language: the machine shows what the scene looks like). Each lamp's light is the poster's brightness
 // there, cover-fitted to the screen; the unlit grid under it as on every screen. It shows the scene under the pointer or
 // focus in the list (a look before choosing), else the one on screen. Read once per poster and size; painted only when
@@ -162,26 +208,104 @@ export function buildVisualView(source: VisualSource): VisualView {
   let state = source.state();
 
   // ===== The list: a row per scene, in a column of its own that scrolls inside itself.
-  const box = scroller({lines: '.kit-row'});
+  const box = scroller({lines: '.vis-list :is(.kit-row, .sound-folder-head)'});
   const listSection = section('Visuals', box.el); listSection.classList.add('vis-list-col');
-  let rows: {id: string; sync(): void}[] = [], drawnScenes = '';
+  const list = h('div', 'kit-list vis-list'); list.setAttribute('role', 'list'); list.setAttribute('aria-label', 'Visuals'); list.dataset.kit = 'list';
+  list.addEventListener('keydown', e => { navigateFamilies(list, e); });
+  box.body.append(list);
+  // Each scene's row is made once and kept: a star pressed moves it.
+  const rows = new Map<string, {el: HTMLElement; sync(): void}>();
+  function rowFor(scene: VisualScene): HTMLElement {
+    const made = rows.get(scene.id); if (made) return made.el;
+    const favorite = () => !!state?.favorites.includes(scene.id), press = () => { source.favorite(scene.id, !favorite()); };
+    // The star: its outline, and filled and lit once the visual is a favorite.
+    const star = iconKey('star', 'Favorite ' + scene.name, {compact: true, filled: 'starOn', run: press}); star.classList.add('vis-star');
+    reports(star, () => ({label: 'favorite', value: scene.name}));
+    const r = row({name: scene.name, lit: () => state?.scene === scene.id, choose: () => { source.choose(scene.id); }, keys: [star]});
+    const main = r.el.querySelector<HTMLButtonElement>('button.main')!;
+    main.dataset.sceneId = scene.id; main.setAttribute('aria-label', scene.name);
+    // Touched, a row reads as the Display's part does: "visual" over the scene's name (after the row's own report).
+    reports(main, () => ({label: 'visual', value: scene.name}));
+    r.el.classList.add('vis-row'); r.el.dataset.sceneId = scene.id;
+    contextMenu(r.el, () => [{label: favorite() ? 'Remove from Favorites' : 'Add to Favorites', run: press}], {label: 'Options for ' + scene.name});
+    rows.set(scene.id, {el: r.el, sync() { r.sync(); star.classList.toggle('lit', favorite()); star.setAttribute('aria-pressed', String(favorite())); }});
+    return r.el;
+  }
+  // The folders. Which are closed is kept (note.visual-folders.v1) for as long as there are folders.
+  const closed = new Set(NoteStorage.read('visualFolders'));
+  const folderOf = (id: string, name: string) => ({id, ...listFolder({id, name, toggle() {
+    if (!closed.delete(id)) closed.add(id);
+    NoteStorage.write('visualFolders', [...closed]);
+    syncFolders(); scheduleFit();
+  }})});
+  const favorites = folderOf('favorites', 'Favorites'), system = folderOf('system', 'System');
+  function syncFolders(): void {
+    for (const f of [favorites, system]) {
+      f.open(!closed.has(f.id));
+      // Closed over the scene on screen, a folder lights its lamp.
+      f.head.classList.toggle('holds', closed.has(f.id) && !!f.body.querySelector('.vis-row.lit'));
+    }
+  }
+  /** Put `kids` in `parent` in this order, moving only what is out of place (a moved row loses focus and hover). */
+  function seat(parent: HTMLElement, kids: HTMLElement[]): void {
+    for (const kid of [...parent.children]) if (!kids.includes(kid as HTMLElement)) kid.remove();
+    kids.forEach((kid, i) => { if (parent.children[i] !== kid) parent.insertBefore(kid, parent.children[i] ?? null); });
+  }
+  let seated = '', loved: readonly string[] = [];
+  /** The line to bring into view once the list is laid out: the one focus moved with. */
+  let moved: HTMLElement | null = null;
+  // A favorite made or undone, here, from the Menu, by the keyboard or in the other window, moves its row as one
+  // movement with the rest (list-glide.ts).
+  const glide = listGlide({list, lines: '.vis-row, .sound-folder-head', heads: '.sound-folder-head', view: () => el.classList.contains('two') ? box.body : el.closest<HTMLElement>('.kit-shell > .body > *') ?? box.body});
   function drawRows(): void {
-    const scenes = state?.scenes || [], ids = scenes.map(s => s.id + ':' + s.name).join('|');
-    if (ids === drawnScenes) { for (const r of rows) r.sync(); return; }
-    drawnScenes = ids;
-    const made = scenes.map(scene => {
-      const r = row({name: scene.name, lit: () => state?.scene === scene.id, choose: () => { source.choose(scene.id); }});
-      const main = r.el.querySelector<HTMLButtonElement>('button.main')!;
-      main.dataset.sceneId = scene.id; main.setAttribute('aria-label', scene.name);
-      // Touched, a row reads as the Display's part does: "visual" over the scene's name (after the row's own report).
-      reports(main, () => ({label: 'visual', value: scene.name}));
-      r.el.classList.add('vis-row'); r.el.dataset.sceneId = scene.id;
-      return {id: scene.id, el: r.el, sync: r.sync};
-    });
-    rows = made;
-    const l = kitList(made, {label: 'Visuals'}); l.classList.add('vis-list');
-    box.body.replaceChildren(l);
-    requestAnimationFrame(() => box.fit());
+    const scenes = state?.scenes ?? [], now = state?.favorites ?? [], order = now.length + ' ' + scenes.map(s => s.id).join(' ');
+    if (order !== seated) {
+      const led = seated ? [...rows].filter(([id]) => now.includes(id) !== loved.includes(id)).map(([, r]) => r.el) : [];
+      seated = order; loved = now;
+      if (led.length) { glide.change(() => { seatRows(scenes, now.length); settle(); }, led); hush(); }
+      else seatRows(scenes, now.length);
+    }
+    for (const r of rows.values()) r.sync();
+    syncFolders();
+  }
+  function seatRows(scenes: readonly VisualScene[], n: number): void {
+    const had = document.activeElement as HTMLElement | null, keyed = !!had && list.contains(had) && had.matches(':focus-visible');
+    const all = scenes.map(rowFor);
+    // (A header on its way out keeps its last count.)
+    seat(favorites.body, all.slice(0, n)); if (n) favorites.count(n);
+    if (n) { seat(system.body, all.slice(n)); if (n < all.length) system.count(all.length - n); }
+    seat(list, !n ? all : n < all.length ? [favorites.el, system.el] : [favorites.el]);
+    if (state && !n && closed.size) { closed.clear(); NoteStorage.write('visualFolders', []); }
+    syncFolders();
+    // Focus from the keyboard goes with its row, or to the header of the closed folder the row went into. (From a
+    // press it is let go, so the computer keys play.)
+    if (keyed && document.activeElement !== had) {
+      moved = had.closest<HTMLElement>('.vis-row, .sound-folder-head');
+      if (!moved?.getClientRects().length) moved = had.closest('.sound-folder-group')?.querySelector<HTMLElement>('.sound-folder-head') ?? null;
+      // The row first: its star may only be focused while it shows, as it does with focus in the row.
+      moved?.querySelector('button')?.focus({preventScroll: true});
+      if (moved?.contains(had)) had.focus({preventScroll: true});
+    }
+  }
+  // Another row is under the pointer now, and it is not the one that was pointed at: until the pointer moves the list
+  // neither lights nor takes a press (a double click's second).
+  let pressed: {x: number; y: number} | null = null, unhush: (() => void) | null = null;
+  list.addEventListener('click', e => { if (e.detail && (e.target as Element).closest('.vis-star')) pressed = {x: e.clientX, y: e.clientY}; }, true);
+  // (The display goes on naming the star that was pressed until then.)
+  list.addEventListener('kit-release', e => { if (unhush) e.stopPropagation(); });
+  function hush(): void {
+    unhush?.();
+    const from = pressed; pressed = null;
+    list.classList.add('hushed');
+    // From a press, past what a hand moves within a double click; else any move (the browser sends still ones too).
+    const look = (e: PointerEvent | WheelEvent) => {
+      if (e.type === 'wheel' || (from ? Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4 : e.movementX || e.movementY || (e as PointerEvent).pointerType === 'touch')) unhush?.();
+    };
+    const on = ['pointermove', 'pointerdown', 'wheel'] as const;
+    for (const type of on) window.addEventListener(type, look, {capture: true, passive: true});
+    // (Fingers alone, no pointer rests on a row: only while the rows move.)
+    const wait = matchMedia('(hover: none)').matches ? setTimeout(() => unhush?.(), 400) : 0;
+    unhush = () => { unhush = null; clearTimeout(wait); list.dispatchEvent(new CustomEvent('kit-release', {bubbles: true})); list.classList.remove('hushed'); for (const type of on) window.removeEventListener(type, look, {capture: true}); };
   }
 
   // ===== The choices: the chosen scene's name over its Look and its subject, then its picture on a screen.
@@ -194,16 +318,211 @@ export function buildVisualView(source: VisualSource): VisualView {
   const ownTitle = own.querySelector('.sh') as HTMLElement;
   // The picture is the scene under the pointer or focus in the list, else the one on screen.
   let pointed: string | null = null;
-  const posterOf = (id: string | null) => state?.scenes.find(x => x.id === id)?.poster || '';
+  const posterOf = (id: string | null) => {
+    return state?.scenes.find(x => x.id === id)?.poster || '';
+  };
   const showPoster = () => { screen.show(posterOf(pointed) || posterOf(state?.scene ?? null)); };
   const rowOf = (t: EventTarget | null | undefined) => (t as Element | null)?.closest?.<HTMLElement>('.vis-row')?.dataset.sceneId ?? null;
   const point = (id: string | null) => { if (id !== pointed) { pointed = id; showPoster(); } };
   // The pointer first, then focus: leaving the list with the pointer gives the picture back to the focused row, if any.
-  box.body.addEventListener('pointerover', e => point(rowOf(e.target)));
+  box.body.addEventListener('pointerover', e => { if (!unhush) point(rowOf(e.target)); });
   box.body.addEventListener('pointerleave', () => point(box.body.contains(document.activeElement) ? rowOf(document.activeElement) : null));
   box.body.addEventListener('focusin', e => { if (!box.body.matches(':hover')) point(rowOf(e.target)); });
   box.body.addEventListener('focusout', e => { if (!box.body.matches(':hover')) point(rowOf(e.relatedTarget)); });
   let drawnChoices = '', look: ReturnType<typeof selector<string>> | null = null, subject: ReturnType<typeof selector<string>> | null = null;
+  // A source belongs to this performance. Keep the same controls focused through a permission
+  // prompt, a device change or an update from the other window.
+  const sources = [{value: 'clips', label: 'Clips'}, {value: 'camera', label: 'Camera'}];
+  const folder = desktopVideoFolders ? folderControls() : null;
+  if (folder) sources.push({value: 'folder', label: 'Folder'});
+  const hls = document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+  const locations = ROADS.filter(r => 'mjpeg' in r || hls);
+  sources.push({value: 'live', label: 'Live'});
+  function folderControls() {
+    // The chooser must be opened by the click in this window, including when
+    // popped out. Cancelling it leaves the previous source playing.
+    const files = h('input', 'vis-files');
+    files.type = 'file';
+    files.multiple = true;
+    files.webkitdirectory = true;
+    const formats = ['MP4', 'MOV', 'M4V', 'WebM'];
+    files.accept = ['video/*', ...formats.map(f => '.' + f.toLowerCase())].join(',');
+    const folderInfo = h('span', 'lab vis-folder-info', h('span', null, formats.join(', ')), ' ',
+      h('span', null, 'No file size limit per clip'));
+    folderInfo.id = 'vis-folder-info';
+    files.hidden = true;
+    let pickingFor = '';
+    function chooseFolder() {
+      pickingFor = state?.scene ?? '';
+      files.value = '';
+      files.click();
+    }
+    files.addEventListener('change', () => {
+      if (!files.files || pickingFor !== state?.scene) return;
+      const selection = Array.from(files.files);
+      files.value = '';
+      try { source.folder(selection); }
+      catch {
+        status.textContent = 'Dock Visual and choose the folder there.';
+        status.hidden = false;
+      }
+    });
+    const folderTitle = h('span', 'vis-folder-title');
+    const folderCount = h('span', 'vis-folder-count');
+    const elapsed = h('span', 'vis-folder-elapsed'), length = h('span', 'vis-folder-duration');
+    const seek = h('input', 'vis-folder-seek');
+    seek.type = 'range';
+    seek.min = '0';
+    seek.step = '0.1';
+    seek.setAttribute('aria-label', 'Clip position');
+    seek.disabled = true;
+    const timeline = h('div', 'vis-folder-timeline', seek, h('div', 'vis-folder-times', elapsed, length));
+    let clipId = 0, dragging = 0;
+    let clock: ReturnType<typeof followFolderClip> = null;
+    function draw(seconds: number, duration: number) {
+      seek.style.setProperty('--played', (duration ? 100 * seconds / duration : 0) + '%');
+      const at = duration ? clipClock(seconds) : '–:––', total = duration ? clipClock(duration) : '–:––';
+      if (elapsed.textContent !== at || length.textContent !== total) {
+        elapsed.textContent = at;
+        length.textContent = total;
+        seek.setAttribute('aria-valuetext', at + ' of ' + total);
+      }
+    }
+    function follow(id: number) {
+      if (id === clipId) return;
+      clock?.close();
+      clipId = id;
+      seek.disabled = true;
+      seek.value = '0';
+      draw(0, 0);
+      clock = id ? followFolderClip(id, ({seconds, duration}) => {
+        if (id !== clipId || dragging === id) return;
+        seek.disabled = !duration;
+        if (seek.max !== String(duration)) seek.max = String(duration);
+        seek.valueAsNumber = seconds;
+        draw(seconds, duration);
+      }) : null;
+    }
+    // Ignore playback ticks during a drag and keep a gesture on its original clip.
+    // Release pointer focus so the computer keys can play notes again.
+    function release() {
+      if (!dragging) return;
+      dragging = 0;
+      seek.blur();
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('blur', release);
+    }
+    seek.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !clipId) return;
+      dragging = clipId;
+      window.addEventListener('pointerup', release);
+      window.addEventListener('pointercancel', release);
+      window.addEventListener('blur', release);
+    });
+    seek.addEventListener('input', () => {
+      if (dragging && dragging !== clipId) return;
+      draw(seek.valueAsNumber, Number(seek.max));
+      clock?.seek(seek.valueAsNumber);
+    });
+    const previous = key('Previous', {compact: true, title: 'Previous video', run: () => source.stepFolder(-1)});
+    const forward = key('Next', {compact: true, title: 'Next video', run: () => source.stepFolder(1)});
+    forward.classList.add('vis-folder-next');
+    const change = key('Change folder…', {compact: true, run: chooseFolder});
+    change.classList.add('vis-folder-change');
+    change.setAttribute('aria-describedby', folderInfo.id);
+    const folderRow = h('div', 'vis-folder', h('div', 'vis-folder-now', folderTitle, folderCount), timeline,
+      h('div', 'vis-folder-controls', previous, forward, change));
+    function sync(c: CameraState) {
+      folderRow.hidden = !c.folder;
+      follow(c.folder?.clipId ?? 0);
+      if (c.folder) {
+        const {position, count} = c.folder;
+        const title = videoLibrary.files[position - 1]?.name;
+        folderTitle.textContent = title || 'Folder';
+        folderTitle.title = title || '';
+        folderCount.textContent = position + ' of ' + count;
+        previous.disabled = forward.disabled = count <= 1;
+      }
+    }
+    return {files, folderInfo, folderRow, chooseFolder, sync, dispose() { release(); follow(0); }};
+  }
+  const roadName = () => ROADS.find(r => r.value === state?.camera?.road)?.label;
+  const selectedSource = () => {
+    const c = state?.camera;
+    if (c?.folder) return 'folder';
+    if (!c || c.phase === 'off') return 'clips';
+    return c.road !== null ? 'live' : 'camera';
+  };
+  const sourceKeys = selector<string>({label: 'Source', options: sources, pairs: true, value: selectedSource,
+    disabled: () => !state?.camera?.available,
+    choose: v => {
+      if (v === 'folder') {
+        if (selectedSource() !== 'folder' && state?.camera?.hasFolder) source.folder();
+        else folder?.chooseFolder();
+        return;
+      }
+      if (v === selectedSource()) return;
+      if (v === 'clips') source.camera(null);
+      else if (v === 'live') source.road(ROADS[0].value);
+      else source.camera('');
+    }});
+  sourceKeys.el.classList.add('vis-source');
+  const roads = picker<string>({label: 'Location', options: locations, screen: false,
+    value: () => state?.camera?.road ?? '', choose: id => source.road(id),
+    items() {
+      const items: MenuItem[] = [];
+      let last = '';
+      for (const r of locations) {
+        const group = 'city' in r ? r.city : 'Norway';
+        if (group !== last) items.push({title: group});
+        last = group;
+        items.push({label: 'street' in r ? r.street : r.label, checked: state?.camera?.road === r.value,
+          run: () => source.road(r.value)});
+      }
+      return items;
+    }});
+  roads.el.classList.add('vis-roads');
+  const roadRow = labelled('Location', roads.el);
+  const shuffle = latch('Shuffle', {ink: 'visual', on: () => !!state?.camera?.shuffling,
+    set: on => source.shuffleCameras(on)});
+  shuffle.el.classList.add('vis-shuffle');
+  shuffle.el.title = 'Switch cameras every 30 seconds. Choose a location to stop shuffling.';
+  const creditLabel = h('span', 'vis-camera-status');
+  let creditValue = '';
+  const creditText = h('textarea', 'help-report');
+  creditText.readOnly = true;
+  creditText.setAttribute('aria-label', 'Video credit');
+  creditText.rows = 5;
+  creditText.hidden = true;
+  const receipt = h('span', 'vis-camera-status');
+  receipt.setAttribute('role', 'status');
+  const copy = key('Copy credit', {compact: true, async run() {
+    const value = creditValue;
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      if (value === creditValue) receipt.textContent = 'Copied';
+    } catch {
+      if (value !== creditValue) return;
+      creditText.value = value;
+      creditText.hidden = false;
+      creditText.focus();
+      creditText.select();
+      receipt.textContent = 'Select and copy below.';
+    }
+  }});
+  const credit = h('div', 'vis-road-credit', creditLabel, copy, receipt, creditText);
+  credit.hidden = true;
+  const device = picker<string>({label: 'Camera', screen: false, options: [], value: () => state?.camera?.device ?? '',
+    disabled: () => state?.camera?.phase === 'opening', choose: v => source.camera(v)});
+  device.el.classList.add('vis-camera');
+  const cameraRow = labelled('Camera', device.el);
+  const mirror = latch('Mirror', {ink: 'visual', on: () => !!state?.camera?.mirror, set: v => source.mirror(v)});
+  mirror.el.classList.add('vis-mirror');
+  const status = h('p', 'vis-camera-status');
+  status.setAttribute('role', 'status');
+  const lookLabel = () => state?.lookLabel ?? 'Look';
   function drawChoices(): void {
     if (!state) { choices.replaceChildren(); return; }
     const name = state.scenes.find(s => s.id === state!.scene)?.name || '';
@@ -211,43 +530,80 @@ export function buildVisualView(source: VisualSource): VisualView {
     ownTitle.textContent = name;
     if (key !== drawnChoices) {
       drawnChoices = key;
-      look = state.looks.length ? selector<string>({label: 'Look', options: state.looks.map(l => ({value: l.id, label: l.name})), stack: 'auto',
+      look = state.looks.length ? selector<string>({label: lookLabel(), options: state.looks.map(l => ({value: l.id, label: l.name})), pairs: true,
         value: () => state?.look ?? '', choose: v => { source.look(v); }}) : null;
-      subject = state.subject ? selector<string>({label: state.subject.label, options: state.subject.options.map(o => ({value: o.value, label: o.label})), stack: 'auto',
+      subject = state.subject ? selector<string>({label: state.subject.label, options: state.subject.options.map(o => ({value: o.value, label: o.label})), pairs: true,
         value: () => state?.subjectValue ?? '', choose: v => { source.subject(v); }}) : null;
       const parts: HTMLElement[] = [];
-      if (look) { look.el.classList.add('vis-look'); parts.push(labelled('Look', look.el)); }
+      if (look) { look.el.classList.add('vis-look'); parts.push(labelled(lookLabel(), look.el)); }
       if (subject && state.subject) { subject.el.classList.add('vis-subject'); parts.push(labelled(state.subject.label, subject.el)); }
-      // Nothing to choose (Signal, Living Garden: the owner's, 2026-11-14): the picture alone, said only to assistive tech.
+      if (state.camera) {
+        const sourceControl = labelled('Source', sourceKeys.el);
+        parts.push(sourceControl);
+        if (folder) {
+          const folderKey = sourceKeys.el.querySelectorAll('button')[sources.findIndex(o => o.value === 'folder')];
+          folderKey.setAttribute('aria-describedby', folder.folderInfo.id);
+          sourceControl.append(folder.folderInfo);
+          parts.push(folder.files, folder.folderRow);
+        }
+        parts.push(cameraRow, mirror.el, roadRow, shuffle.el, status, credit);
+      }
+      // A visual with no choices shows its picture alone.
       if (!parts.length) parts.push(h('p', 'vis-none kit-sr', name + ' has nothing to choose.'));
       choices.replaceChildren(...parts);
     }
     look?.sync(); subject?.sync();
+    const live = state.camera?.shuffling ? shuffleCredit() : liveCredit(state.camera?.playingRoad ?? state.camera?.road ?? '');
+    const value = live?.text ?? '';
+    if (value !== creditValue) {
+      creditValue = value;
+      credit.hidden = !value;
+      creditLabel.textContent = live?.label ?? '';
+      receipt.textContent = '';
+      creditText.hidden = true;
+    }
+    if (state.camera) {
+      const c = state.camera;
+      sourceKeys.sync();
+      device.setOptions(c.device ? c.devices : [{value: '', label: 'Choose a camera', disabled: true}, ...c.devices]);
+      folder?.sync(c);
+      cameraRow.hidden = !!c.folder || c.road !== null || (!c.device && c.phase !== 'choose');
+      roadRow.hidden = shuffle.el.hidden = c.road === null;
+      if (!roadRow.hidden) { roads.sync(); shuffle.sync(); }
+      mirror.el.hidden = !c.device;
+      mirror.sync();
+      const skipped = c.folder?.skipped ?? 0;
+      status.textContent = c.error || (c.phase === 'opening' ? 'Opening ' + (c.folder ? 'video' : roadName() ?? 'camera') + '…'
+        : skipped ? 'Skipped ' + skipped + (skipped === 1 ? ' unreadable video.' : ' unreadable videos.') : '');
+      status.hidden = !status.textContent;
+    }
   }
 
   const cols = h('div', 'vis-cols', listSection, h('i', 'col-rule'), own);
   const el = h('div', 'pg vis-view', cols);
 
-  // ===== The layout (DIRECTION.md, Short panels; The list takes the room first, always).
+  // ===== The layout (The list takes the room first, always).
   //   two     the list in its column (scrolling inside it), past a hairline the choices at the column's width.
   //   stack   a narrow panel (under TWO_FROM inside): the list whole, then the choices; the body is the one scroller.
   // The page says the height its list needs whole (data-want) so the shell gives it that before the display's picture,
   // and its tall height (data-tall: the list whole with its label, or the choices if taller) so it knows when it is short.
   let laidOut = '';
-  function fit(): void {
+  function fit(follow = true): void {
     if (!el.isConnected || !el.clientWidth) return;
     const cs = getComputedStyle(el), W = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const two = W >= TWO_FROM, shortShell = !!el.closest('.kit-shell.short');
     const listW = !two ? 0 : W >= 600 ? LIST_W : Math.max(LIST_LEAST, Math.min(LIST_W, Math.round(W * .36)));
-    const list = box.body.firstElementChild as HTMLElement | null, lcs = getComputedStyle(box.body);
-    const need = list ? list.offsetHeight + parseFloat(lcs.paddingTop) + parseFloat(lcs.paddingBottom) : 0;
+    const lcs = getComputedStyle(box.body), need = list.offsetHeight + parseFloat(lcs.paddingTop) + parseFloat(lcs.paddingBottom);
     // The list's own need, side by side: the page's height with every row in view (measured on the column's box, not its
     // view: the view is trimmed to a whole row while it scrolls).
     const want = two && box.el.clientHeight && need ? Math.ceil(el.clientHeight - box.el.clientHeight + need) : 0;
+    // The list's height with rows and folder headers this high and its folders this far apart (styles/panels.css), 2
+    // between its lines. Every row counts, in a closed folder too, so closing one leaves the other's rows as they are.
+    const n = state?.scenes.length ?? 0, stars = state?.favorites.length ?? 0, heads = !stars ? 0 : stars < n ? 2 : 1;
+    const listH = (rowH: number, headH: number, apart: number) => n * rowH + heads * headH + Math.max(0, n + heads - 1) * 2 + (heads > 1 ? apart : 0);
     // Tall: the page's top padding (20, and 4 of air), the list's label (16 + 8 + its rule + 16) and the whole list at its
     // tall rows (its column runs through the foot padding), or the choices' column if that is taller.
-    const rowsN = state?.scenes.length || 0, tallList = 24 + 41 + rowsN * 40 + Math.max(0, rowsN - 1) * 2;
-    const tall = two ? Math.max(tallList, 24 + 41 + choices.offsetHeight + 24) : 0;
+    const tall = two ? Math.max(24 + 41 + listH(40, 36, 12), 24 + 41 + choices.offsetHeight + 24) : 0;
     const key = [two, listW, want, tall, shortShell].join(' ');
     if (key !== laidOut) {
       laidOut = key;
@@ -264,23 +620,38 @@ export function buildVisualView(source: VisualSource): VisualView {
     const showScreen = sh >= SCREEN_LEAST && cw >= 160;
     screen.el.hidden = !showScreen;
     if (showScreen && screen.el.style.height !== sh + 'px') screen.el.style.height = Math.floor(sh) + 'px';
-    // Short with room to spare (DIRECTION.md, Short panels): the list's rows grow back toward their tall 40 to fill their
+    // Short with room to spare: the list's rows grow back toward their tall 40 to fill their
     // column before anything else, and stop there; short of room they keep the dense 32 and the list scrolls.
-    const n = state?.scenes.length || 0, rowH = two && shortShell && n ? Math.max(32, Math.min(40, Math.floor((box.el.clientHeight - 2 * (n - 1)) / n))) : 0;
+    const rowH = two && shortShell && n ? Math.max(32, Math.min(40, Math.floor((box.el.clientHeight - listH(0, 32, 6)) / n))) : 0;
     const rowWas = el.style.getPropertyValue('--vis-row-h'), rowNow = rowH ? rowH + 'px' : '';
     if (rowWas !== rowNow) { if (rowNow) el.style.setProperty('--vis-row-h', rowNow); else el.style.removeProperty('--vis-row-h'); }
     box.fit(); ownBox.fit();
-    keepLitInView();
+    // The scene on screen's row comes into view when another is chosen or the list's room changes; a star or a folder
+    // pressed leaves the list where it stands.
+    const at = [state?.scene, two, box.el.clientHeight].join(' ');
+    if (follow && at !== shownAt) keepLitInView();
+    shownAt = at;
   }
+  /** Lay out everything a moved row changes now, the panel's own room included, so its lines are measured once. */
+  function settle(): void {
+    fit(false); el.dispatchEvent(new Event('kit-settle', {bubbles: true})); fit(false);
+    if (moved) { moved.scrollIntoView({block: 'nearest'}); keepInView(moved); moved = null; }
+  }
+  let shownAt = '';
   /** The lit row stays in the list's view as the list's room changes or another scene is chosen (MIDI, the other window):
       the list scrolls just enough (its own box only), never against a scroll of the player's since. */
-  function keepLitInView(): void {
-    const r = box.body.querySelector<HTMLElement>('.vis-row.lit'), v = box.body; if (!r || v.scrollHeight <= v.clientHeight + 1) return;
+  function keepLitInView(): void { keepInView(list.querySelector<HTMLElement>('.vis-row.lit')); }
+  function keepInView(line: HTMLElement | null): void { atRest(box.body, () => { bringIn(line); }); }
+  function bringIn(line: HTMLElement | null): void {
+    const v = box.body; if (!line?.getClientRects().length || v.scrollHeight <= v.clientHeight + 1) return;
     const at = (e: Element) => e.getBoundingClientRect().top - v.getBoundingClientRect().top + v.scrollTop;
-    const top = at(r), bottom = top + r.offsetHeight, view = v.clientHeight;
-    // Scrolled by whole rows: the view starts on a row's top, never on a cut row (a focus or a travelling frame may
+    const lines = [...list.querySelectorAll<HTMLElement>('.vis-row, .sound-folder-head')].filter(e => e.getClientRects().length);
+    // A folder's first row brings its header with it.
+    const over = lines[lines.indexOf(line) - 1], top = at(over?.matches('.sound-folder-head') ? over : line);
+    const bottom = at(line) + line.offsetHeight, view = v.clientHeight;
+    // Scrolled by whole lines: the view starts on a line's top, never on a cut one (a focus or a travelling frame may
     // have left it between two).
-    const tops = [...box.body.querySelectorAll<HTMLElement>('.vis-row')].map(at), first = tops[0] ?? 0;
+    const tops = lines.map(at), first = tops[0] ?? 0;
     let to = v.scrollTop;
     if (top < to) to = top; else if (bottom > to + view) to = tops.find(t => t >= bottom - view - 1) ?? top;
     if (to > first + 1) { const whole = [...tops].reverse().find(t => t <= to + 1) ?? first; to = bottom <= whole + view + 1 ? whole : tops.find(t => t > to) ?? to; }
@@ -288,13 +659,22 @@ export function buildVisualView(source: VisualSource): VisualView {
     if (Math.abs(v.scrollTop - to) > .5) v.scrollTop = to;
     box.thumbs();
   }
-  const ro = new ResizeObserver(() => fit()); ro.observe(el);
-  const roList = new ResizeObserver(() => requestAnimationFrame(fit)); roList.observe(box.body);
+  // Crossing into the stacked layout changes the observed page's own height.
+  // Let WebKit deliver the entire resize batch before changing that layout.
+  let scheduled = 0;
+  function scheduleFit(): void {
+    if (!scheduled) scheduled = requestAnimationFrame(() => { scheduled = 0; fit(); });
+  }
+  const ro = new ResizeObserver(scheduleFit);
+  ro.observe(el);
+  ro.observe(box.body);
+  ro.observe(choices);
 
   function render(): void {
     state = source.state();
+    if (!state?.camera?.folder) folder?.dispose();
     drawRows(); drawChoices(); showPoster(); changed();
-    requestAnimationFrame(fit);
+    scheduleFit();
   }
   const off = source.subscribe(render);
   render();
@@ -307,10 +687,11 @@ export function buildVisualView(source: VisualSource): VisualView {
       if (!state) return [];
       const lookName = state.looks.find(l => l.id === state!.look)?.name, option = state.subject?.options.find(o => o.value === state!.subjectValue);
       return [{label: 'visual', value: sceneName(), ink: 'visual'},
-        ...(lookName ? [{label: 'look', value: lookName}] : []),
+        ...(state.camera ? [{label: 'source', value: roadName() ?? sources.find(s => s.value === selectedSource())!.label}] : []),
+        ...(lookName ? [{label: lookLabel().toLowerCase(), value: lookName}] : []),
         ...(state.subject && option ? [{label: state.subject.label.toLowerCase(), value: option.label}] : [])];
     },
-    dispose() { off(); ro.disconnect(); roList.disconnect(); listeners.clear(); }};
+    dispose() { folder?.dispose(); off(); unhush?.(); ro.disconnect(); cancelAnimationFrame(scheduled); listeners.clear(); }};
 }
 
 /** The Visual panel over its source (the scene shell's in the main window; remoteVisual() in a window of its own). */
@@ -322,8 +703,8 @@ export function visualPanel(_doc: Document, source: VisualSource): SidePanel {
   };
   return {
     id: 'visual', title: 'Visual',
-    // Opened from a press, focus goes to the scene on screen's row.
-    focusRoot: () => view?.el.querySelector<HTMLElement>('.vis-row.lit > button.main') || null,
+    // Opened from a press, focus goes to the scene on screen's row, or the header of the closed folder it is in.
+    focusRoot: () => view?.el.querySelector<HTMLElement>('.sound-folder.holds') || view?.el.querySelector<HTMLElement>('.vis-row.lit > button.main') || null,
     mount(root, context) {
       ctx = context || null;
       view = buildVisualView(source);

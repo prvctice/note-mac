@@ -380,6 +380,62 @@ fn a_custom_definition_on_its_bus_sounds_like_the_built_in_it_copies() {
 }
 
 #[test]
+fn parking_counts_quiet_time_since_the_last_strike_and_preserves_the_remaining_tail() {
+    let mut engine = engine();
+    let mut plans = Plans::new(RATE);
+    let mut set = InstrumentSet::new();
+    let put = set.put("pad", &custom("glass", "pad", |_| {})).unwrap();
+    plans.install(
+        &mut engine,
+        set.plan("pad", RATE, &[]).unwrap(),
+        &mut |_| {},
+    );
+    let (plan, bus) = plans.current(0).unwrap();
+    let controls = plan.compiled().default_controls();
+    plans.set_tail(bus, 100 * BLOCK as u64);
+    let block = |engine: &mut InstrumentEngine<24>, plans: &mut Plans| {
+        engine
+            .process(&mut [0.0; BLOCK], &mut [0.0; BLOCK])
+            .unwrap();
+        plans.poll(engine, &mut |_| {});
+    };
+    for id in [VoiceId(1), VoiceId(2)] {
+        let params = VoiceParams {
+            start_time: engine.current_time(),
+            ..VoiceParams::default()
+        };
+        plans
+            .start(
+                &mut engine,
+                id,
+                0,
+                put.generation,
+                params,
+                &controls,
+                false,
+                0,
+            )
+            .unwrap();
+        block(&mut engine, &mut plans);
+        engine
+            .render_command(id, note_dsp::RenderCommand::Disconnect)
+            .unwrap();
+        plans.poll(&mut engine, &mut |_| {});
+        // A live selection can sit idle before the next key or a park.
+        for _ in 0..40 {
+            block(&mut engine, &mut plans);
+        }
+    }
+    plans.remove(0, &mut |_| {});
+    for _ in 0..59 {
+        block(&mut engine, &mut plans);
+    }
+    assert_eq!(plans.free_buses(), CUSTOM_BUSES - 1);
+    block(&mut engine, &mut plans);
+    assert_eq!(plans.free_buses(), CUSTOM_BUSES);
+}
+
+#[test]
 fn plans_wait_for_a_drained_bus_and_refuse_stale_or_removed_slots() {
     let mut engine = engine();
     let mut set = InstrumentSet::new();

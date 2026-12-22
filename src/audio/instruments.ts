@@ -40,6 +40,8 @@ export interface InstrumentsHost {
   sound(name: string): void;
   save(): void;
   refreshControls(): void;
+  /** Tell the Mixer its strips changed from outside it (an Undo, a song's own mix). */
+  publishMixer?(): void;
   ensureAudio(): void;
   status(text: string): void;
   /** The playable range as sounded. */

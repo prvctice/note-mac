@@ -1,9 +1,11 @@
-/* The Export window (docs/ui-pass/DIRECTION.md, The Export window; Tim: "when you export anything there should be a
-   progress screen of some sort", then "Why would you put an export status thing in that window and not, like every
-   other app, have a pop up"). A small native window of its own (src-tauri/src/panels.rs: a dialog, `panel-export`,
+/* The Export window: export progress shows in a pop-up, as in other apps. A small native window of its own (src-tauri/src/panels.rs: a dialog, `panel-export`,
    460 x 264, centred over the main window as its child), loaded as panel.html?desktop=1&panel=export and booted here by
    src/panel-app.ts. The main window opens it once an export's file is chosen (src/desktop/export.ts exportRun); the main
    window itself never changes for an export.
+
+   Before an export it can be open for Listen… (songs.listen, desktop_finish_listen): the loudest 20 seconds of the song
+   under each finish (#export-feels), Play/Stop (#export-play), and Export (#export-write), which asks for the file with
+   the feel chosen. Closing the window ends it.
 
    Everything it shows comes from the native side, on the state lane: the export under way (songs.export) and how the
    last one ended (songs.ended: finished with its receipt, failed with its sentence, or stopped) until it is dismissed
@@ -22,16 +24,38 @@
    display paints on the next frame and only when asked). The hooks the tests read: #export-screen (its data-state,
    data-phase, data-percent, data-hint), #export-stop, #export-reveal, #export-done, and the display's data-graphic and
    data-hint-shown. */
-import {dealKit, display, h, key, result, FOOT} from './kit.js';
+import {dealKit, display, h, key, result, selector, FOOT} from './kit.js';
 import type {GraphicPainter, DisplayPart, PanelDisplay} from './kit.js';
-import {endedForms, exportSeconds, exportViewOf, exportWindow, kindWord, percent, phaseForms, duration} from '../desktop/export.js';
+import {endedForms, exportSeconds, exportViewOf, exportWindow, kindWord, percent, phaseForms, duration, FINISHES, finishWord, rememberFinish, sendExport} from '../desktop/export.js';
 import type {ExportView} from '../desktop/export.js';
 import {snapshot, subscribe} from '../desktop/client.js';
 import {settingsBridge} from '../desktop/settings.js';
+import type {ExportFinish, ExportListen, SongsState} from '../platform/protocol.generated.js';
 
 const message = (error: unknown) => String((error as Error)?.message ?? error).replace(/^Error: /, '');
-/** The format as the window names it: WAV, AIFF…, MIDI or Stems. */
-const formatOf = (v: ExportView) => kindWord(v.kind);
+/** The format as the window names it: WAV, AIFF…, MIDI or Stems, with its finish. */
+const formatOf = (v: ExportView) => kindWord(v.kind) + (v.finish ? ' · ' + finishWord(v.finish) : '');
+/** Listen… (the finishes heard before an export) speaks while no export runs past its save sheet. */
+const listening = (songs: SongsState | null | undefined): ExportListen | null =>
+  songs?.export && songs.export.phase !== 'choosing' ? null : songs?.listen ?? null;
+/** Its excerpts still rendering, drawn as an export's progress is. */
+const preparingView = (l: ExportListen): ExportView => ({state: 'running', kind: l.request.kind, name: l.request.name, phase: 'rendering', fraction: l.fraction,
+  renders: null, started: null, took: null, receipt: null, message: [], id: null});
+/** Ready to hear: the song and the format, and the chosen feel under them (lit while it sounds). */
+function listenPainter(l: ExportListen) {
+  return (g: GraphicPainter): string => {
+    const lamps = g.lampRows >= 26 && g.lampCols >= 60, W = lamps ? g.lampCols : g.cols, H = lamps ? g.lampRows : g.rows;
+    const text = (t: string, x: number, y: number, ink: string) => g.text(t, x, y, {face: 'small', ink, lamps});
+    const format = kindWord(l.request.kind), fw = g.textWidth(format, 'small'), top = Math.max(0, Math.floor((H - 19) / 2));
+    let name = l.request.name;
+    while (name.length > 1 && g.textWidth(name, 'small') > W - fw - 8) name = name.slice(0, -2).trimEnd() + '…';
+    text(name, 0, top, g.white);
+    text(format, W - fw, top, g.ink('sound'));
+    const word = finishWord(l.request.finish ?? 'asis');
+    text(word, 0, top + 12, l.playing ? g.ink('on') : g.white);
+    return `listen ${l.playing ? 'playing' : 'stopped'} ${word} ${lamps ? 'lamps' : 'dots'}`;
+  };
+}
 /** The phase or the outcome in words, longest first (the graphic's line beside the figures). */
 function stateWords(v: ExportView): readonly string[] {
   if (v.state === 'running') return phaseForms(v);
@@ -144,7 +168,21 @@ export function mountExportWindow(doc: Document): {element: HTMLElement} {
     void (id != null ? exportWindow.dismiss(id).catch(() => false) : Promise.resolve(false)).then(() => exportWindow.close()).catch(error => { closing = false; console.warn('The Export window did not close.', error); });
   }
   const done = key('Done', {primary: true, run: close, hint: ['closes this window', 'close']}); done.id = 'export-done';
-  const keys = h('div', 'export-keys', stop, reveal, done);
+  // Listen…: the three feels, Play/Stop, then Export.
+  const say = (error: unknown) => { hero.hint(result(message(error))); announce(message(error)); };
+  const feels = selector<ExportFinish>({label: 'Finish', options: FINISHES.map(value => ({value, label: finishWord(value)})),
+    value: () => listening(snapshot.songs)?.request.finish ?? 'asis',
+    choose: finish => { rememberFinish(finish); void exportWindow.listen({action: 'choose', finish}).catch(say); }});
+  feels.el.id = 'export-feels';
+  const play = key('Play', {run: () => { void exportWindow.listen({action: listening(snapshot.songs)?.playing ? 'stop' : 'play'}).catch(say); }});
+  play.id = 'export-play';
+  const write = key('Export', {primary: true, run: () => {
+    const l = listening(snapshot.songs); if (!l) return;
+    const {finish, ...request} = l.request;
+    void sendExport(finish && finish !== 'asis' ? {...request, finish} : request).catch(say);
+  }});
+  write.id = 'export-write';
+  const keys = h('div', 'export-keys', feels.el, play, write, stop, reveal, done);
   const page = h('div', 'export-page', hero.el, keys, sr); page.id = 'export-screen'; page.tabIndex = -1;
   const root = dealKit(h('div', 'kit export-window', page));
   body.append(root);
@@ -157,6 +195,9 @@ export function mountExportWindow(doc: Document): {element: HTMLElement} {
   }
   /** Everything it shows, from the state lane's view; the keys only when its state changed. */
   function render(): void {
+    const l = listening(snapshot.songs);
+    feels.el.hidden = play.hidden = write.hidden = !l;
+    if (l) { renderListen(l); return; }
     const view = exportViewOf(snapshot.songs) ?? (last && last.state !== 'running' ? last : null);
     last = view;
     if (!view) { page.dataset.state = 'none'; hero.graphic(null); hero.rest([]); hero.hint(''); stop.hidden = true; reveal.hidden = true; done.hidden = false; drawn = 'none'; return; }
@@ -177,6 +218,22 @@ export function mountExportWindow(doc: Document): {element: HTMLElement} {
     }
     tick(view);
   }
+  function renderListen(l: ExportListen): void {
+    clearTimeout(timer); timer = 0; last = null;
+    stop.hidden = reveal.hidden = done.hidden = true;
+    const state = l.message ? 'failed' : l.ready ? 'listen' : 'preparing';
+    page.dataset.state = state; page.dataset.phase = ''; page.dataset.percent = l.ready ? '' : percent(l.fraction);
+    hero.graphic(l.ready ? listenPainter(l) : painter(l.message ? {...preparingView(l), state: 'failed', message: [l.message]} : preparingView(l), 0)); hero.redraw();
+    hero.rest([]);
+    const words = l.message ? [l.message] : l.ready ? ['The loudest 20 seconds, matched in loudness.', 'Loudest 20 seconds, matched.'] : ['Getting the sound ready', 'Getting ready'];
+    hero.hint(l.message ? result(l.message) : words);
+    page.dataset.hint = words[0];
+    announce(words[0]);
+    feels.sync();
+    const label = play.querySelector('.kit-label')!; label.textContent = l.playing ? 'Stop' : 'Play';
+    play.disabled = !l.ready;
+    if (state !== drawn) { drawn = state; (l.ready ? play : page).focus({preventScroll: true}); }
+  }
   /** The clock (each second) and the travelling lamp (while it prepares), only while the window is in view. */
   function tick(view: ExportView): void {
     clearTimeout(timer); timer = 0;
@@ -188,7 +245,7 @@ export function mountExportWindow(doc: Document): {element: HTMLElement} {
   // A state lane poll that changed nothing the window shows draws nothing (the display paints only when asked).
   let seen = '';
   subscribe(s => {
-    const key = JSON.stringify([s.songs?.export ?? null, s.songs?.ended ?? null]);
+    const key = JSON.stringify([s.songs?.export ?? null, s.songs?.ended ?? null, s.songs?.listen ?? null]);
     if (key === seen) return; seen = key; render();
   });
   doc.addEventListener('visibilitychange', () => { if (last) tick(last); });

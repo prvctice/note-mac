@@ -1,4 +1,4 @@
-// LIVE.md pass 6, step 1: the hammer meeting the string, simulated.
+// The hammer meeting the string, simulated.
 //
 // A stiff, lossy string pinned at both ends, in modal form: mode n has the
 // key's own partial frequency f_n (fitted, inharmonicity included), its
@@ -8,7 +8,7 @@
 // The hammer, mass m, meets it at x0 through Stulov's hysteretic felt:
 //   F(t) = Q0 [ d^p(t) - (eps / tau0) int_0^t d^p(s) exp(-(t - s) / tau0) ds ]
 // (o.alpha given: the slow-loading limit F = K [d^p + alpha d(d^p)/dt]
-// instead, alpha = eps tau0 / (1 - eps): pass 7) with d the felt's compression (hammer position minus the string's at the
+// instead, alpha = eps tau0 / (1 - eps)) with d the felt's compression (hammer position minus the string's at the
 // contact, never negative) and F >= 0 (felt cannot pull). Q0 = K / (1 - eps):
 // K is the slow (static) stiffness; for a contact much longer than tau0 the
 // law is K d^p plus a loss term eps tau0 Q0 d(d^p)/dt (Hunt and Crossley's
@@ -79,12 +79,12 @@ export function simulate(o) {
     const g = d > 0 ? Math.pow(d, p) : 0;
     let f;
     if (o.strip && d > 0) {
-      // pass 10: a felt strip in series with the hammer's felt (the felt
+      // A felt strip in series with the hammer's felt (the felt
       // side of a practice piano). The strip's compression us (0..0.95 of
       // its thickness) is found each step so the hammer felt's force equals
       // the strip's: K (d - us)^p = A E [(us/th)^q + alpha d/dt (us/th)^q]
       // (the strip's own rate term from its hereditary law's slow limit).
-      // With S.hyst = r > 1 (pass 10, B: rate-independent hysteresis, the
+      // With S.hyst = r > 1 (rate-independent hysteresis, the
       // fibres' dry friction, Masoudi and McPhee 2016) the strip unloads on
       // a steeper branch from the deepest strain reached this contact,
       // eMax^q (e / eMax)^(q r): a loop that loses 1 - (q + 1) / (q r + 1)
@@ -98,7 +98,7 @@ export function simulate(o) {
       const us = 0.5 * (lo + hi); f = Math.max(0, o.K * Math.pow(d - us, p)); stripPrev = law(us / th); stripUs = us; stripMax = Math.max(stripMax, us / th);
     } else if (o.strip) { f = 0; stripPrev = 0; stripUs = 0; stripMax = 0; }
     else if (o.implicit) {
-      // pass 7: the felt solved at the step's END (backward in the force):
+      // The felt is solved at the step's END (backward in the force):
       // the compression after the step is the free one minus f times the
       // contact's compliance over the step (the modes' zero-order-hold
       // response at the contact plus the hammer's), and f = K d_end^p.

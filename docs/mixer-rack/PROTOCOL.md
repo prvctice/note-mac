@@ -1,7 +1,7 @@
 # Mixer racks: protocol and data model (for the Mixer screens)
 
 Every Mixer strip — Track 1–4, Drums, Master — has its own **rack**: a chain of up to eight effect **units** the
-owner adds from a menu, reorders, switches off, removes and turns knob by knob; or loads by name from a **saved chain**.
+player adds from a menu, reorders, switches off, removes and turns knob by knob; or loads by name from a **saved chain**.
 The engine half is built (desktop protocol **version 33**, which also carries the Sound square's own fields). This page is what the screens need. Types are generated in
 `src/platform/protocol.generated.ts`; the fake host (`tests/lib/fake-desktop.mjs`) answers every command;
 `tests/desktop-ui/mixer-rack-protocol.mjs` is a worked example of the calls.
@@ -33,9 +33,9 @@ Client helper: `desktopRack(action, gesture)` in `src/desktop/client.ts` (also `
 | `set` | `strip, unit, param, value` | one parameter (`param` is the key: `rate`, `bands.0.gain_db`), clamped |
 | `setOption` | `strip, unit, option, value` | one of the option's `choices` (`stages`, `cabinet` …) |
 | `load` | `strip, chain` | fills the rack with a saved chain's units (by id) |
-| `saveAs` | `strip, name` | writes the rack as the owner's chain (`<library>/chains/<id>.json`) |
+| `saveAs` | `strip, name` | writes the rack as the player's chain (`<library>/chains/<id>.json`) |
 | `clear` | `strip` | removes every unit |
-| `readChains` | (none) | reads the owner's saved chains again (after a chain file was imported, renamed or deleted: `src-tauri/src/library_files.rs`); no strip changes |
+| `readChains` | (none) | reads the player's saved chains again (after a chain file was imported, renamed or deleted: `src-tauri/src/library_files.rs`); no strip changes |
 
 **Gestures (undo).** Every edit is an undo step of the song (⌘Z). A knob drag sends all its `set`s with one
 `gesture` number and becomes one step; use a fresh number per drag (e.g. `nextGesture()` from
@@ -44,7 +44,7 @@ strip does (`sendDrums` in `src/ui/panels/mixer-panel.ts`): one request in fligh
 answers. Each `set` the engine takes glides there with the parameter's own glide.
 
 **Errors** come back as plain sentences to show as they are, e.g. "A strip holds 8 effects. Remove one to add another.",
-"That is more than one strip can run: these effects need 170 of its 160. Remove one, or use a lighter one.",
+"That is more than one strip can run. Remove one, or use a lighter one.",
 "That is more than the engine can run at once: every rack together would need 500 of 480. Remove an effect from
 another strip first."
 
@@ -115,7 +115,7 @@ noise off; Phaser audible and slow (0.4 Hz, mix 50); Limiter transparent (−1 d
 
 - 8 units a strip; a strip's rack costs at most **160** units; every rack together at most **480** (an off unit
   counts: it may be switched back on).
-- Measured (`callback_cost strings-bass 20`, 256-frame callbacks at 48 kHz, back-to-back on the owner's loaded Mac,
+- Measured (`callback_cost strings-bass 20`, 256-frame callbacks at 48 kHz, back-to-back on a loaded Mac,
   load ≈10; mean of the callback's share of its budget): no racks 13.3–13.5 %; a typical song (Phased seventies on
   Track 1, Master: tape glue) 17.6–17.8 %; six racks of eight units (420 units, four playing tracks, drums, master)
   52.5–53.9 % against 40.6–43.0 % for the same racks with every unit switched off (the racks' own work ≈ 0.65 ms of a
@@ -143,7 +143,7 @@ is removed; each track owns its own. The export plays them.
 trim, no flat EQ; each within 1 dB of the character it was made from: `rust/instrument-lab/examples/rack_chains.rs`):
 Phased seventies (Saturation, Phaser, EQ), Worn cassette (Saturation, Tape with no hiss, Compressor, Width), Warm tube
 studio (Saturation, Compressor, Saturation, EQ), Seventies plate (Plate), Spring tank (Spring), Small wood room (Room
-reverb), Master: tape glue (Compressor, Tape, Limiter), Master: clean and loud (Compressor, Limiter). The owner's: the library's
+reverb), Master: tape glue (Compressor, Tape, Limiter), Master: clean and loud (Compressor, Limiter). The player's own: the library's
 `chains/` folder. The MCP server lists, reads and writes them (`list_chains`, `get_chain`, `put_chain`). The Mixer's
 chooser renames, deletes (to the Trash), exports and imports them as `.notechain` files (protocol 38); a strip keeps its
 own copy of the units, so no song changes.

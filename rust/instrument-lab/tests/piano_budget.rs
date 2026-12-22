@@ -1,4 +1,4 @@
-//! The resonator piano's real-time budget (docs/piano/BUDGET.md), in terms
+//! The resonator piano's real-time budget, in terms
 //! that do not depend on the machine's speed: how much work the stock
 //! tables give a voice on the stress pattern, frame by frame, and that the
 //! block render the engine now uses plays exactly the frames of the
@@ -65,12 +65,12 @@ fn the_stress_pattern_stays_within_its_measured_work() {
     let mean = steps.iter().map(|s| u64::from(s.0)).sum::<u64>() / steps.len() as u64;
     let voices = steps.iter().map(|s| s.1).max().unwrap();
     println!("stress pattern, one piano: most work {most} units, mean {mean}, most voices {voices} (band = {BAND_UNITS} units)");
-    // Measured on the stock tables (2026-11-16): most 3055 units, mean 1676,
-    // 24 voices (BUDGET.md). A tenth over is a regression to look into: the
+    // Measured on the stock tables: most 3055 units, mean 1676,
+    // 24 voices. A tenth over is a regression to look into: the
     // tables, the floor or the dampers giving the voices more to do. The
-    // callback's cost follows this work (BUDGET.md).
-    assert!(most <= 3400, "most work {most} units: over the budget's bound (BUDGET.md)");
-    assert!(mean <= 1850, "mean work {mean} units: over the budget's bound (BUDGET.md)");
+    // callback's cost follows this work.
+    assert!(most <= 3400, "most work {most} units: over the budget's bound");
+    assert!(mean <= 1850, "mean work {mean} units: over the budget's bound");
     assert!(voices <= 26, "{voices} voices sounding: the dampers no longer end the notes in time");
 }
 

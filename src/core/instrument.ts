@@ -53,6 +53,8 @@ export interface Instrument {
   readonly tempo: number;
   setMuted(muted: boolean): void;
   outputLevel(): number;
+  /** Full-range meter for visuals following dynamics above the display ceiling. */
+  visualLevel?(): number;
   get metronomeVolume(): number;
   set metronomeVolume(percent: number);
   onMetronomeVolume(fn: () => void): () => void;

@@ -2,14 +2,19 @@ import {SHOTS} from './shots.js';
 import {createPlaylist} from './playlist.js';
 import {COLLECTION} from './collection.js';
 import type {SignalSource} from './collection.js';
+import type {ShimmerCamera} from '../../src/input/shimmer-camera.js';
 import type {WebStorageLike} from '../../src/core/storage.js';
 import {NoteStorage} from '../../src/core/storage.js';
 import {NoteSceneQuality} from '../../src/core/scene-quality.js';
 import {createVideoFrameGate} from '../gl/video-frames.js';
 /** The settings Signal reads (the app's live settings object, through a getter). */
 export interface SignalSettings {signalSource: string; signalMode?: string; signalBreakup?: number; signalMemory?: number; signalMotion?: number; signalTape?: number}
-/** create()'s options: storage for the mix position (default: the app's signalMix, else localStorage) and a test random. */
-export interface SignalOptions {storage?: Pick<WebStorageLike, 'getItem' | 'setItem'> | null; random?: () => number}
+export interface SignalOptions {
+ /** Only the interactive scene host supplies a camera, folder or streaming input. */
+ camera?: ShimmerCamera;
+ storage?: Pick<WebStorageLike, 'getItem' | 'setItem'> | null;
+ random?: () => number;
+}
 interface Pass {p: WebGLProgram; uniforms: Record<string, [WebGLUniformLocation | null, number]>}
 interface Target {tex: WebGLTexture; fbo: WebGLFramebuffer}
 interface Voice {id: number; x: number; y: number; v: number; pitch: number; age: number}
@@ -28,14 +33,16 @@ float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 `;
 const SOURCES: Record<string, SignalSource>={...COLLECTION};
 const sourceShader=header+`
-uniform sampler2D image,footage;uniform vec2 size;uniform float aspect,footageAspect,focus,cut;
+uniform sampler2D image,footage;uniform vec2 size;uniform float aspect,footageAspect,focus,cut,frameScale;uniform int mirror;
 vec2 cover(float sourceAspect){
  float a=size.x/size.y;vec2 crop=vec2(min(1.,a/sourceAspect),min(1.,sourceAspect/a));
  // Keep the source's focus in view when a clip fills a stage of another shape.
  return (uv-.5)*crop+vec2(.5,clamp(1.-focus,crop.y*.5,1.-crop.y*.5));
 }
 void main(){
- vec3 still=texture(image,cover(aspect)).rgb;
+ vec2 coord=(cover(aspect)-.5)*frameScale+.5;
+ if(mirror!=0)coord.x=1.-coord.x;
+ vec3 still=texture(image,coord).rgb;
  vec3 film=texture(footage,cover(footageAspect)).rgb;
  color=vec4(mix(still,film,cut),1.);
 }`;
@@ -305,6 +312,7 @@ export function createRhythm(){
 }
 
 export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettings,options: SignalOptions={}){
+ const camera=options.camera;
  let storage=options.storage;
  // The app's storage layer (storage.ts: signalMix), unless the caller gives its own.
  if(storage===undefined)storage=NoteStorage.webStorage('signalMix');
@@ -336,7 +344,7 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   v.onloadedmetadata=()=>{if(start>0)v.currentTime=start;};
   v.src=new URL('./assets/'+source.file+'.mp4',import.meta.url).href;
  }
- // A next shot whose video cannot load is stepped over for the one after (B7, docs/state-machines/web-scenes.md), at most
+ // A next shot whose video cannot load is stepped over for the one after (docs/architecture.md, "State and phases"), at most
  // SKIP_LIMIT in a row: past that the footage is missing as a whole and the current shot stays on screen, as before.
  // `skipped` counts them (canvas.dataset.skipped); a shot that comes in resets the run (`missed`).
  const SKIP_LIMIT=3;let skipped=0,missed=0;
@@ -372,7 +380,7 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   if(selected==='portfolio'&&!pending)prepareShot(playlist.peek());
  }
  function advanceSource(direction=1){
-  if(sourceKey()!=='portfolio'||media!==builtIn||requested!==null)return false;
+  if(camera?.feed||sourceKey()!=='portfolio'||media!==builtIn||requested!==null)return false;
   requestedDirection=direction<0?-1:1;requested=playlist.peek(requestedDirection);prepareShot(requested);
   // Break the old picture before bringing the new one through it. This does not play a note.
   energy=Math.max(energy,1.35);attack=1;low=Math.max(low,.75);high=Math.max(high,.85);seed+=.73;
@@ -383,6 +391,7 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   // Preserve both the outgoing pixels and the feedback history across the cut.
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,bridgeTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,builtInVideo);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+  newPixels=true;
   bridgeAspect=builtInVideo.videoWidth/builtInVideo.videoHeight||16/9;bridgeAge=0;shotHasBridge=true;cut=0;
   discardVideo(builtInVideo);builtInVideo=pending!.video;shotIndex=playlist.advance(requestedDirection);pending=null;requested=null;shotAge=0;sortAge=1;missed=0;
   builtInVideo.loop=false;if(active)builtInVideo.play().catch(()=>{});
@@ -392,6 +401,10 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
  function target(): Target{const tex=texture(),fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);return {tex,fbo};}
  const raw=[target(),target()],sort=[target(),target()],feedback=[target(),target()];
  const targets=[...raw,...sort,...feedback];
+ // Raw projection and the 28-pass sort depend only on the source pixels and
+ // projection uniforms. Music, time and feedback enter downstream every frame.
+ let newPixels=true,sortDirty=true;
+ let projection: {image: WebGLTexture; aspect:number; mirror:number; frameScale:number; footageAspect:number; focus:number; cut:number}|null=null;
  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
  let width=0,height=0,rw=1024,rh=512,active=false,time=0,energy=0,attack=0,low=0,high=0,seed=0,sortAge=1,sorted=sort[0],ri=0,fi=0,needsReset=true;
  let media: Media | null=null,mediaURL: string | null=null,sourceKind='image',mediaAspect=16/9,loadToken=0,uploaded=false,frames=0,measureTime=0,measureCPU=0;
@@ -404,14 +417,73 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   for(const [name,value] of Object.entries(values)){const u=pass.uniforms[name];if(!u)continue;if(u[1]===gl.INT)gl.uniform1i(u[0],value as number);else if(u[1]===gl.FLOAT_VEC2)gl.uniform2fv(u[0],value as Float32List);else if(u[1]===gl.FLOAT_VEC4)gl.uniform4fv(u[0],value as Float32List);else gl.uniform1f(u[0],value as number);}
   gl.drawArrays(gl.TRIANGLES,0,3);
  }
+ function sizeTargets(w:number,h:number){
+  for(const t of targets){
+   gl.bindTexture(gl.TEXTURE_2D,t.tex);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  }
+ }
  function resize(){const rect=canvas.getBoundingClientRect();const ratio=Math.min(devicePixelRatio,1.5)*NoteSceneQuality.scale;const w=Math.max(1,Math.round(rect.width*ratio)),h=Math.max(1,Math.round(rect.height*ratio));if(w===width&&h===height)return;
-  width=w;height=h;canvas.width=w;canvas.height=h;rw=w<650?512:1024;rh=Math.max(128,Math.min(1024,Math.round(rw*h/w)));
-  for(const t of targets){gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,rw,rh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);}needsReset=true;sortAge=1;
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  width=w;height=h;rw=w<650?512:1024;rh=Math.max(128,Math.min(1024,Math.round(rw*h/w)));
+  sizeTargets(rw,rh);needsReset=true;sortAge=1;
  }
  function upload(){if(!media)return false;if(sourceKind==='video'&&(media as HTMLVideoElement).readyState<2)return false;if(sourceKind==='image'&&(!(media as HTMLImageElement).complete||!(media as HTMLImageElement).naturalWidth))return false;if(sourceKind==='image'&&uploaded)return true;
   if(sourceKind==='video'&&uploaded&&!mediaFrames.fresh(media as HTMLVideoElement))return true;
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sourceTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,media);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);uploaded=true;
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sourceTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,media);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);uploaded=true;newPixels=true;
   if(sourceKind==='video')mediaFrames.copied(media as HTMLVideoElement);return true;
+ }
+ // Borrow the controller's presented frames. Keep the local deck and its textures
+ // paused in place so ending capture can resume even in the middle of a cut.
+ let fileName='';
+ let borrowed: {video: HTMLVideoElement | HTMLCanvasElement; tex: WebGLTexture; stamp: number; aspect: number; mirror: boolean} | null=null;
+ function releaseFeed(){
+  if(!borrowed)return;
+  gl.deleteTexture(borrowed.tex);
+  borrowed=null;
+  needsReset=true;
+  // A preserved drawing buffer can otherwise expose the last camera frame on
+  // reactivation, or while waiting for the regular footage to become ready.
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  canvas.dataset.source=media===builtIn?sourceLabel():fileName;
+  if(active&&sourceKind==='video')(media as HTMLVideoElement).play().catch(()=>{});
+ }
+ function presentFeed(){
+  const feed=camera?.feed;
+  if(!camera||!feed){releaseFeed();return null;}
+  const {video,frames}=feed;
+  const mirror=camera.mirror;
+  if('videoWidth' in video&&(video.readyState<2||video.seeking||!video.videoWidth||!video.videoHeight)){
+   if(borrowed?.video!==video)releaseFeed();
+   return borrowed;
+  }
+  if(!borrowed){
+   builtInVideo.pause();
+   if(sourceKind==='video')(media as HTMLVideoElement).pause();
+   borrowed={video,tex:texture(),stamp:NaN,aspect:1,mirror};
+   needsReset=true;
+  }
+  if(borrowed.mirror!==mirror){borrowed.mirror=mirror;needsReset=true;}
+  // The controller already counts requestVideoFrameCallback presentations.
+  const stamp=frames<0&&'currentTime' in video?video.currentTime:frames;
+  if(borrowed.video===video&&borrowed.stamp===stamp)return borrowed;
+  const aspect='videoWidth' in video?video.videoWidth/video.videoHeight:video.width/video.height;
+  if(borrowed.video!==video||borrowed.aspect!==aspect)needsReset=true;
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,borrowed.tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+  try{
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,video);
+  }catch(error){
+   if(!(error instanceof DOMException&&error.name==='SecurityError'))throw error;
+   camera.stop('This feed can’t be used for visuals. Playing clips.');
+   releaseFeed();
+   return null;
+  }finally{gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);}
+  newPixels=true;
+  borrowed.video=video;borrowed.stamp=stamp;borrowed.aspect=aspect;
+  canvas.dataset.source=camera.sourceId;
+  return borrowed;
  }
  function releaseMedia(){if(sourceKind==='video'&&media){(media as HTMLVideoElement).pause();media.removeAttribute('src');(media as HTMLVideoElement).load();}if(mediaURL)URL.revokeObjectURL(mediaURL);mediaURL=null;}
  async function loadFile(file: File){
@@ -420,13 +492,14 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   if(video){(candidate as HTMLVideoElement).muted=true;(candidate as HTMLVideoElement).loop=true;(candidate as HTMLVideoElement).playsInline=true;(candidate as HTMLVideoElement).preload='auto';}
   try{await new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('This media took too long to open. Try a smaller file.')),20000);candidate[video?'onloadeddata':'onload']=()=>{clearTimeout(timer);resolve();};candidate.onerror=()=>{clearTimeout(timer);reject(new Error('This file could not be decoded. Try MP4, WebM, JPG or PNG.'));};candidate.src=url;});
    if(token!==loadToken){URL.revokeObjectURL(url);if(video){candidate.removeAttribute('src');(candidate as HTMLVideoElement).load();}return;}
+   camera?.stop();fileName=file.name;
    releaseMedia();builtInVideo.pause();bridgeAge=99;requested=null;cut=0;media=candidate;mediaURL=url;sourceKind=video?'video':'image';mediaAspect=video?(candidate as HTMLVideoElement).videoWidth/(candidate as HTMLVideoElement).videoHeight:(candidate as HTMLImageElement).naturalWidth/(candidate as HTMLImageElement).naturalHeight;uploaded=false;needsReset=true;sortAge=1;
    if(video&&active)await (candidate as HTMLVideoElement).play().catch(()=>{});
    canvas.dataset.source=file.name;return file.name;
   }catch(error){URL.revokeObjectURL(url);if(video){candidate.removeAttribute('src');(candidate as HTMLVideoElement).load();}throw error;}
  }
  function sourceLabel(){return sourceKey()==='portfolio'?'Mosh mix · shot '+(playlist.position()+1)+' of '+SHOTS.length:currentSource().label;}
- function resetSource(){loadToken++;releaseMedia();media=builtIn;sourceKind='image';mediaAspect=builtIn.naturalWidth/builtIn.naturalHeight||16/9;uploaded=false;needsReset=true;sortAge=1;canvas.dataset.source=sourceLabel();if(active)startFootage();}
+ function resetSource(){loadToken++;camera?.stop();releaseMedia();media=builtIn;sourceKind='image';mediaAspect=builtIn.naturalWidth/builtIn.naturalHeight||16/9;uploaded=false;needsReset=true;sortAge=1;canvas.dataset.source=sourceLabel();if(active)startFootage();}
  function noteOn(note: number,velocity?: number,x?: number,y?: number,positioned=false,continuous=false){if(!active)return;const pitch=typeof note==='number'?note:60;const input=Math.max(.05,Math.min(1,velocity||.6));const v=continuous?Math.pow(input,1.15):input;
   // App note coordinates are fractions of the scene's opening, which this canvas fills, bottom-up; keyboard notes spread
   // across the picture too.
@@ -442,19 +515,23 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   strikeAge=0;
   attack=Math.min(1,attack+v*.7);energy=Math.min(1.5,energy+v*.32);low=Math.min(1,low+v*(1-n.pitch)*.55);high=Math.min(1,high+v*n.pitch*.55);seed+=.73;sortAge=1;
   }
+  if(camera?.feed)return;
   if(sourceKind==='video'&&(media as HTMLVideoElement | null)?.paused)(media as HTMLVideoElement).play().catch(()=>{});if(media===builtIn){startFootage();if(sourceKey()==='portfolio'&&builtInVideo.currentTime-SHOTS[shotIndex].start>=SHOTS[shotIndex].minHold&&energy>.95&&attack>.72)advanceSource();}
  }
- function frame(elapsed: number){if(!active)return;const start=performance.now();const dt=Math.max(.001,Math.min(.05,elapsed||1/60));time+=dt;resize();if(media===builtIn){startFootage();if(builtInVideo.readyState>=2&&!builtInVideo.seeking)shotAge+=dt;bridgeAge+=dt;if(sourceKey()==='portfolio'){if(builtInVideo.readyState>=2&&builtInVideo.currentTime>=SHOTS[shotIndex].end-.08){builtInVideo.pause();advanceSource();}enterShot();}}if(!upload())return;
+ function frame(elapsed: number){if(!active)return;const start=performance.now();const dt=Math.max(.001,Math.min(.05,elapsed||1/60));time+=dt;resize();
+  const live=presentFeed();
+  const useFootage=!live&&media===builtIn;
+  if(useFootage){startFootage();if(builtInVideo.readyState>=2&&!builtInVideo.seeking)shotAge+=dt;bridgeAge+=dt;if(sourceKey()==='portfolio'){if(builtInVideo.readyState>=2&&builtInVideo.currentTime>=SHOTS[shotIndex].end-.08){builtInVideo.pause();advanceSource();}enterShot();}}
+  if(!live&&!upload())return;
   const s=getSettings();const amount=Math.max(0,Math.min(1,s.signalBreakup??.78)),memory=Math.max(0,Math.min(1,s.signalMemory??.78)),motion=Math.max(0,Math.min(1,s.signalMotion??.65));
   const mode=['flow','rupture','terminal'].indexOf(s.signalMode||'flow');
-  if(media===builtIn)canvas.dataset.source=sourceLabel();
-  const useFootage=media===builtIn;
+  if(useFootage)canvas.dataset.source=sourceLabel();
   let desiredCut=0;
-  if(useFootage){startFootage();if(builtInVideo.readyState>=2){if(footageFrames.fresh(builtInVideo)){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,footageTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,builtInVideo);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);footageFrames.copied(builtInVideo);}desiredCut=1;}}
+  if(useFootage){startFootage();if(builtInVideo.readyState>=2){if(footageFrames.fresh(builtInVideo)){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,footageTexture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,builtInVideo);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);footageFrames.copied(builtInVideo);newPixels=true;}desiredCut=1;}}
   else if(!builtInVideo.paused)builtInVideo.pause();
   const bridging=useFootage&&bridgeAge<1.35;
-  if(bridging){const progress=Math.min(1,bridgeAge/1.2);cut=progress*progress*(3-2*progress);}else cut+=(desiredCut-cut)*(1-Math.exp(-dt*(energy>.2?8:2.5)));
-  if(requested!==null){energy=Math.max(energy,.95);attack=Math.max(attack,.4);}
+  if(bridging){const progress=Math.min(1,bridgeAge/1.2);cut=progress*progress*(3-2*progress);}else if(!live)cut+=(desiredCut-cut)*(1-Math.exp(-dt*(energy>.2?8:2.5)));
+  if(useFootage&&requested!==null){energy=Math.max(energy,.95);attack=Math.max(attack,.4);}
   energy*=Math.exp(-dt*2.2);attack*=Math.exp(-dt*5);low*=Math.exp(-dt*1.8);high*=Math.exp(-dt*2.4);
   const heldVoices=[...held.values()];heldVoices.forEach(n=>{n.age+=dt;});
   const sustained=Math.min(.12,heldVoices.reduce((a,n)=>a+n.v*.025,0));energy=Math.max(energy,sustained);
@@ -476,21 +553,69 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   const values=new Float32Array(48);const voices=heldVoices.map(n=>({...n,v:n.v*(.06+.94*Math.exp(-n.age*2.2))}));
   for(let i=impulses.length-1;i>=0;i--){const n=impulses[i];n.age+=dt;if(n.age>2.8){impulses.splice(i,1);continue;}if(!held.has(n.id))voices.push({...n,v:n.v*Math.exp(-n.age*1.4)});}
   voices.sort((a,b)=>b.v-a.v);voices.slice(0,12).forEach((n,i)=>values.set([n.x,n.y,n.v*visualGain,n.pitch],i*4));
-  draw(sourcePass,raw[ri],{image:bridging?bridgeTexture:sourceTexture,footage:footageTexture},{size:[rw,rh],aspect:bridging?bridgeAspect:mediaAspect,footageAspect:builtInVideo.videoWidth/builtInVideo.videoHeight||mediaAspect,focus:useFootage?currentSource().focus:.5,cut});
+  const image=live?.tex??(bridging?bridgeTexture:sourceTexture),aspect=live?.aspect??(bridging?bridgeAspect:mediaAspect);
+  const mirror=live?.mirror?1:0,frameScale=live?(camera?.frameScale??1):1;
+  const footageAspect=builtInVideo.videoWidth/builtInVideo.videoHeight||mediaAspect,focus=useFootage?currentSource().focus:.5;
+  const blend=Math.fround(live?0:cut); // WebGL receives a float, even after a long dissolve.
+  const previous=raw[1-ri];
+  if(needsReset||newPixels||!projection||projection.image!==image||projection.aspect!==aspect||
+     projection.mirror!==mirror||projection.frameScale!==frameScale||projection.footageAspect!==footageAspect||
+     projection.focus!==focus||projection.cut!==blend){
+   draw(sourcePass,raw[ri],{image,footage:footageTexture},{size:[rw,rh],aspect,mirror,frameScale,footageAspect,focus,cut:blend});
+   projection={image,aspect,mirror,frameScale,footageAspect,focus,cut:blend};
+   ri=1-ri;newPixels=false;sortDirty=true;
+  }
+  // Keep the original cadence even on repeated input. A fresh frame can arrive
+  // between scheduled sorts. A strike still brings the next sort forward.
+  const current=raw[1-ri].tex;
   sortAge+=dt;
-  if(sortAge>1/12||needsReset){let input=raw[ri].tex,index=0;for(let stage=2;stage<=128;stage*=2)for(let stride=stage/2;stride>=1;stride/=2){draw(sortPass,sort[index],{image:input},{stage,stride});input=sort[index].tex;sorted=sort[index];index=1-index;}sortAge=0;}
-  if(needsReset){for(const t of feedback)draw(copyPass,t,{image:raw[ri].tex},{size:[rw,rh],time:0,energy:0,amount:0});draw(copyPass,raw[1-ri],{image:raw[ri].tex},{size:[rw,rh],time:0,energy:0,amount:0});needsReset=false;}
-  draw(effectPass,feedback[fi],{image:raw[ri].tex,sorted:sorted.tex,history:feedback[1-fi].tex,previous:raw[1-ri].tex},{size:[rw,rh],notes:values,time,energy:visualEnergy,attack:visualAttack,low:visualLow,high:visualHigh,amount,memory,motion,mode,dt,seed,corruption,reveal:1-visualGain});
-  draw(displayPass,null,{image:feedback[fi].tex,sourceImage:raw[ri].tex},{size:[width,height],time,energy:visualEnergy,amount,seed,tape:Math.max(0,Math.min(1,s.signalTape??.6))});ri=1-ri;fi=1-fi;
+  if(sortAge>1/12||needsReset){
+   if(sortDirty){
+    let input=current,index=0;
+    for(let stage=2;stage<=128;stage*=2)for(let stride=stage/2;stride>=1;stride/=2){
+     draw(sortPass,sort[index],{image:input},{stage,stride});
+     input=sort[index].tex;sorted=sort[index];index=1-index;
+    }
+    sortDirty=false;
+   }
+   sortAge=0;
+  }
+  if(needsReset){
+   for(const t of [...feedback,previous])draw(copyPass,t,{image:current},{size:[rw,rh],time:0,energy:0,amount:0});
+   needsReset=false;
+  }
+  draw(effectPass,feedback[fi],{image:current,sorted:sorted.tex,history:feedback[1-fi].tex,previous:previous.tex},{size:[rw,rh],notes:values,time,energy:visualEnergy,attack:visualAttack,low:visualLow,high:visualHigh,amount,memory,motion,mode,dt,seed,corruption,reveal:1-visualGain});
+  draw(displayPass,null,{image:feedback[fi].tex,sourceImage:current},{size:[width,height],time,energy:visualEnergy,amount,seed,tape:Math.max(0,Math.min(1,s.signalTape??.6))});fi=1-fi;
   frames++;measureTime+=elapsed||dt;measureCPU+=performance.now()-start;
   if(measureTime>1){canvas.dataset.fps=(frames/measureTime).toFixed(1);canvas.dataset.cpuMs=(measureCPU/frames).toFixed(1);frames=0;measureTime=measureCPU=0;}
-  canvas.dataset.corruption=corruption.toFixed(3);canvas.dataset.tape=String(s.signalTape??.6);canvas.dataset.shotLabel=currentSource().label;canvas.dataset.minHold=String(SHOTS[shotIndex].minHold);canvas.dataset.transition=bridging?'moshing':'steady';canvas.dataset.shot=String(playlist.position());canvas.dataset.shotId=SHOTS[shotIndex].film;canvas.dataset.shotTime=(builtInVideo.currentTime-SHOTS[shotIndex].start).toFixed(3);canvas.dataset.shotCount=String(SHOTS.length);canvas.dataset.energy=energy.toFixed(3);canvas.dataset.visualEnergy=visualEnergy.toFixed(3);canvas.dataset.pulse=pulse.toFixed(3);canvas.dataset.exposure=visualGain.toFixed(3);canvas.dataset.shotAge=shotAge.toFixed(3);canvas.dataset.establish=establish.toFixed(3);canvas.dataset.held=String(held.size);canvas.dataset.mode=s.signalMode||'flow';canvas.dataset.footage=String(useFootage&&builtInVideo.readyState>=2);canvas.dataset.mediaTime=(useFootage?builtInVideo.currentTime:sourceKind==='video'?(media as HTMLVideoElement).currentTime:0).toFixed(3);canvas.dataset.cut=cut.toFixed(2);
+  canvas.dataset.corruption=corruption.toFixed(3);canvas.dataset.tape=String(s.signalTape??.6);canvas.dataset.shotLabel=currentSource().label;canvas.dataset.minHold=String(SHOTS[shotIndex].minHold);canvas.dataset.transition=bridging?'moshing':'steady';canvas.dataset.shot=String(playlist.position());canvas.dataset.shotId=SHOTS[shotIndex].film;canvas.dataset.shotTime=(builtInVideo.currentTime-SHOTS[shotIndex].start).toFixed(3);canvas.dataset.shotCount=String(SHOTS.length);canvas.dataset.energy=energy.toFixed(3);canvas.dataset.visualEnergy=visualEnergy.toFixed(3);canvas.dataset.pulse=pulse.toFixed(3);canvas.dataset.exposure=visualGain.toFixed(3);canvas.dataset.shotAge=shotAge.toFixed(3);canvas.dataset.establish=establish.toFixed(3);canvas.dataset.held=String(held.size);canvas.dataset.mode=s.signalMode||'flow';canvas.dataset.footage=String(!!live||useFootage&&builtInVideo.readyState>=2);
+  canvas.dataset.mediaTime=(live?('currentTime' in live.video?live.video.currentTime:live.stamp):useFootage?builtInVideo.currentTime:sourceKind==='video'?(media as HTMLVideoElement).currentTime:0).toFixed(3);
+  canvas.dataset.cut=(live?0:cut).toFixed(2);
  }
  canvas.dataset.source=sourceLabel();
  return {ready,frame,noteOn,loadFile,resetSource,advanceSource,
   noteOff(note: number){held.delete(note);},
   move(note: number,x: number,y: number){const n=held.get(note);if(!n)return;n.x=Math.max(0,Math.min(1,x));n.y=Math.max(0,Math.min(1,y));},
-  setActive(value: boolean){if(value===active)return false;active=value;canvas.style.display=value?'block':'none';if(value){resize();needsReset=true;if(media===builtIn)startFootage();if(sourceKind==='video')(media as HTMLVideoElement | null)?.play().catch(()=>{});}else{held.clear();impulses.length=0;strikeAge=99;rhythm.reset();energy=attack=low=high=0;builtInVideo.pause();if(sourceKind==='video')(media as HTMLVideoElement | null)?.pause();}return value;},
-  dispose(){loadToken++;releaseMedia();discardVideo(builtInVideo);discardVideo(pending?.video);gl.deleteTexture(bridgeTexture);gl.deleteTexture(footageTexture);for(const t of targets){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fbo);}gl.deleteTexture(sourceTexture);programs.forEach(p=>gl.deleteProgram(p.p));gl.deleteVertexArray(vao);}
+  setActive(value: boolean){
+   if(value===active)return false;
+   active=value;canvas.style.display=value?'block':'none';
+   camera?.setActive(value);
+   if(value){
+    resize();needsReset=true;
+    if(media===builtIn)startFootage();
+    if(sourceKind==='video')(media as HTMLVideoElement | null)?.play().catch(()=>{});
+   }else{
+    releaseFeed();
+    // Re-entry resets feedback from the source. Leave the paused deck and
+    // the preserved canvas intact, reclaim the six transient textures.
+    if(width&&!gl.isContextLost())sizeTargets(1,1);
+    width=height=0;projection=null;
+    held.clear();impulses.length=0;strikeAge=99;rhythm.reset();energy=attack=low=high=0;
+    builtInVideo.pause();
+    if(sourceKind==='video')(media as HTMLVideoElement | null)?.pause();
+   }
+   return value;
+  },
+  dispose(){active=false;camera?.setActive(false);releaseFeed();loadToken++;releaseMedia();discardVideo(builtInVideo);discardVideo(pending?.video);gl.deleteTexture(bridgeTexture);gl.deleteTexture(footageTexture);for(const t of targets){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fbo);}gl.deleteTexture(sourceTexture);programs.forEach(p=>gl.deleteProgram(p.p));gl.deleteVertexArray(vao);}
  };
 }

@@ -1,4 +1,4 @@
-// LIVE.md pass 9, item 3: the rest room's impulse response (rust/dsp example
+// The rest room's impulse response (rust/dsp example
 // room-ir: one unit sample through the reverb block at the rest's values).
 // Per octave band 125 Hz-8 kHz: T60 from the Schroeder backward integral
 // (-5 to -25 dB, times 3), and the tail's energy re a flat direct sound

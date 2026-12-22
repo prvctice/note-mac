@@ -1,4 +1,4 @@
-// LIVE.md pass 4, problem 8: the hammer's contact law, fitted on the
+// The hammer's contact law, fitted on the
 // recordings' third-octave band energies 20-150 ms after the strike
 // (hammer-bands.json: per sampled key and layer 3/7/11/15, 28 bands from
 // 31 Hz, both channels' power, dB; measured from the FLACs). A band is
@@ -6,8 +6,8 @@
 // (hammer-floors.json: the band in the 130 ms ending 0.7 s before the
 // file's end), up to 16 kHz: the soft layers' high bands sit at their
 // floor, and a fit that reads them there finds too little growth, one that
-// drops every weak band (pass 4's first try, "within 50 dB of the
-// strongest") never sees how the loud layers' top grows.
+// drops every weak band ("within 50 dB of the strongest") never sees how the loud layers' top
+// grows.
 //
 // Model, per key: L[band, layer] = c[band] + G + S(f T) - S(f T_ref), with
 //   G = slope (v - v_ref)                      the impulse's gain

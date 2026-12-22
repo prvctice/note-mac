@@ -1,5 +1,5 @@
-//! What `capture_character` does to a fit after the lab's closed loops
-//! (engineer feedback 2026-11-15, item 4), in the worker:
+//! What `capture_character` does to a fit after the lab's closed loops,
+//! in the worker:
 //!
 //! - **No noise unless asked.** Every hiss, hum and crackle the fit would
 //!   add (a `noise_floor` block, a tape block's hiss) is taken out unless

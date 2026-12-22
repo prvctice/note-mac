@@ -1,7 +1,6 @@
 // The Drums lane in the Tracks band, headless: the real desktop page on the fake desktop host (tests/lib/fake-desktop.mjs),
 // in muted headless Chrome with its own $TMPDIR profile. No app window, no sound, no mic. Trusted pointer events only.
-// The owner: "I still want that. It doesn't have to be really interactive, just so I can see what the drum patterns are in
-// the tracks view." The approved picture: docs/drums/mock/drums-lane.png.
+// The lane shows the drum patterns in the tracks view.
 //   1. No drums (or none with a beat): no lane, no label, the band as it was.
 //   2. Pattern mode: the selected pattern in every bar to the song's end, in its ink, labelled; the band grows by the lane
 //      (38px at 900 tall) and the tracks keep their height; the label says Drums and the kit.
@@ -11,8 +10,7 @@
 //   6. A click on a block opens the drum panel (docked) at that bar (Song view) or that pattern (Pattern view); a hover
 //      says "Bar 5 · A2".
 //   7. The lane follows the lanes' zoom and scroll, fit-song included.
-//   9. Mute and Solo on the lane's header (the owner, 2026-11-14: "the drums need a solo and mute button, the same as the
-//      other tracks"): the track headers' caps, in their columns (x compared), within the lane's row (the band and the
+//   9. Mute and Solo on the lane's header, the same as the other tracks: the track headers' caps, in their columns (x compared), within the lane's row (the band and the
 //      lane no taller); a click sets the engine's drums strip and lights the key; the Mixer's Drums strip follows, docked
 //      and popped out, and the lane follows a click there; a soloed track and soloed drums play together; ⌘Z leaves them
 //      as it leaves a track's Mute (no undo step of their own). Then at every real page, one and four tracks, the band
@@ -35,7 +33,7 @@ const failures = [];
 const check = async (name, fn) => {
   try { await fn(); console.log('ok', name); } catch (error) { failures.push(name); console.log('FAIL', name + ':', error.message.split('\n')[0]); }
 };
-// Eight bars on two tracks: Track 1 a part over the whole song, Track 2 one over its second half (the mock's song).
+// Eight bars on two tracks: Track 1 a part over the whole song, Track 2 one over its second half.
 const notes = (from, to, every, midi) => { const out = []; for (let b = from; b < to; b += every) out.push({beat: b, duration: every * .8, midi: midi + (b % 7), velocity: .7}); return out; };
 const SONG = {version: 3, length: 32, muted: [false, false], soloed: [false, false], quantize: [0, 0], instruments: ['note-electric-piano', 'note-bells'], kinds: ['midi', 'midi'],
   layers: [{track: 0, span: [0, 32], notes: notes(0, 32, 2, 60)}, {track: 1, span: [0, 32], notes: notes(0, 32, 4, 64)}]};
@@ -290,9 +288,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   });
 
   if (shots) {
-    // As the mock: Song mode, the chain A2 A2 A2 A1 A2 A2 A2 + a fill, playing in bar 3.
+    // Song mode, the chain A2 A2 A2 A1 A2 A2 A2 + a fill, playing in bar 3.
     await read(`__vizi.sidePanel?.close?.(), true`); await sleep(500);
-    // The mock's chain has no auto-fill: its last bar plays A3, a pattern named Fill. The keys hidden, as in the mock.
+    // The chain has no auto-fill: its last bar plays A3, a pattern named Fill. The keys hidden.
     await edit({kind: 'setFillEvery'}); await edit({kind: 'paint', pattern: 2, voice: 3, steps: [0, 2, 4, 6, 8, 10, 12, 14], on: true}); await edit({kind: 'setName', pattern: 2, name: 'Fill'});
     await edit({kind: 'setMode', mode: 'song'}); await sleep(300); await page.key('0', META); await sleep(300);
     if (await read(`!document.body.classList.contains('kb-min')`)) { await page.clickOn('#kb-collapse'); await sleep(700); }

@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// Every export's shared state: `running` says an export runs, `book` where
@@ -23,6 +23,16 @@ pub struct Exports {
     book: Progress,
     stop: bounce::Stop,
     last: Arc<Mutex<Option<PathBuf>>>,
+    listen: Arc<Mutex<Listening>>,
+}
+
+/// Listen… as the Export window reads it, and which opening of it this is
+/// (a render that outlives its window is not heard).
+#[derive(Default)]
+struct Listening {
+    view: Option<wire::ExportListen>,
+    opening: u32,
+    stop: bounce::Stop,
 }
 
 /// Where the export under way is, and how the last one ended, as the state
@@ -99,13 +109,18 @@ pub struct Exporting {
     stop: bounce::Stop,
     kind: wire::ExportKind,
     name: String,
+    finish: Option<wire::ExportFinish>,
 }
 impl Exporting {
+    /// The finish it wears, as every window names it (as is goes unsaid).
+    pub fn wears(&mut self, finish: Option<wire::ExportFinish>) {
+        self.finish = finish.filter(|&f| f != wire::ExportFinish::AsIs);
+    }
     /// The save sheet opens: from here the page shows where it is.
     pub fn choosing(&self) {
-        let (kind, name) = (self.kind, self.name.clone());
+        let (kind, name, finish) = (self.kind, self.name.clone(), self.finish);
         self.progress.with(|b| {
-            b.now = Some(wire::ExportProgress { kind, name, phase: wire::ExportPhase::Choosing, fraction: None, renders: None, started: None });
+            b.now = Some(wire::ExportProgress { kind, name, finish, phase: wire::ExportPhase::Choosing, fraction: None, renders: None, started: None });
             b.chosen = None;
         });
     }
@@ -114,7 +129,7 @@ impl Exporting {
     /// with what was written, stopped (`EXPORT_STOPPED`), or failed with its
     /// sentence. Kept for every window until it is dismissed.
     pub fn ended(&self, result: &Result<Option<wire::ExportReceipt>, String>) {
-        let (kind, name) = (self.kind, self.name.clone());
+        let (kind, name, finish) = (self.kind, self.name.clone(), self.finish);
         self.progress.with(|b| {
             let Some(now) = b.now.take() else { return };
             let Some(chosen) = b.chosen.take().filter(|_| now.started.is_some()) else { return };
@@ -126,7 +141,7 @@ impl Exporting {
             };
             b.count = b.count.wrapping_add(1);
             let fraction = if outcome == wire::ExportOutcome::Finished { Some(1.0) } else { now.fraction };
-            b.ended = Some(wire::ExportEnded { id: b.count, kind, name, outcome, receipt, message, fraction, took: chosen.elapsed().as_secs_f64() });
+            b.ended = Some(wire::ExportEnded { id: b.count, kind, name, finish, outcome, receipt, message, fraction, took: chosen.elapsed().as_secs_f64() });
         });
     }
     pub fn progress(&self) -> Progress {
@@ -152,7 +167,8 @@ impl Exports {
     /// What the page reads on the state lane, beside the song `opening`.
     pub fn state(&self, opening: Option<wire::SongOpening>) -> wire::SongsState {
         let (export, ended, export_window) = self.book.with(|b| (b.now.clone(), b.ended.clone(), b.window));
-        wire::SongsState { opening, exporting: self.running.load(Ordering::Acquire), export, ended, export_window, files_waiting: 0, instruments_waiting: 0 }
+        let listen = self.with_listening(|l| l.view.clone());
+        wire::SongsState { opening, exporting: self.running.load(Ordering::Acquire), export, ended, export_window, listen, files_waiting: 0, instruments_waiting: 0 }
     }
     /// Claim the one export (of `kind`, the song `name`).
     pub fn begin(&self, kind: wire::ExportKind, name: &str) -> Result<Exporting, String> {
@@ -160,7 +176,7 @@ impl Exports {
             return Err("An export is still running.".into());
         }
         self.stop.store(false, Ordering::Release);
-        Ok(Exporting { flag: self.running.clone(), progress: self.book.clone(), stop: self.stop.clone(), kind, name: name.to_owned() })
+        Ok(Exporting { flag: self.running.clone(), progress: self.book.clone(), stop: self.stop.clone(), kind, name: name.to_owned(), finish: None })
     }
     /// Ask the export under way to stop (it ends with bounce::STOPPED and
     /// leaves nothing). False when none runs.
@@ -170,6 +186,18 @@ impl Exports {
         }
         self.stop.store(true, Ordering::Release);
         true
+    }
+    /// An export whose file was chosen runs, and nobody has stopped it:
+    /// quitting would throw it away.
+    pub fn under_way(&self) -> bool {
+        self.book.with(|b| b.chosen.is_some()) && !self.stop.load(Ordering::Acquire)
+    }
+    /// Wait, for at most `limit`, until an export asked to stop has ended.
+    pub fn wait_stopped(&self, limit: Duration) {
+        let start = Instant::now();
+        while self.running() && self.stop.load(Ordering::Acquire) && start.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     /// Dismiss the last export's ending `id` (the Export window's Done):
     /// no window shows it any more. False when it is not the one kept.
@@ -192,6 +220,67 @@ impl Exports {
             b.window = open;
             if !open && !running && b.now.is_none() {
                 b.ended = None;
+            }
+        });
+    }
+    pub fn running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+    fn with_listening<T>(&self, f: impl FnOnce(&mut Listening) -> T) -> T {
+        f(&mut self.listen.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    /// Listen… opens on this export-to-be: which opening it is, and what
+    /// stops its render.
+    pub fn listen_open(&self, request: wire::ExportRequest) -> (u32, bounce::Stop) {
+        self.with_listening(|l| {
+            l.stop.store(true, Ordering::Release);
+            l.stop = Default::default();
+            l.opening = l.opening.wrapping_add(1);
+            l.view = Some(wire::ExportListen { request, ready: false, fraction: 0.0, playing: false, message: None });
+            (l.opening, l.stop.clone())
+        })
+    }
+    /// `then`, while the book is held, if `opening` is still the one open.
+    pub fn listen_current<T>(&self, opening: u32, then: impl FnOnce() -> T) -> Option<T> {
+        self.with_listening(|l| (l.opening == opening && l.view.is_some()).then(then))
+    }
+    fn listen_update(&self, opening: u32, f: impl FnOnce(&mut wire::ExportListen)) {
+        self.with_listening(|l| {
+            if let Some(view) = l.view.as_mut().filter(|_| l.opening == opening) {
+                f(view);
+            }
+        });
+    }
+    pub fn listen_progress(&self, opening: u32, done: f64) {
+        self.listen_update(opening, |v| v.fraction = done.clamp(0.0, 1.0));
+    }
+    /// The excerpts reached the session, or why there are none.
+    pub fn listen_loaded(&self, opening: u32, result: Result<(), String>) {
+        self.listen_update(opening, |v| match result {
+            Ok(()) => (v.ready, v.fraction) = (true, 1.0),
+            Err(e) => v.message = Some(e),
+        });
+    }
+    /// Choose a feel: whether its excerpts are ready (none: Listen… is not
+    /// open).
+    pub fn listen_choose(&self, finish: wire::ExportFinish) -> Option<bool> {
+        self.with_listening(|l| {
+            let view = l.view.as_mut()?;
+            view.request.finish = Some(finish);
+            Some(view.ready)
+        })
+    }
+    /// The chosen feel, once its excerpt can be played.
+    pub fn listen_ready(&self) -> Option<Option<wire::ExportFinish>> {
+        self.with_listening(|l| l.view.as_ref().filter(|v| v.ready).map(|v| v.request.finish))
+    }
+    /// Close Listen… (`then` runs while the book is held, if it was open).
+    pub fn listen_close(&self, then: impl FnOnce()) {
+        self.with_listening(|l| {
+            l.stop.store(true, Ordering::Release);
+            l.opening = l.opening.wrapping_add(1);
+            if l.view.take().is_some() {
+                then();
             }
         });
     }
@@ -235,8 +324,10 @@ mod tests {
         running.choosing();
         assert_eq!(exports.state(None).export.map(|e| (e.kind, e.name, e.phase, e.fraction)),
             Some((wire::ExportKind::Flac, "Night drive".to_owned(), P::Choosing, None)));
+        assert!(!exports.under_way(), "quitting under an open save sheet loses nothing");
         let progress = running.progress();
         progress.phase(P::Preparing);
+        assert!(exports.under_way(), "quitting now would lose it");
         assert_eq!(exports.state(None).export.unwrap().phase, P::Preparing);
         let mut seen = Vec::new();
         for f in [0.0, 0.2, 0.1, 0.5, 1.0] {
@@ -249,11 +340,38 @@ mod tests {
         let stop = running.stop();
         assert!(exports.stop());
         assert!(stop.load(Ordering::Acquire), "the bounce hears it");
+        assert!(!exports.under_way(), "stopped: a close asks nothing more");
+        exports.wait_stopped(Duration::from_millis(20));
+        assert!(exports.running(), "still taking back what it wrote");
         drop(running);
+        exports.wait_stopped(Duration::from_secs(60));
         let after = exports.state(None);
         assert!(!after.exporting && after.export.is_none(), "over");
         assert!(!stop.load(Ordering::Acquire), "the next export starts unstopped");
         assert!(exports.begin(wire::ExportKind::Wav, "Again").is_ok(), "the flag is free");
+    }
+
+    /// Listen… publishes what it holds, and a render from a closed or
+    /// replaced opening is not heard.
+    #[test]
+    fn listening_is_published_and_a_stale_render_is_dropped() {
+        let exports = Exports::default();
+        let request: wire::ExportRequest = serde_json::from_value(serde_json::json!({"kind": "wav", "name": "Song", "finish": "warm"})).unwrap();
+        let (first, stop) = exports.listen_open(request.clone());
+        exports.listen_progress(first, 0.5);
+        assert_eq!(exports.state(None).listen.unwrap().fraction, 0.5);
+        assert_eq!(exports.listen_ready(), None);
+        let (second, _) = exports.listen_open(request);
+        assert!(stop.load(Ordering::Acquire), "the first render is stopped");
+        exports.listen_loaded(first, Ok(()));
+        assert!(!exports.state(None).listen.unwrap().ready);
+        exports.listen_loaded(second, Ok(()));
+        assert_eq!(exports.listen_ready(), Some(Some(wire::ExportFinish::Warm)));
+        assert_eq!(exports.listen_choose(wire::ExportFinish::Loud), Some(true));
+        let mut told = false;
+        exports.listen_close(|| told = true);
+        assert!(told && exports.state(None).listen.is_none());
+        assert_eq!(exports.listen_current(second, || ()), None);
     }
 
     /// Stems report renders, not a fraction of one song: "render N of M"

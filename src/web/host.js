@@ -1,6 +1,6 @@
-// The web host (docs/web/WEB-HOST.md): the desktop interface's native side, in the page, for the play-only website.
-// It answers the `invoke` seam (src/desktop/client.ts) for the calls a play-only page makes: the three polled lanes
-// (desktop_events, desktop_state, desktop_meters) and desktop_command's play-only messages (notes, the instrument, the
+// The web host (docs/web/WEB-HOST.md): the desktop interface's native side, in the page, for the website.
+// It answers the `invoke` seam (src/desktop/client.ts) for the calls the website makes: the three polled lanes
+// (desktop_events, desktop_state, desktop_meters) and the desktop_command messages it handles (notes, the instrument, the
 // pad and knobs, the Sound square, the volume, the monitor), backed by the desktop engine's web session in an
 // AudioWorklet (src/web/engine-processor.js). Everything else gets a fixed "not available" (or a harmless empty
 // answer, listed in WEB-HOST.md). Loaded by src/web/host-hook.js on a page opened with ?engine=web, or on the play build
@@ -22,7 +22,7 @@
 // in the processor). Health publishes the phase (`audioUnlock`). MIDI: Web MIDI where the browser has it, opened on the
 // first gesture.
 import {browserKeys} from '../desktop/controller-map.js';
-import {ENGINE_TRACK_COUNT as TRACKS} from '../platform/protocol.generated.js';
+import {DESKTOP_BRIDGE_VERSION as VERSION, ENGINE_TRACK_COUNT as TRACKS} from '../platform/protocol.generated.js';
 import {playbackContext, performanceMonitor} from './performance.js';
 import {CONTROL_NAMES} from './engine-session.js';
 import {createSongControl} from './control.js';
@@ -32,7 +32,6 @@ import {readSongFile, writeSongFile} from './song-file.js';
 import {createSongFileSession} from './song-file-session.js';
 import {compileWasm} from '../core/wasm-module.js';
 
-const VERSION = 51; // DESKTOP_BRIDGE_VERSION (src/platform/protocol.generated.ts), as host-hook.js BRIDGE_VERSION; checked in tests/web/web-host.mjs and tests/web-host-boot.mjs
 // The engine's state poll (rust/web-session STATE_*): the strips' meters, the drums' strip's, the display's spectrum.
 const STATE_METERS = 6, STATE_DRUMS = STATE_METERS + 2 * (TRACKS + 1), STATE_SPECTRUM = STATE_DRUMS + 2, SPECTRUM_BANDS = 29;
 /** 1 while the song's drum kit could not install (rust/web-session STATE_DRUM_KIT_FAILED, B8). */
@@ -58,7 +57,7 @@ async function hostData(bundled) {
 
 /** The stock instruments as the native library lists them (src-tauri/src/library.rs; the fake's suiteLibrary). */
 function suiteLibrary(data) {
-  const families = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-phase-77': 'tine'};
+  const families = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-phase-77': 'tine', 'note-reed-71': 'tine'};
   return data.suite.map(({id, document: d}) => {
     const words = [];
     for (const w of d.tags || []) { const v = String(w).toLowerCase(); if (words.length < 8 && !words.includes(v)) words.push(v); }
@@ -83,7 +82,7 @@ function soundPoles(data) {
   return poles;
 }
 
-/** The audio unlock (docs/state-machines/web-scenes.md, B1): whether the page's sound can play, following the
+/** The audio unlock (docs/architecture.md, "State and phases"): whether the page's sound can play, following the
     AudioContext's real state. Phases: 'locked' (it never ran: waiting for a gesture), 'unlocking' (a resume was asked;
     `from` is where a refusal goes back to), 'running', 'interrupted' (it ran, then the browser suspended it: a device
     change, another app). Events: 'ask' (a gesture, or a note the page sends: resume unless running), 'settled' (a
@@ -108,7 +107,8 @@ export function audioUnlockStep(state, event, contextState) {
 }
 const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
 
-export async function createWebHost({query, bundled = false}) {
+/** `loaded`: called once every file the engine needs has arrived. */
+export async function createWebHost({query, bundled = false, loaded = null}) {
   // ===== The engine's AudioContext (suspended until a gesture) and the audio unlock, first: a gesture made while the
   // engine still loads already asks for sound.
   const {context, deviceRate} = playbackContext(query);
@@ -146,6 +146,7 @@ export async function createWebHost({query, bundled = false}) {
       .then(m => WebAssembly.instantiate(m)).then(instance => instance.exports),
     context.audioWorklet.addModule(new URL('engine-processor.js', import.meta.url)),
   ]).catch(abandon);
+  loaded?.();
   const [suite, characters, poles] = [suiteLibrary(data), shippedCharacters(data), soundPoles(data)];
   const S = {
     health: {phase: 'starting', ready: false, done: false, error: null, monitor: true, hardMuted: false},
@@ -174,6 +175,30 @@ export async function createWebHost({query, bundled = false}) {
   function playSound(track, sound) {
     send({type: 'sound', track, attack: Math.max(.002, (sound.attackMs ?? 16) / 1000),
       release: Math.max(.05, (sound.releaseMs ?? 700) / 1000), brightness: (sound.brightness ?? 6200) / 8500});
+  }
+  // An instrument's own Release, Tone and Reverb: kept here, each change a step in the song control's undo history,
+  // which hands back what an undo or redo restores (`voice`, in the engine's units).
+  const voiceOf = id => {
+    const s = effectiveSound(id);
+    return {attack: (s.attackMs ?? 16) / 1000, release: (s.releaseMs ?? 700) / 1000, brightness: (s.brightness ?? 6200) / 8500, reverb: s.reverb ?? 0};
+  };
+  const same = (a, b) => Number.isFinite(b) && Math.abs(a - b) < 1e-8;
+  function editVoice(id, values) {
+    const current = effectiveSound(id);
+    for (const key of voiceKeys) {
+      const value = values[key];
+      if (!id || !Number.isFinite(value) || same(value, current[key])) continue;
+      const own = soundEdits[id] ??= {};
+      if (same(value, fileSounds[id]?.[key] ?? fileSound?.[key] ?? initialSound[key])) delete own[key];
+      else own[key] = value;
+      if (!Object.keys(own).length) delete soundEdits[id];
+      editRevision++;
+    }
+  }
+  function restoreVoice({id, attack, release, brightness, reverb}) {
+    editVoice(id, {attackMs: attack * 1000, releaseMs: release * 1000, brightness: brightness * 8500, reverb});
+    for (let t = 0; t < TRACKS; t++) if (sourceTracks[t] === id) playSound(t, effectiveSound(id));
+    if (sourceTracks[playTrack] === id) showSound(effectiveSound(id));
   }
   function showSound(sound) {
     S.music = {...S.music, revision: S.music.revision + 1, preferences: {...S.music.preferences, ...sound}};
@@ -223,7 +248,7 @@ export async function createWebHost({query, bundled = false}) {
         if (engineService?.phase === 'retrying' && serviceWas?.phase !== 'retrying') console.warn('NOTE: the engine\'s housekeeping failed; trying again.');
         if (engineService && engineService.recovered > (serviceWas?.recovered ?? 0)) console.info('NOTE: the engine\'s housekeeping works again.');
         // A drum kit that cannot install (the drums are silent; the engine tries it again every two seconds): said once
-        // per failure, as relief is. Not yet on the page itself (docs/state-machines/STATUS.md, B8).
+        // per failure, as relief is. Not yet on the page itself.
         if (!kitFailed && engineState && engineState[STATE_DRUM_KIT_FAILED] === 1) console.warn('NOTE: the drum kit could not load; the drums are silent until it does.');
         // Overload relief (relief.js): logged when it reaches a new place in its order, so a person (or the checklist)
         // can see that the machine could not keep up and what was shortened.
@@ -315,6 +340,7 @@ export async function createWebHost({query, bundled = false}) {
     send({type: 'on', track: playTrack, key: midi, velocity, heard: heard(eventMs)});
     edge('voiceOn', {midi, owner: 'player', voice, velocity});
     edge('lightOn', {light: voice, midi, owner: 'player', velocity, x: x ?? 0, y: y ?? 0, positioned: x != null && y != null});
+    return voice;
   }
   function noteOff(midi, eventMs) {
     const voice = voices.get(midi);
@@ -334,7 +360,20 @@ export async function createWebHost({query, bundled = false}) {
   // note sounds where the key's root and "In key" put it (rust/src/pitch.rs note_quantize, with the configuration the
   // interface sends as `midiConfigure`: src/desktop/midi.ts), and its key-up releases the pitch it sounded.
   let midiRoot = 0, midiScale = 0, midiInKey = false, pitchMask;
-  const midiHeld = new Map();
+  // Only the latest voice owns a pitch. A late key-up (including unplug)
+  // must not cut off a retrigger on another keyboard or the screen.
+  const midiHeld = new Map(), pedals = new Set();
+  function liftKey(key, eventMs) {
+    const held = midiHeld.get(key);
+    if (!held) return;
+    midiHeld.delete(key);
+    if (voices.get(held.midi) === held.voice) noteOff(held.midi, eventMs);
+  }
+  function pedal(port, down, eventMs) {
+    const wasDown = pedals.size > 0;
+    if (down) pedals.add(port); else pedals.delete(port);
+    if (wasDown !== (pedals.size > 0)) send({type: 'pedal', track: playTrack, down: !wasDown, heard: heard(eventMs)});
+  }
   // The pitch rules are Rust's (rust/src/pitch.rs: note_scale_len / note_scale_pc for the scale's pitch classes on the
   // root, note_quantize for the key), from the interface core this host already runs (its own instance).
   function midiPitch(note) {
@@ -351,13 +390,13 @@ export async function createWebHost({query, bundled = false}) {
     if (kind === 0x90 && b > 0 && b <= 127) {
       start();
       const midi = midiPitch(a);
-      midiHeld.set(a, midi);
       // General MIDI percussion (channel 10) keeps its pad dynamics.
       const velocity = (data[0] & 15) === 9 ? b : browserKeys.play(port, b);
-      noteOn(midi, velocity / 127, undefined, undefined, eventMs);
+      const voice = noteOn(midi, velocity / 127, undefined, undefined, eventMs);
+      midiHeld.set(port + ':' + a, {port, midi, voice});
     }
-    else if (kind === 0x80 || (kind === 0x90 && b === 0)) { if (midiHeld.has(a)) { const midi = midiHeld.get(a); midiHeld.delete(a); noteOff(midi, eventMs); } }
-    else if (kind === 0xb0 && a === 64) send({type: 'pedal', track: playTrack, down: b >= 64, heard: heard(eventMs)});
+    else if (kind === 0x80 || (kind === 0x90 && b === 0)) liftKey(port + ':' + a, eventMs);
+    else if (kind === 0xb0 && a === 64) pedal(port, b >= 64, eventMs);
     else if (kind === 0xb0 && (a === 120 || a === 123)) releaseAll();
   }
   function listenMidi(access) {
@@ -369,6 +408,8 @@ export async function createWebHost({query, bundled = false}) {
       const id = JSON.stringify([input.id || '', name]);
       if (input.state === 'disconnected') {
         input.onmidimessage = null;
+        pedal(id, false);
+        for (const [key, held] of midiHeld) if (held.port === id) liftKey(key);
         browserKeys.disconnect(id);
         return;
       }
@@ -386,7 +427,8 @@ export async function createWebHost({query, bundled = false}) {
   const controlLanes = createControlLanes(since => { try { return call(() => control.lanesSince(since, clockSeconds())); } catch (_) { return {}; } });
   const stateLane = createStateLane({version: VERSION, list: () => {
     const {lanes, versions} = controlLanes.read();
-    syncFields(lanes.loop?.document);
+    // (An empty song has no document: its tracks keep the sound they have, as on the desktop.)
+    if (lanes.loop?.document) syncFields(lanes.loop.document);
     files.status(fileState(lanes));
     // The Mixer's strips are the engine's preferences (the desktop publishes its mixer there; the page projects them).
     if (S.music.initialized && JSON.stringify(lanes.mixer) !== JSON.stringify(S.music.preferences.mixer))
@@ -488,15 +530,16 @@ export async function createWebHost({query, bundled = false}) {
         if (target.attitude && target.environment) send({type: 'square', track: t, x: target.attitude.axes[0], y: target.environment.axes[0]});
         break;
       }
-      case 'describe': return describe(t);
+      // Nothing is recorded or played over a hand here: a drag let go changes nothing.
+      case 'letGo': case 'describe': return describe(t);
       default: throw Error(NOT_AVAILABLE);
     }
     S.soundFields.revision++;
-    checked(now => control.setSongSound({environment: S.soundFields.song ?? null, tracks: S.soundFields.tracks}, now));
+    checked(now => control.setSongSound({environment: S.soundFields.song ?? null, tracks: S.soundFields.tracks}, now, action.gesture));
     return describe(t);
   }
 
-  // ===== Commands (Message): the play-only ones; the rest are not available.
+  // ===== Commands (Message): the ones this host handles; the rest are not available.
   // What the page asked for that this host cannot do (a control that should not be there): the tests read it.
   const refused = [];
   const ignored = new Set(['ensure', 'scene', 'organ', 'bend', 'drag',
@@ -572,19 +615,11 @@ export async function createWebHost({query, bundled = false}) {
       case 'soundFields': return sound(message.action);
       case 'sound': {
         const values = {attackMs: message.attack * 1000, releaseMs: message.release * 1000, brightness: message.brightness * 8500, volume: message.volume, reverb: message.reverb};
-        const id = sourceTracks[playTrack], current = effectiveSound(id);
+        const id = sourceTracks[playTrack], current = effectiveSound(id), before = voiceOf(id);
         // The sound command always contains every knob. Record only what the
         // player moved, keyed by the portable instrument ID (also for a preview).
-        const same = (a, b) => Number.isFinite(b) && Math.abs(a - b) < 1e-8;
-        for (const key of voiceKeys) {
-          const value = values[key];
-          if (!id || !Number.isFinite(value) || same(value, current[key])) continue;
-          const own = soundEdits[id] ??= {};
-          if (same(value, fileSounds[id]?.[key] ?? fileSound?.[key] ?? initialSound[key])) delete own[key];
-          else own[key] = value;
-          if (!Object.keys(own).length) delete soundEdits[id];
-          editRevision++;
-        }
+        editVoice(id, values);
+        if (id) controlMessage({type: 'voice', id, before, after: voiceOf(id), gesture: message.gesture});
         if (Number.isFinite(values.volume) && !same(values.volume, current.volume)) {
           volumeEdit = same(values.volume, fileSound?.volume ?? initialSound.volume) ? undefined : values.volume;
           editRevision++;
@@ -608,11 +643,12 @@ export async function createWebHost({query, bundled = false}) {
   function selectInstrument(id, release) {
     if (indexOf(id) < 0) throw Error('No such instrument.');
     if (release) releaseAll();
-    controlMessage({type: 'instrument', id});
+    // The instrument the page opens with is no choice of the player's: nothing to undo.
+    controlMessage({type: 'instrument', id, restored: !release});
   }
   // ===== The song control: a message or a pump, its ops to the engine as one batch, the engine's tracks after it.
   let control = null;
-  /** The song control's phase (docs/state-machines/web-scenes.md, B3), changed only by schedule/arm and failControl:
+  /** The song control's phase (docs/architecture.md, "State and phases"), changed only by schedule/arm and failControl:
         {phase: 'running', due, timer}  due: when its next timer is due (renderer seconds; null: none runs); timer: the
                                         page timer set for it (0: none);
         {phase: 'failed', error}        a call on it threw (its instance trapped or was freed): its timer is stopped,
@@ -643,9 +679,14 @@ export async function createWebHost({query, bundled = false}) {
   // What a pump or a capture refused (a looper tick, a key the pass would not take): logged once per distinct reason.
   const refusals = new Set();
   function settle(out, now) {
-    if (out.ops.length) send({type: 'batch', call: Math.floor(now * context.sampleRate), ops: out.ops});
+    const ops = out.ops.filter(op => op.type !== 'voice' && op.type !== 'songSound');
+    if (ops.length) send({type: 'batch', call: Math.floor(now * context.sampleRate), ops});
     schedule(out.next ?? null);
     follow(out);
+    for (const op of out.ops) {
+      if (op.type === 'voice') restoreVoice(op);
+      else if (op.type === 'songSound') { savedFields = ''; syncFields({sound: op.sound}); }
+    }
   }
   function controlMessage(message) {
     return checked(now => control.message(message, now));
@@ -678,7 +719,11 @@ export async function createWebHost({query, bundled = false}) {
     let changed = false, armed = false;
     const previousSource = sourceTracks[playTrack];
     if (out.armed !== playTrack && out.armed >= 0 && out.armed < TRACKS) {
-      releaseAll(); playTrack = out.armed; send({type: 'arm', track: playTrack}); changed = armed = true;
+      // Sustain is per track in the renderer. Move the physical pedal with the player.
+      if (pedals.size) send({type: 'pedal', track: playTrack, down: false, heard: heard()});
+      releaseAll(); playTrack = out.armed; send({type: 'arm', track: playTrack});
+      if (pedals.size) send({type: 'pedal', track: playTrack, down: true, heard: heard()});
+      changed = armed = true;
     }
     for (let t = 0; t < TRACKS; t++) {
       const requested = t === playTrack ? out.selection : (out.instruments[t] ?? out.selection);

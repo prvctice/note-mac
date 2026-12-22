@@ -1,4 +1,4 @@
-/* The faceplate kit (src/ui/kit.ts; docs/ui-pass/DIRECTION.md, "The kit" and "The shell"): every control and the panel
+/* The faceplate kit (src/ui/kit.ts): every control and the panel
    shell, scoped under .kit. Materials are the tokens in instrument-tokens.css (--note-key…, --note-window,
    --note-lamp). No ink is written here: kit.ts dealKit() puts the page's deal on a kit root as --deal-<role> and
    --deal-<role>-pair, and a part with its own ink (a strip, a pattern, the click) sets --kit-ink and --kit-ink-pair on
@@ -89,10 +89,14 @@
 .kit :is(.kit-sel, .kit-oct) > .plate[hidden] { display: none; }
 .kit :is(.kit-sel, .kit-oct) > .kit-key.chosen:active { translate: none; }   /* the plate drops instead, under the label */
 .kit :is(.kit-sel, .kit-oct) > .plate.pressed { background: var(--kit-lit-press); translate: 0 1px; }
-.kit .kit-sel.stack { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: 1fr; width: 100%; }
-.kit .kit-sel.stack > .kit-key { justify-content: flex-start; }
-.kit .kit-sel.stack > .kit-key:first-of-type { border-radius: 6px 6px 2px 2px; }
-.kit .kit-sel.stack > .kit-key:last-of-type { border-radius: 2px 2px 6px 6px; }
+/* Two keys a row, all of one size; the group's own corners are the round ones. */
+.kit .kit-sel.pairs { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+.kit .kit-sel.pairs > .kit-key { padding: 0 8px; border-radius: 2px; }
+.kit .kit-sel.pairs > .kit-key:first-of-type { border-top-left-radius: 6px; }
+.kit .kit-sel.pairs > .kit-key:nth-of-type(2) { border-top-right-radius: 6px; }
+.kit .kit-sel.pairs > .kit-key:nth-of-type(odd):nth-last-of-type(-n+2) { border-bottom-left-radius: 6px; }
+.kit .kit-sel.pairs > .kit-key:nth-of-type(even):nth-last-of-type(-n+2),
+.kit .kit-sel.pairs > .kit-key:last-of-type { border-bottom-right-radius: 6px; }
 .kit .kit-sel.wrap { grid-auto-flow: row; grid-auto-columns: auto; width: 100%; }
 /* Disabled: the faces sink, the labels go dark; the chosen one keeps a plain plate so it stays legible. */
 .kit :is(.kit-sel, .kit-oct).off > .kit-key { background: var(--note-key-off); color: var(--note-text-disabled); cursor: default; translate: none; }
@@ -237,6 +241,23 @@
 .kit .kit-row.off { color: var(--note-text-disabled); }
 .kit .kit-row.off .meta { color: var(--note-text-disabled); }
 .kit .kit-list { display: grid; row-gap: 2px; }
+/* Lines gliding to new places (list-glide.ts): opaque, so one passes over another cleanly. The row the change is about
+   passes over them all, on the plate it had under the pointer; there, that and an unlit star fade. */
+.kit .glide { position: relative; z-index: 1; }
+.kit .glide.lit { z-index: 2; }
+.kit .glide.travels { z-index: 3; }
+.kit .glide:not(:hover) { background: var(--note-casing); }
+.kit .kit-row.held { position: relative; isolation: isolate; }
+.kit .kit-row:is(.held, .glide.lit)::before { content: ''; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--note-key); }
+.kit .kit-row.held.lands::before { opacity: 0; transition: opacity var(--note-dur-fade) var(--note-ease); }
+.kit .kit-row:is(.travels, .lands) > .row-keys { visibility: visible !important; }
+@media (hover: hover) { .kit .kit-row.lands:not(.lit):not(:hover):not(:focus-within) > .row-keys:not(:has(> .lit)) { opacity: 0; transition: opacity var(--note-dur-fade) var(--note-ease); } }
+.kit .glide-ghost { position: absolute; z-index: 0; margin: 0; pointer-events: none; }
+.kit .glide-cover { z-index: 1; background: var(--note-casing); }
+.kit .glide-view { margin-bottom: var(--glide-hold, 0); }
+.kit .at-rest .glide, .kit.at-rest .glide { transform: none !important; }
+.kit .at-rest.glide-view, .kit .at-rest .glide-view, .kit.at-rest .glide-view { margin-bottom: 0 !important; }
+.kit .hushed { pointer-events: none; }
 .kit .list-empty { display: flex; align-items: center; min-height: 40px; padding: 4px 0; font-size: var(--note-text-sm); line-height: 18px; color: var(--note-text-muted); }
 
 /* ---------- Menu: a key-face sheet; rows 32; shortcut right; lamp on the checked item; danger last ---------- */
@@ -266,8 +287,7 @@
 .kit .kit-reading .lamp.on { background: var(--kit-ink); }
 .kit .kit-path { display: block; min-width: 0; min-height: 18px; font-size: var(--note-text-sm); line-height: 18px; color: var(--note-text); white-space: nowrap; overflow: hidden; }
 
-/* ---------- Setting: one line of Settings. Its label and one line of help at the left, exactly one control at the right
-   (DIRECTION.md, The kit); under 560 px of body the control goes under its words (short: under 448); short, the help steps out (the
+/* ---------- Setting: one line of Settings. Its label and one line of help at the left, exactly one control at the right; under 560 px of body the control goes under its words (short: under 448); short, the help steps out (the
    control's own hint says it in the display when touched). ---------- */
 .kit .kit-setting { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); column-gap: 24px; align-items: center; min-height: 36px; min-width: 0; }
 .kit .kit-setting.fill-help { grid-template-columns: minmax(0, 1fr) auto; }
@@ -330,7 +350,7 @@
 .kit.kit-shell > .body > .scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; container: kit-body / inline-size; }
 .kit.kit-shell > .body > .scroll::-webkit-scrollbar { display: none; }
 .kit.kit-shell > .body > .thumb { position: absolute; z-index: 3; background: var(--note-text-muted); pointer-events: none; }
-.kit.kit-shell > .body > .thumb.v { right: 3px; width: 2px; }
+.kit.kit-shell > .body > .thumb.v { right: 3px; width: 2px; transform-origin: top; }
 .kit.kit-shell > .body > .thumb.h { bottom: 3px; height: 2px; }
 .kit.kit-shell > .body > .thumb[hidden] { display: none; }
 
@@ -350,7 +370,7 @@
 .kit.kit-shell > .body.scrolled::before { left: 24px; right: 24px; }
 .kit.kit-shell > .body > .kit-more { left: 24px; right: 24px; }
 
-/* ---------- Short (kit.ts shell; DIRECTION.md, Short panels): the body is lower than its page needs tall. The display
+/* ---------- Short (kit.ts shell): the body is lower than its page needs tall. The display
    row tightens (16 / 24 to 8 / 12; the display keeps its one-line 52); a page's gaps tighten; rows take the dense 32;
    a page's sections take their label at their left, on the line of their first control, when the body is at least
    448 wide (else above, without its rule); hero controls take the key height (each panel's own rule). With room to
@@ -367,7 +387,7 @@
 }
 .kit.kit-shell > .foot { display: block; line-height: 35px; padding: 0 24px; border-top: 1px solid var(--note-rule); font-size: var(--note-text-xs); color: var(--note-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---------- Screens (DIRECTION.md, "Screens"): what the machine says, dot matrix on the window colour ---------- */
+/* ---------- Screens: what the machine says, dot matrix on the window colour ---------- */
 .kit .kit-screen { position: relative; background: var(--note-window); border-radius: 10px; }
 /* The panel's display (the foot pass): pinned to the panel's foot with the kit's 24 px inset, under the body, which
    scrolls above it. One line (52) high; a panel that gives it a graphic lets it grow into the height the controls
@@ -428,7 +448,7 @@
 .kit .kit-scroller > .scroll { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: auto; scrollbar-width: none; }
 .kit .kit-scroller > .scroll::-webkit-scrollbar { display: none; }
 .kit .kit-scroller > .thumb { position: absolute; z-index: 3; background: var(--note-text-muted); pointer-events: none; }
-.kit .kit-scroller > .thumb.v { right: 3px; width: 2px; }
+.kit .kit-scroller > .thumb.v { right: 3px; width: 2px; transform-origin: top; }
 .kit .kit-scroller > .thumb.h { height: 2px; }
 
 /* Reduced motion: nothing glides or fades (over every rule above, so important). */

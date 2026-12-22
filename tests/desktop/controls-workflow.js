@@ -1,4 +1,4 @@
-// The Sound panel's six suite instruments with their pads and knobs, the original organ controls, mixer and Play
+// The Sound panel's stock instruments with their pads, knobs and square, the original organ controls, mixer and Play
 // controls. Old ids chosen on purpose (setTrackInstrument) play as they are; a song saved with them reopens on the
 // suite at the old sounds' pad positions (tests/desktop/suite.js).
 (async()=>{
@@ -13,7 +13,10 @@
  const click=(id,value)=>{const b=document.querySelector('#'+id+' [data-value="'+value+'"]');check(b,'Control '+id+'/'+value);b.click();};
  const range=(id,value)=>{const input=document.getElementById(id);check(input,'Range '+id);input.value=String(value);input.dispatchEvent(new Event('input',{bubbles:true}));};
  const suite=window.__noteSuite;
- const saved=()=>({preferences:prefs(),countIn:native().audio.click.countIn,click:native().audio.click.enabled,instruments:loop().instruments,notes:loop().notes,regions:loop().regions,takes:loop().takes,length:loop().state.beats,cycle:loop().state.cycle,quantize:loop().quantize,tempo:loop().tempo,
+ // Only the song's instruments are serialized. Unused engine slots get fresh defaults on reopen.
+ const saved=()=>({preferences:prefs(),countIn:native().audio.click.countIn,click:native().audio.click.enabled,
+  tracksInUse:loop().state.tracksInUse,instruments:loop().instruments.slice(0,loop().state.tracksInUse),
+  notes:loop().notes,regions:loop().regions,takes:loop().takes,length:loop().state.beats,cycle:loop().state.cycle,quantize:loop().quantize,tempo:loop().tempo,
   muted:loop().state.tracks.map(t=>t.muted),soloed:loop().state.tracks.map(t=>t.soloed),controls:suite.trackControls(native())});
  const result={success:false,phase:window.__noteControlsPhase,stages:[]};window.__noteControlsProgress=result;
  try {
@@ -22,7 +25,10 @@
   if(result.phase==='reopen') {
    // Saved on an old id, a track reopens on its suite instrument at the old sound's pad position.
    const expected=suite.reopened(window.__noteControlsExpected),old=window.__noteControlsExpected.instruments[1];
-   result.actual=saved();check(JSON.stringify(result.actual)===JSON.stringify(expected),'All sound, organ, mixer and track controls survive process reopen');
+   // The restored sounds are published just after the song.
+   // Startup leaves the outgoing sound under the old piano no track can choose; the suite's own are what a song has.
+   const kept=()=>{const now=structuredClone(saved());if(!expected.preferences.instrumentSounds.piano)delete now.preferences.instrumentSounds.piano;return now;};
+   await until(()=>JSON.stringify(result.actual=kept())===JSON.stringify(expected),'All sound, organ, mixer and track controls survive process reopen');
    check(app.looper.state==='paused' && native().audio.held===0,'Paused clean restore');
    if(suite.controls(old)){
     app.looper.arm(1);await until(()=>native().audio.instrument===suite.to(old),'restored second-track sound');
@@ -31,7 +37,9 @@
     result.stages.push('restored second-track sound recall');
    }
   } else if(result.phase==='parallel-tracks') {
-   check(loop().instruments.length===4&&loop().notes.length===64,
+   const {state,notes}=loop();
+   check(state.tracksInUse===4&&notes.length===64&&[0,1,2,3].every(track=>
+    [0,2].every(beat=>notes.filter(n=>n.track===track&&n.beat===beat).length===8)),
     'Four tracks loaded with two eight-note chords each');
    const play=document.getElementById('display-play'),onsets=native().receipts.voiceOn;
    play.click();await until(()=>app.looper.state==='playing','native rail Play');
@@ -52,7 +60,7 @@
    record.click();await until(()=>!loop().state.countIn&&record.getAttribute('aria-pressed')==='false','Record cancels count-in');
    app.countIn=0;await until(()=>native().audio.click.countIn===0,'count-in off');
    document.getElementById('tracks-toggle').click();
-   for(const [track,instrument,midi] of [[0,'piano',60],[1,'lofi',67]]){
+   for(const [track,instrument,midi] of [[0,'note-piano',60],[1,'note-electric-piano',67]]){
     document.querySelector('.tracks-head[data-track="'+track+'"] .tracks-name').click();await until(()=>app.looper.armed===track,'track target '+track);
     check(await app.setTrackInstrument(track,instrument),'Prepared '+instrument);
     record.click();await until(()=>record.getAttribute('aria-pressed')==='true','rail records '+instrument);
@@ -61,11 +69,11 @@
     (track?play:record).click();await until(()=>app.looper.state==='paused'&&record.getAttribute('aria-pressed')==='false','rail stops '+instrument);
     check(loop().notes.filter(n=>n.track===track&&n.midi===midi).length===1,'Exactly one '+instrument+' note committed');
    }
-   check(loop().notes.length===2&&loop().instruments[0]==='piano'&&loop().instruments[1]==='lofi','Independent Piano and Felt parts');
+   check(loop().notes.length===2&&loop().instruments[0]==='note-piano'&&loop().instruments[1]==='note-electric-piano','Independent Piano and Electric piano parts');
    // The original Stop button treats a second click within 400 ms as locate(0).
    await wait(450);play.click();await until(()=>app.looper.state==='playing','rail plays both parts');play.click();await until(()=>app.looper.state==='paused','rail pauses both parts');
-   document.querySelector('.tracks-head[data-track="0"] .tracks-name').click();await until(()=>app.looper.armed===0&&native().audio.instrument==='piano','first target before save');
-   result.stages.push('Original Record/Stop controls: first-note cancel, count-in cancel, independent Piano/Felt recording and playback');
+   document.querySelector('.tracks-head[data-track="0"] .tracks-name').click();await until(()=>app.looper.armed===0&&native().audio.instrument==='note-piano','first target before save');
+   result.stages.push('Original Record/Stop controls: first-note cancel, count-in cancel, independent Piano/Electric piano recording and playback');
    await invoke('desktop_save');result.expected=saved();
   } else if(result.phase==='setup-refusal') {
    const before=structuredClone(await window.NoteDesktop.captureMusic()),presentation=structuredClone(app.captureSetup());
@@ -84,7 +92,7 @@
    await invoke('desktop_save');result.expected=saved();
   } else if(result.phase==='dense') {
    check(loop().notes.length===5000&&loop().state.beats===4096,'Complete two-track dense fixture restored');
-   check(await app.setTrackInstrument(0,'piano'),'Piano prepared');check(await app.setTrackInstrument(1,'lofi'),'Felt prepared');
+   check(await app.setTrackInstrument(0,'note-piano'),'Piano prepared');check(await app.setTrackInstrument(1,'note-electric-piano'),'Electric piano prepared');
    const original=structuredClone(loop().notes);app.looper.play();await until(()=>app.looper.state==='playing','dense arrangement plays');
    const clock=native().audio.time,voices=native().receipts.voiceOn,documents=window.NoteDesktop.diagnostics().lanes.state.documents;
    await until(()=>native().audio.time>=clock+6&&native().receipts.voiceOn>=voices+12,'dense native playback advances');
@@ -103,45 +111,52 @@
    result.stages.push('far-end original timeline edit, grouped history and complete setup/native capture');
    await invoke('desktop_save');result.expected=saved();
   } else if(result.phase==='monitoring') {
+   // Mute and solo close a track's strip: its held note goes on unheard and is heard again from where it is.
    const initial=structuredClone(saved()),voice=(midi,owner)=>app.activeNotes.get(midi)?.voices?.get(owner);
    const events=[],unsubscribe=app.bus.subscribe({name:'native track monitoring QA',voiceOn:e=>events.push({on:true,owner:e.owner,midi:e.midi,at:e.at}),voiceOff:e=>events.push({on:false,owner:e.owner,midi:e.midi,at:e.at})});
-   check(await app.setTrackInstrument(0,'piano'),'Piano prepared');check(await app.setTrackInstrument(1,'lofi'),'Felt prepared');
-   app.looper.play();await until(()=>voice(60,'loop:0')&&voice(67,'loop:1'),'both held track owners');
+   check(await app.setTrackInstrument(0,'note-organ'),'Organ prepared');check(await app.setTrackInstrument(1,'note-strings'),'Strings prepared');
+   await window.NoteDesktop.send({type:'metering',enabled:true});
+   const level=track=>native().audio.meters?.[track]?.peak??-Infinity;
+   app.looper.play();await until(()=>voice(60,'loop:0')&&voice(67,'loop:1')&&level(0)>-50&&level(1)>-50,'both held notes heard');
    app.noteOn(84,.7);await until(()=>app.bus.voiceAt(84),'independent player owner');
-   const player=app.bus.voiceAt(84);
-   const unchanged=()=>{check(app.bus.voiceAt(84)===player,'Track monitoring preserves the independent player voice identity');check(app.looper.state==='playing','Monitoring cannot stop the transport');};
-   const toggle=(track,key)=>{const button=document.querySelector('.tracks-head[data-track="'+track+'"] .tracks-'+key);check(button,'Original track '+key+' control');button.click();};
-   const firstFelt=voice(67,'loop:1');toggle(0,'mute');await until(()=>app.looper.muted(0)&&!voice(60,'loop:0'),'mute Piano during its held note');unchanged();check(voice(67,'loop:1')===firstFelt,'Muting Piano cannot retrigger held Felt');
-   toggle(0,'mute');await until(()=>!app.looper.muted(0)&&voice(60,'loop:0'),'unmute resumes the active Piano note');unchanged();check(voice(67,'loop:1')===firstFelt,'Unmuting Piano cannot retrigger held Felt');
-   const resumedPiano=voice(60,'loop:0');toggle(0,'solo');await until(()=>app.looper.soloed(0)&&!voice(67,'loop:1'),'Piano solo excludes Felt');unchanged();check(voice(60,'loop:0')===resumedPiano,'Solo keeps the already sounding Piano voice');
-   toggle(1,'solo');await until(()=>app.looper.soloed(1)&&voice(67,'loop:1'),'both solos combine');unchanged();check(voice(60,'loop:0')===resumedPiano,'Second solo cannot retrigger Piano');
-   const resumedFelt=voice(67,'loop:1');toggle(0,'mute');await until(()=>app.looper.muted(0)&&!voice(60,'loop:0'),'mute takes precedence over solo');unchanged();check(voice(67,'loop:1')===resumedFelt,'Muted solo keeps the other solo voice');
-   toggle(1,'solo');await until(()=>!app.looper.soloed(1)&&!voice(67,'loop:1'),'muted sole solo leaves both tracks silent');unchanged();
-   toggle(0,'mute');await until(()=>!app.looper.muted(0)&&voice(60,'loop:0'),'unmute the sole solo');unchanged();
-   const lastPiano=voice(60,'loop:0');toggle(0,'solo');await until(()=>!app.looper.soloed(0)&&voice(67,'loop:1'),'remove final solo');unchanged();check(voice(60,'loop:0')===lastPiano,'Removing solo cannot retrigger held Piano');
+   const player=app.bus.voiceAt(84),organ=voice(60,'loop:0'),strings=voice(67,'loop:1');
+   const step=async(track,key,heard,label)=>{
+    const button=document.querySelector('.tracks-head[data-track="'+track+'"] .tracks-'+key);check(button,'Track '+key+' control');button.click();
+    await until(()=>heard.every((on,t)=>on?level(t)>-50:level(t)<-70),label);
+    check(app.bus.voiceAt(84)===player,'The player\'s own note goes on: '+label);check(app.looper.state==='playing','The transport goes on: '+label);
+    check(voice(60,'loop:0')===organ&&voice(67,'loop:1')===strings,'No held note is struck again: '+label);
+   };
+   await step(0,'mute',[false,true],'mute silences the Organ alone');
+   await step(0,'mute',[true,true],'unmute brings its held note back');
+   await step(0,'solo',[true,false],'Organ solo leaves the Strings out');
+   await step(1,'solo',[true,true],'both solos combine');
+   await step(0,'mute',[false,true],'mute takes precedence over solo');
+   await step(1,'solo',[false,false],'a muted sole solo leaves both silent');
+   await step(0,'mute',[true,false],'unmute the sole solo');
+   await step(0,'solo',[true,true],'no solo left, both are heard');
    check(JSON.stringify(loop().notes)===JSON.stringify(initial.notes),'Monitoring never edits recorded notes');
    app.looper.stop();await until(()=>app.looper.state==='paused'&&!voice(60,'loop:0')&&!voice(67,'loop:1'),'stop Tracks');check(app.bus.voiceAt(84)===player,'Track stop preserves the live player');
    app.noteOff(84);await until(()=>!app.bus.voiceAt(84)&&!app.activeNotes.size,'final live release');unsubscribe();
-   check(events.length>12&&events.every(e=>Number.isFinite(e.at)),'Monitoring feedback carries native audio timestamps');
-   result.stages.push({name:'original mute/solo combinations and unchanged independent voices',events});
+   check(events.length===6&&events.every(e=>Number.isFinite(e.at)),'Three notes, each struck and let go once, with audio times: '+JSON.stringify(events));
+   result.stages.push({name:'mute and solo on held notes',events});
    await invoke('desktop_save');result.expected=saved();
   } else if(result.phase==='linear') {
    check(app.looper.state==='empty','Linear recording starts without an arrangement');
    app.countIn=0;app.setTempo(220);app.looper.setLoop(false);
    await until(()=>native().audio.click.countIn===0&&loop().tempo===220&&!app.looper.loop,'linear recording controls');
-   check(await app.setTrackInstrument(0,'piano'),'Piano selected');
-   check(await app.setTrackInstrument(1,'lofi'),'Felt assigned independently');
-   app.looper.arm(0);await until(()=>app.looper.armed===0&&native().audio.instrument==='piano','first recording target');
+   check(await app.setTrackInstrument(0,'note-piano'),'Piano selected');
+   check(await app.setTrackInstrument(1,'note-electric-piano'),'Electric piano assigned independently');
+   app.looper.arm(0);await until(()=>app.looper.armed===0&&native().audio.instrument==='note-piano','first recording target');
    app.looper.record();await until(()=>app.looper.state==='recording'&&loop().state.waiting,'first recording waits for a played note');
    app.noteOn(60,.72);await until(()=>app.activeNotes.has(60),'held Piano input');await wait(420);
-   app.looper.arm(1);await until(()=>app.looper.armed===1&&app.looper.state==='overdubbing'&&native().audio.instrument==='lofi','target switch continues the running recording');
+   app.looper.arm(1);await until(()=>app.looper.armed===1&&app.looper.state==='overdubbing'&&native().audio.instrument==='note-electric-piano','target switch continues the running recording');
    app.noteOff(60);await until(()=>!app.bus.voiceAt(60),'outgoing Piano input closes');
    const piano=structuredClone(loop().notes.filter(n=>n.track===0)),initialLength=loop().state.beats;
    check(piano.length===1&&piano[0].midi===60&&piano[0].duration>0,'First held note remains on Piano track exactly once');
    result.stages.push({name:'first-pass held-note target switch',initialLength,piano});
-   app.noteOn(67,.64);await until(()=>app.activeNotes.has(67),'Felt recording input');
+   app.noteOn(67,.64);await until(()=>app.activeNotes.has(67),'Electric piano recording input');
    const start=native().audio.time;await until(()=>native().audio.time>=start+3.2,'linear audio clock passes original song end');
-   app.noteOff(67);await until(()=>!app.bus.voiceAt(67),'Felt note closes');
+   app.noteOff(67);await until(()=>!app.bus.voiceAt(67),'Electric piano note closes');
    app.looper.finish();await until(()=>app.looper.state==='playing','linear take commits');app.looper.stop();await until(()=>app.looper.state==='paused','linear recording pauses');
    const complete=structuredClone(saved()),felt=complete.notes.filter(n=>n.track===1);
    check(JSON.stringify(complete.notes.filter(n=>n.track===0))===JSON.stringify(piano),'Long second part cannot reassign or alter the first part');
@@ -153,17 +168,26 @@
    check(JSON.stringify(loop().notes)===JSON.stringify(piano),'One Undo preserves the first recorded part');
    app.looper.redo();await until(()=>JSON.stringify(loop().notes)===JSON.stringify(complete.notes)&&loop().state.beats===complete.length,'redo restores the complete extended part');
    result.stages.push('one-step second-part undo and redo');
-   app.looper.arm(0);await until(()=>app.looper.armed===0&&native().audio.instrument==='piano','first target before save');
+   app.looper.arm(0);await until(()=>app.looper.armed===0&&native().audio.instrument==='note-piano','first target before save');
    const capture=await window.NoteDesktop.captureLoop();
    check(capture.document.layers.length===2&&capture.document.length===complete.length,'Ordered capture contains both independent parts');
    await invoke('desktop_save');result.expected=saved();
   } else if(result.phase==='soak') {
+   // The opened song's sounds are published just after it.
+   let last='',since=0;await until(()=>{const now=JSON.stringify(saved());if(now!==last){last=now;since=performance.now();}return performance.now()-since>500;},'the opened song settles');
    const original=structuredClone(saved()),start=performance.now();result.samples=[];
    app.looper.play();await until(()=>app.looper.state==='playing','native playback before five-minute check');
    const audioStart=native().audio.time,voicesStart=native().receipts.voiceOn;let iteration=0,nextStall=60000,nextSave=60000;
    while(performance.now()-start<300000){
     check(app.looper.state==='playing','Native transport keeps playing');
     const pitch=[72,74,76,79][iteration%4];app.noteOn(pitch,.65);await until(()=>app.activeNotes.has(pitch),'live note during native playback');
+    if(original.tracksInUse===6&&iteration%6===0){
+     const scene=['blue-hour','prism','pool'][iteration/6%3];
+     app.shell.visual.choose(scene);
+     await until(()=>app.sceneWorld===scene&&app.inputReady&&app.sceneStatus.some(s=>s.id===scene&&s.active&&s.loaded&&!s.loading),'live scene '+scene);
+     check(app.bus.voiceAt(pitch)&&app.looper.state==='playing','A visual switch keeps the live note and song');
+     result.stages.push({scene,iteration});
+    }
     await wait(100);app.noteOff(pitch);await until(()=>!app.bus.voiceAt(pitch)&&!app.activeNotes.has(pitch),'live note releases during playback');
     const elapsed=performance.now()-start;
     if(elapsed>=nextStall){
@@ -337,62 +361,145 @@
    result.stages.push('tap tempo');await invoke('desktop_save');result.expected=saved();
   } else {
    app.looper.arm(0);await until(()=>app.looper.armed===0,'track 1 target');
-   // The Sound panel offers the six suite instruments (QA has no library of its own); each shows its pad and knobs.
+   // QA has no personal library. Check each named family, and every stock row against the engine catalogue.
    const $=id=>document.getElementById(id),shown=id=>!$(id).closest('.panel-row').hidden;
-   $('audio-toggle').click();await until(()=>$('panel-audio').classList.contains('open'),'the Sound panel');
-   const ids=[...document.querySelectorAll('#instrument-buttons [data-value]')].map(b=>b.dataset.value);
-   check(JSON.stringify(ids)===JSON.stringify(suite.ids),'The six suite instruments, in order: '+ids.join(', '));result.instruments=ids;
+   const panel=async(name,toggle,open)=>{
+    const button=$(toggle);if(!!app.sidePanel.shows(name)!==open)button.click();
+    await until(()=>app.sidePanel.shows(name)===(open?'docked':null)&&button.getAttribute('aria-expanded')===String(open),name+(open?' opens':' closes'));
+   };
+   await panel('sound','audio-toggle',true);
+   const rows='#side-panel #instrument-buttons .kit-row > button.main[data-value]';
+   await until(()=>document.querySelectorAll(rows).length===suite.ids.length,'all instrument rows');
+   const ids=[...document.querySelectorAll(rows)].map(b=>b.dataset.value);
+   const expectedFamilies={
+    Pianos:['note-overtone','note-piano','note-organ'],
+    Electric:['note-phase-77','note-electric-piano','note-reed-71','note-clav'],
+    Synth:['note-synth','note-star-saw','note-parlor-poly','note-waves'],
+    Strings:['note-strings','note-bass','note-pocket-bass'],
+    Percussion:['note-bells']
+   };
+   check(JSON.stringify([...ids].sort())===JSON.stringify([...suite.ids].sort()),'Every stock instrument exactly once');
+   const actual=Object.fromEntries([...document.querySelectorAll('#instrument-buttons button[data-family]')].map(b=>[
+    b.dataset.family,[...document.getElementById(b.getAttribute('aria-controls')).querySelectorAll('button.main')].map(row=>row.dataset.value)
+   ]));
+   check(JSON.stringify(actual)===JSON.stringify(expectedFamilies),'Instruments in their playing families: '+JSON.stringify(actual));
+   for(const header of document.querySelectorAll('#instrument-buttons button[data-family]')){
+    const body=document.getElementById(header.getAttribute('aria-controls')),playing=native().audio.instrument;
+    if(body.hidden)header.click();
+    check(!body.hidden&&header.getAttribute('aria-expanded')==='true','Expand '+header.dataset.family);
+    const art=body.querySelector('canvas.family-art');
+    check(!art.getAnimations().length&&!body.getAnimations().length,'Static illustration in '+header.dataset.family);
+    // Compare the actual lamp positions and intensities, independently of the panel's accent colour.
+    const lamps=()=>art.getContext('2d').getImageData(0,0,art.width,art.height).data.filter((_,i)=>i%4===3);
+    const picture=lamps();
+    check(picture.some(n=>n>0),'Illustration present in '+header.dataset.family);
+    await wait(180);
+    const later=lamps();
+    check(later.length===picture.length&&later.every((n,i)=>n===picture[i]),'Still drawing in '+header.dataset.family);
+    header.click();await wait(180);
+    check(body.hidden&&header.getAttribute('aria-expanded')==='false','Collapse '+header.dataset.family);
+    check(native().audio.instrument===playing,'Collapsing a family leaves the voice alone');
+   }
+   result.instruments=ids;
    const other=app.trackInstrument(1),original=structuredClone(loop().notes),own=()=>suite.trackControls(native())[0];
    // The pad through its own handlers: press, move in steps, release (as make-workflow.js drags the square).
-   const surface=()=>$('sound-pad-surface');
-   const drag=async(from,to)=>{
-    const r=surface().getBoundingClientRect(),at=([x,y])=>({clientX:r.left+x*r.width,clientY:r.top+(1-y)*r.height});
-    const fire=(type,p)=>surface().dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:9,button:0,buttons:type==='pointerup'?0:1,isPrimary:true,...at(p)}));
+   const drag=async(surface,to)=>{
+    const from=[.05,.05];
+    surface.scrollIntoView({block:'nearest'});
+    const r=surface.getBoundingClientRect(),at=([x,y])=>({clientX:r.left+x*r.width,clientY:r.top+(1-y)*r.height});
+    const fire=(type,p)=>surface.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerId:9,button:0,buttons:type==='pointerup'?0:1,isPrimary:true,...at(p)}));
     fire('pointerdown',from);for(let n=1;n<=8;n++){fire('pointermove',[from[0]+(to[0]-from[0])*n/8,from[1]+(to[1]-from[1])*n/8]);await wait(30);}fire('pointerup',to);
    };
    for(let i=0;i<ids.length;i++) {
-    const id=ids[i];click('instrument-buttons',id);
+    const id=ids[i],row=document.querySelectorAll(rows)[i];
+    const family=row.closest('.family-group').querySelector('button[data-family]');
+    if(family.getAttribute('aria-expanded')==='false'){
+     const playing=native().audio.instrument;
+     family.click();await wait(170);
+     check(native().audio.instrument===playing,'Browsing leaves the voice alone');
+    }
+    check(!row.disabled&&row.getClientRects().length,'Playable instrument row '+id);
+    row.scrollIntoView({block:'nearest'});row.click();
     await until(()=>native().audio.instrument===id&&!native().audio.piano.preparing&&!native().audio.piano.queued,'instrument '+id);
+    await until(()=>document.querySelector(rows+'[aria-pressed="true"]')?.dataset.value===id,'chosen instrument row '+id);
     check(app.trackInstrument(1)===other,'Changing '+id+' preserves second track sound');
     check(JSON.stringify(loop().notes)===JSON.stringify(original),'Changing '+id+' preserves notes');
     const declared=native().library.instruments.find(e=>e.id===id)?.controls||[];
-    check(['pad_x','pad_y','k1','k2','k3'].every(n=>declared.some(c=>c.name===n)),id+' declares the pad and three knobs');
-    await until(()=>!$('sound-pad').hidden&&$('sound-square').hidden,id+' shows its pad in place of the square');
-    check(!shown('set-attack')&&!shown('set-release')&&!shown('set-brightness')&&!shown('set-reverb')&&shown('set-volume'),id+': the pad and knobs replace Attack, Release, Tone and Reverb; Level stays');
-    check(['k1','k2','k3'].every(k=>shown('set-'+k)&&$('set-'+k).getAttribute('aria-label')===declared.find(c=>c.name===k).label),id+'\'s knobs carry its own labels');
-    const pad=[.2+i*.1,.8-i*.1],knobs={k1:.15+i*.1,k2:.7-i*.05,k3:.3+i*.08};
     const output=prefs().volume,otherLevel=prefs().mixer.track1.level;
-    await drag([.5,.5],pad);for(const [k,v] of Object.entries(knobs))range('set-'+k,v);range('set-volume',-14);
-    await until(()=>own()?.instrument===id&&near(own().values.pad_x,pad[0],.02)&&near(own().values.pad_y,pad[1],.02)&&Object.entries(knobs).every(([k,v])=>near(own().values[k],v,.006))&&near(prefs().mixer.track0.level,-14),'pad and knobs '+id);
+    check(shown('set-volume'),id+': Level stays');
+    if(id==='note-phase-77'){
+     check(!declared.length,'Phase 77 has the Sound square instead of instrument macros');
+     await until(()=>$('sound-pad').hidden&&!$('sound-square').hidden,'Phase 77 shows its Sound square');
+     check(shown('set-release')&&shown('set-brightness')&&['k1','k2','k3','reverb'].every(k=>!shown('set-'+k)),'Phase 77 exposes Release and Tone with its own room');
+     const square=$('sound-square-plane'),fields=()=>native().soundFields.tracks[0];
+     await drag(square,[.68,.48]);
+     await until(()=>near(fields().attitude?.axes[0],.68,.02)&&near(fields().environment?.axes[0],.48,.02),'Phase 77 sound square');
+     square.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+     await until(()=>!fields().attitude&&!fields().environment,'Phase 77 square reset');
+    }else{
+     check(['pad_x','pad_y','k1','k2','k3'].every(n=>declared.some(c=>c.name===n)),id+' declares the pad and three knobs');
+     await until(()=>!$('sound-pad').hidden&&$('sound-square').hidden,id+' shows its pad in place of the square');
+     check(['attack','release','brightness','reverb'].every(k=>!shown('set-'+k)),id+' replaces the generic knobs');
+     check(['k1','k2','k3'].every(k=>shown('set-'+k)&&$('set-'+k).getAttribute('aria-label')===declared.find(c=>c.name===k).label),id+' shows its own knob names');
+     const n=i%7,pad=[.2+n*.1,.8-n*.1],knobs={k1:.15+n*.1,k2:.7-n*.05,k3:.3+n*.08};
+     if(declared.some(c=>c.name==='glide'))knobs.glide=.2;
+     await drag($('sound-pad-surface'),pad);for(const [k,v] of Object.entries(knobs))range('set-'+k,v);
+     await until(()=>own()?.instrument===id&&near(own().values.pad_x,pad[0],.02)&&near(own().values.pad_y,pad[1],.02)&&Object.entries(knobs).every(([k,v])=>near(own().values[k],v,.006)),'pad and knobs '+id);
+    }
+    range('set-volume',-14);
+    await until(()=>near(prefs().mixer.track0.level,-14),'armed track level '+id);
     range('set-volume',0);
     await until(()=>near(prefs().mixer.track0.level,0),'level restored '+id);
     check(prefs().volume===output&&prefs().mixer.track1.level===otherLevel,'Level isolates the armed track '+id);
-    const before=native().receipts.voiceOn;for(const m of [60,64,67])app.noteOn(m,.7);
-    await until(()=>[60,64,67].every(m=>app.activeNotes.has(m)),'native chord '+id);await wait(100);
-    check(native().receipts.voiceOn>=before+3,'Native voice receipts '+id);
-    for(const m of [60,64,67])app.noteOff(m);await until(()=>!app.activeNotes.size&&!native().audio.held,'release '+id);
-    result.stages.push({instrument:id,controls:structuredClone(own())});
+    // Roll a chord with all three keys down together, including Analog synth
+    // where legato can share one sounding voice across the three key lights.
+    const before=native().receipts.voiceOn,off=native().receipts.voiceOff,beat=60000/loop().tempo;
+    const chord=[60,64,67];
+    for(const m of chord){app.noteOn(m,.7);await wait(40);}
+    await until(()=>chord.every(m=>app.activeNotes.has(m)),'native chord '+id);
+    await wait(beat/2);
+    await until(()=>native().receipts.voiceOn>=before+3,'Native voice receipts '+id);
+    for(const m of chord)app.noteOff(m);
+    await until(()=>!native().audio.held&&native().receipts.voiceOff>=off+3,'native release '+id);
+    await until(()=>!app.activeNotes.size,'display release '+id);
+    await wait(beat); // One beat between instruments for their overlapping tails.
+    result.stages.push(id==='note-phase-77'?{instrument:id,square:'moved and reset'}:{instrument:id,controls:structuredClone(own())});
    }
    const last=structuredClone(own());
    // The original Organ, chosen on purpose (as the track's menu or MCP may): its registration, chorus and rotary.
    check(await app.setTrackInstrument(0,'organ'),'Original Organ prepared');await until(()=>native().audio.instrument==='organ','organ selection');
    await until(()=>$('sound-pad').hidden&&!$('organ-registration-row').hidden&&!$('organ-chorus-row').hidden&&!$('rotary-row').hidden,'the original Organ shows its own registration, chorus and rotary, no pad');
-   click('organ-registration-buttons','gospel');click('organ-chorus-buttons','wide');click('rotary-buttons','fast');
+   for(const [group,label] of [['organ-registration','Gospel'],['organ-chorus','Wide'],['rotary','Fast']]){
+    const radio=[...$(group+'-buttons').querySelectorAll('[role=radio]')].find(b=>b.textContent.trim()===label);
+    check(radio?.getClientRects().length,'Visible '+group+' '+label);
+    radio.click();await until(()=>radio.getAttribute('aria-checked')==='true',group+' selects '+label);
+   }
    await until(()=>prefs().organRegistration==='gospel'&&prefs().organChorus==='wide'&&prefs().rotary==='fast','organ controls');
    // Back to the last suite instrument, unmoved in between: its pad and knobs come back where they were.
    click('instrument-buttons',last.instrument);
    await until(()=>native().audio.instrument===last.instrument&&JSON.stringify(own())===JSON.stringify(last)&&near(parseFloat($('set-k1').value),last.values.k1,.006),'per-instrument recall');
-   $('sound-close').click();await until(()=>!$('panel-audio').classList.contains('open'),'the Sound panel closes');
+   await panel('sound','audio-toggle',false);
    result.stages.push('per-instrument pad recall and organ controls');
-   app.mixer.set('track0',{level:-9,pan:-.3,low:2,mid:-1,high:3});app.mixer.set('track1',{level:-6,pan:.35});
-   app.mixer.set('master',{level:-3,low:-2,mid:1,high:.5});
-   await until(()=>prefs().mixer.track0.level===-9&&prefs().mixer.track1.pan===.35&&prefs().mixer.master.high===.5,'mixer strips');
+   await panel('mixer','mixer-toggle',true);
+   const strips={track0:{level:-9,pan:-.3,low:2,mid:-1,high:3},track1:{level:-6,pan:.35},master:{level:-3,low:-2,mid:1,high:.5}};
+   for(const [channel,values] of Object.entries(strips))app.mixer.set(channel,values);
+   for(const [channel,values] of Object.entries(strips))for(const [key,value] of Object.entries(values)){
+    const slider=()=>$('mixer-'+channel+'-'+key);
+    await until(()=>near(prefs().mixer[channel][key],value)&&slider()?.getClientRects().length&&
+     (key==='level'?near(parseFloat(slider().getAttribute('aria-valuetext')),value):near(parseFloat(slider().getAttribute('aria-valuenow')),value)),'mixer '+channel+' '+key);
+   }
    for(const channel of app.mixer.channels)app.mixer.meter(channel);
    await until(()=>Array.isArray(native().audio.meters)&&native().audio.meters.length===native().configuration.mixerStrips.length,'meter lane');
    app.setTempo(143);app.countIn=1;app.toggleMetronome();
    await until(()=>loop().tempo===143&&native().audio.click.countIn===1&&native().audio.click.enabled,'tempo/count-in/metronome');
    app.toggleMetronome();await until(()=>!native().audio.click.enabled,'metronome off');
-   app.looper.mute(0,true);app.looper.solo(1,true);app.looper.quantize(0,.5);
+   for(const label of ['Track 1 mute','Track 2 solo']){
+    const button=document.querySelector('#side-panel button[aria-label="'+label+'"]');
+    check(button?.getClientRects().length,'Mixer '+label);button.click();
+    await until(()=>button.getAttribute('aria-pressed')==='true','Mixer latch '+label);
+   }
+   await panel('mixer','mixer-toggle',false);
+   app.looper.quantize(0,.5);
    await until(()=>app.looper.muted(0)&&app.looper.soloed(1)&&app.looper.quantized(0)===.5,'track controls');
    app.looper.play();await until(()=>app.looper.state==='playing','play controls');
    const sequence=native().receipts.lastSequence;

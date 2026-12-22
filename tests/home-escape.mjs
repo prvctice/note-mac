@@ -1,4 +1,4 @@
-// Escape goes to what is in front (second state-machine pass A7): Home registers with the one layer stack
+// Escape goes to what is in front: Home registers with the one layer stack
 // (src/ui/layer.ts), so with notes selected in the Tracks band and Home open, Esc closes Home and leaves the selection.
 // The band's Esc rule is stood in for by its exact test (transport-ui.ts: defaultPrevented, then "no open layer" before
 // deselect), registered before Home as app.ts registers it. Headless, on the Rust layer controller.
@@ -39,7 +39,7 @@ home.open(); await flush();
 assert.equal(home.isOpen, true);
 const stack = layers.layers().map(l => l.id);
 const e = key('Escape'); await flush();
-assert.equal(selected, 3, 'Esc leaves the notes selected behind Home (A7)');
+assert.equal(selected, 3, 'Esc leaves the notes selected behind Home');
 assert.equal(home.isOpen, false, 'and closes Home, the thing in front');
 assert.deepEqual(stack, ['home'], 'Home is in the layer stack while open');
 assert.ok(e.defaultPrevented);

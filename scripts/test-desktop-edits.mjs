@@ -17,7 +17,7 @@ const workflowEnvironment={scenes:'NOTE_DESKTOP_QA_SCENES',midi:'NOTE_DESKTOP_QA
 const output=path.resolve(root,option('--out','artifacts/desktop-edits-'+Date.now()));
 if(!output.startsWith(path.join(root,'artifacts')+path.sep))throw Error('QA output belongs in artifacts.');
 fs.mkdirSync(output);
-const app=path.resolve(root,option('--app','artifacts/desktop-phase2-2026-11-04/qa/NOTE QA.app'));
+const app=path.resolve(root,option('--app','artifacts/desktop/NOTE QA.app'));
 const executable=path.join(app,'Contents/MacOS/note-desktop');
 const read=file=>JSON.parse(fs.readFileSync(file));
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -44,6 +44,15 @@ try {
    if(suite==='preset-cycle-drums'||suite==='pattern-cycle')document={version:4,length:4,layers:[],tracks:1,bpm:137,savedAt:1,
     ...(suite==='pattern-cycle'?{tracks:2,bpm:130,instruments:['note-electric-piano','note-phase-77']}:{}),
     drums:{kit:'note-kit-basement',mode:'pattern',selected:0,patterns:[{slot:0,length:16,lanes:[{steps:[{at:0,velocity:.8}]}]}]}};
+   else if(suite==='soak'&&option('--song','')==='six-live'){
+    const instruments=['note-reed-71','note-piano','note-pocket-bass','note-phase-77','note-parlor-poly','note-bells'];
+    // A different register and attack on every track, plus drums and live input.
+    document={version:4,length:8,bpm:120,savedAt:1,tracks:6,instruments,
+     drums:{kit:'note-kit-basement',mode:'pattern',selected:0,patterns:[{slot:0,length:16,lanes:[{steps:[{at:0,velocity:.85},{at:8,velocity:.75}]}]}]},
+     layers:instruments.map((_,track)=>({track,span:[0,8],notes:[0,2,4,6].flatMap((beat,i)=>
+      (track===2||track===5?[0]:[0,4,7]).map((interval,j)=>({id:1+track*16+i*4+j,midi:[55,48,36,60,43,72][track]+interval+[0,-3,-5,-2][i],
+      velocity:.52,beat:beat+track*.03,duration:track===2?.6:1.65})))}))};
+   }
    else if(suite==='parallel-tracks'){
     const tracks=[0,1,2,3],length=8;
     document={version:4,length,bpm:120,tracks:tracks.length,savedAt:1,instruments:parallelSounds,
@@ -84,16 +93,30 @@ try {
   assert(result.success,`${phase}: ${result.error}`);assert(native.success,`${phase}: ${native.error}`);
   if(suite==='parallel-tracks'){
    const song=phase===runPhase?result.expected:result.actual;
-   assert(song.instruments.length===4&&song.instruments.every((id,index)=>id===parallelSounds[index])&&song.notes.length===64,`${phase}: four selected sounds and both chords restored`);
+   const {tracksInUse,instruments}=song;
+   assert(tracksInUse===parallelSounds.length&&instruments.length===tracksInUse&&
+    instruments.every((id,index)=>id===parallelSounds[index])&&song.notes.length===64,`${phase}: four selected sounds and both chords restored`);
    if(phase===runPhase){
     const {parallelTrackBlocks,helperTrackJobs,parallelMixBlocks,helperMixJobs,workgroupHelpers}=native.device;
     assert(parallelTrackBlocks>0&&helperTrackJobs>0,'Native device must render track jobs on a helper');
     assert(native.capture.rms>0&&native.capture.nonfinite===0,'The pre-monitor capture contains finite music');
     assert(native.cleanup.allocatedVoices>=32,'The dense chord started across the four tracks');
     if(mixedSession)assert(parallelMixBlocks>0&&helperMixJobs>0,'The mixed song must process mixer work on a helper');
-    summary.parallelTracks={instruments:song.instruments,parallelTrackBlocks,helperTrackJobs,parallelMixBlocks,helperMixJobs,workgroupHelpers,rms:native.capture.rms};
+    summary.parallelTracks={instruments,parallelTrackBlocks,helperTrackJobs,parallelMixBlocks,helperMixJobs,workgroupHelpers,rms:native.capture.rms};
    }
    assert(native.cleanup.allocatedVoices===native.cleanup.renderRetired&&native.cleanup.forcedLeaseTeardown===0,`${phase}: every voice retired cleanly`);
+  }
+  if(suite==='soak'&&option('--song','')==='six-live'){
+   const snapshot=phase===runPhase?result.expected:result.actual;
+   assert(snapshot.tracksInUse===6&&snapshot.notes.length===56,'All six tracks and 56 notes must survive');
+   if(phase===runPhase){
+    assert(result.audioAdvanced>=299&&result.samples.length>25,'Five minutes of playback');
+    assert(result.stages.filter(x=>x.scene).length>=6,'Visual changes must exercise live playback');
+    assert(native.capture.nonfinite===0&&native.capture.rms>0,'Finite audible signal before the mute');
+    assert(native.cleanup.allocatedVoices===native.cleanup.renderRetired&&native.cleanup.forcedLeaseTeardown===0,'Every voice retired cleanly');
+    summary.live={seconds:result.audioAdvanced,starts:result.nativeStrikes,samples:result.samples.length,
+     voicesRetired:native.cleanup.renderRetired,parallelBlocks:native.device.parallelTrackBlocks,rms:native.capture.rms};
+   }
   }
   if(suite==='capture') {
    const song=phase===runPhase?result.expected:result.actual,group=song.takes[1][0];

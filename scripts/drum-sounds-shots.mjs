@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Pictures of your own drum sounds as built (src/ui/drum-machine.ts), for comparison with the approved stills
-// (docs/ui-pass/drum-sampler-mock/README.md; artifacts/drum-sampler/ on the mock's branch). The real desktop page on the
+// Pictures of your own drum sounds as built (src/ui/drum-machine.ts). The real desktop page on the
 // fake host in muted headless Chrome (its own profile, removed after), reached through the panel's own controls and the
 // page's drag entry point. Device scale 2.
 //   node scripts/drum-sounds-shots.mjs [out-dir]      (default artifacts/drum-sampler/build; needs npm run build:ts)

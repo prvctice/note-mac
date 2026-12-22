@@ -11,7 +11,7 @@
 //! about 22 dB under x 0.25's, its first 10 ms about 4 dB softer against
 //! the next 90 and the top of its first 30 ms about 20 dB lower; its
 //! loudness within 1 LU of x 0.2's, and its body (100-400 Hz) and peak do
-//! not grow. The room is the same at every pad x (LIVE.md 15).
+//! not grow. The room is the same at every pad x.
 use note_native_audio::control::sound::{SoundAction, SoundTarget};
 use note_native_audio::control::{Choice, Host};
 use note_native_audio::note_instrument;
@@ -47,7 +47,7 @@ fn c4(pad_x: f64) -> Vec<f64> {
         ("pad_y", 0.5),
         ("k1", 0.45),
         // The felts resting (Pedal 0): the room's tail, not the light
-        // pedal's string sustain (LIVE.md problem 12).
+        // pedal's string sustain.
         ("k2", 0.0),
         ("k3", 0.4),
     ];
@@ -212,47 +212,41 @@ fn the_far_left_of_the_pad_is_the_most_muted() {
         felt.loudness
     );
     // The top: under x 0.25's (version 5: about 6 dB; version 6: about
-    // 23), darkening all the way to the edge. Pass 11: the felt strip is
-    // 1 mm at the edge, read eased (thickness = s^1.25 mm, LIVE.md): x 0.25
+    // 23), darkening all the way to the edge. The felt strip is
+    // 1 mm at the edge, read eased (thickness = s^1.25 mm): x 0.25
     // is 0.42 mm, x 0 the whole 1 mm; the top 11.1 dB under x 0.25's (the
     // felt level term's 2.6 dB of it: this top is absolute); at least 9.
     // Each step to the edge (x 0.25 -> 0.1 -> 0) darkens it by 6.9 and 4.2
     // dB; at least 1.
     assert!(left.top <= edge.top - 9.0, "{report}");
     assert!(left.top < mid.top - 1.0 && mid.top < edge.top - 1.0, "{report}");
-    // A softer onset. Pass 10: the felt side is a felt strip; its contact
+    // A softer onset. The felt side is a felt strip; its contact
     // lasts 3-5 ms, inside the first 10 ms, so it softens the onset's
-    // spectrum, not its envelope (the old "first 10 ms 2 dB softer against
-    // the next 90" was the hand-set attack ramp's, now gone). So the top of
-    // the first 10 ms: pass 11, at x 0 the whole 1 mm strip puts it 6.5 dB
+    // spectrum, not its envelope. So the top of
+    // the first 10 ms is measured: at x 0 the whole 1 mm strip puts it 6.5 dB
     // lower than x 0.25's (0.42 mm; a share, so the level term does not
     // enter); at least 5.
     assert!(left.onset10_top <= edge.onset10_top - 5.0, "{report}");
     // The onset's top over 30 ms lower (version 5: about 4.5 dB; version 6:
-    // about 20). Pass 11: the strip's own size, the whole 1 mm against
+    // about 20). The strip's own size,
+    // the whole 1 mm against
     // x 0.25's 0.42 mm, 6.3 dB (a share); at least 5.
     assert!(left.onset_top <= edge.onset_top - 5.0, "{report}");
     // Muted, not muddied or louder: the body within 1.5 dB once the felt
     // level term is taken out, the peak no higher. The level term
-    // (-4.4 dB x thickness, the envelope's `level`; pass 11, after this
-    // bound was written) lowers everything at the far left by design:
-    // 4.4 x (1 - 0.5^1.25) = 2.55 dB more than at x 0.25. Measured
-    // 2026-11-18: the body 3.1 dB under x 0.25's, 0.55 dB of it the strip's
-    // own (until then this bound compared the raw bodies, 3.1 against 1.5,
-    // and stayed red).
+    // (-4.4 dB x thickness, the envelope's `level`) lowers everything at
+    // the far left by design:
+    // 4.4 x (1 - 0.5^1.25) = 2.55 dB more than at x 0.25. Measured:
+    // the body 3.1 dB under x 0.25's, 0.55 dB of it the strip's own.
     let level_term = 4.4 * (1.0 - 0.5f64.powf(1.25));
     assert!((left.body - edge.body + level_term).abs() < 1.5, "{report}");
     assert!(left.peak <= edge.peak, "{report}");
-    // The room's tail is reported, not bounded: the room no longer changes
-    // with pad x (LIVE.md 15; the room is the same at every x in
-    // stock_piano.rs), so the version 6 bound (x 0's tail at least 4 dB
-    // under x 0.25's, a drier room at the edge) is gone.
-    // The loudness against the felt at x 0.2. Pass 11: the far left is
+    // The room's tail is reported, not bounded: the room does not change
+    // with pad x (it is the same at every x in stock_piano.rs).
+    // The loudness against the felt at x 0.2. The far left is
     // quieter than x 0.2 (0.53 mm) by the felt level term (-4.4 dB x
-    // thickness, the owner's song's headroom), 2.08 dB between 1 mm and
+    // thickness, for headroom), 2.08 dB between 1 mm and
     // 0.53 mm, and by the 1 mm strip's own softening of the blow, about
-    // 1.2 LU: measured 3.3 LU; within 0.75 LU of 3.28. (The old "as loud
-    // as x 0.2 within 1 LU" was held by the old far left's +2.5 dB make-up,
-    // long gone.)
+    // 1.2 LU: measured 3.3 LU; within 0.75 LU of 3.28.
     assert!((felt.loudness - left.loudness - 3.28).abs() < 0.75, "{report}");
 }

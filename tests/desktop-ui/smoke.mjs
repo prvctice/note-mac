@@ -3,10 +3,11 @@
 // It walks the same states as scripts/desktop-ui-shots.mjs (runDesktopStates) and asserts each one's aria states,
 // plus what the UI sent the native side.
 //
-//   npm run test:ui-desktop-headless        (or: node tests/desktop-ui/smoke.mjs [--verbose])
+//   npm run test:ui -- smoke        (or: node tests/desktop-ui/smoke.mjs [--verbose])
 //
-// Needs a build (npm run build). Not the test:desktop-* suites: those launch the packaged app.
+// Needs a build (npm run build). Not npm run test:app, which launches the packaged app.
 import assert from 'node:assert/strict';
+import {ENGINE_TRACK_COUNT} from '../../src/platform/protocol.generated.js';
 import {STATES, runDesktopStates, withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 import {suiteLibrary} from '../lib/fake-desktop.mjs';
 import {cloneEntries, cloneFaults} from '../lib/chrome-profile.mjs';
@@ -33,10 +34,10 @@ await withDesktopPage(async ({page, fake, errors, warnings, launched}) => {
       assert.ok(await read(`!!window.NoteDesktop && !!window.__TAURI__`), 'desktop bridge on the fake host');
       assert.equal(await attr('#display-record', 'aria-controls'), null, '● records tracks directly on desktop (no record menu)');
       assert.equal(await read(`document.getElementById('instrument-buttons').classList.contains('is-suite')`), true, 'the stock suite replaces the built-ins');
-      assert.equal(await read(`document.querySelectorAll('.tracks-arm').length`), 4, 'Arm is built for every track a song can use (hidden on MIDI tracks and on tracks the song does not use)');
+      assert.equal(await read(`document.querySelectorAll('.tracks-arm').length`), ENGINE_TRACK_COUNT, 'Arm is built for every track a song can use (hidden on MIDI tracks and on tracks the song does not use)');
       assert.equal(await read(`window.__audioContexts`), 0, 'the desktop page builds no AudioContext');
       // The stock suite's ids are its own instruments, not the website catalog's fallback.
-      assert.equal(await read(`window.__vizi.readout.sound`), 'Electric piano', 'the readout names the suite instrument');
+      assert.equal(await read(`window.__vizi.readout.sound`), 'Studio Piano', 'the readout names the suite instrument');
       assert.deepEqual(warnings.filter(w => /unknown instrument/.test(w)), [], 'no unknown-instrument warning');
       assert.equal(await attr('#tracks-toggle', 'aria-expanded'), 'false');
       assert.equal(await read(`document.getElementById('tracks-band').inert`), true, 'the closed band is inert');
@@ -49,13 +50,13 @@ await withDesktopPage(async ({page, fake, errors, warnings, launched}) => {
     async 'tracks-open'() {
       assert.equal(await attr('#tracks-toggle', 'aria-expanded'), 'true');
       assert.equal(await read(`document.getElementById('tracks-band').inert`), false);
-      // A header for each of the four tracks a song can use; a new song shows its one, and the Add track key.
-      assert.equal(await read(`document.querySelectorAll('.tracks-head').length`), 4);
+      // A header for each available track. A new song shows one track and the Add track key.
+      assert.equal(await read(`document.querySelectorAll('.tracks-head').length`), ENGINE_TRACK_COUNT);
       assert.equal(await read(`[...document.querySelectorAll('.tracks-head')].filter(h => !h.hidden).length`), 1, 'a new song shows one track');
       assert.equal(await read(`!!document.querySelector('#tracks-band .tracks-add:not([hidden])')`), true, 'the Add track key');
       assert.equal(await attr(head(0) + ' .tracks-name', 'aria-pressed'), 'true', 'Track 1 is the record target');
       assert.equal(await attr(head(1), 'hidden'), '', 'Track 2 is not shown');
-      assert.equal(await attr(head(0) + ' .tracks-instrument', 'aria-label'), 'Track 1 instrument: Electric piano');
+      assert.equal(await attr(head(0) + ' .tracks-instrument', 'aria-label'), 'Track 1 instrument: Studio Piano');
       assert.equal(await attr(head(0) + ' .tracks-arm', 'hidden'), '', 'no Arm on a MIDI track');
       assert.equal(await status(), 'Ready when you are');
     },
@@ -116,10 +117,12 @@ await withDesktopPage(async ({page, fake, errors, warnings, launched}) => {
     async 'sound-panel'() {
       assert.equal(await attr('#audio-toggle', 'aria-expanded'), 'true');
       assert.equal(await read(`__vizi.sidePanel.shows('sound')`), 'docked', 'the Sound panel docks in the split view');
-      // The old card and its web-only pages (Sampler, Song) are gone everywhere.
+      // No card and no web-only pages (Sampler, Song) anywhere.
       assert.equal(await read(`!document.getElementById('panel-audio') && !document.getElementById('sample-record') && !document.getElementById('song-load')`), true, 'no old card, no Sampler, no Song');
       const list = await read(`[...document.querySelectorAll('#instrument-buttons .kit-row > button.main')].map(b => [b.getAttribute('aria-label'), b.getAttribute('aria-pressed')])`);
-      assert.deepEqual(list.map(([n]) => n), suiteLibrary().map(i => i.name), 'the stock suite, in its order');
+      // The Sound test checks the family order. The engine catalogue has its own order.
+      assert.deepEqual(list.map(([n]) => n).sort(), suiteLibrary().map(i => i.name).sort(), 'the whole stock suite exactly once');
+      assert.equal(await read(`document.querySelector('#family-sound-Percussion button.main')?.dataset.value`), 'note-bells');
       assert.deepEqual(list.filter(([, p]) => p === 'true').map(([n]) => n), ['Electric piano'], 'the armed track’s instrument is chosen');
       for (const label of ['Tone', 'Pedal', 'Amp']) assert.ok(await read(`!!document.querySelector('#side-panel [role=slider][aria-label=${J(label)}]:not(.off)')`), 'the Electric piano knob ' + label);
       assert.equal(await read(`document.getElementById('sound-pad').hidden`), false, 'its pad');

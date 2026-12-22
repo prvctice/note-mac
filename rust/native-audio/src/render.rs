@@ -28,6 +28,8 @@ pub struct Renderer {
     inner: Box<note_audio_render::Renderer>,
     tracks: Box<TrackRender>,
     port: Option<Box<TrackPort>>,
+    /// Listen…: heard by the device only (preview.rs).
+    preview: Option<Box<crate::preview::PreviewPlayer>>,
     pub(crate) close_fade: Arc<WindowCloseFade>,
 }
 /// A fresh callback must confirm silence for this close, even if the
@@ -235,6 +237,7 @@ impl Renderer {
                 inner: Box::new(inner),
                 tracks: Box::new(tracks),
                 port: Some(Box::new(track_port)),
+                preview: None,
                 close_fade: Arc::default(),
             },
             port,
@@ -247,6 +250,7 @@ impl Renderer {
             inner: Box::new(inner),
             tracks: Box::new(tracks),
             port: Some(Box::new(track_port)),
+            preview: None,
             close_fade: Arc::default(),
         }
     }
@@ -295,6 +299,13 @@ impl Renderer {
         &mut self.tracks.send_gate
     }
     /// The audio-track control port, once (before lending to a stream).
+    /// Give this renderer Listen…'s output-only route, before it is lent to
+    /// a stream. The host keeps the control side.
+    pub fn attach_preview(&mut self) -> crate::preview::PreviewControl {
+        let (control, player) = crate::preview::preview_channel(self.tracks.rate);
+        self.preview = Some(Box::new(player));
+        control
+    }
     pub fn take_tracks(&mut self) -> Option<TrackPort> {
         self.port.take().map(|port| *port)
     }
@@ -311,8 +322,10 @@ impl Renderer {
     ) {
         self.output_to_device_at(output, channels, None);
     }
-    /// Device output with the stream's timestamps (`playback_ns`,
-    /// `callback_ns`), which anchor recordings to the renderer clock.
+    /// Device output with the callback's stamp (`device::timing`): when its
+    /// first frame is heard and the device clock now, which is read again
+    /// here on the process clock. They anchor recordings to the renderer
+    /// clock.
     pub fn output_to_device_at<T: cpal::Sample + cpal::FromSample<f32>>(
         &mut self,
         output: &mut [T],
@@ -334,6 +347,7 @@ impl Renderer {
         self.tracks
             .anchor
             .write(frame, playback, callback, mono, self.tracks.rate);
+        let level = self.inner.monitor_level();
         for chunk in output.chunks_mut(audio_input::MAX_PULL * channels) {
             let frames = chunk.len() / channels;
             let used = self.tracks.prepare(frames);
@@ -348,8 +362,16 @@ impl Renderer {
                 }),
                 ..Default::default()
             };
-            self.inner
-                .output_to_device_with(&mut DeviceBuffer(chunk), channels, inputs);
+            match self.preview.as_mut().and_then(|p| p.render(frames, level)) {
+                None => self
+                    .inner
+                    .output_to_device_with(&mut DeviceBuffer(chunk), channels, inputs),
+                Some(add) => self.inner.output_to_device_with(
+                    &mut Listening { out: chunk, add, channels },
+                    channels,
+                    inputs,
+                ),
+            }
         }
         if confirm_silence && !output.is_empty() && self.inner.monitor_silent() {
             self.close_fade.0.store(WindowCloseFade::SILENT, Ordering::Release);
@@ -377,6 +399,30 @@ impl<T: cpal::Sample + cpal::FromSample<f32>> Output for DeviceBuffer<'_, T> {
         let value = T::from_sample(value);
         self.0[index] = value;
         value != T::EQUILIBRIUM
+    }
+}
+
+/// The device buffer with Listen…'s excerpt added to its first two channels.
+struct Listening<'a, T> {
+    out: &'a mut [T],
+    add: &'a [[f32; 2]],
+    channels: usize,
+}
+impl<T: cpal::Sample + cpal::FromSample<f32>> Output for Listening<'_, T> {
+    fn sample_count(&self) -> usize {
+        self.out.len()
+    }
+    fn fill_silence(&mut self) {
+        self.out.fill(T::EQUILIBRIUM);
+    }
+    fn write_sample(&mut self, index: usize, value: f32) -> bool {
+        let (frame, channel) = (index / self.channels, index % self.channels);
+        let add = self.add.get(frame).map_or(0.0, |f| match (self.channels, channel) {
+            (1, _) => (f[0] + f[1]) * 0.5,
+            (_, 0 | 1) => f[channel],
+            _ => 0.0,
+        });
+        DeviceBuffer(&mut *self.out).write_sample(index, (value + add).clamp(-1.0, 1.0))
     }
 }
 

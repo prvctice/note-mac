@@ -1,5 +1,5 @@
 //! The player controls on the native host (desktop): the pad (`pad_x`,
-//! `pad_y`) and three knobs (`k1`, `k2`, `k3`) a definition declares as
+//! `pad_y`) and knobs (`k1`, `k2`, `k3`, `glide`) a definition declares as
 //! macros (`note_instrument::CONTROL_NAMES`), per track.
 //!
 //! - **Where they live:** each track's [`TrackControls`] in the song's sound
@@ -7,7 +7,7 @@
 //!   so they save and reopen with the song. A track whose instrument has
 //!   changed starts at the new one's defaults. Before the first take or
 //!   drums, explicit moves also go to preferences, by instrument. An empty
-//!   launch or instrument selection recalls them onto the armed track.
+//!   launch or instrument selection recalls them onto the chosen track.
 //! - **The voice** reads them at note start ([`Host::custom_controls`]): a
 //!   note keeps the sound it started with, so a move never clicks a held
 //!   note; the next note plays the new position.
@@ -215,7 +215,7 @@ impl Host {
         // The tracks the song does not use were given the old selection too
         // (the selection's keep): they move onto the suite as well, so a
         // track that comes into the song never names a retired instrument
-        // (the owner's "Grand piano", 2026-11-12).
+        // such as "Grand piano".
         let view = self.looping.as_ref().and_then(|l| l.snapshot.as_ref());
         let stale: Vec<(usize, &'static str)> = view
             .map(|v| {
@@ -386,8 +386,16 @@ impl Host {
         track: usize,
     ) -> ControlValues {
         let mut controls = note_sound_core::controls_on_track(id, compiled, self.sound_fields.track_controls(track));
+        // Recorded movement over the setting, the wheel over that, a hand
+        // still on a knob over all of them.
+        for (name, value) in self.movement.played(track) {
+            let _ = compiled.set_macro(&mut controls, name, value);
+        }
         if let Some(y) = self.wheels.get(track).copied().flatten().and_then(|p| p.pad_y) {
             let _ = compiled.set_macro(&mut controls, "pad_y", f64::from(y) / 127.);
+        }
+        for (name, value) in self.movement.hands(track) {
+            let _ = compiled.set_macro(&mut controls, name, value);
         }
         controls
     }
@@ -407,11 +415,25 @@ impl Host {
         compiled: &note_instrument::CompiledInstrument,
         owner: bus::Owner,
     ) -> ControlValues {
+        // The bass's own copy rests at its definition's own position, as the
+        // track a recording makes for it does.
+        if owner == bus::Owner::Bass {
+            return compiled.default_controls();
+        }
+        if owner == bus::Owner::Loop(None) {
+            if let Some(frozen) = self.recall_controls() {
+                let mut controls = note_sound_core::controls_on_track(id, compiled, frozen);
+                if let Some(y) = self.recall.wheels.pad() {
+                    let _ = compiled.set_macro(&mut controls, "pad_y", f64::from(y) / 127.);
+                }
+                return controls;
+            }
+        }
         self.controls_on_track(id, compiled, self.controls_track(owner))
     }
     /// What track `track` plays now, with its compiled definition when it
     /// is a custom one.
-    fn track_definition(
+    pub(super) fn track_definition(
         &mut self,
         track: usize,
     ) -> Result<(Choice, Option<note_instrument::CompiledInstrument>)> {
@@ -575,19 +597,43 @@ impl Host {
         Ok(())
     }
 
-    pub(super) fn recall_empty_position(&mut self) -> Result<()> {
-        if !self.empty_for_positions() || self.instruments.positions.is_empty() {
+    /// Before a song exists a move is remembered per instrument: put back to
+    /// its resting position, there is nothing to recall.
+    pub(super) fn forget_empty_position(&mut self, id: &str) -> Result<()> {
+        if self.empty_for_positions() && self.instruments.positions.remove(id).is_some() {
+            self.settings_changed()?;
+        }
+        Ok(())
+    }
+    /// Sound selects the armed track. A header can address a different one,
+    /// and arming a second track can leave the selected instrument unchanged.
+    pub(super) fn recall_empty_position(&mut self, track: usize) -> Result<()> {
+        if self.instruments.positions.is_empty() || !self.empty_for_positions() {
             return Ok(());
         }
-        let track = self.armed_track();
-        let Some(id) = self.instruments.custom() else {
+        // A song emptied with music to go back to is no new song: its tracks
+        // stay where the steps of its history expect them.
+        let untouched = note_core::looper::Command::Query(note_core::looper::Query::Untouched);
+        if !matches!(self.run_loop(untouched)?, note_core::looper::Response::Bool(true)) {
+            return Ok(());
+        }
+        self.adopt_stored_sound();
+        let Some(view) = self.loop_snapshot() else {
+            return Ok(());
+        };
+        if track >= view.state.tracks_in_use.unwrap_or(TRACKS)
+            || view.state.tracks.get(track).is_none_or(|t| t.kind.is_audio())
+        {
+            return Ok(());
+        }
+        let Some(id) = view.instrument_ids[track].as_deref().or_else(|| self.instruments.custom()) else {
             return Ok(());
         };
         let Some(saved) = self.instruments.positions.get(id) else {
             return Ok(());
         };
         // A second track on the same instrument can have its own position.
-        if self.sound_fields.track_controls(track).is_some_and(|c| c.instrument == saved.instrument) {
+        if self.sound_fields.track_controls(track).is_some_and(|c| c.instrument == id) {
             return Ok(());
         }
         // A personal instrument may have dropped or renamed a control.
@@ -631,11 +677,53 @@ impl Host {
         self.sound_fields_changed_later();
         Ok(())
     }
+    /// A hand on track `track`'s pad or knobs (`gesture`: a drag still on
+    /// them). A recording pass keeps the move as movement; otherwise it is
+    /// the setting ([`Self::set_track_controls`]), held over any movement.
+    pub(super) fn turn_track_controls(
+        &mut self,
+        track: usize,
+        values: &[(String, f64)],
+        gesture: Option<u64>,
+    ) -> Result<()> {
+        if track >= TRACKS {
+            return Err("There is no such track.".into());
+        }
+        let (choice, compiled) = self.track_definition(track)?;
+        let compiled = compiled.ok_or("This instrument has no pad or knobs.")?;
+        // Refuse what the setting would before anything takes it.
+        note_sound_core::moved_controls(
+            choice.id(),
+            &compiled,
+            self.sound_fields.track_controls(track),
+            values,
+        )?;
+        let heard = self
+            .controls_on_track(choice.id(), &compiled, track)
+            .macros();
+        let mut set = Vec::new();
+        for (name, value) in values {
+            let value = value.clamp(0.0, 1.0);
+            let before = compiled
+                .macros()
+                .iter()
+                .position(|m| m.name == *name)
+                .map_or(value, |i| heard[i].clamp(0.0, 1.0));
+            if !self.hand_on(track, choice.id(), name, before, value, gesture) {
+                set.push((name.clone(), value));
+            }
+        }
+        if set.is_empty() {
+            self.send_live_controls(track, choice.id(), &compiled)
+        } else {
+            self.set_track_controls(track, &set)
+        }
+    }
     /// The held notes on track `track` (instrument `id`) follow its new
     /// controls: the fields their definition marks live glide to the new
     /// values (`CommandPort::live`); everything else keeps the sound the
     /// note started with. Nothing held: nothing happens.
-    fn send_live_controls(
+    pub(super) fn send_live_controls(
         &mut self,
         track: usize,
         id: &str,

@@ -1,5 +1,5 @@
 /* The sound page: a track's sound in the Tracks band, in place of the lanes. Hidden: attitudes and environments are how
-   instruments are authored (by the owner, Claude through note-mcp, or a script), not player controls. Only the desktop
+   instruments are authored (by hand, by Claude through note-mcp, or by a script), not player controls. Only the desktop
    app launched with the hidden pro flag builds it (NOTE_PRO=1: src/platform/index.ts then hands transport-ui a
    SoundFields); a normal launch and the website hand it none, so none of this exists there and the instrument word
    opens its menu. The engine keeps the fields either way. Styles: sound-fields.css.
@@ -580,7 +580,7 @@ export function createSoundPage(o: SoundPageOptions): SoundPage {
     void act({kind: 'axes', track: target(), field: field as SoundField, x: axes[0], y: axes[1]}, () => { axesPending = Math.max(0, axesPending - 1); });
   }
   bindPointDrag(plane, dot, () => page.dataset.empty === 'true' ? null : axes, moveTo,
-    () => { dragging = true; }, () => { dragging = false; update(); });
+    () => { dragging = true; }, () => { dragging = false; update(); }, () => target() + ':' + field);
   plane.addEventListener('keydown', event => {
     const step = event.shiftKey ? 0.1 : 0.02, d = ({ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step]} as Record<string, number[]>)[event.key];
     if (!d || page.dataset.empty === 'true') return;

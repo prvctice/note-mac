@@ -15,6 +15,7 @@ await withDesktopPage(async ({page, errors}) => {
   const read = expression => page.eval(expression);
   const ok = text => console.log('ok', text);
   const rest = () => page.waitFor(`(s => s.getPropertyValue('--scene-l-now') === s.getPropertyValue('--scene-l-to') && s.getPropertyValue('--visual-bottom-now') === s.getPropertyValue('--visual-bottom-to'))(getComputedStyle(document.body)) && !document.querySelector('#side-panel.side-leaving') && !document.body.style.getPropertyValue('--canvas-l') && !document.body.style.getPropertyValue('--canvas-b')`, {what: 'the opening at rest', timeout: 4000});
+  await page.waitFor(`document.querySelector(${JSON.stringify(CANVAS)})?.getBoundingClientRect().width > 0`, {what: 'the scene on screen'});
   await sleep(1500);
   // Count every resize of the scene canvas's drawing buffer and every lost or new WebGL context from here on.
   await read(`(() => {

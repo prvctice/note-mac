@@ -26,7 +26,7 @@ function roundtrip(l){const saved=l.snapshot(),other=create(host(()=>l.regions()
 const observe=(e,l,quantize=[0,0])=>e.sync(l.notes(false),{length:l.length,loop:true,quantize,enabled:true,meter:4,parts:l.regions()});
 function transaction(l,change,verify){const before=l.snapshot();assert(change());const after=l.snapshot();verify(after);l.undo();assert.deepEqual(l.snapshot(),before,'One undo restores the whole part and song reach');l.redo();assert.deepEqual(l.snapshot(),after);roundtrip(l);cases++;}
 
-// A part moves anywhere its span stays in the song (D2): original timing and
+// A part moves anywhere its span stays in the song: original timing and
 // inactive alternatives travel with it and never hold it off beat 0 (a played
 // onset that would land before the song is kept at 0). Preview and commit agree.
 for(const grouped of [false,true]){
@@ -70,9 +70,9 @@ for(const grouped of [false,true]){
  }finally{e.dispose();l.dispose();}clean();
 }
 
-// The exact reproduced defect: preserve the opening rest and full four-beat
+// Preserve the opening rest and full four-beat
 // part when the notes move one beat. History and reload retain [1,5]. An older
-// song opens with its parts' drawn bounds as their spans (D5).
+// song opens with its parts' drawn bounds as their spans.
 {
  const l=create(host());try{
   assert(l.load(doc()));const before=l.snapshot();assert.deepEqual(before.layers.map(l=>l.span),[[0,4],[0,4]]);
@@ -84,7 +84,7 @@ for(const grouped of [false,true]){
   const movedBeats=duplicateBeats.map(beat=>beat-1.25);
   transaction(l,()=>l.regionMove(2,{dBeat:-1.25,track:0}),after=>{assert.deepEqual(span(l,2),[6.75,10.75]);assert.equal(after.layers[2].track,0);assert.deepEqual(after.layers[2].notes.map(n=>n.beat),movedBeats);});
   transaction(l,()=>l.regionSplit(2,8),after=>{assert.deepEqual(span(l,2),[6.75,8]);assert.deepEqual(span(l,3),[8,10.75]);assert.equal(after.layers[2].notes.length,1);assert.equal(after.layers[3].notes.length,1);});
-  // A live loop (D3): the part repeats to 10.5; its notes are not copied.
+  // A live loop: the part repeats to 10.5; its notes are not copied.
   transaction(l,()=>l.regionLoop(2,2),after=>{assert.deepEqual(span(l,2),[6.75,8]);assert.equal(l.regions()[2].loopEnd,10.5);assert.equal(after.layers[2].loopEnd,10.5);assert.deepEqual(after.layers[2].notes.map(n=>n.beat),[movedBeats[0]]);});
   const clip=l.regionsCopy([0,2,3,3]);assert.equal(clip.regions.length,3);const count=l.snapshot().layers.length;
   transaction(l,()=>l.regionsPaste(clip,{beat:24,track:0})!==null,after=>{for(let i=0;i<clip.regions.length;i++){const r=clip.regions[i],part=after.layers[count+i];assert.deepEqual(part.span,[24+r.start,24+r.end]);assert.equal(part.loopEnd,r.loopEnd===undefined?undefined:24+r.loopEnd);assert.deepEqual(part.notes.map(n=>[n.beat,n.duration,n.midi,n.velocity]),r.notes.map(n=>[n.beat+24,n.duration,n.midi,n.velocity]));}});
@@ -116,7 +116,7 @@ for(const grouped of [false,true]){
   const before=l.snapshot();observe(e,l);
   e.pressRegion(0,0,0,50,'move');e.regionMotion(500,0,null,false);assert.equal(e.regions.preview.delta,0);assert.equal(e.finishRegion(),null);
   assert.equal(l.regionMove(0,{dBeat:1}),false);assert.equal(l.regionDuplicate(0,{to:4096}),null);assert.equal(l.regionLoop(0,1),false);
-  const clip=l.regionsCopy([0]);assert.equal(l.regionsPaste(clip,{beat:4096}),null);assert.deepEqual(l.snapshot(),before);l.undo();assert.equal(l.snapshot(),null,'Rejected operations add no history entry');l.redo();assert.deepEqual(l.snapshot(),before);
+  const clip=l.regionsCopy([0]);assert.equal(l.regionsPaste(clip,{beat:4096}),null);assert.deepEqual(l.snapshot(),before);assert(!l.canUndo,'Rejected operations add no history entry');l.undo();assert.deepEqual(l.snapshot(),before);
   transaction(l,()=>l.regionMove(0,{dBeat:-1e9}),()=>{assert.deepEqual(span(l),[0,4]);assert.equal(l.notes(false)[0].beat,1);});
  }finally{e.dispose();l.dispose();}clean();
 }
@@ -147,7 +147,8 @@ for(const grouped of [false,true])for(const grid of [0,.25,1])for(let i=0;i<32;i
   transaction(l,()=>l.regionMove(0,{dBeat:delta,track:target}),after=>{
    assert(ref.regionMove(0,{dBeat:delta,track:target}));const expected=ref.snapshot(),end=8+delta;
    for(const j of grouped?[0,1]:[0])expected.layers[j].span=[4+delta,end];
-   if(!grouped)expected.layers[1].span=[4,8]; // the other part's span, filled in on load (D5)
+   if(!grouped)expected.layers[1].span=[4,8]; // the other part's span, filled in on load
+
    expected.length=Math.max(expected.length,Math.ceil((end-1e-6)/4)*4);
    assert.deepEqual(after,expected);assert.deepEqual(span(l),[4+delta,end]);
   });assert.deepEqual(before.layers.map(l=>l.notes.map(n=>n.id)),l.snapshot().layers.map(l=>l.notes.map(n=>n.id)));

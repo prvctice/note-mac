@@ -232,22 +232,22 @@ try {
   await read(`document.querySelector('.skill-row > .main[data-skill=lo-fi-tape-version]').click(), true`); await sleep(300);
   assert.match(await screen(), /^say Your song, warm and \/? ?worn like a cassette$/, 'its summary, no quotes');
   // The ⋯ Menu: NOTE's own copy; Yours show and remove (asked first).
-  const menuOf = async skill => { await page.clickOn(`.skill-row[data-skill=${skill}] .skill-more`); await sleep(300);
+  const menuOf = async skill => { await page.clickOn(`.skill-row[data-skill=${skill}] .skill-more`); await page.waitFor(`!!document.querySelector(".kit-pop [role=menuitem]")`, {what: "the skill’s menu"});
     const items = await read(`[...document.querySelectorAll('.kit-pop [role=menuitem]')].map(r => r.dataset.label)`); await page.key('Escape'); await sleep(200); return items; };
-  assert.deepEqual(await menuOf('lo-fi-tape-version'), ['Open…', 'Show in Finder', 'Remove…']);
+  assert.deepEqual(await menuOf('lo-fi-tape-version'), ['Open', 'Show in Finder', 'Remove…']);
   await read(`document.querySelector('.skill-row > .main[data-skill=master-my-song]').click(), true`); await sleep(300);
-  assert.deepEqual(await menuOf('master-my-song'), ['Open…', 'Copy to Yours']);
-  await page.clickOn('.skill-row[data-skill=master-my-song] .skill-more'); await sleep(300);
+  assert.deepEqual(await menuOf('master-my-song'), ['Open', 'Copy to Yours']);
+  await page.clickOn('.skill-row[data-skill=master-my-song] .skill-more'); await page.waitFor(`!!document.querySelector('.kit-pop [role=menuitem]')`, {what: 'the skill’s menu'});
   await read(`[...document.querySelectorAll('.kit-pop [role=menuitem]')].find(r => r.dataset.label === 'Copy to Yours').click(), true`);
   await page.waitFor(`document.querySelector('.skill-row.lit > .main')?.dataset.skill === 'master-my-song-mine'`, {what: 'the copy chosen'});
   assert.equal(await read(`document.querySelector('.skill-row.lit .name').textContent`), 'Master my song, my version');
   await set({confirmAnswer: false});
-  await page.clickOn('.skill-row[data-skill=master-my-song-mine] .skill-more'); await sleep(300);
+  await page.clickOn('.skill-row[data-skill=master-my-song-mine] .skill-more'); await page.waitFor(`!!document.querySelector('.kit-pop [role=menuitem]')`, {what: 'the skill’s menu'});
   await read(`[...document.querySelectorAll('.kit-pop [role=menuitem]')].find(r => r.dataset.label === 'Remove…').click(), true`); await sleep(400);
   assert.equal((await fakeState()).alerts.at(-1).confirm, 'Remove', 'asked first');
   assert.equal(await read(`document.querySelectorAll('.skill-row').length`), 7, 'Cancel: nothing removed');
   await set({confirmAnswer: true});
-  await page.clickOn('.skill-row[data-skill=master-my-song-mine] .skill-more'); await sleep(300);
+  await page.clickOn('.skill-row[data-skill=master-my-song-mine] .skill-more'); await page.waitFor(`!!document.querySelector('.kit-pop [role=menuitem]')`, {what: 'the skill’s menu'});
   await read(`[...document.querySelectorAll('.kit-pop [role=menuitem]')].find(r => r.dataset.label === 'Remove…').click(), true`);
   await page.waitFor(`document.querySelectorAll('.skill-row').length === 6`, {what: 'the copy removed'});
   assert.deepEqual((await fakeState()).skills.trash.map(s => s.name), ['master-my-song-mine']);

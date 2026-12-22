@@ -475,6 +475,7 @@ mod tests {
             selected: Some("b".into()),
             available: true,
             error: None,
+            notice: None,
             route_changes: 0,
             realtime_warnings: 0,
             overloads: 0,

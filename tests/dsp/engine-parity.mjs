@@ -26,7 +26,7 @@ import {fileURLToPath} from 'node:url';
 
 import {writePianoBank} from '../fixtures/piano-bank.mjs';
 const RATE = 48000;
-/// The pinned bound (docs/web/ENGINE-PARITY.md): measured worst -135.0 dBFS (2026-11-18).
+/// The pinned bound (docs/web/ENGINE-PARITY.md): measured worst -135.0 dBFS.
 export const BOUND_DBFS = -130;
 
 let fixtureDirectory;

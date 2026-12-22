@@ -14,9 +14,11 @@ BASE_URL=${NOTE_BASE_URL:-https://prvctice.com/note/download}
 BASE_URL=${BASE_URL%/}
 FEED=${BASE_URL%/download}
 ZIP=NOTE-mac-arm64.zip
-MIN_MACOS=11.0
+MIN_MACOS=13.3
 MIN_RELEASE=0.9.14
 BUNDLE_ID=com.prvctice.note
+# NOTE's developer, the same as in src-tauri/src/update/feed.rs.
+SIGNER='anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "D3W56L223F"'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'NOTE was not installed. %s\n' "$*" >&2; exit 1; }
@@ -77,7 +79,7 @@ verify_bundle() {
     compatible_bundle "$1" &&
     plutil -convert xml1 -o "$tmp/release.plist" "$1/Contents/Resources/release.json" &&
     [ "$(plist "$tmp/release.plist" version)" = "$version" ] &&
-    codesign --verify --all-architectures --deep --strict -R="identifier \"$BUNDLE_ID\"" "$1"
+    codesign --verify --all-architectures --deep --strict -R="identifier \"$BUNDLE_ID\" and $SIGNER" "$1"
 }
 
 fetch() {
@@ -85,6 +87,37 @@ fetch() {
     curl -q -fsSL --proto "$proto" --proto-redir "$proto" --connect-timeout 20 \
         --max-time "$3" --max-filesize "$4" -H 'Cache-Control: no-cache' -o "$2" "$1" ||
         die "Could not download ${1##*/}. Please try again later."
+}
+# A slow connection may take as long as it needs. One that stops is continued
+# from where it was, a few times.
+fetch_app() {
+    tries=0
+    while :; do
+        code=0
+        curl -q -fsSL --proto "$proto" --proto-redir "$proto" --connect-timeout 20 \
+            --speed-limit 1024 --speed-time 60 --max-filesize "$bytes" -C - -o "$2" "$1" || code=$?
+        case $code in
+            0) return ;;
+            22) die "The NOTE release server could not send the app. Please try again later." ;;
+            23) die "The disk is full. Free up some space and try again." ;;
+        esac
+        tries=$((tries + 1))
+        [ -s "$2" ] || die "Could not reach the NOTE release server. Check your connection and try again."
+        [ "$tries" -lt 5 ] || die "The download stopped because the connection was lost or too slow. Please try again."
+        say "The connection was lost. Continuing the download..."
+        sleep 2
+    done
+}
+gigabytes() { awk -v kb="$1" -v up="$2" 'BEGIN {printf "%.1f", int(kb * 1024 / 1e8 + up) / 10}'; }
+check_room() {
+    # The download, the unpacked app, and copies of the Library and the old app.
+    needed=$((bytes / 1024 * 7 / 3))
+    for folder in "$target" "$data"; do
+        if exists "$folder"; then needed=$((needed + $(du -sk "$folder" | awk '{print $1}'))); fi
+    done
+    free=$(df -Pk "$dir" | awk 'NR == 2 {print $4}')
+    [ "$free" -ge "$needed" ] ||
+        die "It needs $(gigabytes "$needed" 1) GB of free space, and there is $(gigabytes "$free" 0) GB. Free up some space and try again."
 }
 read_release() {
     # Pin the release key, not the adjacent checksum. Verify the original
@@ -120,11 +153,12 @@ PEM
     at_least "$macos" "$minimum" || die "NOTE $version needs macOS $minimum or later."
 }
 download() {
+    check_room
     say "Downloading NOTE $version..."
     fetch "$BASE_URL/$ZIP.sha256" "$tmp/checksum" 45 4096
     [ "$(awk 'NR==1 {print $1}' "$tmp/checksum")" = "$expected" ] ||
         die "The checksum and signed release disagree. Please try again later."
-    fetch "$BASE_URL/$ZIP" "$tmp/$ZIP" 3600 "$bytes"
+    fetch_app "$BASE_URL/$ZIP" "$tmp/$ZIP"
     [ "$(stat -f %z "$tmp/$ZIP")" = "$bytes" ] &&
         [ "$(shasum -a 256 "$tmp/$ZIP" | awk '{print $1}')" = "$expected" ] ||
         die "The download does not match the signed release."

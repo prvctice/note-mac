@@ -1,11 +1,11 @@
-// LIVE.md pass 7, item 7: could the voice run the hammer meeting the string
+// Could the voice run the hammer meeting the string
 // itself, in real time, only while they touch? Against the converged
 // result (0.05 us, all modes), each partial's level error at audio-rate
 // steps (48 kHz x4, x8, x16), with the explicit coupling and with the felt
 // solved implicitly (hammer-sim.mjs `implicit`), for fewer modes, and the
-// time it takes here (JS; the Rust estimate is in LIVE.md).
+// time it takes here (JS).
 // Hammer: Stulov's measured set without the rate term (the recordings
-// reject it, pass 7). usage: node hammer-realtime.mjs
+// reject it). usage: node hammer-realtime.mjs
 import { simulate, stringOf, unisonOf } from './hammer-sim.mjs';
 import { keyOf } from './hammer-data.mjs';
 import { stulovOf, unpackS } from './hammer-fit.mjs';

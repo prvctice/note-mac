@@ -10,9 +10,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn root(data: &Path) -> Result<PathBuf> {
+/// The one place that names the backups folder: a preview copy gives it another
+/// name, and must never save to or clear the installed app's.
+fn folder(data: &Path) -> Result<PathBuf> {
     let parent = data.parent().ok_or("Missing Library parent.")?;
-    let path = parent.join("NOTE Backups");
+    Ok(parent.join("NOTE Backups"))
+}
+pub(super) fn root(data: &Path) -> Result<PathBuf> {
+    let path = folder(data)?;
     if data == path {
         return Err("The Library and backups need separate folders.".into());
     }
@@ -201,10 +206,7 @@ pub(super) fn snapshot(data: &Path) -> Result<PathBuf> {
 // backup and the user's newer work survive the switch.
 fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
     require_local_library(data, &note_native_audio::library::Paths::resolve(data).root)?;
-    if !choice
-        .strip_prefix("Library-")
-        .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-    {
+    if !is_snapshot(choice) {
         return Err("Specify the Library-… folder name from NOTE Backups.".into());
     }
     let src = root(data)?.join(choice);
@@ -234,6 +236,131 @@ fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
     Ok(retained)
 }
 
+// ===== Previous apps
+//
+// An update keeps the app it replaced: Library-<ms>/Previous.app.zip here, or
+// Apps/NOTE-<version>-<date>-<time>.<random>/NOTE.app.zip from install.sh.
+// Each is most of a gigabyte, so only the newest two stay. Library snapshots
+// are never removed.
+const KEPT_APPS: usize = 2;
+pub(super) const PREVIOUS_APP: &str = "Previous.app.zip";
+pub(super) const UNFINISHED_APP: &str = ".Previous.partial";
+
+struct PreviousApp {
+    zip: PathBuf,
+    made: std::time::SystemTime,
+    from: String,
+    /// The version that replaced it (install.sh does not say).
+    to: Option<String>,
+    /// The installer's own folder, holding only the archive.
+    folder: Option<PathBuf>,
+}
+
+// DirEntry::file_type and symlink_metadata never follow a link, so a linked
+// folder or archive is not one an update made.
+fn folders(parent: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(real) = fs::symlink_metadata(parent) else {
+        return vec![];
+    };
+    if !real.is_dir() {
+        return vec![];
+    }
+    fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|e| Some((e.file_name().to_str()?.to_owned(), e.path())))
+        .collect()
+}
+fn made(file: &Path) -> Option<std::time::SystemTime> {
+    let meta = fs::symlink_metadata(file).ok()?;
+    meta.is_file().then(|| meta.modified().ok())?
+}
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+fn is_snapshot(name: &str) -> bool {
+    name.strip_prefix("Library-").is_some_and(digits)
+}
+/// The version in the folder name install.sh gives a previous app.
+fn installer_backup(name: &str) -> Option<&str> {
+    let (stamp, random) = name.strip_prefix("NOTE-")?.rsplit_once('.')?;
+    let mut parts = stamp.split('-');
+    let (version, date, time) = (parts.next()?, parts.next()?, parts.next()?);
+    (parts.next().is_none()
+        && semver::Version::parse(version).is_ok()
+        && (date.len(), time.len(), random.len()) == (8, 6, 6)
+        && digits(date)
+        && digits(time)
+        && random.bytes().all(|b| b.is_ascii_alphanumeric()))
+    .then_some(version)
+}
+fn previous_apps(root: &Path) -> Vec<PreviousApp> {
+    let mut found = vec![];
+    for (name, folder) in folders(root) {
+        let zip = folder.join(PREVIOUS_APP);
+        let versions = folder.join("versions.json");
+        let (true, Some(at), Some(_)) = (is_snapshot(&name), made(&zip), made(&versions)) else {
+            continue;
+        };
+        let versions: serde_json::Value = fs::read(versions)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        if let (Some(from), Some(to)) = (versions["from"].as_str(), versions["to"].as_str()) {
+            found.push(PreviousApp {
+                zip,
+                made: at,
+                from: from.into(),
+                to: Some(to.into()),
+                folder: None,
+            });
+        }
+    }
+    for (name, folder) in folders(&root.join("Apps")) {
+        let zip = folder.join("NOTE.app.zip");
+        if let (Some(from), Some(at)) = (installer_backup(&name), made(&zip)) {
+            found.push(PreviousApp {
+                zip,
+                made: at,
+                from: from.into(),
+                to: None,
+                folder: Some(folder),
+            });
+        }
+    }
+    found.sort_by(|a, b| b.made.cmp(&a.made));
+    found
+}
+
+/// Called by the version an update installed, once it is running. After an
+/// update that did not take effect nothing is removed.
+pub(super) fn keep_newest_apps(data: &Path, running: &str) -> Result<()> {
+    let root = folder(data)?;
+    let apps = previous_apps(&root);
+    if !apps.first().is_some_and(|newest| {
+        newest.from != running && newest.to.as_deref().is_none_or(|to| to == running)
+    }) {
+        return Ok(());
+    }
+    for old in apps.iter().skip(KEPT_APPS) {
+        fs::remove_file(&old.zip)?;
+        if let Some(folder) = &old.folder {
+            // Only when nothing else was put in it.
+            let _ = fs::remove_dir(folder);
+        }
+    }
+    // An archive that was never finished.
+    for (name, folder) in folders(&root) {
+        let partial = folder.join(UNFINISHED_APP);
+        if is_snapshot(&name) && made(&partial).is_some() {
+            fs::remove_file(partial)?;
+        }
+    }
+    Ok(())
+}
+
 // Match main() before the command-line fast path exits. In particular, an
 // isolated QA run without an explicit data folder must stay in its sandbox.
 fn cli_data(configured: Option<PathBuf>, qa: Option<PathBuf>) -> Result<PathBuf> {
@@ -254,7 +381,7 @@ pub fn cli() -> Option<Result<()>> {
     Some((|| {
         let data = cli_data(
             std::env::var_os("NOTE_DESKTOP_DATA_DIR").map(PathBuf::from),
-            std::env::var_os("NOTE_DESKTOP_QA_DIR").map(PathBuf::from),
+            crate::qa::var("NOTE_DESKTOP_QA_DIR").map(PathBuf::from),
         )?;
         require_local_library(
             &data,
@@ -346,6 +473,79 @@ mod tests {
         fs::rename(&moved, &backup)?;
         fs::write(saved.join("snapshot.json"), br#"{"schema":1}"#)?;
         unchanged()?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_newest_two_previous_apps_stay_after_an_update_and_nothing_else_goes() -> Result<()> {
+        use std::{
+            os::unix::fs::symlink,
+            time::{Duration, SystemTime},
+        };
+        let temp = scratch(&std::env::temp_dir(), "note-previous-apps")?;
+        let data = temp.path().join("NOTE");
+        let backups = temp.path().join("NOTE Backups");
+        let put = |file: PathBuf, age: u64| -> Result<PathBuf> {
+            fs::create_dir_all(file.parent().unwrap())?;
+            fs::write(&file, "app")?;
+            File::open(&file)?.set_modified(SystemTime::now() - Duration::from_secs(age))?;
+            Ok(file)
+        };
+        let update = |stamp: u64, age: u64, from: &str, to: &str| -> Result<PathBuf> {
+            let folder = backups.join(format!("Library-{stamp}"));
+            put(folder.join("Library/current-loop.json"), age)?;
+            fs::write(
+                folder.join("versions.json"),
+                serde_json::json!({"from": from, "to": to}).to_string(),
+            )?;
+            put(folder.join("Previous.app.zip"), age)
+        };
+        let first = update(1, 500, "0.9.27", "0.9.28")?;
+        let second = update(2, 400, "0.9.28", "0.9.29")?;
+        let by_hand = put(
+            backups.join("Apps/NOTE-0.9.29-20261219-120000.a1B2c3/NOTE.app.zip"),
+            300,
+        )?;
+        let newest = update(4, 200, "0.9.30", "0.9.31")?;
+        let interrupted = put(backups.join("Library-3/.Previous.partial"), 250)?;
+        // The musician's own files, and links, which could lead anywhere.
+        let elsewhere = put(temp.path().join("Elsewhere/Previous.app.zip"), 900)?;
+        fs::write(elsewhere.with_file_name("versions.json"), r#"{"from":"0.9.1","to":"0.9.2"}"#)?;
+        symlink(elsewhere.parent().unwrap(), backups.join("Library-5"))?;
+        update(6, 600, "0.9.26", "0.9.27")?;
+        fs::remove_file(backups.join("Library-6/Previous.app.zip"))?;
+        symlink(&elsewhere, backups.join("Library-6/Previous.app.zip"))?;
+        let own = [
+            put(backups.join("My copy/Previous.app.zip"), 950)?,
+            put(backups.join("Library-7 keep/Previous.app.zip"), 950)?,
+            put(backups.join("Library-8/Previous.app.zip"), 950)?, // no record of an update
+            put(backups.join("Apps/NOTE-old/NOTE.app.zip"), 950)?,
+            put(backups.join("Previous.app.zip"), 950)?,
+        ];
+
+        // The update to 0.9.31 did not take effect: 0.9.30 is still running.
+        keep_newest_apps(&data, "0.9.30")?;
+        assert!(first.exists() && second.exists() && by_hand.exists() && interrupted.exists());
+
+        keep_newest_apps(&data, "0.9.31")?;
+        assert!(newest.exists() && by_hand.exists());
+        assert!(!first.exists() && !second.exists() && !interrupted.exists());
+        for stamp in [1, 2, 4] {
+            let folder = backups.join(format!("Library-{stamp}"));
+            assert!(folder.join("Library/current-loop.json").exists());
+            assert!(folder.join("versions.json").exists());
+        }
+        assert!(elsewhere.exists() && own.iter().all(|file| file.exists()));
+
+        // An older one the installer made goes with its folder.
+        put(newest.clone(), 100)?;
+        update(9, 50, "0.9.31", "0.9.32")?;
+        keep_newest_apps(&data, "0.9.32")?;
+        assert!(newest.exists() && !by_hand.parent().unwrap().exists());
+        assert!(elsewhere.exists() && own.iter().all(|file| file.exists()));
+        // No backups at all.
+        keep_newest_apps(&temp.path().join("New/NOTE"), "0.9.32")?;
+        assert!(!temp.path().join("New").exists());
         Ok(())
     }
 

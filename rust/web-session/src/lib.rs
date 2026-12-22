@@ -10,7 +10,7 @@
 //! instrument's starting sound) comes from the shared sound core
 //! (`note_sound_core`), the same code the desktop host calls.
 //!
-//! Driven by a small message interface (docs/web/WEB-SESSION.md): choose a
+//! Driven by a small message interface: choose a
 //! track's instrument, note on and key up at a frame, the sustain pedal,
 //! the pad and knobs, the Sound square, the volume; pulled in blocks
 //! ([`WebSession::pull`]) with ordinary work in between
@@ -69,12 +69,12 @@ pub const STATE_METERS: usize = 6;
 pub const STATE_DRUMS: usize = STATE_METERS + 2 * (TRACKS as usize + 1);
 pub const STATE_SPECTRUM: usize = STATE_DRUMS + 2;
 pub const SPECTRUM_BANDS: usize = note_dsp::spectrum::BANDS;
-/// 1 while the kit the song's drums want could not install (B8: the drums
-/// are silent; [`WebSession::drum_kit_failure`] says why), else 0.
+/// 1 while the kit the song's drums want could not install (the drums are silent;
+/// [`WebSession::drum_kit_failure`] says why), else 0.
 pub const STATE_DRUM_KIT_FAILED: usize = STATE_SPECTRUM + 1 + SPECTRUM_BANDS;
 pub const STATE_FIELDS: usize = STATE_DRUM_KIT_FAILED + 1;
 /// How long a kit that failed to install waits before it is tried again
-/// (it was tried every quantum, B8), in seconds.
+/// (not every quantum), in seconds.
 pub const KIT_RETRY_SECONDS: u64 = 2;
 /// How far ahead of its onset a note is sent, the lab's queueing.
 pub const LOOKAHEAD_SECONDS: f64 = 0.04;
@@ -89,12 +89,11 @@ pub const LIVE_LEAD_SECONDS: f64 = note_core::transport::TIMING[2];
 /// `TIMING[3]` (2 ms), the least lead `note_on` keeps.
 pub const WEB_LIVE_LEAD_SECONDS: f64 = note_core::transport::TIMING[3];
 /// Voices the note bus holds at once (the player's keys and the song's
-/// notes together) before the oldest pitch is let go: the desktop host's
-/// note bus (`NoteBus::new(32)`).
+/// notes together), with the desktop host's mixed-playback policy.
 pub const LIVE_KEYS: usize = 32;
 /// The player controls in the order the message interface numbers them:
-/// the pad's x and y, then the three knobs.
-pub const CONTROLS: [&str; 5] = note_instrument::CONTROL_NAMES;
+/// the pad's x and y, the three knobs, then Glide.
+pub const CONTROLS: [&str; 6] = note_instrument::CONTROL_NAMES;
 /// The shipped characters the Sound square starts from for an instrument
 /// without an attitude or environment of its own (the desktop square's).
 const DEFAULT_ATTITUDE: &str = "worn-cassette";
@@ -600,6 +599,8 @@ pub struct WebSession {
     /// The Mixer's strips staged for a whole-configuration send
     /// ([`Self::send_strips`]).
     staged: [note_core::mixer::Strip; TRACKS as usize + 1],
+    mute_mask: u32,
+    sent_mute_mask: u32,
     /// A test script [`Self::step`] plays.
     script: Option<Scheduler>,
     clicks: Clicks,
@@ -700,6 +701,8 @@ impl WebSession {
                 rms: f64::NEG_INFINITY,
             }; TRACKS as usize + 1],
             meter_frame: None,
+            mute_mask: 0,
+            sent_mute_mask: 0,
             staged: std::array::from_fn(|i| note_core::mixer::Strip::defaults(i == TRACKS as usize)),
             script: None,
             clicks: Clicks {
@@ -712,7 +715,7 @@ impl WebSession {
             bus: {
                 // One subscriber, as the desktop host's: its events carry the
                 // player's presses and releases for recording.
-                let mut bus = bus::NoteBus::new(LIVE_KEYS);
+                let mut bus = bus::NoteBus::for_playback(LIVE_KEYS);
                 bus.subscribe(1);
                 bus
             },
@@ -1269,7 +1272,8 @@ impl WebSession {
     /// bus as the desktop host plays a player's note (`player_on`): a key
     /// still sounding from an earlier press (under the pedal) is released
     /// first (retriggered), and past [`LIVE_KEYS`] voices (the song's
-    /// included) the oldest pitch is let go. The logical voice's id, as
+    /// included) a backing voice gives way if available, otherwise the
+    /// oldest eligible pitch is let go. The logical voice's id, as
     /// [`Self::note_on`]; refused (an error) when the bus would not start
     /// it (no voice free, a key the instrument does not play).
     pub fn play(&mut self, track: usize, key: f64, velocity: f64) -> Result<u32, String> {
@@ -1670,6 +1674,11 @@ impl WebSession {
     ) -> Result<(), String> {
         if track >= TRACKS as usize || !midi.is_finite() || !velocity.is_finite() {
             return Err("invalid song note".into());
+        }
+        // As on desktop, reserve the last quarter of voices for audible
+        // parts and live keys when playing muted backing tracks.
+        if self.mute_mask & (1 << track) != 0 && self.voices.active_leases() >= VOICES * 3 / 4 {
+            return Ok(());
         }
         let owner = bus::Owner::Loop(Some(track as u32));
         let velocity = note_core::pitch::note_velocity(7, velocity);
@@ -2656,12 +2665,11 @@ impl WebSession {
                     }
                 }
                 ClickAck::Report(route::Report::Rejected { .. }) => self.clicks.failed += 1,
-                ClickAck::Refused { command, error } => {
+                ClickAck::Refused { command, error }
                     if !(command.operation == route::Operation::Cancel
-                        && error == route::IngressError::StaleToken)
-                    {
-                        self.clicks.failed += 1;
-                    }
+                        && error == route::IngressError::StaleToken) =>
+                {
+                    self.clicks.failed += 1;
                 }
                 _ => {}
             }
@@ -2682,7 +2690,7 @@ impl WebSession {
     }
     /// Overload relief, the browser's only (docs/web/WEB-SPEED.md, "Overload
     /// relief"): up to `count` voices stop now with the shared short fade,
-    /// as past [`MAX_RELEASING`], taken in the owner's order, oldest first
+    /// as past [`MAX_RELEASING`], taken in this order, oldest first
     /// within each (a tail decays as it ages: the oldest is the quietest):
     /// 1. the release tails of song notes on tracks the player is not
     ///    playing ([`RELIEF_SONG_TAILS`]);
@@ -2783,6 +2791,28 @@ impl WebSession {
     }
     // ===== The Mixer (the page's song control decides; docs/web/WEB-MIXER.md).
 
+    /// Effective mute/solo gates, one bit per track then drums. The
+    /// master's gain and the user's faders are independent of these gates.
+    pub fn set_mute_gates(&mut self, mask: u32, deferred: bool) -> Result<(), &'static str> {
+        if mask >> (TRACKS + 1) != 0 {
+            return Err("invalid mute gates");
+        }
+        self.mute_mask = mask;
+        if !deferred {
+            self.sync_mute_gates();
+        }
+        Ok(())
+    }
+    fn sync_mute_gates(&mut self) {
+        if self.mute_mask == self.sent_mute_mask {
+            return;
+        }
+        let gains = std::array::from_fn(|i| if self.mute_mask & (1 << i) == 0 { 1.0 } else { 0.0 });
+        // On a full command queue, service retries only the latest mix.
+        if self.port.commands.mixer(MixerControl::VolumeLanes(gains)).is_ok() {
+            self.sent_mute_mask = self.mute_mask;
+        }
+    }
     /// One strip control, as the desktop host's `set_mixer` sends it: strip
     /// `strip`'s `key` (its place in `note_core::mixer::KEYS`: level, pan,
     /// low, mid, high) at `value` (dB, pan −1…1), a change the song
@@ -2894,6 +2924,7 @@ impl WebSession {
         if self.drums.kit.as_deref() != wanted && !waiting {
             self.sync_drum_kit()?;
         }
+        self.sync_mute_gates();
         self.sync_drum_fader()?;
         // The song's notes due by now join the bus (the desktop host's
         // pump runs its `due` after collecting the renderer's answers).

@@ -12,7 +12,7 @@
 //! Ice voice).
 //! `note-dsp` itself stays free of JSON.
 //!
-//! See `docs/rust/INSTRUMENT-FORMAT.md` and `schema/note.instrument-1.schema.json`.
+//! See `schema/note.instrument-1.schema.json`.
 pub mod builtins;
 pub mod chain;
 pub mod compile;
@@ -21,6 +21,7 @@ pub mod expr;
 mod json;
 pub mod kits;
 pub mod library;
+pub mod resample;
 pub mod live;
 pub mod piano_tables;
 pub mod rack;
@@ -72,10 +73,9 @@ pub fn bundled(id: &str) -> Option<&'static str> {
 }
 
 /// NOTE's signature instruments: crafted definitions (a voice plus its own
-/// attitude and environment) that ship with the desktop app as a read-only
-/// library. They are not built-ins (the website and saved settings know
-/// only the nine); the desktop library lists and plays them next to the
-/// user's own instruments, and their ids are reserved there.
+/// attitude and environment). They are not built-ins and the desktop app
+/// does not install them; their ids stay reserved in the user's library,
+/// and their fields are offered as characters ([`signature_characters`]).
 pub const SIGNATURE: [(&str, &str); 4] = [
     ("funk-clav", include_str!("../signature/funk-clav.json")),
     (

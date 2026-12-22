@@ -8,6 +8,11 @@
 //     are harmless.
 //   - Help: the Tracks band's ⋯ → Shortcuts opens its Keyboard shortcuts page; the list holds every key the band's
 //     table (src/ui/shortcuts.ts bandShortcuts) holds, on key faces.
+//   - Cut, Copy and Paste: the page asks for them over music (beforecut, beforecopy, beforepaste), not in a text field, and
+//     runs them when they come. The events here are the page's own, so no system clipboard is read or written: that the
+//     menu's items then turn active is WebKit's part, seen only in a real window.
+//   - Select All, Duplicate, Delete and the clipboard act on the drum steps while the Drums panel has the focus, docked or
+//     in its own window; and each page tells the menu which edits apply (desktop_edit_menu).
 //   - A floating window: Undo reaches the drum panel's own undo there; elsewhere it goes to the main window.
 //   node tests/desktop-ui/menu-bar.mjs        (needs the TypeScript build)
 import assert from 'node:assert/strict';
@@ -32,6 +37,13 @@ const shows = id => read(`__vizi.sidePanel.shows(${J(id)})`);
 const pageOf = id => read(`__vizi.sidePanel.page(${J(id)})`);
 const loops = async fake => (await fake.messages('loop')).map(m => m.action);
 const SONG = {version: 2, length: 8, layers: [{track: 0, notes: [{beat: 0, duration: 1, midi: 60, velocity: .7}, {beat: 2, duration: 1, midi: 64, velocity: .7}]}]};
+
+/** The system's Cut, Copy or Paste as WebKit asks and sends it: [the page asked for it, the page took it]. */
+const clipboard = name => read(`(() => { const send = type => { const e = new Event(type, {bubbles: true, cancelable: true}); (document.activeElement ?? document.body).dispatchEvent(e); return e.defaultPrevented; };
+  return [send('before${name}'), send('${name}')]; })()`);
+const edits = window => read(`window.__fakeDesktop.state().editMenus[${J(window)}] ?? null`);
+const editsAre = async (window, want, what) => { await page.waitFor(`JSON.stringify(window.__fakeDesktop.state().editMenus[${J(window)}] ?? null) === ${J(J(want))}`, {timeout: 3000, what}).catch(async () => assert.deepEqual(await edits(window), want, what)); };
+const steps = voice => read(`(window.NoteDesktop.snapshot().drums?.machine.patterns.find(p => p.slot === 0)?.lanes[${voice}]?.steps ?? []).map(s => s.at)`);
 
 try {
   const fake = await installFakeDesktop(page);
@@ -124,6 +136,58 @@ try {
   await page.waitFor(`__vizi.looper.notes().length === 4`, {what: 'duplicate duplicates them'});
   await menu('delete');
   await page.waitFor(`__vizi.looper.notes().length === 2`, {what: 'delete deletes the selection'});
+
+  // ---- Cut, Copy and Paste from the menu bar, over the notes.
+  await editsAre('main', {duplicate: false, split: false, delete: false}, 'nothing selected: Duplicate, Split and Delete are grey');
+  assert.deepEqual(await clipboard('copy'), [false, false], 'nothing to copy: the system keeps Copy');
+  await menu('select-all');
+  await editsAre('main', {duplicate: true, split: false, delete: true}, 'notes selected: Duplicate and Delete are active');
+  await fake.clearCommands();
+  assert.deepEqual(await clipboard('cut'), [true, true], 'the page asks for Cut and takes it');
+  await page.waitFor(`__vizi.looper.notes().length === 0`, {what: 'Cut deletes the notes'});
+  await page.waitFor(`(window.__noteLast?.() ?? '') === '2 notes cut · ⌘Z to undo'`, {timeout: 4000, what: 'Cut says so'});
+  assert.equal((await fake.messages('edit')).length, 1, 'Cut is one edit, so one Undo');
+  await menu('undo'); await page.waitFor(`__vizi.looper.notes().length === 2`, {what: 'one Undo brings them back'});
+  assert.deepEqual(await clipboard('paste'), [true, true], 'and Paste');
+  await page.waitFor(`__vizi.looper.notes().length === 4`, {what: 'Paste adds what was cut'});
+  await menu('undo'); await page.waitFor(`__vizi.looper.notes().length === 2`, {what: 'undone'});
+  await menu('select-all'); await fake.clearCommands();
+  await page.key('x', 4);
+  await page.waitFor(`__vizi.looper.notes().length === 0`, {what: '⌘X cuts too'});
+  assert.equal((await fake.messages('edit')).length, 1, 'once');
+  await menu('undo'); await page.waitFor(`__vizi.looper.notes().length === 2`, {what: 'undone'});
+  // Text keeps the system's own.
+  await menu('select-all');
+  await read(`(() => { const i = document.createElement('input'); i.id = 'a-field'; i.value = 'words'; document.body.append(i); i.focus(); i.select(); return true; })()`);
+  for (const name of ['cut', 'copy', 'paste']) assert.deepEqual(await clipboard(name), [false, false], name + ' in a text field is the system\'s');
+  await read(`document.getElementById('a-field').remove(), true`);
+  assert.equal(await read(`__vizi.looper.notes().length`), 2, 'the notes are untouched');
+  ok('Cut, Copy and Paste: asked for over the notes, Cut as one edit, ⌘X once, the system\'s own in a text field');
+
+  // ---- The Drums panel docked beside the band: the menu's edits go to the one that has the focus.
+  await menu('view-drums'); await page.waitFor(`!!document.querySelector('#dm-cell-2-0')`, {what: 'the drum grid'});
+  await fake.send({type: 'drum', edit: {kind: 'clearVoice', pattern: 0, voice: 2}, gesture: null});
+  await fake.send({type: 'drum', edit: {kind: 'paint', pattern: 0, voice: 2, steps: [0, 2], on: true}, gesture: null}); await sleep(400);
+  await page.clickOn('#dm-cell-2-0'); await sleep(300);
+  await editsAre('main', {duplicate: true, split: false, delete: true}, 'a step selected');
+  await fake.clearCommands();
+  await menu('delete');
+  assert.deepEqual([await steps(2), await read(`__vizi.looper.notes().length`)], [[2], 2], 'Delete takes the drum step and leaves the notes');
+  await editsAre('main', {duplicate: true, split: false, delete: false}, 'no step selected: Delete is grey');
+  await menu('select-all');
+  const all = await read(`__drumsPanel.ui.selection.reduce((n, r) => n + r.steps.length, 0)`);
+  assert.equal(all, await read(`window.NoteDesktop.snapshot().drums.machine.patterns.find(p => p.slot === 0).lanes.reduce((n, l) => n + (l.steps?.length ?? 0), 0)`), 'Select All selects every step');
+  await page.key('Escape'); await page.clickOn('#dm-cell-2-2'); await sleep(300);
+  await menu('duplicate'); assert.deepEqual(await steps(2), [2, 3], 'Duplicate repeats the step');
+  assert.deepEqual(await clipboard('cut'), [true, true]); await sleep(300);
+  assert.deepEqual(await steps(2), [2], 'Cut takes the selected step');
+  await menu('undo'); await sleep(300); assert.deepEqual(await steps(2), [2, 3], 'one Undo brings it back');
+  await page.clickOn('#dm-cell-2-8'); await sleep(300);
+  assert.deepEqual(await clipboard('paste'), [true, true]); await sleep(300);
+  assert.ok((await steps(2)).includes(8), 'Paste puts it at the chosen step');
+  assert.deepEqual(await fake.messages('edit'), [], 'nothing of it reached the notes');
+  await menu('view-drums'); await sleep(400);
+  ok('the drum steps take Select All, Duplicate, Delete, Cut and Paste while the docked Drums panel has the focus');
   await page.clickOn('#tracks-toggle'); await sleep(400);
   ok('undo and redo act on the song with the band closed; select-all, duplicate and delete act on the band\'s selection, only while it is open');
 
@@ -150,16 +214,18 @@ try {
   await fake.clearCommands();
   for (const id of ['nope', 'eval(1)', '', 'note-undo', '__proto__', 'constructor']) await read(`window.NoteDesktop.menu(${J(id)}), true`);
   await read(`window.NoteDesktop.menu(42), window.NoteDesktop.menu(null), true`); await sleep(300);
-  assert.deepEqual((await fake.commands()).filter(c => !/^desktop_(events|state|meters)$/.test(c.name)), [], 'unknown ids do nothing');
+  // The Sound panel reads the assistant's state every ten seconds by itself.
+  const own = c => /^desktop_(events|state|meters)$/.test(c.name) || c.args?.request?.action === 'assistant';
+  assert.deepEqual((await fake.commands()).filter(c => !own(c)), [], 'unknown ids do nothing');
   ok('a repeat of a toggle (in its window, or while its key is held) is ignored; unknown ids are harmless');
 
-  // ---- Help: the band's Song Menu → Keyboard shortcuts… (stage C: the song's items left the track's ⋯).
+  // ---- Help: the band's Song Menu → Keyboard shortcuts (the song's items are not in the track's ⋯).
   await read(`__vizi.sidePanel.close(), true`); await sleep(900);
   await page.clickOn('#tracks-toggle'); await page.waitFor(`document.body.classList.contains('tracks-open')`, {what: 'the band open'});
   await sleep(800);
   await page.clickOn('#tracks-band .tracks-song'); await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the band\'s Song Menu'});
-  await page.clickOn('.kit-pop [role=menu] [role=menuitem][data-label="Keyboard shortcuts…"]'); await settle();
-  assert.deepEqual([await shows('help'), await pageOf('help')], ['docked', 'shortcuts'], 'Song Menu → Keyboard shortcuts… opens Help\'s Keyboard shortcuts');
+  await page.clickOn('.kit-pop [role=menu] [role=menuitem][data-label="Keyboard shortcuts"]'); await settle();
+  assert.deepEqual([await shows('help'), await pageOf('help')], ['docked', 'shortcuts'], 'Song Menu → Keyboard shortcuts opens Help\'s Keyboard shortcuts');
   assert.equal(await read(`!document.querySelector('.tracks-sheet') && !document.querySelector('.kit-pop [role=menu]')`), true, 'not the band\'s own sheet; the Menu closed');
   const help = await read(`[...document.querySelectorAll('#side-panel .help-shortcuts .help-row')].map(r => [[...r.querySelectorAll('[data-kit=keycap]')].map(k => k.textContent).join(' '), r.querySelector('dd').textContent])`);
   const band = await read(`import('/src/ui/shortcuts.js').then(m => m.bandShortcuts(true, true).map(([k, w]) => [m.printKeys(k), w]))`);
@@ -176,10 +242,24 @@ try {
   // ---- A floating window: Undo reaches the drum panel's own undo; another panel's goes to the main window.
   await page.goto(page.url('panel.html?desktop=1&panel=drums&test&mute=1'));
   await page.waitFor(`!!document.querySelector('#side-panel:not([hidden]) .dm')`, {what: 'the floating drums'});
+  await page.waitFor(`!!__fakeDesktop.state().loop && !!document.querySelector('#dm-cell-2-0')`, {what: 'its song'});
   await read(`__fakeDesktop.clearCommands(), true`);
   await read(`window.NoteDesktop.menu('undo'), true`); await sleep(300);
   assert.deepEqual(await read(`__fakeDesktop.messages('loop').map(m => m.action)`), ['undo'], 'the drum panel\'s own undo');
   assert.deepEqual(await read(`__fakeDesktop.state().menuForwarded`), [], 'not handed on');
+  // The Drums window's own edits; Split is the Tracks band's, so the menu hands it to the main window itself.
+  await read(`__fakeDesktop.send({type: 'drum', edit: {kind: 'clearVoice', pattern: 0, voice: 2}, gesture: null}), __fakeDesktop.send({type: 'drum', edit: {kind: 'paint', pattern: 0, voice: 2, steps: [0, 2], on: true}, gesture: null}), true`); await sleep(400);
+  await page.clickOn('#dm-cell-2-0'); await sleep(300);
+  await editsAre('main', {duplicate: true, delete: true}, 'the Drums window says its own two');
+  await read(`window.NoteDesktop.menu('delete'), true`); await sleep(400);
+  assert.deepEqual(await steps(2), [2], 'Delete in the Drums window');
+  await read(`window.NoteDesktop.menu('select-all'), true`); await sleep(200);
+  assert.ok(await read(`__drumsPanel.ui.selection.length > 0`), 'Select All');
+  await page.key('Escape'); await page.clickOn('#dm-cell-2-2'); await sleep(300);
+  await read(`window.NoteDesktop.menu('duplicate'), true`); await sleep(400);
+  assert.deepEqual(await steps(2), [2, 3], 'Duplicate');
+  assert.deepEqual(await clipboard('copy'), [true, true], 'Copy is asked for and taken');
+  assert.deepEqual(await read(`__fakeDesktop.state().menuForwarded`), [], 'none of it handed on');
   await page.goto(page.url('panel.html?desktop=1&panel=settings&test&mute=1'));
   await page.waitFor(`!!document.querySelector('#side-panel:not([hidden]) .settings-view')`, {what: 'the floating Settings'});
   await read(`window.NoteDesktop.menu('undo'), window.NoteDesktop.menu('select-all'), true`); await sleep(300);

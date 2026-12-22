@@ -1,4 +1,4 @@
-// LIVE.md pass 7, test 3: what is the flat level at the partials of soft takes?
+// What is the flat level at the partials of soft takes?
 // Per sampled key: the partials whose loud takes (layers 14-16) stand at
 // least 25 dB over their soft takes (layers 1-3): the hammer's growth is
 // strong there, so whatever a soft take reads at those partials beyond the

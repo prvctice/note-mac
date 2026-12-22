@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Video export in the real app (tests/desktop/film-workflow.js; docs/files/VIDEO.md): a QA bundle launched silent, on a
+// Video export in the real app (tests/desktop/film-workflow.js): a QA bundle launched silent, on a
 // scratch data folder, the save sheet answered by NOTE_DESKTOP_QA_EXPORT_DIR. Then the films are read with ffprobe and
 // ffmpeg (Homebrew's; the checks that need them are skipped, said, when they are missing):
 //   sync    one H.264 track 1920 × 1080 at 30 fps, one AAC track, the picture as long as the sound to a frame; with the

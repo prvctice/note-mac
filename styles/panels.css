@@ -1,10 +1,10 @@
-/* The side panels' pages, built from the kit (styles/kit.css; docs/ui-pass/DIRECTION.md, The kit and The shell). Each
+/* The side panels' pages, built from the kit (styles/kit.css). Each
    panel's layout and nothing else: every face, ink and state is the kit's. */
 
 /* A page: sections top to bottom, 28 apart, in the body's padding. */
 .kit .pg { display: grid; row-gap: 28px; align-content: start; padding: 20px 24px 24px; }
 
-/* ---------- Play (src/ui/panels/play-panel.ts; DIRECTION.md, The Play panel) ---------- */
+/* ---------- Play (src/ui/panels/play-panel.ts) ---------- */
 .kit .play-page .kit-section { min-width: 0; }
 .kit .play-choice { min-width: 0; }
 /* The tempo window: drag, arrows, typing; the figures tall, or key-high in a short panel. */
@@ -43,7 +43,7 @@
 /* The page: two zones the body's height, Tempo | Key side by side past a hairline (stacked in a narrow panel). Key holds the
    one strong object, the octave with its scale lit, which grows with the room (96 to 300 high); Tempo is one group at the
    top: the window, the beats, Tap, Click and its volume. Too little room for their least: the page overflows
-   and the shell goes short (DIRECTION.md, The Play panel). */
+   and the shell goes short. */
 .kit .play-view { height: 100%; }
 .kit .play-page { height: 100%; box-sizing: border-box; align-content: stretch; grid-template-rows: 1fr; }
 .kit .play-zones { display: grid; grid-template-columns: minmax(196px, 5fr) 1px minmax(0, 7fr); column-gap: 24px; max-height: 433px; }
@@ -59,7 +59,7 @@
 .kit .play-zones .scale-line { display: flex; min-width: 0; }
 .kit .play-page.narrow .play-zones { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 0 1fr; row-gap: 24px; max-height: 640px; }
 .kit .play-page.narrow .play-zones > .col-rule { display: none; }
-/* A host without tracks (the play-only web host): Key alone, the whole width (Tempo and its rule are hidden). */
+/* A host without tracks: Key alone, the whole width (Tempo and its rule are hidden). */
 .kit .play-page.key-only .play-zones { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
 .kit.kit-shell.short .play-zones > .kit-section { row-gap: calc(8px + 4px * var(--air, 0)); }
 .kit.kit-shell.short .play-zones > .kit-section > .sh { padding-bottom: 4px; }
@@ -69,7 +69,7 @@
 /* A section whose first control has its own label above it: the section's label on that label's line. */
 .kit.kit-shell.short .pg > .kit-section:has(> .sh + .kit-ctl > .lab) > .sh { top: 0; }
 
-/* ---------- Settings (src/ui/panels/settings-panel.ts; docs/ui-pass/mock/settings-audio-screens.png) ---------- */
+/* ---------- Settings (src/ui/panels/settings-panel.ts) ---------- */
 /* Sections of Settings (the kit's Setting), one column; a picker at most its column's width; a folder's path is its
    Setting's help line (its middle gives way when it is long). */
 .kit .settings-page .kit-setting .kit-picker { max-width: 100%; }
@@ -99,7 +99,7 @@
 .kit .daw-steps p { margin: 10px 0 0; font-size: var(--note-text-xs); line-height: 1.45; color: var(--note-text-muted); }
 .kit .daw-steps p strong { color: var(--note-text); margin-inline-end: 3px; }
 
-/* ---------- Skills (docs/ui-pass/skills-mock/, approved 2026-12-01): Settings → Assistant and → Skills, a skill's own
+/* ---------- Skills: Settings → Assistant and → Skills, a skill's own
    window (src/ui/skill-window.ts), the add pop-up (src/ui/skill-add-window.ts). Every ink comes from the deal by role or
    from a skill's own pair (--tile-ink, --kit-ink set by the page); no colour is written here but the kit's materials.
    Flat: no gradient, shadow, glow or bevel. */
@@ -188,7 +188,7 @@
 
 /* ---------- Sound (src/ui/panels/sound-panel.ts) ---------- */
 /* The instrument is the hero. sound-panel.ts fit lays it out from the box's size (data-layout; the sizes as --sound-list-w,
-   --pad-w, --pad-h, --knob-cols, --knob-w), so the pad is never narrower than it is tall and at most 1.6 times as wide:
+   --pad-w, --pad-h, --dials-w, --knob-cols, --knob-w), so the pad is never narrower than it is tall and at most 1.6 times as wide:
      under   the list in its column (scrolling inside it, ending on a whole row), past a hairline the pad at the column's
              width with the knobs standing in a row beneath it
      beside  a short body: the pad, and at its right the knobs in their compact form, one column
@@ -223,30 +223,37 @@
   border-radius: 0;
   transform: rotate(45deg);
 }
-/* The folders (desktop): a header (the chevron, down open and right closed; the name; a quiet count; the lamp lit when
-   it is closed over the chosen instrument), its rows under it; an empty folder's one quiet line. */
-.kit .sound-view .sound-folder-group { display: grid; row-gap: 2px; }
-.kit .sound-view .sound-folder-group + .sound-folder-group { margin-top: 12px; }
-.kit.kit-shell.short .sound-view .sound-folder-group + .sound-folder-group { margin-top: 6px; }
-.kit .sound-view .sound-folder-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; min-width: 0; }   /* a narrow list: the folder's key goes under its name, never over it */
-.kit .sound-view .sound-folder { flex: 1 1 auto; min-width: max-content; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 10px; border: 0; border-radius: 6px;
+/* The folders (src/ui/list-folder.ts; Sound's, Skills' and the Visual panel's, whose fit() counts these heights): a
+   header (the chevron, down open and right closed; the name; a quiet count; the lamp lit when it is closed over the
+   chosen row), its rows under it; an empty folder's one quiet line. */
+.kit :is(.sound-view, .vis-view) .sound-folder-group { display: grid; row-gap: 2px; }
+.kit :is(.sound-view, .vis-view) .sound-folder-group + .sound-folder-group { margin-top: 12px; }
+.kit.kit-shell.short :is(.sound-view, .vis-view) .sound-folder-group + .sound-folder-group { margin-top: 6px; }
+.kit :is(.sound-view, .vis-view) .sound-folder-head { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; min-width: 0; }   /* a narrow list: the folder's key goes under its name, never over it */
+.kit :is(.sound-view, .vis-view) .sound-folder { flex: 1 1 auto; min-width: max-content; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 10px; border: 0; border-radius: 6px;
   background: none; color: var(--note-text); font: inherit; font-size: var(--note-text-sm); font-weight: var(--note-weight-label); text-align: left; cursor: default; }
-.kit.kit-shell.short .sound-view .sound-folder { height: 32px; gap: 8px; padding: 0 4px 0 8px; }
-.kit .sound-view .sound-folder:hover { background: var(--note-key); }
-.kit .sound-view .sound-folder:focus-visible { outline: 2px solid var(--deal-on); outline-offset: -2px; }
-.kit .sound-view .sound-folder > .kit-icon { display: inline-flex; transition: rotate var(--note-dur) var(--note-ease); }
-.kit .sound-view .sound-folder[aria-expanded="false"] > .kit-icon { rotate: -90deg; }
-.kit .sound-view .sound-folder > .lamp { display: none; }
-.kit .sound-view .sound-folder.holds > .lamp { display: block; background: var(--deal-on); }
-.kit .sound-view .sound-folder > .count { font-size: var(--note-text-xs); font-weight: 400; color: var(--note-text-faint); }
-.kit .sound-view .sound-folder-body { display: grid; row-gap: 2px; }
-.kit .sound-view .sound-folder-body[hidden] { display: none; }
-.kit .sound-view .sound-folder-empty { padding: 6px 14px 8px 32px; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
+.kit.kit-shell.short :is(.sound-view, .vis-view) .sound-folder { height: 32px; gap: 8px; padding: 0 4px 0 8px; }
+.kit :is(.sound-view, .vis-view) .sound-folder:hover { background: var(--note-key); }
+.kit :is(.sound-view, .vis-view) .sound-folder:focus-visible { outline: 2px solid var(--deal-on); outline-offset: -2px; }
+.kit :is(.sound-view, .vis-view) .sound-folder > .kit-icon { display: inline-flex; transition: rotate var(--note-dur) var(--note-ease); }
+.kit :is(.sound-view, .vis-view) .sound-folder[aria-expanded="false"] > .kit-icon { rotate: -90deg; }
+.kit :is(.sound-view, .vis-view) .sound-folder > .lamp { display: none; }
+.kit :is(.sound-view, .vis-view) .sound-folder.holds > .lamp { display: block; background: var(--deal-on); }
+.kit :is(.sound-view, .vis-view) .sound-folder > .count { font-size: var(--note-text-xs); font-weight: 400; color: var(--note-text-faint); }
+.kit :is(.sound-view, .vis-view) .sound-folder-body { display: grid; row-gap: 2px; }
+.kit :is(.sound-view, .vis-view) .sound-folder-body[hidden] { display: none; }
+/* A closed folder a row is on its way into (list-glide.ts): the row alone shows, over the lines and under the
+   folder's header, taking no room. */
+.kit .vis-view .sound-folder-group:has(> .takes) { position: relative; }
+.kit .vis-view .sound-folder-group:has(> .takes) > .sound-folder-head { position: relative; z-index: 4; background: var(--note-casing); }
+.kit .vis-view .sound-folder-body[hidden].takes { display: block !important; position: absolute; left: 0; right: 0; top: 0; }
+.kit .vis-view .sound-folder-body[hidden].takes > :not(.travels) { display: none; }
+.kit :is(.sound-view, .vis-view) .sound-folder-empty { padding: 6px 14px 8px 32px; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
 .kit .sound-view .sound-setup, .kit .sound-view .sound-add, .kit .sound-view .sound-get { flex: none; }
 .kit .sound-view .sound-list-title { display: block; padding: 14px 0 6px 14px; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
 /* A narrow list (a short, narrow panel): its rows tighter at their left. */
 .kit.kit-shell.short .sound-view .sound-list .kit-row > .main { padding-left: 10px; gap: 8px; }
-.kit .sound-view .sound-folder-head > .sound-folder { flex-basis: 0; }
+.kit :is(.sound-view, .vis-view) .sound-folder-head > .sound-folder { flex-basis: 0; }
 /* The instrument's column. */
 .kit .sound-view .sound-own-col { align-self: start; min-width: 0; min-height: 0; }
 .kit .sound-view .sound-own { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 16px; min-width: 0; justify-items: start; }
@@ -268,7 +275,7 @@
    its widest label (sound-panel.ts measures it), so a label is never cut. */
 .kit .sound-view .sound-controls-col, .kit .sound-view .sound-controls-col > .scroll { display: contents; }
 .kit .sound-view .sound-controls-col > :is(.thumb, .track, .kit-more) { display: none; }
-.kit .sound-view .sound-dials { display: grid; grid-template-columns: repeat(var(--knob-cols, 4), minmax(0, 1fr)); gap: 16px 4px; justify-items: center; width: calc(var(--pad-w, 300px) + 24px); }
+.kit .sound-view .sound-dials { display: grid; grid-template-columns: repeat(var(--knob-cols, 4), minmax(0, 1fr)); gap: 16px 4px; justify-items: center; width: var(--dials-w, 324px); }
 .kit .sound-view .sound-dials > .panel-row { display: block; margin: 0; min-width: 0; }
 .kit .sound-view .sound-dials > .panel-row[hidden] { display: none; }
 .kit .sound-view .sound-dials .kit-knob { min-width: 0; max-width: 100%; }
@@ -306,7 +313,7 @@
 @container (width < 80px) { .kit .sound-presets [aria-haspopup] .kit-label { display: none; } }
 .kit .sound-mute { display: flex; margin-left: auto; gap: 6px; }
 
-/* ---------- Mixer (src/ui/panels/mixer-panel.ts; docs/ui-pass/mock/mixer-screens.png) ---------- */
+/* ---------- Mixer (src/ui/panels/mixer-panel.ts) ---------- */
 /* The strips side by side, equal, hairlines between them, over the body's whole height, sharing the panel's width
    whatever their count (one to four tracks, the Drums, Master: three to six strips). Six strips need 708: where the
    panel is narrower (a docked 643 or 620) they keep their least width (118) and the body scrolls sideways under its
@@ -344,7 +351,7 @@
    column is as wide as its keys; a knob's value wider than that (R 100, −12.0) runs on into the air beside the fader,
    which stands centred in its column, so the columns never jump as values change. */
 .kit .mx-body { display: grid; grid-template-columns: max-content minmax(max-content, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr); column-gap: 6px; min-height: 0; }
-/* Mute and Solo directly under Pan, Reset right under them (the owner: no gap between Solo and Reset); the air below.
+/* Mute and Solo directly under Pan, Reset right under them (no gap between Solo and Reset); the air below.
    The left column's parts sit in the body's rows, and the fader spans the same three, so its level window ends on
    Reset's line in every form and at every height (the air under both). */
 .kit .mx-left { display: contents; }
@@ -386,7 +393,7 @@ body #side-panel .kit-shell:has(.mx-page) > .display-row { padding-top: 8px; }
   .kit .mx-strip .mx-ms > .kit-key, .kit .mx-strip .mx-reset > .kit-key { padding: 0 6px; gap: 6px; }
 }
 
-/* ---------- Library (src/ui/panels/library-panel.ts; docs/ui-pass/mock/library-screens.png) ---------- */
+/* ---------- Library (src/ui/panels/library-panel.ts) ---------- */
 /* The tools at the top (the field filling the line, New song at its own width), then the songs, scrolling inside their
    own box under the tools, the view ending on a whole row. */
 .kit .pg.lib-page { height: 100%; min-height: 240px; padding: 16px 24px 16px; row-gap: 16px; grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
@@ -451,14 +458,15 @@ body #side-panel .kit-shell:has(.mx-page) > .display-row { padding-top: 8px; }
 .kit .am-lamp { margin-left: 4px; }
 .kit .am-lamp.on { background: var(--deal-on); }
 
-/* ---------- The Export window (src/ui/export-window.ts; DIRECTION.md, The Export window): its own small window, the
+/* ---------- The Export window (src/ui/export-window.ts): its own small window, the
    display over its keys, nothing else. ---------- */
 html:has(body.export-window-body), body.export-window-body { height: 100%; margin: 0; background: var(--note-casing); overflow: hidden; }
 .kit.export-window { position: fixed; inset: 0; background: var(--note-casing); }
 .kit .export-page { box-sizing: border-box; height: 100%; display: grid; grid-template-rows: minmax(52px, 1fr) auto; row-gap: 12px; padding: 16px; outline: none; }
 .kit .export-page > .export-hero { height: auto; min-height: 52px; }
 .kit .export-keys { display: flex; justify-content: flex-end; gap: 8px; }
-.kit .export-keys > .kit-key[hidden] { display: none; }
+.kit .export-keys > [hidden] { display: none; }
+.kit .export-keys > .kit-sel { margin-right: auto; }
 
 /* ---------- Visual (src/ui/panels/visual-panel.ts) ---------- */
 /* The scenes as Sound's instruments are: the list in a column of its own (scrolling inside it, ending on a whole row, its
@@ -482,8 +490,18 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .vis-view .vis-list-col .scroll { padding: 0 6px; }
 .kit .vis-view[data-layout=stack] .vis-list-col > .kit-scroller > .scroll { position: static; overflow: visible; }
 .kit .vis-view[data-layout=stack] .vis-list-col > .kit-scroller > :is(.thumb, .track, .kit-more) { display: none; }
-.kit .vis-view .vis-list { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+.kit .vis-view .vis-list-col .scroll { overflow-anchor: none; }
+.kit .vis-view .vis-list { grid-template-columns: minmax(0, 1fr); row-gap: 2px; isolation: isolate; }
 .kit.kit-shell.short .vis-view .vis-list .kit-row > .main { padding-left: 10px; gap: 8px; }
+/* The star at a row's end: an outline, shown as a row's keys are; a favorite's is filled, in the ink, and always there. */
+.kit .vis-list .kit-row > .row-keys > .vis-star.lit { background: none; color: var(--kit-ink); }
+.kit .vis-list .kit-row > .row-keys > .vis-star.lit:hover { background: var(--note-key-hover); }
+.kit .vis-list .kit-row > .row-keys > .vis-star.lit:active { background: var(--note-key-press); }
+.kit .vis-list .kit-row:has(> .row-keys > .lit) > .row-keys { visibility: visible; }
+@media (hover: none) {
+  .kit .vis-list .kit-row.vis-row:not(.lit):not(:hover):not(:focus-within) > .row-keys { visibility: visible; }
+  .kit .vis-list .kit-row:not(.lit) > .row-keys > .vis-star:not(:active) { background: none; }
+}
 .kit .vis-view .vis-own-col { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; min-width: 0; min-height: 0; }
 .kit.kit-shell.short .vis-view .vis-own-col { grid-template-rows: minmax(0, 1fr); }
 .kit .vis-view .vis-own-col > .kit-scroller { margin: 0 -6px; min-height: 0; }
@@ -496,6 +514,40 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .vis-view .vis-choices { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 24px; min-width: 0; }
 .kit.kit-shell.short .vis-view .vis-choices { row-gap: calc(12px + 12px * var(--air, 0)); }
 .kit .vis-view .vis-choices .kit-sel { max-width: 100%; }
+.kit .vis-view .vis-choices > [hidden] { display: none; }
+.kit .vis-view :is(.vis-camera, .vis-roads) { width: 100%; min-width: 0; }
+/* Show the formats before opening the picker and keep them with the active source. */
+.kit .vis-view .vis-folder-info { display: none; }
+.kit .vis-view .vis-source:has([aria-describedby="vis-folder-info"]:is(:hover, :focus-visible, [aria-checked=true])) + .vis-folder-info {
+  display: flex; flex-wrap: wrap; column-gap: 12px;
+}
+.kit .vis-view .vis-folder { display: grid; min-width: 0; gap: 12px; }
+.kit .vis-view .vis-folder-now { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
+.kit .vis-view .vis-folder-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--note-text-sm); }
+.kit .vis-view .vis-folder-count { flex: none; margin-left: auto; color: var(--note-text-muted); font-size: var(--note-text-xs); font-variant-numeric: tabular-nums; }
+.kit .vis-view .vis-folder-timeline { min-width: 0; margin-top: -6px; }
+.kit .vis-view .vis-folder-times { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums;
+  font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
+.kit .vis-view .vis-folder-seek {
+  display: block; appearance: none; -webkit-appearance: none; margin: 0; padding: 0; border: 0;
+  width: 100%; min-width: 0; height: 24px; background: transparent; cursor: pointer; touch-action: pan-y;
+}
+.kit .vis-view .vis-folder-seek::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--kit-ink) var(--played), var(--note-track) var(--played));
+}
+.kit .vis-view .vis-folder-seek::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px;
+  border: 0; border-radius: 50%; background: var(--kit-ink);
+}
+.kit .vis-view .vis-folder-seek:focus-visible { outline: 2px solid var(--kit-ink); outline-offset: 2px; }
+.kit .vis-view .vis-folder-seek:disabled { opacity: .45; cursor: default; }
+.kit .vis-view .vis-folder-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.kit .vis-view .vis-folder-controls .kit-key { flex: 1 0 auto; }
+.kit .vis-view :is(.vis-mirror, .vis-shuffle) { justify-self: start; }
+.kit .vis-view .vis-road-credit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.kit .vis-view .vis-road-credit > :first-child { color: var(--note-text-muted); }
+.kit .vis-view .vis-camera-status { margin: 0; font-size: var(--note-text-xs); line-height: 16px; }
 .kit .vis-view .vis-none { margin: 0; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
 .kit .vis-view .vis-screen { width: 100%; border-radius: 6px; overflow: hidden; }
 .kit .vis-view .vis-screen[hidden] { display: none; }
@@ -503,8 +555,7 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .vis-view .vis-choices .kit-sel { width: 100%; grid-auto-columns: minmax(0, 1fr); }
 .kit.kit-shell.short .vis-view .vis-list .kit-row { height: var(--vis-row-h, calc(32px + 8px * var(--air, 0))); }
 
-/* ---------- The Mixer's racks (src/ui/panels/mixer-rack.ts; docs/ui-pass/DIRECTION.md, Racks; the approved pictures B1, B2
-   on ui/mixer-effects-mock). Kit materials and tokens only; flat. ---------- */
+/* ---------- The Mixer's racks (src/ui/panels/mixer-rack.ts). Kit materials and tokens only; flat. ---------- */
 /* Each strip's head: a lamp per unit of its rack, lit while it plays, at the instrument line's end. */
 .kit .mx-strip .mx-head { position: relative; }
 .kit .mx-strip .mx-lamps { position: absolute; right: 4px; bottom: 5px; display: inline-flex; gap: 2px; }
@@ -572,7 +623,7 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .rk-unit.lifted .rk-name { cursor: grabbing; }
 .kit .rk-marker { position: absolute; left: 6px; right: 6px; height: 2px; background: var(--deal-on); pointer-events: none; z-index: 5; }
 
-/* The Effects page (B2): the strips at the left, past a hairline the chain's larger units. */
+/* The Effects page: the strips at the left, past a hairline the chain's larger units. */
 .kit .rk-big { grid-template-columns: 148px minmax(0, 1fr); column-gap: 25px; padding: 16px 0 8px; position: relative; align-items: start; }
 .kit .rk-big::before { content: ''; position: absolute; left: 160px; top: 16px; bottom: 8px; width: 1px; background: var(--note-rule); }
 .kit .rk-left { display: grid; grid-auto-rows: max-content; row-gap: 8px; align-content: start; min-width: 0; }
@@ -660,3 +711,69 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .response-slider { padding-block: 14px; border-block: 1px solid #ffffff24; }
 .kit .response-slider input { flex: 1; min-width: 0; accent-color: white; cursor: ew-resize; }
 .kit .response-save { color: #bbb9b5; }
+
+/* Stock instrument families in the desktop Sound panel. Keep the kit's own scroller, row focus and display. */
+/* The ruler: a mark every 6px. A name stands on its own mark, long for a family and medium for an instrument, and its
+   line leaves from the ruler's edge; the dot sits on that edge. So every height here is a multiple of 12px (a name's
+   middle falls on a mark), and the drawing's with its margin a multiple of 6. */
+.kit .family-rail {
+  --family-ink:var(--deal-on); --rail:18px; --edge:calc(var(--rail) + 3px);
+  position:relative; display:flex; flex-direction:column; isolation:isolate; min-width:0;
+  container-type:inline-size; width:100%; padding:2px 0;
+}
+.kit .family-rail::before {
+  content:""; position:absolute; inset:2px auto 1px 3px; width:var(--rail); pointer-events:none; z-index:-1;
+  background:linear-gradient(#b4ad9e,#b4ad9e) right top/1px 100% no-repeat,
+    repeating-linear-gradient(#857e71 0 1px,transparent 1px 6px) right top/6px 100% no-repeat;
+}
+.kit .family-group { --name:33px; --gap:52px; --item-font:15px; --title-font:17px; min-width:0; }
+.kit .family-rail .family-name {
+  position:relative; display:flex; align-items:center; width:100%; padding-left:calc(var(--rail) + var(--name));
+  font-size:var(--title-font); letter-spacing:-.18px; height:48px;
+}
+.kit.kit-shell.short .family-rail .family-name { height:36px; }
+.kit .family-rail .family-name:focus-visible { outline:1px solid var(--family-ink); outline-offset:-1px; }
+.kit .family-rail .family-name::before, .kit .family-rail .kit-row.lit > .main::before {
+  content:""; position:absolute; height:1px; top:50%; left:var(--edge); width:calc(var(--name) - 12px); background:currentColor;
+}
+.kit .family-rail .family-name::after, .kit .family-rail .family-choices > .kit-row > .main::after {
+  content:""; position:absolute; height:1px; top:50%; left:calc(var(--edge) - 14px); width:14px; background:#b4ad9e;
+}
+.kit .family-rail .family-choices > .kit-row > .main::after { left:calc(var(--edge) - 10px); width:10px; }
+.kit .family-rail .family-art {
+  --art:50px; --room:54px;
+  display:block; width:calc(100% - var(--rail) - 28px); margin:0 0 calc(var(--room) - var(--art)) calc(var(--rail) + 26px);
+  height:var(--art); object-fit:contain; pointer-events:none;
+}
+.kit.kit-shell.short .family-rail .family-art { --art:43px; --room:48px; }
+.kit.kit-shell .sound-list .family-rail .family-choices > .kit-row {
+  height:36px; min-width:0; padding:0; background:none;
+}
+.kit.kit-shell .sound-list .family-rail .family-choices > .kit-row > .main {
+  position:relative; padding:0 0 0 calc(var(--rail) + var(--gap)); font-size:var(--item-font); letter-spacing:-.18px;
+}
+.kit .family-rail .family-choices .kit-row .name {font-weight:400; line-height:1.2;}
+.kit .family-rail .family-name:is(:hover,.holds), .kit .family-rail .family-choices .kit-row:is(:hover,.lit) {color:var(--family-ink);}
+.kit .family-rail .kit-row.lit > .main::before {width:calc(var(--gap) - 12px);}
+.kit .family-rail .kit-row > .main > .lamp {display:none;}
+.kit .family-rail .kit-row.lit > .main > .lamp {
+  display:block; position:absolute; left:calc(var(--edge) - 5px); top:calc(50% - 4px); z-index:1;
+  width:9px; height:9px; border-radius:50%; background:var(--family-ink);
+}
+@container (width < 190px) {
+  .kit .family-group {--gap:45px; --item-font:14px; --title-font:16px;}
+}
+@container (width < 166px) {
+  .kit .family-group {--name:24px; --gap:32px; --item-font:13px; --title-font:15px;}
+  .kit .family-rail .family-art {--art:42px; --room:48px;}
+}
+@container (width < 148px) {
+  .kit .family-group {--gap:24px; --item-font:13px;}
+  /* One mark shorter, so a third instrument stands whole above More. */
+  .kit.kit-shell.short .family-rail .family-art {--art:38px; --room:42px;}
+  .kit .family-rail .family-choices .kit-row .name {letter-spacing:-.4px;}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .kit .family-rail .family-choices > .kit-row .name { animation:family-open 145ms ease-out both; }
+  @keyframes family-open { from {opacity:.28;transform:translateY(-3px)} to {opacity:1;transform:none} }
+}

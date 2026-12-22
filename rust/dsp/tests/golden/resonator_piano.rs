@@ -99,7 +99,7 @@ pub fn tables() -> Tables {
     Tables::new(0.5625, keys).unwrap()
 }
 
-/// The same keys with an attack (M3): a force pulse into twelve body modes
+/// The same keys with an attack: a force pulse into twelve body modes
 /// of mixed polarity and eight bands of shaped noise, longer and darker in
 /// the bass, and the strings starting late, as the hammer's wave reaches
 /// the bridge.
@@ -138,7 +138,7 @@ pub fn knock_tables() -> Tables {
     Tables::new(0.5625, keys).unwrap()
 }
 
-/// The attack's keys with an image (M4): every partial and ring entry
+/// The attack's keys with an image: every partial and ring entry
 /// panned (the third partials per mode), the knock's modes and bands per
 /// channel with their own noise in part, and the knock reaching the right
 /// channel later in the bass and earlier in the treble.
@@ -192,7 +192,7 @@ pub fn image_tables() -> Tables {
     Tables::new(0.5625, keys).unwrap()
 }
 
-/// The longitudinal motion (BASS.md) on `tables`' bass and middle keys:
+/// The longitudinal motion on `tables`' bass and middle keys:
 /// two resonances on the bass, one on the middle, each channel its own
 /// gain.
 pub fn with_longitudinal(tables: &Tables) -> Tables {
@@ -232,7 +232,7 @@ pub fn with_longitudinal(tables: &Tables) -> Tables {
     Tables::new(tables.reference_velocity(), keys).unwrap()
 }
 
-/// The arrival (ATTACK.md) on `tables`' keys: the bass waits 9 ms for its
+/// The arrival on `tables`' keys: the bass waits 9 ms for its
 /// fundamental and its stiff partials come first, each mode rising over
 /// 1.5 ms; the middle 3 ms; the treble none. The board takes a fifth of
 /// its drive over the lead-in on the bass (the rest with the fundamental),
@@ -256,7 +256,7 @@ pub fn with_arrival(tables: &Tables) -> Tables {
     Tables::new(tables.reference_velocity(), keys).unwrap()
 }
 
-/// The same keys with dampers (M5): the bass and middle keys damped (felt
+/// The same keys with dampers: the bass and middle keys damped (felt
 /// rates growing with partial number; the bass buzzing as its felt lands),
 /// the treble key above the dampers; every key thumps.
 pub fn with_damper(tables: &Tables) -> Tables {

@@ -1,4 +1,4 @@
-/* Home (docs/ui-pass/start-screen-mock/NOTES.md, approved): the place you come back to for songs, help, settings and the
+/* Home: the place you come back to for songs, help, settings and the
    assistant. NOTE opens straight into the instrument with the plate closed. The Home key at the right of the page's own
    title strip toggles it, its lamp lit while it is open (desktopCapabilities.titleStrip; title-strip.ts, home-key.ts);
    without the strip there is no key on the instrument's face and ⇧⌘H opens it (never a bare key: the keyboard plays).

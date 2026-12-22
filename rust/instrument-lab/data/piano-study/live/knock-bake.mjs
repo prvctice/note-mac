@@ -1,15 +1,13 @@
-// LIVE.md pass 10, item 4: the knock's own velocity law (knock-law.mjs ->
+// The knock's own velocity law (knock-law.mjs ->
 // knock-law.json) baked into a COPY of the tables, for the engine to read
-// once it learns the field (not before: the voice and the tables are on hold
-// while night/integration lands).
+// once it learns the field.
 // Per key, every knock mode and noise band takes the law at its frequency:
 //   level(v) - level(v_ref) = s x + q x^2,  x = (L - 9) / 16 = v - 9/16
 // (layer L of 16 struck at velocity L / 16), s and q read from the law's
 // third-octave bands (linear in log frequency between band centres, held at
 // the end bands), each a quadratic in z = (key - 60) / 40. Written into the
 // key's knock as "velocity_law": {"modes": [[s, q], ...], "noise": [[s, q], ...]},
-// in place of the knock's broadband slope_db and the strings' contact tilt
-// (pass 4) when the engine reads it.
+// in place of the knock's broadband slope_db and the strings' contact tilt when the engine reads it.
 // CAVEAT (from knock-law.mjs): the law is measured 20-150 ms after the strike,
 // the knock's ring and its noise's tail, not its first milliseconds; it is
 // the between-partial sound a listener hears after the strike. The knock's

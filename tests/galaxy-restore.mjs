@@ -12,7 +12,7 @@ function canvas() {
   return {listeners, addEventListener(type, fn) { listeners.set(type, fn); },
     fire(type) { let prevented = false; listeners.get(type)?.({preventDefault() { prevented = true; }}); return prevented; }};
 }
-function rig({failRebuild = false} = {}) {
+function rig({failRebuild = false, deferTimeout} = {}) {
   const c = canvas(), built = [], timers = new Map();let next = 0, unrecoverable = 0;
   const make = o => {
     if (built.length && failRebuild) throw new Error('no WebGL 2 on the restored context');
@@ -21,7 +21,7 @@ function rig({failRebuild = false} = {}) {
       weather: {id: built.length}, resize() { g.resized++; }, glStats: {draws: built.length}, ensureDucks() {}, duckAt: () => 'duck'};
     built.push(g); return g;
   };
-  const galaxy = createRestorableGalaxy({canvas: c, make, fatal() { throw new Error('fatal'); }, settings: () => ({}), showing: () => true,
+  const galaxy = createRestorableGalaxy({canvas: c, make, deferTimeout, fatal() { throw new Error('fatal'); }, settings: () => ({}), showing: () => true,
     clock: () => ({now: 0, dt: 0}), held: () => new Map(), poolView: false, unrecoverable: () => { unrecoverable++; },
     setTimeout: (fn, ms) => { timers.set(++next, {fn, ms}); return next; }, clearTimeout: id => { timers.delete(id); }});
   return {c, built, timers, galaxy, unrecoverable: () => unrecoverable, elapse() { for (const [id, t] of [...timers]) { timers.delete(id); t.fn(); } }};
@@ -48,6 +48,31 @@ function rig({failRebuild = false} = {}) {
   assert.equal(r.unrecoverable(), 0);
   // A stray restored event while the context is fine changes nothing.
   c.fire('webglcontextrestored'); assert.equal(built.length, 2);
+}
+{
+  // A late restore on a hidden surface must not stop another healthy scene.
+  const r = rig({deferTimeout: () => true});
+  r.c.fire('webglcontextlost'); r.elapse();
+  assert.equal(r.timers.size, 0, 'no background polling');
+  assert.equal(r.unrecoverable(), 0); assert.ok(r.galaxy.recovers(r.c));
+  r.c.fire('webglcontextrestored'); r.galaxy.scene.frame(.01);
+  assert.equal(r.built.length, 2); assert.equal(r.built[1].frames, 1);
+  assert.equal(r.unrecoverable(), 0);
+}
+{
+  let hidden = true;
+  const r = rig({deferTimeout: () => hidden});
+  r.c.fire('webglcontextlost'); r.elapse(); hidden = false;
+  r.galaxy.scene.frame(.01); r.galaxy.scene.frame(.01);
+  assert.equal(r.timers.size, 1, 'only one new deadline for visible demand');
+  r.elapse(); r.galaxy.scene.frame(.01);
+  assert.equal(r.unrecoverable(), 1); assert.equal(r.timers.size, 0);
+}
+{
+  // A failed rebuild still reports a real failure when hidden.
+  const r = rig({failRebuild: true, deferTimeout: () => true});
+  r.c.fire('webglcontextlost'); r.elapse(); r.c.fire('webglcontextrestored');
+  assert.equal(r.unrecoverable(), 1);
 }
 {
   // Not restored in time: the recovery screen, once; a late restore no longer rebuilds.

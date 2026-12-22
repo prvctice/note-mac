@@ -11,12 +11,67 @@ on:
 permissions:
   contents: read
 
+# A run on main is never cancelled: each gets its own group. Elsewhere a newer push replaces the run before it.
+# To run a candidate branch, start this workflow by hand (workflow_dispatch) on that branch.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  # The interface logic, songs, the desktop session and the toolkit. No browser, no window, no sound.
+  page:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../note-target
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.95'
+          targets: wasm32-unknown-unknown, x86_64-apple-darwin
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ github.workspace }}/../note-target
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-
+
+      - name: Install npm packages
+        run: |
+          npm ci
+          npm ci --prefix packages
+
+      - name: Types, third-party notices and desktop protocol
+        run: npm run check
+
+      - name: Node tests, song format and desktop session
+        run: node scripts/test-quick.mjs --part page
+
+      - name: Toolkit and browser audio protocol
+        run: |
+          npm run build:parts -- --audio
+          node packages/test.mjs
+          node tests/web/web-control.mjs assets/wasm/note_core.wasm dist/parts/audio/engine.wasm
+          cargo test --locked --manifest-path rust/browser-audio/Cargo.toml --test wire_layout
+
+  # Every shipped sound against tests/fixtures/render-hashes.txt, and the engine.
+  engine:
     if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
     runs-on: macos-15
     timeout-minutes: 120
@@ -46,54 +101,96 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ${{ github.workspace }}/../note-target
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-1.95-
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-
 
-      - name: Install npm packages
-        run: |
-          npm ci
-          npm ci --prefix packages
-
-      - name: Type-check the interface
-        run: npm run check
-
-      - name: Verify third-party notices
-        run: node scripts/third-party-notices.mjs --check
-
-      - name: Desktop protocol matches Rust
-        run: npm run check:protocol
-
-      # The quick check: interface logic (Node), every shipped sound against tests/fixtures/render-hashes.txt, and the
-      # engine's tests (goldens, no allocation on the audio thread, record/overdub/bounce/export, songs saved and
-      # reopened). No browser, no window, no sound.
-      - name: Universal packaging checks
-        run: node tests/universal-mac.mjs
-
-      - name: Local preview server
-        run: node tests/preview-server.mjs
-
-      - name: Quick check
+      - name: Sound hashes and engine tests
         env:
           RUST_TEST_THREADS: '2'
-        run: npm run test:quick
+        run: node scripts/test-quick.mjs --part engine
 
-      - name: Test the toolkit and browser audio protocol
+      - name: Rust tests (signal processing, protocol, MCP server, desktop app)
+        if: ${{ !cancelled() }}
         run: |
-          npm run build:parts -- --audio
-          npm run test:parts
-          node tests/dsp/browser-audio-wire.mjs dist/parts/audio/engine.wasm
-          node tests/web/web-control.mjs assets/wasm/note_core.wasm dist/parts/audio/engine.wasm
-          node tests/web-host-control.mjs
-          cargo test --locked --manifest-path rust/browser-audio/Cargo.toml --test wire_layout
+          cargo test --locked --no-fail-fast --manifest-path rust/dsp/Cargo.toml --lib
+          cargo test --locked --no-fail-fast --manifest-path rust/instrument/Cargo.toml --test stock_piano
+          cargo test --locked --no-fail-fast --manifest-path rust/desktop-protocol/Cargo.toml
+          cargo test --locked --no-fail-fast --manifest-path rust/note-mcp/Cargo.toml
+          cargo test --locked --no-fail-fast --manifest-path src-tauri/Cargo.toml
+
+  # The universal Mac plug-ins.
+  plugins:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../note-target
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.95'
+          targets: wasm32-unknown-unknown, x86_64-apple-darwin
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ github.workspace }}/../note-target
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-
 
       - name: Build and test universal AU and VST3 instruments
         run: bash scripts/build-instruments.sh --with-tests
 
-      # The quick check already ran rust/ (the core) and rust/note-file.
-      - name: Rust tests (protocol, MCP server, desktop app)
-        run: |
-          cargo test --locked --manifest-path rust/dsp/Cargo.toml --lib
-          cargo test --locked --manifest-path rust/instrument/Cargo.toml --test stock_piano
-          cargo test --locked --manifest-path rust/desktop-protocol/Cargo.toml
-          cargo test --locked --manifest-path rust/note-mcp/Cargo.toml
-          cargo test --locked --manifest-path src-tauri/Cargo.toml
+  # Every browser test, in headless Chrome.
+  interface:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../note-target
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: '1.95'
+          targets: wasm32-unknown-unknown, x86_64-apple-darwin
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ${{ github.workspace }}/../note-target
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: cargo-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-1.95-
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Browser tests
+        run: npm run test:ui

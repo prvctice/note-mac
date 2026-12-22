@@ -35,7 +35,7 @@ fn chord(s: &mut Script, at: f64, track: usize, keys: &[f64], length: f64, veloc
 
 fn scripts() -> Vec<(String, Script, f64)> {
     let mut out = Vec::new();
-    for i in 0..SUITE.len() {
+    for (i, instrument) in SUITE.iter().enumerate() {
         let mut s = vec![(0.0, Do::Select(0, i)), (0.0, Do::Arm(0))];
         chord(&mut s, 2.7, 0, &[48.0, 55.0, 64.0], 0.6, 0.7);
         s.push((4.0, Do::Square(0, 0.8, 0.25)));
@@ -45,7 +45,7 @@ fn scripts() -> Vec<(String, Script, f64)> {
         // Past every tail plus the mixer's idle time: the chain that slept
         // wakes here.
         chord(&mut s, 20.0, 0, &[60.0, 64.0, 67.0], 0.5, 0.7);
-        out.push((format!("late {}", SUITE[i].0), s, 22.0));
+        out.push((format!("late {}", instrument.0), s, 22.0));
     }
     let mut s = Vec::new();
     for (track, index) in [0, 3, 5, 9].into_iter().enumerate() {

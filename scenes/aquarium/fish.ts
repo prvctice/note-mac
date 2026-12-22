@@ -171,11 +171,15 @@ export function createFish(scene:T.Scene,texture:T.Texture,options:FishOptions={
   const fish:Fish[]=[];let seed=47219,lastSpan=0;
   const fragmentShader=fragment.replace('SHADOW_CHUNK',options.lightRig?shadowLighting:'float aquariumShadow(vec3 p){return 1.;}float aquariumBackShadow(vec3 p){return 1.;}');
   const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
-  const ready=fetch(new URL('./assets/anatomy.json',import.meta.url)).then(r=>{if(!r.ok)throw Error('Fish anatomy could not load');return r.json();}).then((models:FishModel[])=>{
+  const controller=new AbortController();
+  let masks:T.DataTexture[]=[];
+  const ready=fetch(new URL('./assets/anatomy.json',import.meta.url),{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Fish anatomy could not load');return r.json();}).then((models:FishModel[])=>{
+    // Fetch may have finished while JSON decoding was still pending.
+    if(controller.signal.aborted)return;
     const geometry=models.map(data=>{
       const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));g.setAttribute('normal',new T.Float32BufferAttribute(data.normals,3));g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));g.setIndex(data.indices);return g;
     });
-    const masks=models.map(m=>profileMask(m.profile));
+    masks=models.map(m=>profileMask(m.profile));
     const finGeometry=new T.PlaneGeometry(4.2,1.866667,82,40);finGeometry.translate(.63,0,0);
     // Composition is deliberately asymmetrical: a few near cropped subjects,
     // quiet dark water, smaller fish behind, and varied colour/fin anatomy.
@@ -215,6 +219,11 @@ void main(){vec3 N=normalize(n),V=normalize(cameraPosition-p),L=normalize(vec3(-
     f.target.set(f.dir*span*(f.z>2.?.37:.48),T.MathUtils.clamp(f.position.y+(rand()-.5)*2.2,-3.8,4.5),T.MathUtils.clamp(f.z+(rand()-.5)*1.3,-4.7,3.8));f.wait=28+rand()*24;
   }
   return {fish,ready,
+    dispose(){
+      controller.abort();
+      for(const mask of masks)mask.dispose();
+      masks.length=fish.length=0;
+    },
     step(time:number,dt:number,aspect:number,energy:number,pace=1,warmth=0,lightPower=1,opticalDepth=1,opal=0){
       const span=10*aspect;
       if(lastSpan&&Math.abs(span-lastSpan)>.001){const ratio=span/lastSpan;for(const f of fish){if(f.initialized){f.position.x*=ratio;f.target.x*=ratio;}}}

@@ -509,8 +509,8 @@ export function applyEdit(machine: DrumMachine | null, e: DrumEdit): Applied | n
   return {machine: tidy, slot};
 }
 
-// ===== The pattern ink: each pattern's identity, one La Duelle poster ink with its curated letter ink (note-deal.ts
-// PAIRS; the approved mock's map: A1 grass, A2 sky blue, A3 magenta, B1 pink). Gold is the selection's, vermilion
+// ===== The pattern ink: each pattern's identity, one poster ink with its curated letter ink (note-deal.ts
+// PAIRS; the map: A1 grass, A2 sky blue, A3 magenta, B1 pink). Gold is the selection's, vermilion
 // record's and cream the playhead's, so no pattern wears them.
 export const INK: Readonly<Record<string, string>> = {
   vermilion: '#e44a1f', orange: '#e9822d', magenta: '#b01e9b', crimson: '#b3283e', hotpink: '#e85a9b', pink: '#f3b8df',
@@ -520,7 +520,7 @@ export const INK: Readonly<Record<string, string>> = {
 export const PATTERN_INKS: readonly (readonly [string, string])[] = [
   ['grass', 'offblack'], ['skyblue', 'navy'], ['magenta', 'sunny'], ['pink', 'royal'], ['sunny', 'royal'], ['orange', 'offblack'],
   ['royal', 'sunny'], ['hotpink', 'offblack'], ['olive', 'cream'], ['crimson', 'pink'], ['forest', 'cream'], ['plum', 'pink']];
-/** A fill's own ink and letters (the approved Tracks lane mock's Fill bar: magenta, its letters sunny). */
+/** A fill's own ink and letters (magenta, its letters sunny). */
 export const FILL_INK: Readonly<{ink: string; pair: string}> = {ink: INK.magenta, pair: INK.sunny};
 export const ON_INK = INK.gold;
 export const POP_INK = INK.cream;

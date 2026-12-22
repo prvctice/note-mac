@@ -1,7 +1,7 @@
-// LIVE.md pass 10, A (the next refit): three components per partial, per
+// Three components per partial, per
 // microphone, each parameterised by its SHARE of the partial's energy.
 //
-// The pass-10 three-component fit (decay-fit.mjs pass 2b) let a fast
+// The first three-component fit (decay-fit.mjs pass 2b) let a fast
 // component's amplitude ratio and rate trade freely: a large, very fast
 // component fitted the first frames and broke the level match at C3, Gb3,
 // A5, C6, A6. Here each component i (field amplitude a_i, rate s_i, power

@@ -20,10 +20,10 @@
       volatile Signal rows, and live WebGL contexts after the scene cycle.
    5. Deletes the export (also when a step fails or the run is interrupted), unless --keep.
 
-   The harnesses drive the page through the `?test` facade (window.__vizi), so the commit must be from Phase 5b on; for
-   an older one run that commit's own scripts (docs/testing.md). Exit code: 0 when nothing differs or is flagged, 1
+   The harnesses drive the page through the `?test` facade (window.__vizi), so the commit must have that facade; for
+   one without it run that commit's own scripts. Exit code: 0 when nothing differs or is flagged, 1
    otherwise, 2 on a usage or setup error. Silent: Chrome runs with --mute-audio and every page gets ?mute=1. Sound has
-   its own baseline (tests/fixtures/render-hashes.txt, checked by npm run test:quick), which needs no export. */
+   its own baseline (tests/fixtures/render-hashes.txt, checked by npm test), which needs no export. */
 import {execFileSync, spawnSync} from 'node:child_process';
 import {cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {dirname, join, relative} from 'node:path';

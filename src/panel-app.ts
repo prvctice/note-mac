@@ -19,7 +19,8 @@
    Colour: the main window's deal (note.panel-deal.v1, written by src/app.ts), pinned before anything paints, so the kit's
    inks (src/ui/kit.ts dealKit) match the window it came from. */
 import {controllerShortcuts} from './desktop/controller-map.js';
-import {onPanelMenu, snapshot, subscribe, desktopSend} from './desktop/client.js';
+import {onPanelMenu, snapshot, subscribe, desktopSend, desktopEditMenu} from './desktop/client.js';
+import {connectClipboard, watchEdits, inText, type EditName} from './ui/edit-menu.js';
 import {connectWindowFootLive} from './ui/panels/foot-live.js';
 import {remoteMixer} from './ui/panels/mixer-panel.js';
 import {remoteControls} from './ui/panels/controls-bridge.js';
@@ -82,13 +83,24 @@ function bootPanel(): void {
     // A door to another panel (Sound's Set up…: Settings at Assistant) is the main window's to open.
     const doors = bridgeClient('sound'), open = (panel: string, page?: string) => { doors.ask('open', panel, page ?? null); };
     if (entry) host.register(entry.make({document, pads, keys, desktop: true, open}));
-    // Edit → Undo and Redo chosen while this window is in front (src-tauri/src/menu.rs, not in a text field): the drum
-    // panel's own undo (its client's, the engine's); anything else goes on to the main window (src/desktop/client.ts).
+    // The Edit menu while this window is in front (src-tauri/src/menu.rs, not in a text field): the drum panel's own undo
+    // (its client's, the engine's) and its edits on the steps; anything else goes on to the main window
+    // (src/desktop/client.ts).
+    const EDITS: Record<string, EditName> = {'select-all': 'selectAll', duplicate: 'duplicate', delete: 'delete'};
+    let follow: (() => void) | null = null;
     onPanelMenu(action => {
+      const edits = host.edits(); follow?.();
+      if (edits && EDITS[action]) { edits.run(EDITS[action]); return true; }
       if (id !== 'drums' || (action !== 'undo' && action !== 'redo')) return false;
       const drums = defaultDrumClient(); if (action === 'undo') drums.undo(); else drums.redo();
       return true;
     });
+    connectClipboard(document, () => host.edits());
+    watchEdits({document, send: desktopEditMenu, follow: fn => { follow = fn; subscribe(fn); }, now: () => {
+      const edits = host.edits();
+      return inText(document) ? {duplicate: false, split: false, delete: true}
+        : edits ? {duplicate: edits.can('duplicate'), delete: edits.can('delete')} : {};
+    }});
   }
 
   // ===== The transport's keys, run by the main window.

@@ -21,6 +21,8 @@ use std::{
 };
 
 const DELAY: f64 = 0.4;
+/// How often a running pass is copied for recovery while it gains notes.
+const PASS_EVERY: f64 = 2.0;
 const MAX_PENDING: usize = 8;
 pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 pub const FILE_NAME: &str = files::FILE_NAME;
@@ -196,6 +198,10 @@ struct Writing {
 enum Work {
     Prepare(Capture),
     Commit { id: u32, ticket: u32 },
+    /// The recovery copy of a pass still being recorded (none: the pass is
+    /// over and saved). Best effort and unanswered: a disk that refuses it
+    /// refuses the next save too, and that one is reported.
+    Pass(Option<Capture>),
     /// The player kept what they played over a held saved loop: its file
     /// moves under `songs/cleared/` before anything is written over it.
     SetAside,
@@ -304,6 +310,10 @@ pub struct Persistence {
     preparing: Option<Pending>,
     admitted: VecDeque<(Pending, u32)>,
     writing: Option<Writing>,
+    /// What the recovery copy of the running pass holds (the song under it,
+    /// its notes and its keys still down), and when the next one may follow.
+    pass: Option<(Key, usize, usize, usize)>,
+    pass_due: f64,
     thread_life: Thread,
     /// The session's one lifecycle: closing and discarded are its.
     session: note_native_audio::lifecycle::Lifecycle,
@@ -364,6 +374,8 @@ impl Persistence {
             preparing: None,
             admitted: VecDeque::new(),
             writing: None,
+            pass: None,
+            pass_due: 0.0,
             thread_life: Thread::Running,
             // A record on its own (tests, tools) has a lifecycle of its own;
             // the session gives it the session's (`with_session`).
@@ -554,20 +566,8 @@ impl Persistence {
             if self.model.begin_write() {
                 if let Some(id) = self.next_capture.checked_add(1) {
                     self.next_capture = id;
-                    let saved_at = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_millis()
-                        .min(u128::from(u64::MAX)) as u64;
-                    self.captures.push_back(Capture {
-                        id,
-                        key: self.latest.key,
-                        tempo: self.latest.tempo,
-                        saved_at,
-                        document: self.latest.document.clone(),
-                        preferences: self.latest.preferences.clone(),
-                        mix: self.latest.mix.as_ref().map(|(mix, _)| mix.clone()),
-                    });
+                    let capture = self.capture(id, self.latest.document.clone());
+                    self.captures.push_back(capture);
                 } else {
                     self.write_failed("Loop save identifiers are exhausted.".into());
                 }
@@ -613,6 +613,64 @@ impl Persistence {
                 });
             }
         }
+        self.keep_pass(host, wall);
+    }
+    /// A pass is not in the song until it stops, so a crash would lose it:
+    /// keep a copy among the song's versions meanwhile. It waits for the
+    /// song's own saves, which are always the newer version once written.
+    fn keep_pass(&mut self, host: Option<&mut Host>, wall: f64) {
+        if self.kind != RecordKind::Loop
+            || !matches!(self.restore, Restore::Done { .. })
+            || self.pending()
+        {
+            return;
+        }
+        let host = host.filter(|_| !self.closing());
+        let notes = host
+            .as_ref()
+            .and_then(|h| h.loop_snapshot().map(|s| (h, s)))
+            .map(|(h, s)| {
+                let held = s.pass.iter().filter(|n| n.open == Some(true)).count();
+                (self.latest.key, s.pass.len(), held, h.pass_movement())
+            });
+        // Knob movement is recorded work too, with or without a note.
+        if let Some(notes) = notes.filter(|n| n.1 > 0 || n.3 > 0) {
+            if self.pass == Some(notes) || wall < self.pass_due {
+                return;
+            }
+            let Some(document) = host.and_then(|host| host.pass_document()) else {
+                return;
+            };
+            let copy = self.capture(0, Arc::new(Some(document)));
+            if self.send(Work::Pass(Some(copy))) {
+                self.pass = Some(notes);
+                self.pass_due = wall + PASS_EVERY;
+            }
+        } else if self.pass.is_some()
+            && (self.saved == Some(self.latest.key) || self.discarded())
+            && self.send(Work::Pass(None))
+        {
+            self.pass = None;
+        }
+    }
+    fn send(&self, work: Work) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.try_send(work).is_ok())
+    }
+    fn capture(&self, id: u32, document: Arc<Option<looper::Document>>) -> Capture {
+        let saved_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(u128::from(u64::MAX)) as u64;
+        Capture {
+            id,
+            key: self.latest.key,
+            tempo: self.latest.tempo,
+            saved_at,
+            document,
+            preferences: self.latest.preferences.clone(),
+            mix: self.latest.mix.as_ref().map(|(mix, _)| mix.clone()),
+        }
     }
     /// Whether the looper can take a saved loop without losing anything:
     /// it holds no music and no pass.
@@ -651,15 +709,13 @@ impl Persistence {
                 Ok(())
             }
             Stored::Loop(record) => {
-                // The song's scene, as it was saved with it: the page's
-                // report of the same scene is then no change to save.
-                if let Some(scene) = record.mix.as_ref().map(|mix| &mix["scene"]).filter(|s| s.is_object()) {
-                    let _ = host.set_song_scene(scene);
-                }
                 match host.loop_command(looper::Command::Load(record.data, String::new()))? {
                     looper::Response::Bool(true) => {
                         if let Some(bpm) = record.bpm {
                             host.set_loop_tempo(bpm)?;
+                        }
+                        if let Some(mix) = record.mix.as_ref() {
+                            host.restore_startup_mix(mix)?;
                         }
                         Ok(())
                     }
@@ -886,6 +942,13 @@ impl Persistence {
             self.thread_life = Thread::Joined;
             return true;
         }
+        // The session is over: nothing is left for a recovery copy to protect.
+        if self.thread_life == Thread::Running && self.pass.is_some() {
+            if !self.send(Work::Pass(None)) {
+                return false;
+            }
+            self.pass = None;
+        }
         if self.thread_life == Thread::Running
             && self
                 .tx
@@ -935,23 +998,25 @@ fn file_worker(
                 Ok(record.map(Stored::Preferences))
             }),
         });
-    let base = match &read {
+    let mut base = match &read {
         Ok(Some(Stored::Preferences(value))) => value.clone(),
         _ => json!({}),
     };
     if replies.send(Reply::Read(read)).is_err() {
         return;
     }
-    let mut prepared = BTreeMap::<u32, Option<Vec<u8>>>::new();
+    let mut prepared = BTreeMap::new();
+    let mut pass: Option<PathBuf> = None;
     while let Ok(work) = requests.recv() {
         let reply = match work {
             Work::Prepare(capture) => {
                 let result = (match &capture.preferences {
-                    Some(settings) => files::prepare_preferences(settings, &base),
-                    None => files::prepare(&capture),
+                    Some(settings) => files::prepare_preferences(settings, &base)
+                        .map(|(bytes, value)| (Some(bytes), Some(value))),
+                    None => files::prepare(&capture).map(|bytes| (bytes, None)),
                 })
-                .map(|bytes| {
-                    prepared.insert(capture.id, bytes);
+                .map(|save| {
+                    prepared.insert(capture.id, save);
                 });
                 Reply::Prepared {
                     id: capture.id,
@@ -960,13 +1025,31 @@ fn file_worker(
             }
             Work::Commit { id, ticket } => {
                 let result = match prepared.remove(&id) {
-                    Some(bytes) => backend
+                    Some((bytes, preferences)) => backend
                         .as_ref()
                         .map_err(Clone::clone)
-                        .and_then(|files| files.commit(bytes.as_deref(), ticket)),
+                        .and_then(|files| files.commit(bytes.as_deref(), ticket))
+                        .inspect(|_| {
+                            // Song edits omit the empty-project selection. Merge
+                            // them over the last successful save, even if the
+                            // player changed instruments since startup.
+                            if let Some(value) = preferences {
+                                base = value;
+                            }
+                        }),
                     None => Err("The loop storage lost a prepared save.".into()),
                 };
                 Reply::Committed { id, ticket, result }
+            }
+            Work::Pass(copy) => {
+                let bytes = copy.map_or(Ok(None), |copy| files::prepare(&copy));
+                let kept = bytes.and_then(|bytes| {
+                    crate::songs::history::running_pass(&dir, pass.as_deref(), bytes.as_deref())
+                });
+                if let Ok(kept) = kept {
+                    pass = kept;
+                }
+                continue;
             }
             Work::SetAside => Reply::SetAside(
                 backend

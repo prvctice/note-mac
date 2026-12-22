@@ -475,7 +475,7 @@ fn full_racks_on_every_strip_never_allocate_or_free() {
                 BlockSpec::new(k, field)
             })
             .collect();
-        Box::new(Chain::prepare(&ChainSpec { blocks, seed }, RATE).unwrap())
+        Box::new(Chain::prepare_rack(&ChainSpec { blocks, seed }, RATE).unwrap())
     };
     let places = [
         RackPlace::Track(0),

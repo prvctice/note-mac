@@ -1,7 +1,7 @@
-/* Cumulus ink colour chain: the clouds and their ground keep changing, walking La Duelle's poster palette.
+/* Cumulus ink colour chain: the clouds and their ground keep changing, walking the poster palette.
 
-   La Duelle (soleil/src/palette.ts) deals a block a ground from the whole palette and an ink from that ground's curated
-   pair list, and consecutive blocks never share a ground. Here a look ENTERS in its approved colourway (deal 0) and then
+   The palette deals a block a ground from the whole palette and an ink from that ground's curated
+   pair list, and consecutive blocks never share a ground. Here a look ENTERS in its base colourway (deal 0) and then
    walks a fixed chain of steps, alternating:
      cloud step   the clouds are dealt new inks from the inks allowed on the current ground;
      ground step  the ground changes to an ink G' on which the newest cloud inks are allowed, G' not the previous ground,
@@ -23,7 +23,7 @@ export type Comp = 'S' | 'C' | 'D';
 /** Cloud groups by body index, per composition. */
 export const GROUPS: Record<Comp, number[][]> = {C: [[0]], D: [[0], [1, 2, 3]], S: [[0], [1], [2, 3]]};
 
-/** La Duelle's curated pairs (soleil/src/palette.ts PAIRS, copied; note-deal.ts holds the same list without the last two). */
+/** The curated pairs (note-deal.ts holds the same list without the last two). */
 export const PAIRS: Record<InkName, InkName[]> = {
   vermilion: ['sunny', 'cream', 'offblack', 'royal', 'pink'], orange: ['offblack', 'navy', 'cream', 'plum'],
   magenta: ['grass', 'sunny', 'cream', 'skyblue'], crimson: ['pink', 'sunny', 'cream', 'skyblue'],
@@ -36,7 +36,7 @@ export const PAIRS: Record<InkName, InkName[]> = {
   cream: ['vermilion', 'royal', 'offblack', 'forest', 'crimson'], offblack: ['sunny', 'white', 'vermilion', 'skyblue', 'pink'],
   white: ['offblack', 'vermilion', 'royal', 'crimson']
 };
-/** Every ink may be a ground except offblack (heavy) and white (La Duelle avoids it as a field). */
+/** Every ink may be a ground except offblack (heavy) and white (never a field). */
 export const GROUNDS = (Object.keys(PAIRS) as InkName[]).filter(k => k !== 'offblack' && k !== 'white');
 const DARK = new Set<InkName>(['navy', 'plum', 'chocolate', 'forest']);
 const FAMILY: Partial<Record<InkName, string>> = {
@@ -70,7 +70,7 @@ export function allowedOn(g: InkName, loose = false): InkName[] {
   return out;
 }
 
-/** A cloud deal: per group [lit ink, shadow ink]; deal 0 (approved) has pairs null. */
+/** A cloud deal: per group [lit ink, shadow ink]; deal 0 (the base) has pairs null. */
 export interface Deal { index: number; pairs: [InkName, InkName][] | null; inks: InkName[]; name: string }
 export type Step = {kind: 'cloud'; deal: Deal} | {kind: 'ground'; ground: InkName};
 export interface Chain { approvedGround: InkName; approvedInks: InkName[]; deal0: Deal; steps: Step[]; text: string[]; loose: boolean; strict: boolean; minGlide: number }
@@ -177,7 +177,7 @@ export function chainFor(id: string, seed: number, length = 60): Chain {
   return chain;
 }
 
-/* ---- the takeover chain (round 6) ----
+/* ---- the takeover chain ----
    A sequence of inks X0, X1, X2 … : layer m has ground X(m), its clouds lit X(m+1) and shaded X(m+2); when the lit ink
    covers the sky it becomes the ground and the shaded ink becomes the clouds. Rules: X(n+1) and X(n+2) are allowed on
    X(n) (PAIRS without offblack and white, plus cream where it reads, every ink at contrast 1.6 or more on the ground),
@@ -234,8 +234,8 @@ export function takeChain(id: string, seed: number, length = 40): TakeChain {
     const cands = (n === 0 ? [ground] : GROUNDS.filter(c => ok(n, c))).map((c, i) => {
       let s = jit(n, i) * 0.6;
       if (n === 0) s = 0;
-      // Enter as near the approved colourway as the rules allow: each of the first two inks as near as possible to one
-      // of the approved cloud inks (the lit one first).
+      // Enter as near the base colourway as the rules allow: each of the first two inks as near as possible to one
+      // of the base cloud inks (the lit one first).
       else if (n === 1) s += Math.min(inkDist(c, lit) * 1.0, ...inks.map(i => inkDist(c, i) * 1.2)) * 4;
       else if (n === 2) s += Math.min(...inks.filter(i => i !== X[1]).map(i => inkDist(c, i)), 1) * 4;
       else s += (FAMILY_TAKE[c] === FAMILY_TAKE[X[n - 1]] ? 1.5 : 0) + (c === 'cream' ? 0.8 : 0) - Math.min(4, contrast(c, X[n - 1])) * 0.2
@@ -251,7 +251,7 @@ export function takeChain(id: string, seed: number, length = 40): TakeChain {
   };
   let note = '';
   if (!extend(0)) {
-    // The approved ground cannot start a chain (its allowed inks do not pair with each other): start from the nearest
+    // The base ground cannot start a chain (its allowed inks do not pair with each other): start from the nearest
     // ground that can.
     const starts = GROUNDS.slice().sort((a, b) => inkDist(a, ground) - inkDist(b, ground));
     for (const g0 of starts) {
@@ -266,13 +266,13 @@ export function takeChain(id: string, seed: number, length = 40): TakeChain {
   return out;
 }
 
-/* ---- the four-ink takeover chain (round 7) ----
+/* ---- the four-ink takeover chain ----
    As takeChain, but four dot inks are on screen at once: layer m has ground X(m), winning ink X(m+1), next ink X(m+2)
    and accents X(m+3), X(m+4). On top of takeChain's rules, every accent reads on the ground it is seen against:
    contrast(X(n), X(n−3)) ≥ 1.5 and contrast(X(n), X(n−4)) ≥ 1.5. The chain enters on `ground` with the inks nearest
-   `prefer` (the approved tableau's inks, in order: winning, next, accents). */
+   `prefer` (the base tableau's inks, in order: winning, next, accents). */
 const take4Cache = new Map<string, TakeChain>();
-/** Muted inks: as grounds (every chain ink becomes one) at most one in three and never two in a row (round 8). */
+/** Muted inks: as grounds (every chain ink becomes one) at most one in three and never two in a row. */
 const MUTED = new Set<InkName>(['olive', 'chocolate', 'forest', 'navy', 'plum', 'cream']);
 export function takeChain4(ground: InkName, prefer: InkName[], seed: number, length = 60): TakeChain {
   for (const strict of [2, 1, 0]) {
@@ -325,7 +325,7 @@ function takeChain4At(ground: InkName, prefer: InkName[], seed: number, length: 
   return out;
 }
 
-/* ---- the open chain (round 9): the whole palette ----
+/* ---- the open chain: the whole palette ----
    Layer m has ground X(m) and five dealt inks X(m+1) … X(m+5) (X(m+1) wins and becomes the next ground). PAIRS is a
    preference now, not a rule. The rules, for an ink c placed at n:
      · no look-alikes in any active set: c is at OKLab distance ≥ LOOKALIKE from each of X(n−5) … X(n−1), and never
@@ -338,7 +338,7 @@ function takeChain4At(ground: InkName, prefer: InkName[], seed: number, length: 
      · muted grounds (navy, plum, forest, cream) at most one in three and never two in a row;
      · offblack, white, olive and chocolate are not chain inks (white may appear as a guest cloud ink).
    Preferences: the winning ink in PAIRS[ground] either way round; inks not seen for longest first; skyblue and grass
-   early (asked for by name); saturated grounds. Deterministic per seed. */
+   early; saturated grounds. Deterministic per seed. */
 const LOOKALIKE = 0.17;
 const OPEN_INKS: InkName[] = ['vermilion', 'orange', 'magenta', 'crimson', 'hotpink', 'pink', 'gold', 'sunny', 'grass', 'royal', 'skyblue', 'navy', 'plum', 'forest', 'cream'];
 const OPEN_MUTED = new Set<InkName>(['navy', 'plum', 'forest', 'cream']);
@@ -366,7 +366,7 @@ export function openChain(ground: InkName, seed: number, length = 80): TakeChain
   // X(m) … X(m+14)); every saturated ink is a ground within the first sixteen layers.
   const SAT: InkName[] = ['vermilion', 'orange', 'magenta', 'crimson', 'hotpink', 'pink', 'gold', 'sunny', 'grass', 'royal', 'skyblue'];
   const covered = (n: number): boolean => {
-    // Skyblue and grass (asked for by name) are on screen in the first two layers (X(0) … X(6)).
+    // Skyblue and grass are on screen in the first two layers (X(0) … X(6)).
     if (n === 6 && (!X.includes('skyblue') || !X.includes('grass'))) return false;
     if (n >= 15 && new Set(X.slice(n - 14, n + 1)).size < 12) return false;
     if (n === 15) for (const c of SAT) if (!X.slice(0, 16).includes(c)) return false;

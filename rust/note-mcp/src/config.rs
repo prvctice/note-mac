@@ -61,6 +61,8 @@ pub struct Config {
     pub samples: PathBuf,
     /// Renders and fitting scratch.
     pub scratch: PathBuf,
+    /// A folder that stands in for the Mac's Trash.
+    pub trash: Option<PathBuf>,
     pub limits: Limits,
 }
 
@@ -69,7 +71,7 @@ note-mcp: NOTE's local MCP server (stdio). Edit drums in the open song, analyze
 reference audio, and build, measure or capture instruments in the desktop library.
 
 usage: note-mcp [--library <dir>] [--samples <dir>] [--scratch <dir>]
-                [--scratch-cap-mib <n>] [--timeout <seconds>]
+                [--trash <dir>] [--scratch-cap-mib <n>] [--timeout <seconds>]
                 [--max-message-bytes <n>]
 
   --library <dir>   the library root holding instruments/ and characters/
@@ -78,6 +80,8 @@ usage: note-mcp [--library <dir>] [--samples <dir>] [--scratch <dir>]
   --samples <dir>   optional external bank for legacy sampled instruments (or $NOTE_PIANO_ASSETS)
   --scratch <dir>   where renders go (default $NOTE_MCP_SCRATCH_DIR, else
                     $TMPDIR/note-mcp); capped and cleaned of old renders
+  --trash <dir>     where removed and replaced files go instead of the Mac's
+                    Trash (for tests)
   --timeout <s>     one time limit for every long call (renders, analysis,
                     fits); by default 90 s for renders and analysis, 300 s
                     for fits
@@ -99,6 +103,7 @@ pub fn parse(args: &[String]) -> Result<Config, String> {
     let mut scratch = std::env::var_os(ENV_SCRATCH)
         .filter(|d| !d.is_empty())
         .map(PathBuf::from);
+    let mut trash = None;
     let mut limits = Limits::default();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
@@ -111,6 +116,7 @@ pub fn parse(args: &[String]) -> Result<Config, String> {
             "--library" => root = Some(PathBuf::from(value("--library")?)),
             "--samples" => samples = Some(PathBuf::from(value("--samples")?)),
             "--scratch" => scratch = Some(PathBuf::from(value("--scratch")?)),
+            "--trash" => trash = Some(PathBuf::from(value("--trash")?)),
             "--scratch-cap-mib" => {
                 let mib: u64 = value("--scratch-cap-mib")?
                     .parse()
@@ -141,6 +147,7 @@ pub fn parse(args: &[String]) -> Result<Config, String> {
         root: root.unwrap_or_else(data_dir),
         samples: samples.unwrap_or_else(note_instrument_lab::render::default_samples),
         scratch: scratch.unwrap_or_else(|| std::env::temp_dir().join("note-mcp")),
+        trash,
         limits,
     })
 }

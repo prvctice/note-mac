@@ -1,10 +1,10 @@
-//! The resonator piano voice's app pieces (M8): a frame at a time is the
+//! The resonator piano voice's app pieces: a frame at a time is the
 //! block render bit for bit; a neutral voicing and no seed are `start`; a
 //! seed makes the strike's noise independent of the voice's history; a
 //! harder hammer is brighter, not louder; a bend turns the strings and comes
 //! back exactly; a lifted damper lets the strings ring; a higher floor culls
-//! sooner; a felt strip softens the knock and leaves the strings (M10); a
-//! centred low end plays in phase at the same power (M10). None of it
+//! sooner; a felt strip softens the knock and leaves the strings; a
+//! centred low end plays in phase at the same power. None of it
 //! touches the pinned goldens (their own tests).
 #[path = "golden/resonator_piano.rs"]
 mod golden;
@@ -240,7 +240,7 @@ fn a_lifted_damper_lets_the_strings_ring() {
     };
     let held = rms(&tail(None));
     let damped = rms(&tail(Some(0.0)));
-    // Raised a little, the felt grazes the string (LIVE.md problem 12):
+    // Raised a little, the felt grazes the string:
     // no dead zone, the knob's height acts from zero.
     let graze = rms(&tail(Some(0.05)));
     let half = rms(&tail(Some(0.15)));

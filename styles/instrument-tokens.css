@@ -1,4 +1,4 @@
-/* NOTE tokens — "Light, not chrome" (art direction v2).
+/* NOTE tokens — "Light, not chrome".
    The product is light moving through water and glass, so the interface is made
    of that light: one point of the scene's colour marks what is chosen, on a solid
    dark casing. One typeface, five sizes, three weights, no tracked caps.
@@ -19,7 +19,7 @@
   --note-glow: 0 0 10px 1px var(--scene-accent); /* the selection light */
   --note-legibility: 0 0 12px #0008; /* type set straight on the scene */
 
-  /* The faceplate's materials (docs/ui-pass/DIRECTION.md, Materials; styles/kit.css). No ink lives here: a kit root's
+  /* The faceplate's materials (styles/kit.css). No ink lives here: a kit root's
      inks are its page's deal, set at run time by kit.ts dealKit() as --deal-<role> and --deal-<role>-pair (and a
      part's own as --kit-ink and --kit-ink-pair). */
   --note-key: #1c1c1b;             /* every key face: the rail caps' face */
@@ -30,7 +30,7 @@
   --note-lamp: #3b3a37;            /* a lamp unlit; every track (a knob's ring, a fader's slot) */
 
   /* Material: panels and popovers are the instrument casing itself — solid, the frame's
-     colour (owner, 2026-09-27: no translucency, no blur, no shadow). Their only edge is this hairline. */
+     colour (no translucency, no blur, no shadow). Their only edge is this hairline. */
   --note-edge: rgb(255 255 255 / .08);
   --note-radius-panel: var(--note-radius-frame); /* panels share the frame's corner */
   --note-radius-poster: 6px;
@@ -86,7 +86,7 @@
   /* The Tracks band: a ruler and two piano-roll lanes tall enough to letter their notes. One track takes the same band
      (one large lane). Each track past two grows it by --lane-more on a tall page (none under about 760 high, 23 at the
      1440 x 900 window's page, 64 at 1728 x 1117's, 72 at most), so three and four lanes stay comfortable where there is
-     room; elsewhere the budget below holds and the lanes scroll whole (DIRECTION.md, Lanes for one to four tracks).
+     room; elsewhere the budget below holds and the lanes scroll whole.
      --tracks-n is the song's count (transport-ui.ts sets it on the desktop; the website keeps two). */
   --tracks-n: 2;
   --lane-more: clamp(0px, var(--page-h) * .19 - 142px, 72px);
@@ -144,9 +144,9 @@ body.instrument-frame {
 body.instrument-frame.side-resizing { transition: none; }
 body.instrument-frame.kb-min { --key-space: var(--safe-b); }
 body.instrument-frame.tracks-open { --tracks-space: var(--tracks-band-h); }
-/* The Drums lane (drum-lane.ts): 30px (the approved mock's) and the lanes' 8px gap; the band grows by it, the tracks keep theirs. */
+/* The Drums lane (drum-lane.ts): 30px and the lanes' 8px gap; the band grows by it, the tracks keep theirs. */
 body.instrument-frame.tracks-drums { --tracks-drums: 38px; }
-/* The frame's budget (docs/ui-pass/DIRECTION.md, The frame's budget). The window's height is the frame's top edge, the
+/* The frame's budget. The window's height is the frame's top edge, the
    rail, the keys, the Tracks band, and the panel and scene's row. The keys keep their natural height with Tracks closed.
    With no panel docked the band keeps its natural height. With a panel docked AND the band open, the panel's row claims
    --panel-claim of the window first, and the rest gives way in order: the keys down to --kb-compact (never hidden), then
@@ -154,7 +154,7 @@ body.instrument-frame.tracks-drums { --tracks-drums: 38px; }
    --tracks-min (two lanes at their least, whatever the song's count) and its lanes scroll inside it a whole lane at a
    time, the ruler pinned (note-timeline.ts). The Drums lane is the band's own and
    comes out of the claim's leftover first. --budget is what the keys and the band may share. The same holds where the
-   docked panel takes the scene's place (side-cover: the narrow window, DIRECTION.md The narrow window): its row claims
+   docked panel takes the scene's place (side-cover: the narrow window): its row claims
    the same share, so it is never squeezed to a strip over the band. */
 body.instrument-frame {
   --kb-compact: 64px;
@@ -165,7 +165,7 @@ body.instrument-frame {
 }
 /* The desktop app's page (under its title strip, which already parts the page from the screen's edge): the frame's top
    edge and the band's air come in to 6, 4 and 6 (the website keeps 14, 8 and 14). The instrument has the window less the
-   32 px strip: a 1440 x 900 window leaves 1440 x 868 (docs/ui-pass/DIRECTION.md, The real page). */
+   32 px strip: a 1440 x 900 window leaves 1440 x 868. */
 body.instrument-frame.note-desktop { --frame-t: calc(6px + var(--safe-t) + var(--strip-h)); --tracks-pad-t: 4px; --tracks-pad-b: 6px; }
 /* A page under 900 high with a panel docked and the band open: the keys' compact form is 48 (their C labels stay), and
    the band holds at most two lanes' height: the Drums lane does not grow it but stands at the lanes' foot, and the lanes
@@ -185,7 +185,7 @@ body.instrument-frame.side-open.tracks-open {
 /* Tracks always uses the compact keyboard and chord plate together, even with the plate folded.
    The plate follows the keyboard's height in chords.ts. Hosts without Chords keep the budget above. */
 body.instrument-frame.tracks-open:has(#chord-plate) { --kb-h: var(--kb-compact); }
-/* The band's height, set by the player (DIRECTION.md, The band's height; src/ui/tracks-height.ts). Until the band's top
+/* The band's height, set by the player (src/ui/tracks-height.ts). Until the band's top
    edge is dragged the band is the budget's (above): --tracks-auto-h, the tracks and the Drums lane that grows it. Dragged,
    body.tracks-sized holds the player's height (--tracks-user, px) to what the window allows now, live as it is resized:
    at least the ruler, one lane at --lane-min and the Drums lane, and never less than the right column of keys needs
@@ -222,7 +222,7 @@ body.instrument-frame.side-open { --side-space: calc(var(--side-w, 0px) + var(--
 body.instrument-frame.side-open.side-cover { --side-space: 0px; }
 /* Under 960 (the website's tablets, and the desktop window down to its 640 × 680 minimum, src-tauri/tauri.conf.json) the
    Display takes its own row. From 960 up the rail is one row. A mouse keeps the tablet rules down to 640; the phones'
-   rules are for touch screens under 700 and pages under 640 (DIRECTION.md, The narrow window). */
+   rules are for touch screens under 700 and pages under 640. */
 @media (min-width:701px) and (max-width:959px),(min-width:640px) and (max-width:700px) and (pointer:fine){
   /* The Display takes its own row over the line of words. */
   :root { --tracks-natural: 312px; }

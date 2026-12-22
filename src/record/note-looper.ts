@@ -56,7 +56,7 @@
    loop-autosave.ts; NoteLooper bundles the three. */
 import type {TransportIntent, TransportPhase, EditGate} from './transport-phase.js';
 import type {TimerId} from '../audio/audio-transport.js';
-import type {TimelineAction,EditReceipt} from '../platform/protocol.generated.js';
+import type {AudioClip, TimelineAction,EditReceipt} from '../platform/protocol.generated.js';
 // The stored format (sanitize, its limits and grids) and the autosave are their own modules; NoteLooper bundles them.
 import type {LoopNote, Layer, Cycle, LoopData, StoredLoop} from './loop-format.js';
 import {LIMITS, sanitize} from './loop-format.js';
@@ -94,8 +94,10 @@ export interface Region {
   key: number;
   /** A live loop: the part repeats from `end` to here. */
   loopEnd?: number;
-  /** An audio part: its take and the song beat of its first sample. */
-  audio?: {id: string; at: number};
+  /** An audio part: its take, the song beat of its first sample and the tempo it is counted at. */
+  audio?: AudioClip;
+  /** Its knob movement was recorded with it. */
+  movement?: boolean;
 }
 export interface TakeGroup { group: number; takes: {take: number | undefined; layer: number; notes: number; active: boolean}[] }
 /** A note change: any of beat, midi, duration. */
@@ -104,7 +106,7 @@ interface ClipNote { beat: number; duration: number; midi: number; velocity: num
 /** regionsCopy's clipboard: plain data, beats from the earliest region's start. */
 export interface Clip { kind: 'note-regions'; version: 2; regions: {track: number; start: number; end: number; group?:number;take?:number;active?:boolean;notes: ClipNote[];
   /** An audio part (no notes): the same take, its first sample relative like the part. */
-  audio?: {id: string; at: number};
+  audio?: AudioClip;
   /** A live loop's end, relative like the part. */
   loopEnd?: number}[] }
 /** A clipboard as pasted (from anywhere): regionsPaste checks it. */
@@ -180,11 +182,14 @@ export interface Looper {
   batch<R>(fn: () => R): R; setCycle(start?: number | null, end?: number | null): boolean;
   regionMove(index: number, options?: {dBeat?: number; track?: number}): boolean; regionDelete(index: number): boolean;
   regionDuplicate(index: number, options?: {to?: number; track?: number}): number | null;
+  regionClearMovement?(index: number): boolean;
   regionSplit(index: number, at: number): boolean; regionLoop(index: number, times: unknown): boolean;
   /** Trim or extend a part to [start, end) song beats; a MIDI part keeps the notes it hides. */
   regionTrim(index: number, start: number, end: number): boolean;
   /** Remove one take of a take group (undoable); the take before it plays if it was playing. */
   deleteTake(group: number, take: number): boolean;
+  /** Recorded knob movement off the part that owns `layer`. */
+  clearMovement?(layer: number): boolean | void;
   regionsCopy(indexes: readonly number[] | null | undefined): Clip | null;
   regionsPaste(clip: PastedClip | null | undefined, options?: {track?: number; beat?: number}): number[] | null;
   readonly cycle: Cycle; muted(track: number): boolean; soloed(track: number): boolean;

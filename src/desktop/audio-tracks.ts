@@ -5,11 +5,11 @@
 import type {AudioTracks} from '../ui/audio-track-ui.js';
 import type {AudioPeaks, AudioState} from '../platform/protocol.generated.js';
 import type {DesktopCommand} from './protocol.js';
-import {snapshot, subscribe, desktopSend, desktopEnsure, desktopAudioPeaks, fail} from './client.js';
+import {snapshot, subscribe, desktopSend, desktopEnsure, desktopAudioPeaks, fail, onFileDrag, dropLane, importAudioFiles} from './client.js';
 
 /** How often a recording take's growing overview is fetched again, at most (ms). */
 const LIVE_PEAKS_MS = 250, RETRY_MS = 1000;
-type DesktopCommandAudio = Extract<DesktopCommand, {type: 'trackKind' | 'audioInput' | 'audioClearClip' | 'audioArm' | 'audioDevice' | 'audioRefresh' | 'audioOffset'}>;
+type DesktopCommandAudio = Extract<DesktopCommand, {type: 'trackKind' | 'audioInput' | 'audioClearClip' | 'audioArm' | 'audioDevice' | 'audioRefresh' | 'audioOffset' | 'audioImportCancel' | 'audioFollow' | 'audioTempoAnswer'}>;
 interface PeaksEntry {revision: number; peaks: AudioPeaks | null; pending: boolean; at: number; failedAt: number}
 
 export function createDesktopAudioTracks(): AudioTracks {
@@ -56,6 +56,11 @@ export function createDesktopAudioTracks(): AudioTracks {
         hold: track => snapshot.audio?.inputHolds?.[track] ?? null,
         clearClip: track => send({type: 'audioClearClip', track}),
         take,
+        onFileDrag, dropLane,
+        chooseFiles(target) { desktopEnsure(); void importAudioFiles(target).catch(report); },
+        cancelImport: id => send({type: 'audioImportCancel', id}),
+        follow: (index, on) => send({type: 'audioFollow', index, on}),
+        answerTempo: answer => send({type: 'audioTempoAnswer', answer}),
         peaks(id) {
             const t = take(id);
             if (!t || t.state === 'missing') return null;

@@ -57,10 +57,10 @@ function fields(value: unknown, keys: readonly string[]): Record<string, number 
   return Object.fromEntries(keys.map(key => [key, Number.isFinite(source?.[key]) ? source![key] as number : null]));
 }
 /** An audio part's take as plain wire data (Rust validates the name). */
-function clipAudio(audio: unknown): {id: string | null; at: number | null} | null {
+function clipAudio(audio: unknown): Record<string, string | number | null> | null {
   if (!audio || typeof audio !== 'object') return null;
-  const id = (audio as {id?: unknown}).id;
-  return {id: typeof id === 'string' ? id : null, ...fields(audio, ['at'])} as {id: string | null; at: number | null};
+  const {id, tempo} = audio as {id?: unknown; tempo?: unknown};
+  return {id: typeof id === 'string' ? id : null, ...fields(audio, tempo === undefined ? ['at'] : ['at', 'tempo'])};
 }
 function paste(clip: PastedClip | null | undefined): unknown {
   if (!clip || clip.kind !== 'note-regions' || !Array.isArray(clip.regions)) return null;
@@ -233,6 +233,7 @@ export function createRustLooperBackend(exports: WebAssembly.Exports): (options:
       regionMove:(index,{dBeat=0,track}={})=>result(34,numeric(index),Number(dBeat)||0,numeric(track),track !== undefined ? 1 : 0),
       regionDelete:index=>result(35,numeric(index)),
       regionDuplicate:(index,{to,track}={})=>result(36,numeric(index),numeric(to),numeric(track),(to !== undefined ? 1 : 0)+(track !== undefined ? 2 : 0)),
+      regionClearMovement:index=>result(59,numeric(index)),
       regionSplit:(index,at)=>result(37,numeric(index),numeric(at)), regionLoop:(index,times)=>result(38,numeric(index),Number(times)),
       regionTrim:(index,start,end)=>result(45,numeric(index),numeric(start),numeric(end)), deleteTake:(group,take)=>result(46,numeric(group),numeric(take)),
       setKind:(track,kind)=>result(47,numeric(track),kind === 'audio' ? 1 : 0),

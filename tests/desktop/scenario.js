@@ -11,12 +11,12 @@
     // The default Rhodes opens on the suite's Electric piano (tests/desktop/suite.js).
     await until(()=>native().audio.instrument === window.__noteSuite.to('rhodes') && native().audio.loop.tempo === app.tempo,'startup settings');
     results.stages.push({name:'startup',scene:app.sceneWorld,instrument:native().audio.instrument,tempo:app.tempo});
-    for(const id of ['piano','lofi']) {
+    for(const id of ['note-piano','note-electric-piano']) {
       check(await app.setTrackInstrument(0,id),'UI instrument selection '+id);
       await until(()=>native().audio.instrument===id,'native selected '+id);
       const before=native().receipts.lastSequence;
       for(const midi of [60,64,67])app.noteOn(midi,.7);
-      await until(()=>app.activeNotes.size===3 && native().audio.piano.loaded>0,'Piano/Felt voices');
+      await until(()=>app.activeNotes.size===3,'three voices');
       await wait(500);
       results.stages.push({name:id,held:native().audio.held,piano:native().audio.piano,events:native().receipts.lastSequence-before,uiSound:app.readout.sound});
       for(const midi of [60,64,67])app.noteOff(midi);

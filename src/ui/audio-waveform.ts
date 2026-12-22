@@ -4,6 +4,8 @@
    A take's overview is a mono min/max per bucket, bucketsPerSecond buckets a second. A part (a region) plays the take
    from song beat `at` (where its first sample sits); its [start, end] is the part that sounds. For song beat b:
      seconds into the take = (b − at) · 60 / bpm,   bucket = floor(seconds · bucketsPerSecond).
+   bpm being the tempo the part's beats are counted at: a part that follows the song counts at its take's own tempo at
+   every song tempo (takeClock).
    waveformColumns() turns a part into one column per `step` CSS px across its visible, sounding span (clipped to the
    part, to the view and to the audio the take holds), each with the lowest and highest sample its buckets reach, so
    the lanes can fill one symmetric flat shape. */
@@ -21,6 +23,25 @@ export interface WaveformPart { start: number; end: number; at: number }
 export interface WaveformView { scroll: number; pixelsPerBeat: number; origin: number; width: number }
 /** A column: its left x, its width and the sample range it covers (−1…1). */
 export interface WaveformColumn { x: number; w: number; min: number; max: number }
+
+/** What a part and its take say about tempo (the native AudioClip and AudioTake). */
+export interface PartTempo { at: number; tempo?: number | null }
+export interface TakeTempo { tempo?: number | null; reach?: readonly [number, number] | null }
+/** The tempo the part's beats are counted at while it follows the song's: what the part says (0: it keeps its own speed),
+    else its take's own. Null: it does not follow. */
+export function followTempo(clip: PartTempo, take: TakeTempo | null | undefined): number | null {
+  const tempo = clip.tempo ?? take?.tempo ?? 0;
+  return tempo > 0 ? tempo : null;
+}
+/** The tempo to read a part's take at from song beat `start` on, and the beat its first sample sits at then. A part that
+    follows keeps its beats at any song tempo; one whose take cannot follow that far starts where it does and runs at the
+    take's own speed, as one that keeps its speed does. */
+export function takeClock(clip: PartTempo, start: number, take: TakeTempo | null | undefined, song: number): {bpm: number; at: number} {
+  const tempo = followTempo(clip, take), faster = tempo ? song / tempo : 1, reach = take?.reach;
+  if (!tempo) return {bpm: song, at: clip.at};
+  if (!reach || faster >= reach[0] && faster <= reach[1]) return {bpm: tempo, at: clip.at};
+  return {bpm: song, at: start - (start - clip.at) * faster};
+}
 
 /** Seconds into the take at song beat `beat`. */
 export const takeSeconds = (beat: number, at: number, bpm: number): number => (beat - at) * 60 / bpm;

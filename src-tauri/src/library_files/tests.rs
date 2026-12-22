@@ -90,6 +90,11 @@ fn a_kit_exports_with_its_samples_and_imports_without_overwriting() {
     let again = import_kit_samples(&file, &b).unwrap();
     assert!(kits.adopt(&again.name, again.sound).unwrap().1, "the same file twice: the kit already there");
     assert_eq!(kits.list().len(), 2);
+    // Deleted: to a scratch Trash, whole.
+    let bin = temp.0.join("Trash");
+    delete_kit("user-1", &b, Some(&bin)).unwrap();
+    assert_eq!(std::fs::read(bin.join("user-1.json")).unwrap(), theirs);
+    assert!(one_sentence(&delete_kit("user-1", &b, Some(&bin)).unwrap_err()), "already gone");
     // A built-in kit is no kit of the person's: nothing to export.
     let error = export_kit("note-kit-dust", &a, &temp.0.join("Dust.notekit"), "test").unwrap_err();
     assert!(one_sentence(&error) && !temp.0.join("Dust.notekit").exists(), "{error}");

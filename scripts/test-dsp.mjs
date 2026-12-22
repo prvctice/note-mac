@@ -38,7 +38,7 @@ function run(command, args) {
 const manifest = ['--manifest-path', 'rust/dsp/Cargo.toml'];
 let success=false;
 try {
-  run(cargo, ['fmt', ...manifest, '--check']);
+  if (!process.argv.includes('--no-format')) run(cargo, ['fmt', ...manifest, '--check']);
   run(cargo, ['test', ...manifest, '--locked']);
   run(cargo, ['clippy', ...manifest, '--all-targets', '--locked', '--', '-D', 'warnings']);
   run(cargo, ['build', ...manifest, '--features', 'reference', '--release', '--locked', '--bins']);

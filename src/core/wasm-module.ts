@@ -1,4 +1,4 @@
-/* A WebAssembly file compiled once per page (docs/web/WEB-SPEED.md section 8). Compiled while it downloads
+/* A WebAssembly file compiled once per page (docs/web/WEB-SPEED.md, "Latency and recovery details"). Compiled while it downloads
    (WebAssembly.compileStreaming) when the server says application/wasm, which also lets the browser keep the compiled
    code for the next visit; from its bytes otherwise (another type, a browser without it, or one that refuses the
    stream). One compile per address: the app's interface core (src/rust-app.ts) and the web host's song control

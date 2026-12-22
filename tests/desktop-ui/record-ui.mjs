@@ -1,4 +1,4 @@
-// The desktop record UI, headless (docs/recording/AUDIT-UX.md, packages A and F): the real desktop page on the fake
+// The desktop record UI, headless: the real desktop page on the fake
 // desktop host (tests/lib/fake-desktop.mjs), muted headless Chrome with its own $TMPDIR profile. No app window, no sound.
 //   - With the band closed, ⌘R records Track 1 directly (no record menu), the scene's line counts in and says the track
 //     and bar, ⌘R stops it, ⌘Z undoes it and the scene says so. The live regions announce each state once (count-in,
@@ -161,8 +161,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   const level = await read(`(m => ({live: m.dataset.live, shown: m.dataset.level}))(document.querySelector(${J(head(1) + ' .tracks-level')}))`);
   assert.equal(level.live, 'true'); assert.ok(+level.shown >= .1, 'the level runs during the count-in: ' + level.shown);
   assert.equal(await read(`__vizi.looper.countIn`), true, 'still counting in while the level shows');
-  // The count-in is a state that lasts: spoken (the band's live region), printed nowhere (DIRECTION.md, Alerts and toasts:
-  // no line is laid out in the band).
+  // The count-in is a state that lasts: spoken (the band's live region), printed nowhere (no line is laid out in the band).
   assert.match(await read(`(window.__noteSaid || []).filter(e => e.kind === 'state').map(e => e.text).join('|')`), /Count-in /, 'the count-in said as a state');
   assert.equal(await read(`!!document.querySelector('#tracks-band .tracks-held')`), false, 'no line laid out in the band');
   assert.equal(await read(`document.querySelector(${J(head(1) + ' .tracks-arm')}).getAttribute('aria-pressed')`), 'true', 'Arm is lit');
@@ -208,7 +207,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.ok((await fake.messages('audioInput')).some(m => m.track === 1 && m.monitor === true), 'Monitor sent monitor on');
   await page.waitFor(`document.querySelector(${J(head(1) + ' .tracks-monitor')}).getAttribute('aria-pressed') === 'true'`, {what: 'Monitor lit'});
   await page.clickOn(head(1) + ' .tracks-instrument'); await sleep(400);
-  // The input sheet (DIRECTION, Corrections from the code: Monitor and latency trim stay on the track's input sheet): its
+  // The input sheet (Monitor and latency trim stay there): its
   // Monitor latch is the header word's state, one setting shown in both.
   const panel = await read(`(m => m && ({open: true, input: !!m.querySelector('.tracks-input'), monitor: m.querySelector('[data-kit=latch][aria-label="Monitor Track 2 input"]')?.getAttribute('aria-pressed')}))(document.querySelector('.tracks-sheet[role=dialog]'))`);
   assert.deepEqual(panel, {open: true, input: true, monitor: 'true'});

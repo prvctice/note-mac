@@ -6,7 +6,8 @@ const peak = data => data.reduce((max, n) => Math.max(max, Math.abs(n)), 0);
 export async function checkAudio({loadEngine, createRenderer}, root) {
   const engine = await loadEngine(readFileSync(join(root, 'audio/engine.wasm')));
   const p = await createRenderer({engine});
-  assert.equal(p.instruments.length, 12);
+  assert.equal(p.instruments.length, 15);
+  assert.deepEqual(p.instruments.slice(12), ['note-reed-71', 'note-pocket-bass', 'note-parlor-poly']);
   assert.deepEqual(p.instruments.slice(0, 2), ['note-overtone', 'note-piano']);
   assert.throws(() => p.noteOn(60.5));
   assert.throws(() => p.mix('high', 13));
@@ -48,7 +49,7 @@ export async function checkAudio({loadEngine, createRenderer}, root) {
   assert.deepEqual(await render({}), dry);
   const eq = await render({low:6, mid:3, high:-6});
   assert.ok(peak(eq.map((v,i) => v - dry[i])) > .001);
-  console.log('PASS twelve instruments, offline stereo, repeatable rendering, strip gain and EQ at 44.1 and 48 kHz');
+  console.log('PASS fifteen instruments, offline stereo, repeatable rendering, strip gain and EQ at 44.1 and 48 kHz');
 }
 
 // Measure real worklet output before the browser's muted destination.

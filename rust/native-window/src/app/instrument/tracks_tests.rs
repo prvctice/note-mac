@@ -368,7 +368,7 @@ fn populated_note_widgets_move_resize_select_and_undo_one_gesture_at_a_time() {
         h.pointer(target, Some(false), false);
         assert_eq!(h.edits(), 1);
         let after = h.host.snapshot().looper.unwrap();
-        // The end lands on the zoom's grid (D4): 2.75 + 0.5 beats, from beat 2.
+        // The end lands on the zoom's grid: 2.75 + 0.5 beats, from beat 2.
         let grid = note_core::timeline_edit::grid_step(ppb, 4.0);
         assert_eq!(after.notes[0].duration, (3.25 / grid).round() * grid - 2.0);
         assert_eq!(after.notes[1].duration, 0.5);
@@ -1271,7 +1271,7 @@ fn region_widgets_move_cross_tracks_repeat_and_undo_through_the_shared_editor() 
         );
         h.pointer(to, Some(false), false);
         h.edits();
-        // A live loop (D3): the part repeats to beat 8; no note is copied.
+        // A live loop: the part repeats to beat 8; no note is copied.
         let repeated = h.host.snapshot().looper.unwrap();
         assert_eq!(repeated.notes.len(), 2);
         assert_eq!(repeated.regions[0].loop_end, Some(8.0));

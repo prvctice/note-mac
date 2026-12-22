@@ -4,7 +4,7 @@
 //   node tests/update-check.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {compareVersions, isNewer, due, readMemory, writeMemory, versionIn, fetchLatest, noticeFor, checkForUpdate, NO_MEMORY, DAY_MS, UPDATE_URL}
+import {compareVersions, isNewer, due, readMemory, writeMemory, versionIn, fetchLatest, noticeFor, checkForUpdate, NO_MEMORY, EVERY_MS, UPDATE_URL}
   from '../src/desktop/update-check.js';
 
 let checks = 0;
@@ -26,12 +26,15 @@ eq(isNewer('0.9.0', '0.9.0'), false, 'the same is not newer');
 eq(isNewer('0.8.9', '0.9.0'), false, 'older is not newer');
 eq(isNewer('0.9.1-beta.1', '0.9.0'), true, 'a pre-release of the next version is newer');
 
-// ===== Once a day.
+// ===== Every four hours.
 const T = Date.UTC(2026, 11, 9, 10);
 eq(due(null, T), true, 'never checked: due');
-eq(due(T - DAY_MS + 1, T), false, 'just under a day: not due');
-eq(due(T - DAY_MS, T), true, 'a day: due');
-eq(due(T - 3 * DAY_MS, T), true, 'days: due');
+eq(EVERY_MS, 4 * 60 * 60 * 1000, 'four hours');
+eq(due(T - EVERY_MS / 2, T), false, 'two hours: not due');
+eq(due(T - EVERY_MS + 2 * 60_000, T), false, 'two minutes short: not due');
+eq(due(T - EVERY_MS + 30_000, T), true, 'a timer a moment early still counts');
+eq(due(T - EVERY_MS, T), true, 'four hours: due');
+eq(due(T - 3 * EVERY_MS, T), true, 'longer: due');
 eq(due(T, T), false, 'just checked: not due');
 eq(due(T + 60_000, T), true, 'a check in the future (the clock set back): due');
 
@@ -91,16 +94,16 @@ try {
   let r = await run('/newer.json');
   eq([r.asked, r.show, r.memory], [true, '0.9.1', {checkedAt: T, latest: '0.9.1', dismissed: null}], 'newer: asked, shown, remembered');
   const asked = seen.length;
-  r = await run('/older.json', r.memory, T + DAY_MS / 2);
-  eq([r.asked, r.show, seen.length], [false, '0.9.1', asked], 'the same day: not asked again (no request), still shown from memory');
-  r = await run('/same.json', r.memory, T + DAY_MS);
-  eq([r.asked, r.show, r.memory.latest], [true, null, '0.9.0'], 'a day later, the file names this version: nothing shows');
+  r = await run('/older.json', r.memory, T + EVERY_MS / 2);
+  eq([r.asked, r.show, seen.length], [false, '0.9.1', asked], 'soon after: not asked again (no request), still shown from memory');
+  r = await run('/same.json', r.memory, T + EVERY_MS);
+  eq([r.asked, r.show, r.memory.latest], [true, null, '0.9.0'], 'four hours later, the file names this version: nothing shows');
   r = await run('/older.json', NO_MEMORY);
   eq([r.asked, r.show], [true, null], 'older: nothing shows');
-  r = await run('/broken.json', {checkedAt: T - DAY_MS, latest: '0.9.1', dismissed: null});
+  r = await run('/broken.json', {checkedAt: T - EVERY_MS, latest: '0.9.1', dismissed: null});
   eq([r.asked, r.show, r.memory], [true, '0.9.1', {checkedAt: T, latest: '0.9.1', dismissed: null}], 'broken: the check counts, what was known stays');
   r = await run('/broken.json', NO_MEMORY);
-  eq([r.asked, r.show, r.memory.checkedAt], [true, null, T], 'broken with nothing known: nothing shows, and no second try today');
+  eq([r.asked, r.show, r.memory.checkedAt], [true, null, T], 'broken with nothing known: nothing shows, and no second try for four hours');
   r = await run('/newer.json', {checkedAt: null, latest: null, dismissed: '0.9.1'});
   eq(r.show, null, 'newer but dismissed: nothing shows');
   r = await run('/newer.json', NO_MEMORY, T, '0.9.1');

@@ -1,4 +1,4 @@
-// LIVE.md pass 6, step 2: the hammer's physical parameters fitted to the
+// The hammer's physical parameters fitted to the
 // recordings' string partials, all 16 layers (hammer-data.mjs).
 //
 // The model is hammer-sim.mjs: a felt hammer (mass m, static stiffness K,
@@ -50,11 +50,11 @@ export function setup(k) {
   const use = ps.filter(p => FIT.filter(i => p.ok[i]).length >= 3 && FIT.some(i => i >= 10 && p.ok[i]));
   const N = Math.min(150, Math.max(12, Math.ceil(1.25 * (use.length ? use[use.length - 1].n : 10))));
   const s = stringOf(keyOf(k), N), u = unisonOf(k, s.f0);
-  // a test of the unison's mass prior (pass 7): MS_SCALE multiplies it
+  // a test of the unison's mass prior: MS_SCALE multiplies it
   if (process.env.MS_SCALE) u.Ms *= +process.env.MS_SCALE;
   return { k, ps, use, N, s, u };
 }
-// pass 7, kind 'stulov': Stulov's measured hammers (Stulov 2009, eq. 9;
+// Kind 'stulov': Stulov's measured hammers (Stulov 2009, eq. 9;
 // key n = midi - 20; eps read linear in n, the printed n^2 passes 1 at
 // n = 11) as the prior for every key, in the slow-loading limit of his law,
 // F = Q0 [u^p + alpha d(u^p)/dt], alpha = eps tau0 / (1 - eps).
@@ -75,7 +75,7 @@ export function takeDb(st, kind, th, u) {
     const r = simulate({ f: st.s.f, t60: st.s.t60, Ms: st.u.Ms, x0: th.x0, mH: th.m, K: th.K, p: th.p, eps: th.eps, tau0: th.tau0, v0: Math.exp(u), dt: DT, keepForce: false, account: false });
     return st.use.map(p => (p.n <= st.N ? 20 * Math.log10(p.n * r.amp[p.n - 1] + 1e-300) : NaN));
   }
-  // pass 4's law: u is the impulse G (dB); T = T0 10^(-alpha G / 20); q
+  // The contact law: u is the impulse G (dB); T = T0 10^(-alpha G / 20); q
   const S = (hz, T) => -10 * th.q * Math.log10(1 + (2 * Math.PI * hz * T) ** 2);
   const T = th.T0 * 10 ** (-th.alpha * u / 20);
   return st.use.map(p => u + S(p.hz, T) - S(p.hz, th.T0));
@@ -84,7 +84,7 @@ const huber = (e, c = 3) => (Math.abs(e) < c ? 0.5 * e * e : c * (Math.abs(e) - 
 const pow10 = x => 10 ** (x / 10);
 // Per partial, from the fitted takes: the offset A (board, mics) and a flat
 // level C (the soft takes' sound at the partial that does not grow with the
-// strike, LIVE.md pass 6): a take's prediction is
+// strike): a take's prediction is
 // 10 log10(10^((D + A)/10) + 10^(C/10)). C is searched on a grid from 14 dB
 // under the partial's softest reading to 2 dB over it (or absent), A by a
 // golden search; Huber loss. Then the loss over `layers`.

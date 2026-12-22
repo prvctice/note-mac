@@ -105,7 +105,7 @@ console.log('Window streams remain connected and water volumes bounded.');
 
 const {lensWash}=await import('./lens.js');
 assert.equal(lensWash(3),0,'Flowers start with a clear lens.');
-assert.equal(lensWash(18),1,'Water reaches the approved full effect.');
+assert.equal(lensWash(18),1,'Water reaches the full effect.');
 assert.equal(lensWash(40),0,'The wash drains back to a clear lens.');
 for(let t=0;t<132;t+=.02){
  const v=lensWash(t);assert(v>=0&&v<=1);

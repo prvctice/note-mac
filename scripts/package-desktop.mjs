@@ -47,7 +47,8 @@ if(release)fs.rmSync(bundle,{recursive:true,force:true});
 const VERSION=fs.readFileSync(path.join(root,'src-tauri/Cargo.toml'),'utf8').match(/^\[package\][^[]*?^version = "([^"]+)"/m)?.[1];
 if(!/^\d+\.\d+\.\d+$/.test(VERSION||''))throw Error('src-tauri/Cargo.toml has no plain x.y.z package version.');
 // The oldest macOS NOTE runs on (Info.plist LSMinimumSystemVersion); scripts/install.sh checks the same number.
-const MIN_MACOS='11.0';
+// The interface needs WebKit 16.4 (lookbehind, @property, OffscreenCanvas, VideoEncoder), which came with 13.3.
+const MIN_MACOS='13.3';
 const put=(source,target,hash)=>{
   if(fs.existsSync(target)&&sha(fs.readFileSync(target))===(hash||sha(fs.readFileSync(source))))return;
   fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(source,target);
@@ -92,7 +93,7 @@ const crateFile=inRegistry('cache','mp3lame-sys-'+sys.version+'.crate');
 if(!crateFile||sha(fs.readFileSync(crateFile))!==sys.checksum)throw Error('mp3lame-sys '+sys.version+'.crate is missing from Cargo\'s cache or is not the locked one.');
 const lameDir=fs.readdirSync(inRegistry('src','mp3lame-sys-'+sys.version)).find(d=>/^lame-[\d.]+$/.test(d));
 const lameVersion=lameDir?.slice(5);
-// The official tarballs the crate's LAME sources were compared with, byte for byte (2026-11-09 vetting).
+// The official tarballs the crate's LAME sources were compared with, byte for byte.
 const LAME_TARBALLS={'4.0':'3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb'};
 if(!LAME_TARBALLS[lameVersion])throw Error('mp3lame-sys '+sys.version+' holds LAME '+lameVersion+', not a vetted release: vet it and add its tarball to LAME_TARBALLS.');
 const fill=text=>text.replace(/\{\{(\w+)\}\}/g,(_,k)=>({LAME_VERSION:lameVersion,SYS_VERSION:sys.version,NOTE_MP3_VERSION:noteMp3Version,CC_VERSION:cc.version,
@@ -110,6 +111,9 @@ const notices=fill(fs.readFileSync(path.join(mp3Crate,'NOTICES.txt'),'utf8'))
   +linkNotice('LICENSE.md')
   +linkNotice('modules/asio-standalone/asio/COPYING')
   +linkNotice('modules/asio-standalone/asio/LICENSE_1_0.txt')
+  // The time stretcher compiled into NOTE (rust/native-audio/vendor).
+  +['stretch','linear'].map(part=>'\n\nSignalsmith '+part[0].toUpperCase()+part.slice(1)+' (MIT)\n\n'
+    +fs.readFileSync(path.join(root,'rust/native-audio/vendor/signalsmith-'+part,'LICENSE.txt'),'utf8')).join('')
   +licence('LAME\'s licence: GNU Library General Public License, version 2 (LAME\'s COPYING)','LAME-COPYING-LGPL-2.txt')
   +licence('GNU Lesser General Public License, version 3 (mp3lame-sys, note-mp3)','LGPL-3.0.txt')
   +licence('GNU General Public License, version 3 (which the LGPL-3.0 adds to)','GPL-3.0.txt');
@@ -155,8 +159,8 @@ put(path.join(root,'src-tauri/icons/NOTE.icns'),path.join(resources,'NOTE.icns')
 const releaseFile=path.join(resources,'release.json');
 if(release)fs.writeFileSync(releaseFile,JSON.stringify({version:VERSION})+'\n');else fs.rmSync(releaseFile,{force:true});
 // The QA bundle is an agent app (LSUIElement): no Dock tile, no menu bar and
-// no activation at launch, so the drivers' many launches stay behind the
-// owner's work (src-tauri/src/background.rs, docs/rust/QA-BACKGROUND.md).
+// no activation at launch, so the drivers' many launches stay behind the user's work (src-tauri/src/background.rs,
+// docs/rust/QA-BACKGROUND.md).
 // NOTE.app stays a normal foreground app.
 // Song files (.notesong: rust/note-file, opened by src-tauri/src/song_file/) and instrument files (.noteinstrument:
 // imported by src-tauri/src/instrument_file.rs): NOTE owns both types, so a double-click in Finder or a drop on the
@@ -196,6 +200,7 @@ const plist=`<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleShortVersionString</key><string>${VERSION}</string><key>NSHighResolutionCapable</key><true/>
 <key>LSMinimumSystemVersion</key><string>${MIN_MACOS}</string>${qa?'<key>LSUIElement</key><true/>':''}
 <key>NSLocalNetworkUsageDescription</key><string>Ableton Link finds nearby music apps to sync tempo and playback. Turning on Link Audio also shares your stereo mix and monitored inputs with peers on this network.</string>
+<key>NSCameraUsageDescription</key><string>Signal and Shimmer use your camera for live visuals while you play. Choose Clips or another visual to stop the camera.</string>
 <key>NSMicrophoneUsageDescription</key><string>NOTE opens your microphone or audio interface only while an audio track is armed or recording, so you can sing or play along with your music.</string>
 ${songFileTypes(qa)}
 </dict></plist>`;

@@ -18,7 +18,7 @@ const ok = out => { assert.equal(out.error, null, out.error); return out; };
 const small = {health: {phase: 'ready', ready: true}, soundFields: {revision: 1, tracks: [{}, {}, {}, {}]}};
 const smallList = () => [['health', small.health], ['soundFields', small.soundFields]];
 
-// The way it was (host.js at 418ebe00): every lane whole, compared by its JSON, every change copied.
+// The reference: every lane whole, compared by its JSON, every change copied.
 function legacyLane() {
   let revision = 0, previousRevision = 0, lastChanges = [];
   const seen = new Map(), values = new Map();

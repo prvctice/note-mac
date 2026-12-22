@@ -51,7 +51,7 @@ await refused(() => client.desktopLoadLoop({}, 100, {revision: 0, settingsRevisi
 
 // Ready: everything works.
 native.phase = 'ready'; await poll();
-// Quiet state polls keep the loop object (it used to be rebuilt on every poll, so identity checks meant nothing).
+// Quiet state polls keep the loop object (rebuilding it on every poll would make identity checks meaningless).
 const loop = client.snapshot.audio.loop; assert.ok(loop); await poll(); await poll();
 assert.equal(client.snapshot.audio.loop, loop, 'A quiet poll keeps the loop object');
 assert.equal(client.desktopPhase(), 'ready');
@@ -87,7 +87,7 @@ native.closeRequest = null; await poll();
 assert.deepEqual(answers(), {play: true, edit: true, device: true});
 
 // A busy moment: the backlog fills, a new change is refused with a reason, a note-off releases through the
-// independent lane, and the session is still ready once it drains (it used to stop for good).
+// independent lane, and the session is still ready once it drains rather than stopping for good.
 let unblock; block = new Promise(resolve => { unblock = resolve; });
 const pending = []; for (let n = 0; n < 128; n++) pending.push(client.desktopSend({type: 'off', midi: 60}));
 await assert.rejects(client.desktopSend({type: 'on', midi: 64, velocity: .7}), /busy/);

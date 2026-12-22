@@ -15,7 +15,7 @@
    is asked for, then after(). A step that throws is reported once per step (report()) and the frame carries on: the
    next frame is always asked for. halted() stops the loop for good (?audioOnly pages, the recovery screen).
 
-   The run state (docs/state-machines/web-scenes.md, B6) is the loop's own: stopped, running {token} or held. Every
+   The run state (docs/architecture.md, "State and phases") is the loop's own: stopped, running {token} or held. Every
    callback it asks for carries the token of the run that asked; one from an earlier run (asked for before a hold)
    does nothing, so exactly one chain of callbacks draws. start() while running is a no-op; hold() (a film) stops the
    chain, release() starts a new one. frame(now), the film's own drawing, never asks for a callback.

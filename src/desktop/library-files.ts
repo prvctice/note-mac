@@ -1,4 +1,4 @@
-/* Kits, saved effects chains, characters and saved sounds as files of their own (docs/files/PLAN.md stage 3). The
+/* Kits, saved effects chains, characters and saved sounds as files of their own. The
    work is native (src-tauri/src/library_files.rs; the formats in rust/note-file); this module asks for it and says how
    it went, as src/desktop/instrument-files.ts does for instruments.
 
@@ -41,8 +41,10 @@ export function savedLine(saved: InstrumentFileSaved, name: string): string {
 }
 
 let busy = false;
+/** A second import or export while one runs (its chooser may still be open) is not started, and says so. */
+export const sayBusy = (): void => toast('NOTE is still busy with another file. Try again when it is done.', {key: 'files-busy'});
 async function once<T>(work: () => Promise<T>): Promise<T | null> {
-  if (busy) return null;
+  if (busy) { sayBusy(); return null; }
   busy = true;
   try { return await work(); } catch (error) { void alert(message(error)); return null; } finally { busy = false; }
 }

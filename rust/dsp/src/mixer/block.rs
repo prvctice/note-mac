@@ -275,6 +275,42 @@ impl Mixer {
         (plans, last_level)
     }
 
+    pub(crate) fn accepts_voice_block(&self, dest: usize, index: usize, frames: usize) -> bool {
+        self.block_mix.as_ref().is_some_and(|b| b.capture == Some(0) && b.len == frames)
+            && self.buses.get(index).is_some_and(|bus| {
+                bus.active && bus.routes[..bus.route_count].contains(&dest)
+            })
+    }
+
+    /// The same sums and feed bits as BlockMix::add, visiting consecutive
+    /// samples of one validated route. An invalid sample always makes the
+    /// sum non-finite, including when the previous value was finite.
+    pub(crate) fn add_voice_block(
+        &mut self,
+        dest: usize,
+        index: usize,
+        voice: &[crate::CachedVoiceFrame],
+    ) -> Result<(), Error> {
+        let b = self.block_mix.as_mut().unwrap();
+        let target = &mut b.buses[index].routes[dest][..b.len];
+        let bit = 1 << index;
+        for ((sample, fed), frame) in target.iter_mut().zip(&mut b.fed).zip(voice) {
+            if let Some(e) = frame.error {
+                return Err(e);
+            }
+            let Some(x) = frame.sample else { continue };
+            let sum = [sample[0] + x[0], sample[1] + x[1]];
+            if !sum.iter().all(|s| s.is_finite()) {
+                return Err(Error::InvalidParameter);
+            }
+            *sample = sum;
+            if x != [0.0; 2] {
+                fed[dest] |= bit;
+            }
+        }
+        Ok(())
+    }
+
     /// Allocate scratch when opening the native stream, before device playback.
     pub fn enable_block_mix(&mut self) {
         if self.tracks.len() <= INPUT_BUSES && self.block_mix.is_none() {

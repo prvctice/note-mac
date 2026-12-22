@@ -39,8 +39,20 @@ await withDesktopPage(async ({page, fake, errors}) => {
     await sleep(300);
     await fake.clearCommands();
     assert.equal(await read(`__vizi.timeline.can('nudge:ArrowRight')`), false, 'no nudge is offered during the overdub');
-    await page.key('ArrowRight'); await sleep(500);
-    assert.deepEqual(await fake.messages('edit'), [], 'a key during the overdub sends no edit the engine would refuse');
+    // Each thing tried says why, once: a key, a repeat of a held key, and a whole drag.
+    const said = () => read(`(window.__noteSaid ?? []).filter(s => s.text === 'Stop recording to edit.').length`);
+    const tries = [['ArrowRight', 0, '→'], ['Delete', 0, 'Delete'], ['d', 4, '⌘D'], ['e', 4, '⌘E'], ['x', 4, '⌘X']];
+    for (const [key, mods, name] of tries) {
+      await resetToast(); await page.key(key, mods); await sleep(250);
+      assert.equal(await said(), 1, name + ' during the overdub says why, once');
+    }
+    await resetToast(); await fake.clearCommands();
+    const q = (await parts())[first.layer];
+    await page.mouse('mouseMoved', q.x0 + 30, q.y0 + 6); await page.mouse('mousePressed', q.x0 + 30, q.y0 + 6);
+    for (let i = 1; i <= 12; i++) { await page.mouse('mouseMoved', q.x0 + 30 + 8 * i, q.y0 + 6, {held: true}); await sleep(16); }
+    await page.mouse('mouseReleased', q.x0 + 126, q.y0 + 6); await sleep(300);
+    assert.equal(await said(), 1, 'a drag says it once, not at every move');
+    assert.deepEqual(await fake.messages('edit'), [], 'nothing tried during the overdub sends an edit the engine would refuse');
     // A direct edit (a host call, not the timeline's plan) is refused by the engine: the words say why.
     await resetToast();
     await read(`__vizi.looper.regionMove(${first.layer}, {dBeat: 1})`);
@@ -58,6 +70,18 @@ await withDesktopPage(async ({page, fake, errors}) => {
     await read(`__vizi.looper.regionMove(${first.layer}, {dBeat: 1})`);
     await toastSays('This part changed while you were editing. Try that edit again.', 'the stale refusal');
     ok('1. The engine\'s limit reads "That edit does not fit in the song."; a stale revision "This part changed while you were editing. Try that edit again."');
+  }
+
+  // ---- 1b. A copied audio part on a notes track: the words say which kind of track to choose, and nothing is sent.
+  {
+    const audio = (await regions()).find(r => r.audio), notes = (await regions()).find(r => !r.audio);
+    await read(`__vizi.timeline.select({kind: 'region', layer: ${audio.layer}})`); await sleep(200);
+    await page.key('c', 4); await toastSays('Copied the part', 'the audio part copied');
+    await read(`__vizi.timeline.select({kind: 'track', track: ${notes.track}})`); await sleep(200);
+    await fake.clearCommands(); await resetToast();
+    await page.key('v', 4); await toastSays('Choose an audio track to paste this part.', 'which track to choose');
+    assert.deepEqual(await fake.messages('edit'), [], 'nothing is pasted');
+    ok('1b. A copied audio part on a notes track: "Choose an audio track to paste this part."');
   }
 
   // ---- 2. The ruler locates during an overdub.

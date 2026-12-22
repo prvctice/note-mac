@@ -282,7 +282,7 @@ enum Update {
     Characters(Vec<CharacterEntry>, Vec<serde_json::Value>),
     /// The saved chains' folder (`<root>/chains`) changed: the session
     /// reads it again, so a chain written by the assistant (note-mcp
-    /// `put_chain`) or another copy reaches the Mixer's list (E2).
+    /// `put_chain`) or another copy reaches the Mixer's list.
     Chains,
 }
 
@@ -318,7 +318,7 @@ pub struct Library {
     /// Folders gone whose removal the host could not publish yet (a full
     /// command queue): retried every pump.
     removals: BTreeSet<String>,
-    /// Signature instruments still to install for the attached host.
+    /// Bundled stock instruments still to install for the attached host.
     bundled: BTreeSet<String>,
     /// Parked instruments whose files the watcher is reading again (the
     /// host uses them now).
@@ -402,8 +402,8 @@ impl Library {
         self.awaiting.clear();
         self.full.clear();
         // The stock suite installs for every host, ahead of the folder (it
-        // is what a first launch has). The signature instruments of
-        // capture/main no longer install: their ids open on the suite
+        // is what a first launch has). The signature instruments do not
+        // install: their ids open on the suite
         // (`note_instrument::migrate`).
         self.bundled = note_instrument::SUITE
             .iter()
@@ -466,7 +466,7 @@ impl Library {
             eprintln!("NOTE library: the suite could not take over the old selection: {error}");
         }
     }
-    /// Install the signature instruments the attached host does not have
+    /// Install the stock instruments the attached host does not have
     /// yet (a busy queue retries next pump), and list their characters.
     fn install_bundled(&mut self, host: &mut Host) {
         let rate = self.shared.rate.load(Ordering::Acquire);
@@ -514,7 +514,7 @@ impl Library {
         }
         if first {
             self.publish_characters(host, &mut Vec::new());
-            // The owner's saved rack chains (`<library>/chains`).
+            // The player's saved rack chains (`<library>/chains`).
             host.set_rack_folder(Some(self.paths.root.join("chains")));
         }
     }
@@ -536,7 +536,7 @@ impl Library {
         }
     }
     fn apply(&mut self, host: &mut Host, update: Update) {
-        // A user folder named for a signature instrument is refused by the
+        // A user folder under a reserved id is refused by the
         // shared check; it never touches the bundled entry beyond a warning.
         let reserved = match &update {
             Update::Loading { id } | Update::Failed { id, .. } | Update::Removed(id) => {

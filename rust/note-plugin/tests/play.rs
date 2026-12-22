@@ -63,7 +63,7 @@ fn invalid_rates_and_messages_do_not_emit_audio() {
     assert!(!p.is_null());
     unsafe {
         note_instrument(p, u32::MAX);
-        note_controls(p, f32::NAN, 0., 0., 0., 0.);
+        note_controls(p, f32::NAN, 0., 0., 0., 0., 0.);
         note_event(p, 0x90, 128, 100);
         note_event(p, 0x90, 60, 128);
         note_event(p, 0x90, 60, 0);

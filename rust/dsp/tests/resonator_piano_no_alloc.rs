@@ -98,7 +98,7 @@ fn strike_render_cull_release_restrike_and_stop_never_allocate_or_free() {
 #[test]
 fn the_stereo_path_never_allocates_or_frees() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // With the image (M4): panned modes in two states each, the knock per
+    // With the image: panned modes in two states each, the knock per
     // channel, its own noise and its lag line.
     let tables = image_tables();
     let mut voices: Vec<Voice> = (0..8).map(|_| Voice::new(48000.0).unwrap()).collect();
@@ -150,7 +150,7 @@ fn the_stereo_path_never_allocates_or_frees() {
 #[test]
 fn the_longitudinal_paths_never_allocate_or_free() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // BASS.md: the slope, its square and the resonances, mono and stereo.
+    // Longitudinal motion: the slope, its square and the resonances, mono and stereo.
     let mono = with_longitudinal(&knock_tables());
     let stereo = with_longitudinal(&image_tables());
     let mut voices: Vec<Voice> = (0..8).map(|_| Voice::new(48000.0).unwrap()).collect();
@@ -207,7 +207,7 @@ fn the_longitudinal_paths_never_allocate_or_free() {
 #[test]
 fn the_arrival_paths_never_allocate_or_free() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // ATTACK.md: held modes arriving and rising one by one, the board's
+    // Arrival: held modes arriving and rising one by one, the board's
     // late pulse, mono and stereo, restruck, damped and stopped while
     // modes are still to arrive, in blocks short and long.
     let mono = with_arrival(&with_longitudinal(&knock_tables()));
@@ -267,7 +267,7 @@ fn the_arrival_paths_never_allocate_or_free() {
 #[test]
 fn the_damper_paths_never_allocate_or_free() {
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    // M5: key ups landing the felt (stepping every pole, the bass buzzing),
+    // Dampers: key ups landing the felt (stepping every pole, the bass buzzing),
     // the armed thump firing after its delay, mono and stereo; restruck,
     // released twice, damped and stopped mid-landing and while modes are
     // still to arrive, in blocks short and long.

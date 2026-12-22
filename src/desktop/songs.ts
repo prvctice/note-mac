@@ -3,55 +3,28 @@
 // current-loop.json, and every other song a file of the same format beside it. Opening a song is one native call: the
 // engine runs the whole transaction (save, swap, load, commit or roll back) and publishes where it is on the state
 // lane (snapshot.songs), which is all this page knows of it. This module asks for song actions, keeps the song-level
-// undo (a deleted song, Clear all) and the first-take time. The website has none (platform.songs() is null there).
+// undo (a deleted song) and the first-take time. The website has none (platform.songs() is null there).
 import {inPass, phaseOf} from '../record/transport-phase.js';
-import {snapshot, subscribe, desktopCaptureLoop, desktopLoadLoop, desktopPhase, fail, chain} from './client.js';
+import {snapshot, subscribe, desktopPhase, fail, chain} from './client.js';
 import {DESKTOP_BRIDGE_VERSION} from './protocol.js';
-import {NoteStorage} from '../core/storage.js';
+import {MAX_TRACKS_VIEWS, NoteStorage} from '../core/storage.js';
+import type {TimelineView} from '../ui/note-timeline.js';
 import type {ExportKind, ExportReceipt, SongsState} from '../platform/protocol.generated.js';
 import {toast} from '../ui/notify.js';
 
 /** One song as the Library lists it. `name` null: the default name (songName). Times are ms since the epoch. */
 export interface Song { id: string; name: string | null; created: number; modified: number; firstTake: number | null; current: boolean; empty: boolean }
-export interface SongList { current: string; songs: Song[] }
+/** `undoable`: the deleted song that can still be brought back (the native list holds it until the next deletion or until
+    NOTE quits). */
+export interface SongList { current: string; undoable: string | null; songs: Song[] }
 export interface SongVersion { id: string; savedAt: number; recovered: boolean }
 /** A song action's answer: the list, and when it opened a song, the looper's revision once it held it. */
 type Answer = SongList & {revision?: number; notice?: string};
-/** The song-level undo, one value with one writer (reduce). A deleted song can be undone for DELETE_UNDO_MS whatever
-    the open song's loop does meanwhile (its restore does not touch the loop); `revision` is the loop's when it was
-    deleted, so ⌘Z takes it only while nothing has changed the loop since. Clear all: 'clearing' until the clear
-    publishes, then 'clear' while the loop is as the clear left it. 'undoing' holds the offer while it runs: it is
-    used up only when the undo succeeds, and offered again when it fails. */
-type Offer =
-    | {kind: 'delete'; label: string; id: string; wasOpen: boolean; revision: number; expires: number}
-    | {kind: 'clearing'; label: string; before: number; document: unknown; tempo: number | null}
-    | {kind: 'clear'; label: string; revision: number; document: unknown; tempo: number | null};
-type Undo = {kind: 'none'} | Offer | {kind: 'undoing'; offer: Offer};
-type UndoEvent =
-    | {type: 'offer'; offer: Offer}
-    /** The loop's revision now (Clear all's publication, or any later change). */
-    | {type: 'loop'; revision: number}
-    /** The clear was refused: there is nothing to undo. */
-    | {type: 'refused'}
-    /** Another song action, or the delete's time ran out. */
-    | {type: 'end'} | {type: 'expire'}
-    | {type: 'undo'} | {type: 'undone'} | {type: 'failed'};
-function reduce(undo: Undo, event: UndoEvent): Undo {
-    switch (event.type) {
-        case 'offer': return event.offer;
-        case 'loop':
-            if (undo.kind === 'clearing' && event.revision > undo.before) return {...undo, kind: 'clear', revision: event.revision};
-            if (undo.kind === 'clear' && event.revision !== undo.revision) return {kind: 'none'};
-            return undo;
-        case 'refused': return undo.kind === 'clearing' ? {kind: 'none'} : undo;
-        case 'end': return undo.kind === 'undoing' ? undo : {kind: 'none'};
-        case 'expire': return undo.kind === 'delete' ? {kind: 'none'} : undo;
-        case 'undo': return undo.kind === 'delete' || undo.kind === 'clear' ? {kind: 'undoing', offer: undo} : undo;
-        case 'undone': return undo.kind === 'undoing' ? {kind: 'none'} : undo;
-        case 'failed': return undo.kind === 'undoing' ? undo.offer : undo;
-    }
-}
-const DELETE_UNDO_MS = 30000;
+/** A deleted song, while it can be brought back: until the next deletion or until NOTE quits, whatever else happens to
+    the songs (the native list holds its file that long: SongList.undoable). `opened` is the song that was open once it
+    was deleted: a song that was open opens again only while that one still is. `revision` is the loop's then: ⌘Z takes
+    it only while nothing has changed the loop since; the Library's Undo always does. */
+interface Deleted { label: string; id: string; wasOpen: boolean; opened: string; revision: number }
 /** An export of a song (src/desktop/export.ts: a MIDI file or an audio bounce: WAV, AIFF, FLAC, M4A or MP3). id: a song
     that is not open; name: the file's default name. */
 export interface ExportRequest { kind: ExportKind; id?: string; name?: string }
@@ -113,7 +86,7 @@ async function call<T = SongList>(action: Record<string, unknown>): Promise<T> {
     if (!tauri) throw Error('Songs are a desktop feature.');
     return tauri.core.invoke<T>('desktop_songs', {version: DESKTOP_BRIDGE_VERSION, action});
 }
-function accept(next: SongList): SongList { list = {current: next.current, songs: next.songs}; listError = ''; changed(); return list; }
+function accept(next: SongList): SongList { list = {current: next.current, undoable: next.undoable, songs: next.songs}; listError = ''; changed(); return list; }
 /** Take an answer that opened a song: the list now, and the page's view once it shows the song the engine loaded (so
     what follows, an undo's offer or the first-take time, reads the opened song, not the one before it). */
 async function opened(answer: Answer): Promise<void> {
@@ -145,12 +118,6 @@ async function waitForRevision(revision: number): Promise<void> {
         await new Promise<void>(resolve => setTimeout(resolve, 20));
     }
 }
-/** Load a saved document back into the native looper (Clear all's undo), under the looper's own guard. */
-async function loadDocument(document: unknown, tempo: number | null): Promise<void> {
-    const captured = await desktopCaptureLoop();
-    const receipt = await desktopLoadLoop(document, tempo ?? captured.tempo, {revision: captured.revision, settingsRevision: captured.settingsRevision});
-    await waitForRevision(receipt.revision);
-}
 /** Ask the engine for a song action (one at a time); the list follows its answer, or is read again when it refuses. */
 async function ask<T>(run: () => Promise<T>): Promise<T> {
     if (busyNow()) throw Error('One moment: a song is still opening.');
@@ -160,55 +127,31 @@ async function ask<T>(run: () => Promise<T>): Promise<T> {
     catch (error) { await refresh().catch(() => {}); throw error; }
     finally { if (asking === asked) asking = null; changed(); }
 }
-let undoState: Undo = {kind: 'none'}, expiry = 0, hearing = false;
-function shareUndo(offer: Extract<Offer, {kind: 'delete'}> | null): void {
-    try { NoteStorage.write('songsUndo', JSON.stringify({offer, id: Date.now().toString(36) + Math.random().toString(36).slice(2)})); } catch (_) { /* no store: this window's alone */ }
+/** The deleted song that can be brought back, one for the app: deleted here, every window (the main window, a popped-out
+    Library) offers it, and once it is back none does (note.songs-undo.v1). A window that opens later, or a page that
+    reloads, takes it up again while the native list still holds it. */
+let deleted: Deleted | null = null;
+const sharedDeleted = (text: string | null): Deleted | null => {
+    try { const said = text ? JSON.parse(text) : null; return typeof said?.id === 'string' ? said : null; } catch (_) { return null; }
+};
+function setDeleted(next: Deleted | null): void {
+    deleted = next;
+    NoteStorage.write('songsUndo', next ? JSON.stringify(next) : '');
+    changed();
 }
-/** Another window's offer or its end. */
-function heardUndo(text: string | null): void {
-    let said: {offer?: Offer | null} | null = null;
-    try { said = text ? JSON.parse(text) : null; } catch (_) { return; }
-    if (!said) return;
-    hearing = true;
-    try {
-        if (said.offer && said.offer.kind === 'delete' && typeof said.offer.id === 'string') dispatch({type: 'offer', offer: said.offer});
-        else if (!said.offer && undoState.kind === 'delete') dispatch({type: 'end'});
-    } finally { hearing = false; }
+async function restoreDeleted(): Promise<boolean> {
+    const song = deleted;
+    if (!song) return false;
+    if (busyNow()) throw Error('One moment: a song is still opening.');
+    await ask(async () => {
+        await opened(await call<Answer>({kind: 'restore', id: song.id, open: song.wasOpen && list?.current === song.opened}));
+        if (deleted?.id === song.id) setDeleted(null);
+    });
+    return true;
 }
-function dispatch(event: UndoEvent): void {
-    const was = undoState, next = reduce(undoState, event);
-    if (next === undoState) return;
-    // A deleted song's undo is the app's, not one window's: offered here, it is offered in every window (the main window
-    // and a popped-out Library), and when it is used or ended here it ends there (note.songs-undo.v1).
-    if (!hearing) {
-        if (event.type === 'offer' && next.kind === 'delete') shareUndo(next);
-        else if (next.kind === 'none' && (was.kind === 'delete' || (was.kind === 'undoing' && was.offer.kind === 'delete'))) shareUndo(null);
-    }
-    if (next.kind === 'delete' && undoState !== next) {
-        clearTimeout(expiry);
-        const left = next.expires - Date.now();
-        expiry = window.setTimeout(() => dispatch({type: 'expire'}), Math.max(0, left));
-    }
-    undoState = next; changed();
-}
-/** The undo offered and still applying: a deleted song's for its lifetime, Clear all's while the loop is as it left it. */
-type Undoable = Extract<Offer, {kind: 'delete' | 'clear'}>;
-function offered(): Undoable | null {
-    const u = undoState;
-    if (u.kind === 'delete') return Date.now() < u.expires ? u : null;
-    if (u.kind === 'clear') return revisionNow() === u.revision ? u : null;
-    return null;
-}
-/** ⌘Z is the song undo's while it is the most recent change: an edit of the loop after it takes ⌘Z back for the
-    looper's own undo (the line's Undo still restores a deleted song). */
-function undoesFirst(): boolean {
-    const offer = offered();
-    return !!offer && (offer.kind === 'clear' || revisionNow() === offer.revision);
-}
-async function runUndo(offer: Undoable): Promise<void> {
-    if (offer.kind === 'delete') await opened(await call<Answer>({kind: 'restore', id: offer.id, open: offer.wasOpen}));
-    else await loadDocument(offer.document, offer.tempo);
-}
+/** ⌘Z brings a deleted song back while that is the most recent change: an edit of the loop after it takes ⌘Z back for
+    the looper's own undo. */
+const latest = () => deleted && revisionNow() === deleted.revision ? deleted : null;
 
 export interface Songs {
     /** The list (the open song first, then the others, most recent first); null until read. */
@@ -234,15 +177,18 @@ export interface Songs {
     duplicate(id: string): Promise<Song>;
     versionHistory(id: string): Promise<SongVersion[]>;
     restoreVersion(id: string, version: string): Promise<{copy: Song; missingAudio: number}>;
-    /** Delete, recoverably (undo: the toast's Undo, or ⌘Z). The open song first gives way to the most recent other. */
+    /** Delete, recoverably (the Library's Undo, or ⌘Z). The open song first gives way to the most recent other. */
     remove(id: string): Promise<void>;
-    /** The song-level undo (the line's Undo): what it would undo, while it applies (see Undo). */
+    /** The deleted song that can be brought back, in words (“Name” deleted), and its Undo. */
+    readonly deleted: string | null;
+    restoreDeleted(): Promise<boolean>;
+    /** ⌘Z brings the deleted song back, not the looper's last step: nothing has changed the loop since it was deleted.
+        undoLabel says what. */
     readonly undoLabel: string | null;
-    /** ⌘Z undoes the song action, not the looper: it applies and nothing has changed the loop since it. */
     readonly undoesFirst: boolean;
     undo(): Promise<boolean>;
-    /** Clear all, undoably: `clear` asks the engine to empty the looper; the music comes back on undo. The song stays
-        in the list. */
+    /** Clear all: `clear` asks the engine to empty the looper (an edit, undone like any other). The song stays in the
+        list, changed now. */
     clearAll(clear: () => Promise<unknown>): void;
     onChange(fn: () => void): () => void;
     /** A pass the looper does not publish yet (● opening an input for a take) holds songs where they are too. */
@@ -257,7 +203,6 @@ const songs: Songs = {
     refresh,
     create: () => ask(async () => {
         refuseDuringPass(); // before the new song is made: no empty song left behind
-        dispatch({type: 'end'});
         const open = currentSong();
         // An untouched empty song is already new: keep one, not a row of empty ones.
         if (open && open.empty && !open.name && !loopView()?.document) return false;
@@ -267,19 +212,19 @@ const songs: Songs = {
         return true;
     }),
     open: id => ask(async () => {
-        refuseDuringPass(); dispatch({type: 'end'});
+        refuseDuringPass();
         await chain;
         await opened(await call<Answer>({kind: 'open', id}));
     }),
     openFrom: run => ask(async () => {
-        refuseDuringPass(); dispatch({type: 'end'});
+        refuseDuringPass();
         await chain; // every edit so far reaches the engine before it saves the open song
         const done = await run();
         if (done) { accept(await call({kind: 'list'})); if (done.revision != null) await waitForRevision(done.revision); }
         return done;
     }),
     get passing() { return passing(); },
-    rename: async (id, name) => { dispatch({type: 'end'}); accept(await call({kind: 'rename', id, name})); },
+    rename: async (id, name) => { accept(await call({kind: 'rename', id, name})); },
     duplicate: id => ask(async () => {
         refuseDuringPass();
         const name = songNames(list?.songs || []).get(id);
@@ -308,32 +253,19 @@ const songs: Songs = {
         const song = list?.songs.find(s => s.id === id); if (!song) throw Error('That song is not in the list.');
         const wasOpen = song.current;
         if (wasOpen) refuseDuringPass(); // the open song gives way to another first
-        dispatch({type: 'end'});
+        const label = '“' + (songNames(list?.songs || []).get(id) ?? songName(song)) + '” deleted';
         await chain;
         await opened(await call<Answer>({kind: 'delete', id}));
-        dispatch({type: 'offer', offer: {kind: 'delete', label: '“' + songName(song) + '” deleted', id, wasOpen, revision: revisionNow(), expires: Date.now() + DELETE_UNDO_MS}});
+        setDeleted({label, id, wasOpen, opened: list!.current, revision: revisionNow()});
     }),
-    get undoLabel() { return offered()?.label ?? null; },
-    get undoesFirst() { return undoesFirst(); },
-    async undo() {
-        const offer = offered();
-        if (!offer) return false;
-        if (busyNow()) throw Error('One moment: a song is still opening.');
-        dispatch({type: 'undo'});
-        try { await ask(() => runUndo(offer)); }
-        catch (error) { dispatch({type: 'failed'}); fail(error); throw error; }
-        dispatch({type: 'undone'});
-        return true;
-    },
+    get deleted() { return deleted?.label ?? null; },
+    restoreDeleted,
+    get undoLabel() { return latest()?.label ?? null; },
+    get undoesFirst() { return !!latest(); },
+    undo: async () => latest() ? restoreDeleted() : false,
     clearAll(clear) {
-        dispatch({type: 'end'});
-        const view = loopView(), document = view?.document ? structuredClone(view.document) : null, tempo = view?.tempo ?? null;
-        const before = revisionNow(), sent = clear();
-        if (!document) { void sent.catch(fail); return; }
-        // Its revision is the clear's, once that publishes (the 'loop' event); a refused clear offers nothing.
-        dispatch({type: 'offer', offer: {kind: 'clearing', label: 'Song cleared', before, document, tempo}});
-        void sent.then(() => call({kind: 'touch', firstTake: false}).then(accept).catch(() => {}),
-            error => { dispatch({type: 'refused'}); fail(error); });
+        // The song stays in the list, changed now.
+        void clear().then(() => call({kind: 'touch', firstTake: false}).then(accept).catch(() => {}), fail);
     },
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
     holdWhile(pass) { holds.add(pass); return () => { holds.delete(pass); }; },
@@ -351,15 +283,14 @@ export function stepSongsWatch(watch: SongsWatch, songs: SongsState | null | und
 let songsWatch: SongsWatch = 'unknown';
 /** Where the list's follower stands (tests, an assistant reading the page). */
 export function songsWatchOf(): SongsWatch { return songsWatch; }
-let watching = false, hadMusic: boolean | null = null, lastValid = false, lastFirst = false, seenRevision = -1, relist = 0, seenSongs = '';
+let watching = false, hadMusic: boolean | null = null, lastFirst = false, seenRevision = -1, relist = 0, seenSongs = '';
 function watch(): void {
     if (watching || !tauri) return;
     watching = true;
-    window.addEventListener('storage', e => { if (e.key === NoteStorage.keys.songsUndo.key) heardUndo(e.newValue); });
+    window.addEventListener('storage', e => { if (e.key === NoteStorage.keys.songsUndo.key) { deleted = sharedDeleted(e.newValue); changed(); } });
     subscribe(() => {
-        dispatch({type: 'loop', revision: revisionNow()});
-        const valid = !!offered(), first = undoesFirst();
-        if (valid !== lastValid || first !== lastFirst) { lastValid = valid; lastFirst = first; changed(); }
+        const first = !!latest();
+        if (first !== lastFirst) { lastFirst = first; changed(); }
         // The engine's songs phase (an open under way, perhaps from before a reload; an export running): the rows
         // follow it, and the list is read again once an open ends.
         const songsKey = JSON.stringify(snapshot.songs ?? null);
@@ -382,8 +313,31 @@ function watch(): void {
         }
         hadMusic = music;
     });
-    refresh().catch(() => {});
+    refresh().then(now => {
+        const said = sharedDeleted(NoteStorage.readText('songsUndo'));
+        if (!deleted && said && said.id === now.undoable) { deleted = said; changed(); }
+    }).catch(() => {});
 }
+// The main window's editing view stays local. Wait for the first session and for each open's
+// loop revision (busy) before switching IDs. Renames, saves and failed opens keep the live view.
+export function connectSongViews(songs: Songs, timeline: Pick<TimelineView, 'setSongView'>): void {
+    let current = '', views = NoteStorage.read('tracksViews');
+    function sync() {
+        const id = songs.list?.current;
+        if (!id || id === current || songs.busy || snapshot.storage.loading || !snapshot.audio?.initialized) return;
+        const saved = views.find(view => view.id === id);
+        current = id;
+        timeline.setSongView(saved, (zoom, beat) => {
+            if (songs.busy || songs.list?.current !== id) return;
+            views = [{id, zoom, beat}, ...views.filter(view => view.id !== id)].slice(0, MAX_TRACKS_VIEWS);
+            NoteStorage.write('tracksViews', views);
+        });
+    }
+    songs.onChange(sync);
+    // The Library list can arrive before the engine. No need to poll it on every playback tick.
+    const off = subscribe(() => { sync(); if (current) off(); });
+}
+
 /** The desktop's songs (made on first use); null on the website. */
 export function desktopSongs(): Songs | null {
     if (!tauri) return null;

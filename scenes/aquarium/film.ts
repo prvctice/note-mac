@@ -1,5 +1,5 @@
 // An art-directed print treatment, not a calibrated emulation of a named stock.
-// At amount zero this is exactly the approved optical35 finish.
+// At amount zero this is exactly the optical35 finish.
 export const filmFinish = `
   vec2 uv=vUv;
   float frame=floor(time*24.);

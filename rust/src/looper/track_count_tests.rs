@@ -525,8 +525,8 @@ fn an_unused_tracks_instrument_and_controls_are_no_edit() {
 
 /// A track added to the song comes in empty: an instrument a host gave it
 /// while it was out of the song (the selection's `keep` gives every track
-/// one) does not come with it (the owner's "Grand piano" on a new Track 4,
-/// 2026-11-12). Undo takes the track back out, redo adds it empty again.
+/// one) does not come with it. Undo takes the track back out, redo adds it
+/// empty again.
 #[test]
 fn an_added_track_comes_in_without_what_it_held_out_of_the_song() {
     let looper = desktop();
@@ -552,7 +552,7 @@ fn an_added_track_comes_in_without_what_it_held_out_of_the_song() {
     assert_eq!(instrument(&mut host, 2.0), Some(InstrumentId::from("note-piano")));
 }
 
-/// C2 (second audit): a place the song stops using retires its identity,
+/// A place the song stops using retires its identity,
 /// whichever track went, so a host keeping settings per identity (the
 /// mixer's strips) never hands a removed track's sound to a new one.
 #[test]
@@ -863,9 +863,9 @@ fn move_controls(host: &mut Host, looper: &Looper, at: f64) {
     host.run(looper, Command::SetSound(Some(sound)));
 }
 
-/// The owner's report (2026-11-13): an alert, "Tracks: The loop is too
-/// large or invalid to save.", while he recorded a short first take over
-/// the drums with the Sound panel open. A first take over drums alone in
+/// A short first take recorded over the drums with the Sound panel open must
+/// not raise "Tracks: The loop is too large or invalid to save.". A first
+/// take over drums alone in
 /// Pattern mode holds the song's length at 0 until the take ends (the take
 /// makes the song); an edit in the meantime (the Sound panel's pad, a drum
 /// step) published a document of length 0, which the writer's reader
@@ -1057,7 +1057,7 @@ fn recall_keeps_one_valid_track_through_save_and_refuses_conflicts_without_an_ed
     let keep = |track, at| Command::KeepPhrase {
         region: ClipRegion {
             track: 0, start: 0., end: 0.875, audio: None, loop_end: None,
-            group: None, take: None, active: None,
+            group: None, take: None, active: None, wheels: vec![], moves: vec![],
             notes: vec![RegionClipNote {
                 beat: 0., duration: 0.875, midi: 68., velocity: 0.375, raw: None,
             }],
@@ -1130,4 +1130,280 @@ fn duplicate_track_keeps_independent_midi_audio_takes_and_history() {
     assert_eq!(doc.instruments[2], doc.instruments[5]);
     assert_eq!(doc.layers.len(), 7);
     assert!(!h.ok(&l, copy(0, false)));
+}
+
+/// A native Recall keep is one transaction, even if it adds a strip or
+/// converts a layer into the first take of a group.
+mod performance {
+    use super::*;
+    use crate::loop_format::TrackControls;
+
+    const REED: &str = "note-reed-71";
+    fn controls(v: f64) -> Option<TrackControls> {
+        Some(TrackControls {
+            instrument: REED.into(),
+            values: BTreeMap::from([("pad_x".into(), v)]),
+        })
+    }
+    fn load(n: usize) -> (Looper, Host) {
+        let l = desktop();
+        let mut h = Host::new();
+        let layers: Vec<_> = (0..n)
+            .map(|i| json!({"track":i, "notes":[note(0.,60. + i as f64)], "span":[0,4]}))
+            .collect();
+        let doc = read(&json!({
+            "version":6, "length":8, "tracks":n, "layers":layers,
+            "instruments":vec![REED;n],
+            "sound":{"tracks":[{"controls":controls(0.7)}]}
+        }));
+        assert!(h.ok(&l, Command::Load(doc, String::new())));
+        (l, h)
+    }
+    fn keep(track: usize, alternative: bool, controls: Option<TrackControls>) -> Command {
+        Command::KeepPerformance {
+            track,
+            alternative,
+            source: Some(0),
+            controls,
+            at: 1.25,
+            instrument: InstrumentId::from(REED),
+            region: ClipRegion {
+                track: 0,
+                start: 0.25,
+                end: 1.25,
+                audio: None,
+                loop_end: None,
+                group: None,
+                take: None,
+                active: None,
+                wheels: vec![],
+                moves: vec![],
+                notes: vec![RegionClipNote {
+                    beat: 0.25,
+                    duration: 1.,
+                    midi: 73.,
+                    velocity: 0.375,
+                    raw: None,
+                }],
+            },
+            wheels: vec![
+                WheelPoint {
+                    beat: 0.,
+                    bend: 9000,
+                    pad_y: Some(85),
+                },
+                WheelPoint {
+                    beat: 0.625,
+                    bend: 8192,
+                    pad_y: None,
+                },
+            ],
+            moves: vec![],
+        }
+    }
+    fn roundtrip(l: &Looper, h: &mut Host, before: serde_json::Value) -> Document {
+        let doc = h.document(l).unwrap();
+        let (after, saved) = reread(&doc);
+        assert_eq!(stored(&saved), after);
+        h.run(l, Command::Undo);
+        assert_eq!(stored(&h.document(l).unwrap()), before);
+        h.run(l, Command::Redo);
+        assert_eq!(stored(&h.document(l).unwrap()), after);
+        assert!(h.ok(l, Command::Load(saved, String::new())));
+        let reopened = h.document(l).unwrap();
+        assert_eq!(stored(&reopened), after);
+        reopened
+    }
+    #[test]
+    fn recall_gives_a_fresh_strip_its_played_controls_and_relative_wheel_moves() {
+        for new in [true, false] {
+            for captured in [None, controls(0.25)] {
+                let (l, mut h) = load(1);
+                let mut sound = *h.document(&l).unwrap().sound.unwrap();
+                sound.tracks.resize(TRACK_COUNT, Default::default());
+                let played = |x| {
+                    Some(loop_format::FieldSound {
+                        character: "worn-cassette".into(),
+                        axes: [x, 0.5],
+                        parameters: BTreeMap::new(),
+                        own: false,
+                    })
+                };
+                (sound.tracks[0].attitude, sound.tracks[0].environment) = (played(0.9), played(0.2));
+                if !new {
+                    assert!(h.ok(&l, Command::AddTrack));
+                    sound.tracks[1].controls = controls(0.5);
+                }
+                h.run(&l, Command::SetSound(Some(sound)));
+                let before = stored(&h.document(&l).unwrap());
+                assert!(matches!(h.run(&l, keep(1, false, captured.clone())),
+                    Response::Indexes(Some(ids)) if ids == [1]));
+                let doc = roundtrip(&l, &mut h, before);
+                let sound = doc.sound.unwrap();
+                assert_eq!(sound.tracks[0].controls, controls(0.7));
+                assert_eq!(sound.tracks[1].controls, captured);
+                // A new strip carries the played track's character and room;
+                // a strip the song already had keeps its own.
+                let copied = |field: &Option<loop_format::FieldSound>| new.then(|| field.clone()).flatten();
+                assert_eq!(sound.tracks[1].attitude, copied(&sound.tracks[0].attitude));
+                assert_eq!(sound.tracks[1].environment, copied(&sound.tracks[0].environment));
+                assert_eq!(doc.instruments[1], Some(InstrumentId::from(REED)));
+                assert_eq!(doc.layers[1].notes[0].beat, 1.5);
+                let wheels = &doc.layers[1].wheels;
+                assert_eq!((wheels[0].beat, wheels[1].beat), (1.5, 2.125));
+                assert_eq!((wheels[0].bend, wheels[0].pad_y), (9000, Some(85)));
+            }
+        }
+    }
+    #[test]
+    fn recall_pairs_then_appends_a_silent_take_without_disturbing_a_full_song() {
+        let (l, mut h) = load(TRACK_COUNT);
+        let id = InstrumentId::from(REED);
+        for count in [2, 3] {
+            let before = h.document(&l).unwrap();
+            assert!(before.can_keep_alternative(0, &id, controls(0.7).as_ref()));
+            assert!(!before.can_keep_alternative(0, &id, None));
+            assert!(matches!(h.run(&l, keep(0, true, controls(0.7))),
+                Response::Indexes(Some(ids)) if ids == [before.layers.len()]));
+            let doc = roundtrip(&l, &mut h, stored(&before));
+            let group = doc.layers[0].group.unwrap();
+            let mut after = stored(&doc);
+            after["layers"].as_array_mut().unwrap().pop();
+            if count == 2 {
+                for key in ["group", "take", "active"] {
+                    after["layers"][0].as_object_mut().unwrap().remove(key);
+                }
+            }
+            assert_eq!(after, stored(&before));
+            assert_eq!(doc.layers[0].active, Some(true));
+            let last = doc.layers.last().unwrap();
+            assert_eq!(last.group, Some(group));
+            assert_eq!(last.active, Some(false));
+            assert_eq!(last.take, Some(count as f64));
+            assert_eq!(last.wheels[0].beat, 1.5);
+            assert!(h.ok(&l, Command::ChooseTake(group, count as f64)));
+            assert_eq!(
+                h.document(&l).unwrap().layers.last().unwrap().active,
+                Some(true)
+            );
+            h.run(&l, Command::Undo);
+        }
+    }
+    #[test]
+    fn recall_rejects_conflicting_or_invalid_performances_before_history_or_allocation() {
+        for n in [1, TRACK_COUNT] {
+            let (l, mut h) = load(n);
+            let before = stored(&h.document(&l).unwrap());
+            let alt = n == TRACK_COUNT;
+            let valid = || keep(if alt { 0 } else { 1 }, alt, controls(0.7));
+            for case in 0..10 {
+                let mut cmd = valid();
+                let Command::KeepPerformance {
+                    instrument,
+                    wheels,
+                    region,
+                    at,
+                    controls: sound,
+                    track,
+                    alternative,
+                    ..
+                } = &mut cmd
+                else {
+                    unreachable!()
+                };
+                match case {
+                    0 => wheels[0].beat = f64::NAN,
+                    1 => wheels[0].bend = 16384,
+                    2 => wheels[1].pad_y = Some(128),
+                    3 => wheels[1].beat = 1.01,
+                    4 => wheels.reverse(),
+                    5 => *sound = controls(-0.5),
+                    6 => *instrument = InstrumentId::from("note-piano"),
+                    7 => region.notes[0].midi = 129.,
+                    8 => {
+                        *alternative = !alt;
+                        *track = 0;
+                    }
+                    _ => *at = if alt { 7.5 } else { MAX_BEATS },
+                }
+                assert!(
+                    matches!(h.run(&l, cmd), Response::Indexes(None)),
+                    "case {case}"
+                );
+            }
+            assert_eq!(stored(&h.document(&l).unwrap()), before);
+            assert!(l.state.borrow().undos.is_empty());
+        }
+    }
+
+    #[test]
+    fn recall_alternative_does_not_restrike_held_notes_or_play_inactive_wheels() {
+        let (l, mut h) = load(TRACK_COUNT);
+        h.run(&l, Command::Play);
+        h.tick_to(&l, 0.2);
+        assert!(h
+            .events
+            .iter()
+            .any(|e| matches!(e, Effect::NoteOn { midi: 60., .. })));
+        h.events.clear();
+        assert!(matches!(
+            h.run(&l, keep(0, true, controls(0.7))),
+            Response::Indexes(Some(_))
+        ));
+        assert!(!h
+            .events
+            .iter()
+            .any(|e| matches!(e, Effect::NoteOn { .. } | Effect::NoteOff { .. })));
+        h.tick_to(&l, 1.0);
+        assert!(!h
+            .events
+            .iter()
+            .any(|e| matches!(e, Effect::NoteOn { midi: 73., .. })));
+        let mut wheels = [None; TRACK_COUNT];
+        l.wheels_at(1., 120., &mut wheels);
+        assert_eq!(wheels[0], None);
+        let group = h.document(&l).unwrap().layers[0].group.unwrap();
+        assert!(h.ok(&l, Command::ChooseTake(group, 2.)));
+        l.wheels_at(1., 120., &mut wheels);
+        assert_eq!(wheels[0].unwrap().bend, 9000);
+        h.run(&l, Command::Stop(String::new()));
+    }
+
+    #[test]
+    fn recall_alternative_refuses_competing_layers_or_mismatched_settings() {
+        let (l, mut h) = load(TRACK_COUNT);
+        let before = h.document(&l).unwrap();
+        let eligible = |doc: &Document| {
+            doc.can_keep_alternative(0, &InstrumentId::from(REED), controls(0.7).as_ref())
+        };
+        assert!(eligible(&before));
+        for case in 0..6 {
+            let mut doc = before.clone();
+            match case {
+                0 => doc.muted[0] = true,
+                1 => doc.quantize[0] = 0.25,
+                2 => {
+                    doc.layers.pop();
+                } // compatible empty MIDI track
+                3 => doc.layers.push(doc.layers[0].clone()),
+                4 => doc.kinds[0] = TrackKind::Audio,
+                _ => doc.instruments[0] = Some(InstrumentId::from("note-piano")),
+            }
+            assert!(!eligible(&doc), "case {case}");
+        }
+        assert!(matches!(
+            h.run(&l, keep(0, true, controls(0.7))),
+            Response::Indexes(Some(_))
+        ));
+        let mut doc = h.document(&l).unwrap();
+        let group = doc.layers[0].group;
+        doc.layers[1].group = group;
+        assert!(!eligible(&doc), "a group cannot cross tracks");
+        doc.layers[1].group = None;
+        doc.layers[0].take = Some(2.);
+        assert!(!eligible(&doc), "two takes cannot share an id");
+        doc.layers[0].take = Some(1.);
+        doc.layers[0].active = Some(false);
+        assert!(!eligible(&doc), "no active original");
+    }
 }

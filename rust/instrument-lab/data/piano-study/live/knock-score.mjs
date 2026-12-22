@@ -1,4 +1,4 @@
-// LIVE.md pass 10: the knock's velocity law judged in the engine. Per
+// The knock's velocity law judged in the engine. Per
 // sampled key and third-octave band, the between-partial energy 20-150 ms
 // after the strike (harm.mjs: `res`), its growth from layer 3 to layer 15,
 // engine against the recording (harm-rec16.json), where the recording's band

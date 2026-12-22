@@ -103,12 +103,7 @@ impl Host {
             Some(document) => self.replace_loop_document(document, tempo, guard)?,
             None => self.clear_loop_document(guard)?,
         };
-        let mix = mix.and_then(|value| {
-            let ids = self.song_track_ids();
-            read_song_mix(value, &self.music_settings(), |id| {
-                self.instruments.custom() == Some(id) || ids.iter().flatten().any(|track| track == id)
-            })
-        });
+        let mix = mix.and_then(|value| self.loaded_song_mix(value));
         if let Some(mix) = mix {
             // The music is the song's now: a mix that does not go through
             // (a full control queue) leaves the session's, and says so.
@@ -119,6 +114,32 @@ impl Host {
         }
         Ok(receipt)
     }
+    // Resolve only instruments that belong to the newly loaded document.
+    // This must happen after Load, for both Library opens and cold starts.
+    fn loaded_song_mix(&self, value: &Value) -> Option<SongMix> {
+        let ids = self.song_track_ids();
+        read_song_mix(value, &self.music_settings(), |id| {
+            self.instruments.custom() == Some(id) || ids.iter().flatten().any(|track| track == id)
+        })
+    }
+
+    /// The current song at launch. A track may be following a different
+    /// instrument than the one last used. Finish that switch before restoring
+    /// envelopes so its outgoing sound can't overwrite a freshly read one.
+    /// Keep the existing startup scene protocol, without an explicit Open
+    /// notification. The caller holds autosave until restoration succeeds.
+    pub fn restore_startup_mix(&mut self, value: &Value) -> Result<()> {
+        self.flush_instrument_follow()?;
+        if let Some(mut mix) = self.loaded_song_mix(value) {
+            let scene = mix.scene.take();
+            self.apply_song_mix(&mix)?;
+            if let Some(scene) = scene {
+                self.set_song_scene(&scene)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn apply_song_mix(&mut self, mix: &SongMix) -> Result<()> {
         let mut sounds = [None; AVAILABLE_INSTRUMENTS.len()];
         for kind in AVAILABLE_INSTRUMENTS {
@@ -306,8 +327,8 @@ mod tests {
 
     /// Opening a song with its own mix after music has played (deleting the
     /// open song opens another): the renderer takes the mix and audio keeps
-    /// running. It used to send the strips as a before-start preparation,
-    /// which a renderer that has played refuses, and audio stopped.
+    /// running. A renderer that has played refuses the strips as a
+    /// before-start preparation, which would stop the audio.
     #[test]
     fn a_song_opens_with_its_mix_after_music_has_played() {
         let (mut renderer, mut host) = host();

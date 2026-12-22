@@ -589,7 +589,7 @@ impl Worker {
         first.map_or(Ok(()), Err)
     }
     /// A stop that arrived while the take was starting: the start ends
-    /// here, with no take (README pass 3: Stop always stops).
+    /// here, with no take (Stop always stops).
     fn stop_requested(&self) -> Result<(), Failure> {
         match &self.recorder.state.borrow().stage {
             Stage::Starting { stop: Some(_), .. } => Err(Failure::Cancelled),
@@ -1328,7 +1328,7 @@ mod tests {
             }
         }
     }
-    /// README pass 3: Stop always stops, even while a take starts. A Stop
+    /// Stop always stops, even while a take starts. A Stop
     /// during the start is queued, and the start ends with no take; a
     /// second Start meanwhile still does nothing.
     #[test]

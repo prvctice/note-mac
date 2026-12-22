@@ -1,10 +1,10 @@
-// Overload relief, the web's only (docs/web/WEB-SPEED.md, "Overload relief" and section 8): when the engine cannot keep
-// up, first the picture gives way, then, if that was not enough, ringing tails are quietly shortened in the owner's
+// Overload relief, the web's only (docs/web/WEB-SPEED.md, "Overload relief"): when the engine cannot keep
+// up, first the picture gives way, then, if that was not enough, ringing tails are quietly shortened in a fixed
 // order before the output breaks up. The production processor (engine-processor.js) runs it on its own measured time;
 // the speed reading (tests/web/engine-speed.mjs) runs the same code on its measured time. Allocates nothing.
 //
 // It keeps a running mean of the time per quantum (1/32 per quantum) and the audio's strain, one phase
-// (docs/state-machines/web-scenes.md, B11), changed only by `relieve`:
+// (docs/architecture.md, "State and phases"), changed only by `relieve`:
 //   'clear'      the mean is under 90 % of the quantum's time (or came back under 75 %);
 //   'strained'   it went over 90 %, `since` that quantum: the picture gives way (the processor publishes the phase; the
 //                web host puts it in health as `audioPressure.strain`, src/core/picture-pressure.ts reads any phase
@@ -21,7 +21,7 @@
 // `engaged` counts the times relieving began.
 
 /** How long the audio stays strained before voices are shed. 0: voices go as soon as the strain begins, together with
-    the picture's step. A 2 s grace was tried (2026-11-23) so the picture could give way first, and measured worse: the
+    the picture's step. A 2 s grace, so the picture could give way first, measured worse: the
     picture cannot give the audio thread its time back, so a held Waves chord ran over budget in 45 % of quanta during
     the grace against 2 % without it (tests/web/engine-stress). The phases stay: 'strained' is where a grace would go. */
 export const GRACE_SECONDS = 0;

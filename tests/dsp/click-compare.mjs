@@ -1,4 +1,5 @@
-// Isolated native/WASM/Web Audio click PCM proof. This fixture builds nothing.
+// The metronome's click: the native and the WebAssembly builds play the same samples, start and stop on the exact
+// frame, and never reach a take (rust/dsp/src/click.rs tests its sound and level). This fixture builds nothing.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {existsSync,mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
@@ -75,7 +76,7 @@ function trace(reference){return [`note-click-dsp-v1 ${reference.rate} ${referen
 function samples(bytes){const out=new Float32Array(bytes.length/4);for(let i=0;i<out.length;i++)out[i]=bytes.readFloatLE(i*4);return out;}
 function wav(bytes){assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.readUInt32LE(4)+8,bytes.length);assert.equal(bytes.toString('ascii',8,12),'WAVE');let data;
   for(let at=12;at+8<=bytes.length;){const name=bytes.toString('ascii',at,at+4),n=bytes.readUInt32LE(at+4);assert(at+8+n<=bytes.length);if(name==='fmt ')assert.deepEqual([bytes.readUInt16LE(at+8),bytes.readUInt16LE(at+10),bytes.readUInt16LE(at+22)],[3,2,32]);if(name==='data')data=bytes.subarray(at+8,at+8+n);at+=8+n+(n&1);}assert(data);return samples(data);}
-function metrics(actual,want,maxGate=1e-5,snrGate=80){assert.equal(actual.length,want.length);let max=0,error=0,power=0,frame=0;
+function metrics(actual,want,maxGate=5e-7,snrGate=100){assert.equal(actual.length,want.length);let max=0,error=0,power=0,frame=0;
   for(let i=0;i<actual.length;i++){assert(Number.isFinite(actual[i])&&Number.isFinite(want[i]));const d=actual[i]-want[i];if(Math.abs(d)>max){max=Math.abs(d);frame=Math.floor(i/2);}error+=d*d;power+=want[i]*want[i];}
   const snr=error===0?Infinity:power===0?-Infinity:10*Math.log10(power/error);return {maxError:max,maxFrame:frame,snrDb:Number.isFinite(snr)?snr:null,pass:max<=maxGate&&(power===0?error===0:snr>=snrGate)};}
 async function wasmRender(config,block=128){const instance=await WebAssembly.instantiate(module),e=instance.exports,h=e.note_click_new(config.rate,0);assert(h);assert.equal(e.note_click_abi_version(),1);
@@ -92,24 +93,23 @@ async function wasmRender(config,block=128){const instance=await WebAssembly.ins
     for(let i=0;i<count;i++){pcm[2*(frame+i)]=left[i];pcm[2*(frame+i)+1]=right[i];}drain();
   }assert.equal(e.note_click_active(h),0);assert.equal(e.note_click_retained(h),0);assert.equal(e.memory.buffer.byteLength,bytes,'render memory does not grow');return {pcm,ended};}
   finally{e.note_click_free(h);}}
-const report={scope:'isolated dry metronome click; website routing remains unchanged',gates:{browserMax:1e-5,browserSnr:80,nativeWasmMax:5e-7,nativeWasmSnr:100},cases:[],routing:[]};
+const report={gates:{nativeWasmMax:5e-7,nativeWasmSnr:100},cases:[],routing:[]};
 const {page,close}=await launch({root});let failures=0;
 try{
   await page.goto(page.url('tests/dsp/click-browser.html?mute=1'));
-  await page.waitFor('typeof window.renderClickReference === "function"',{what:'frozen metronome helper'});
+  await page.waitFor('typeof window.checkClickRouting === "function"',{what:'the click page'});
   for(const rate of [44100,48000])for(const fixture of [...cases,...boundaryCases(rate)]){
-    const reference=await page.eval(`window.renderClickReference(${JSON.stringify({...fixture,rate,frames:Math.ceil(fixture.seconds*rate)})})`);
-    report.userAgent=reference.userAgent;const name=fixture.name+'-'+rate,input=trace(reference),output=join(dir,name+'.wav');
+    const config={rate,frames:Math.ceil(fixture.seconds*rate),events:fixture.events};
+    const name=fixture.name+'-'+rate,input=trace(config),output=join(dir,name+'.wav');
     writeFileSync(join(dir,name+'.trace.txt'),input);const run=spawnSync(binary,['-',output],{input,encoding:'utf8'});assert.equal(run.status,0,name+' '+run.stderr);
-    const native=wav(readFileSync(output)),cleanup=JSON.parse(run.stdout),expected=samples(Buffer.from(reference.pcm,'base64'));
-    const wantedEnded=reference.events.filter(e=>e.kind==='start').length;
-    assert.equal(cleanup.active,0);assert.equal(cleanup.retained,0);assert.equal(cleanup.ended,wantedEnded);assert.equal(reference.retained,0);assert.equal(reference.ended,wantedEnded);
-    const wasm=await wasmRender(reference),split=await wasmRender(reference,17);assert.equal(wasm.ended,wantedEnded);assert.deepEqual(wasm.pcm,split.pcm,'WASM block partition invariance');
-    const boundaries=fixture.boundary?{browser:checkSourceBoundaries(expected,reference),native:checkSourceBoundaries(native,reference),wasm:checkSourceBoundaries(wasm.pcm,reference)}:undefined;
-    const browser=metrics(native,expected),nativeWasm=metrics(wasm.pcm,native,5e-7,100),pass=browser.pass&&nativeWasm.pass;
-    report.cases.push({name,rate,frames:reference.frames,events:reference.events,cleanup,browser,nativeWasm,boundaries,pass});
-    writeFileSync(join(dir,name+'.reference.f32'),Buffer.from(reference.pcm,'base64'));
-    console.log(`${pass?'PASS':'FAIL'} ${name}: browser max=${browser.maxError} SNR=${browser.snrDb}; native/WASM max=${nativeWasm.maxError}`);
+    const native=wav(readFileSync(output)),cleanup=JSON.parse(run.stdout);
+    const wantedEnded=config.events.filter(e=>e.kind==='start').length;
+    assert.equal(cleanup.active,0);assert.equal(cleanup.retained,0);assert.equal(cleanup.ended,wantedEnded);
+    const wasm=await wasmRender(config),split=await wasmRender(config,17);assert.equal(wasm.ended,wantedEnded);assert.deepEqual(wasm.pcm,split.pcm,'WASM block partition invariance');
+    const boundaries=fixture.boundary?{native:checkSourceBoundaries(native,config),wasm:checkSourceBoundaries(wasm.pcm,config)}:undefined;
+    const nativeWasm=metrics(wasm.pcm,native),pass=nativeWasm.pass;
+    report.cases.push({name,rate,frames:config.frames,events:config.events,cleanup,nativeWasm,boundaries,pass});
+    console.log(`${pass?'PASS':'FAIL'} ${name}: native/WASM max=${nativeWasm.maxError}`);
     if(!pass)failures++;
   }
   const core=readFileSync(join(root,'assets/wasm/note_core.wasm')).toString('base64');

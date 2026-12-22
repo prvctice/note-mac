@@ -1,23 +1,23 @@
 ---
 name: edit-my-arrangement
-description: Read and change the open NOTE song's timeline: place, move, transpose, retime or fix MIDI notes, choose takes, and move, duplicate, split, loop or trim regions. Use for notes, regions, keyframe volume automation, fades and ducking.
+description: Read and change the open NOTE song's timeline: place, move, transpose, retime or fix MIDI notes, choose takes, and move, duplicate, split, loop or trim parts. Use for notes, parts, keyframe volume automation, fades and ducking.
 metadata:
   title: Edit my arrangement
   summary: Arrange notes, draw volume curves and fade tracks
   say: Move the chorus up an octave
   icon: arrange
 ---
-Change what's on your song's timeline by asking: notes, their timing, pitch or loudness, takes and regions.
+Change what's on your song's timeline by asking: notes, their timing, pitch or loudness, takes and parts.
 
 1. Say what to change, and where: the track and the bars.
-2. NOTE reads the song as it is now: its tracks, notes, regions and tempo.
+2. NOTE reads the song as it is now: its tracks, notes, parts and tempo.
 3. The change is made on the timeline, and you can undo it in NOTE like any edit.
 4. If the song changed in the meantime, NOTE reads it again before going on.
 5. Say what changed, by track and bar.
 
 ## Notes for the assistant
 
-Use `get_song_arrangement` to read the current tracks, MIDI notes, regions and tempo. `edit_song_arrangement` places notes, changes their timing, pitch or velocity, selects takes and edits regions. Timeline tracks and note beats count from zero. Song bar numbers start at one. Read the song again after a conflicting edit before deciding whether the original request still applies.
+Use `get_song_arrangement` to read the current tracks, MIDI notes, parts (`regions`) and tempo. `edit_song_arrangement` places notes, changes their timing, pitch or velocity, selects takes and edits parts. Timeline tracks and note beats count from zero. Song bar numbers start at one. Read the song again after a conflicting edit before deciding whether the original request still applies.
 
 - Each edit carries the session, song ID and revision of your latest read, and is one entry in NOTE's undo history.
 - The person counts bars from one, as the song does; note beats in the tools count from zero (bar 1 starts at beat 0).

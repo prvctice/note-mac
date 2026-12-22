@@ -14,6 +14,8 @@ crate-type = ["rlib"]
 [features]
 # Web sessions keep the entire stock suite resident alongside the drums.
 web-suite = []
+# Keep old sounds ringing while auditioning the next instrument on desktop.
+audition-tails = []
 # The hand-written instruments (profiles built from today's constants, the
 # identity-keyed start commands and their preparation) and the JS parity
 # harnesses that drive them. The app never enables it: it plays compiled

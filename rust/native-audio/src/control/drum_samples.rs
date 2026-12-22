@@ -106,7 +106,9 @@ pub enum DrumSampleAction {
     UpdateKit { id: String },
     LoadKit { id: String },
     RenameKit { id: String, name: String },
-    DeleteKit { id: String },
+    /// The kits' folder changed (a kit went to the Trash:
+    /// `src-tauri/src/library_files.rs`): read it again.
+    ReadKits,
     /// Add a kit that came in a kit file (its samples are in the store
     /// already: `src-tauri/src/library_files.rs`): the kept kit with the
     /// same sound, else a new one ([`Kits::adopt`]). Nothing on the pads
@@ -246,9 +248,8 @@ impl Host {
                 self.drums.samples.listed = kits.list();
                 Ok(receipt(self, Some(id)))
             }
-            DrumSampleAction::DeleteKit { id } => {
-                let kits = self.drums.samples.kits.clone().ok_or("That kit is gone.")?;
-                kits.delete(&id)?;
+            DrumSampleAction::ReadKits => {
+                let kits = self.drums.samples.kits.clone().ok_or("Kits can't be read here.")?;
                 self.drums.samples.listed = kits.list();
                 Ok(receipt(self, None))
             }

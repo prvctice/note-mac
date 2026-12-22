@@ -25,13 +25,15 @@ mod contact;
 pub mod convolver;
 #[cfg(any(target_arch = "wasm32", test))]
 mod convolver_wasm;
-// Removed 2026-11-23 with their tests: glass_prepared, glass_pending and
+// Removed with their tests: glass_prepared, glass_pending and
 // glass_prepared_wasm (the staged website Glass worklet, reference feature
 // only), never selected by a shipped host. These comment lines keep the
 // lines below where they were, so the shipped engine's bytes are unchanged.
 pub mod ice;
+mod free_oscillators;
 pub mod instrument;
 pub mod live_timing;
+pub mod loudness;
 pub mod meter;
 pub mod spectrum;
 mod meter_wasm;
@@ -49,7 +51,7 @@ pub mod percussion;
 pub mod percussion_sample;
 pub mod percussion_voice;
 pub mod piano;
-// prepared_events: removed 2026-11-23 (only glass_prepared used it).
+// prepared_events: removed (only glass_prepared used it).
 pub mod resonator_piano;
 pub mod resonator_voice;
 pub mod rhodes;
@@ -215,10 +217,13 @@ pub enum Command {
     /// Legato: a held analog voice takes over a new key (MIDI `midi`)
     /// without starting again: its oscillators slide there over its
     /// profile's glide (an exponential, a third of it to 1/e), its
-    /// envelopes run on.
+    /// envelopes run on. `tone`: the lowpass and level of a note on that
+    /// key, which a voice without a ladder slides to as well (a ladder's
+    /// follow by [`Command::Live`]).
     Legato {
         id: VoiceId,
         midi: f64,
+        tone: Option<LegatoTone>,
     },
     /// A held note's live fields moved (the player moved a control the
     /// definition marks live): the voice glides to them.
@@ -226,6 +231,12 @@ pub enum Command {
         id: VoiceId,
         values: LiveValues,
     },
+}
+/// Where a gliding voice's lowpass (Hz) and level go with its key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LegatoTone {
+    pub cutoff: f32,
+    pub level: f32,
 }
 /// A held voice's live values: its ladder's and its bowed section's
 /// (each with its own mask of the fields that are live).
@@ -722,6 +733,7 @@ impl Lowpass {
 /// every note and every oscillator wanders its own way).
 #[derive(Clone, Copy, Debug)]
 struct Drift {
+    clock: Option<free_oscillators::Clock>,
     seed: u32,
     a: f32,
     scale: f32,
@@ -772,6 +784,7 @@ impl Drift {
             seed = 1;
         }
         let mut drift = Self {
+            clock: None,
             seed,
             a: a as f32,
             scale: (cents / var.sqrt()) as f32,
@@ -850,10 +863,14 @@ impl Drift {
     #[inline]
     fn advance(&mut self) {
         if self.countdown == 0 {
-            self.walk();
-            for i in 0..instrument::MAX_SOURCES {
-                let target = self.state[i][1] * self.scale;
-                self.step[i] = (target - self.cents[i]) / DRIFT_FRAMES as f32;
+            if let Some(clock) = self.clock {
+                self.advance_clock(clock);
+            } else {
+                self.walk();
+                for i in 0..instrument::MAX_SOURCES {
+                    let target = self.state[i][1] * self.scale;
+                    self.step[i] = (target - self.cents[i]) / DRIFT_FRAMES as f32;
+                }
             }
             self.countdown = DRIFT_FRAMES;
         }
@@ -861,6 +878,29 @@ impl Drift {
         for i in 0..instrument::MAX_SOURCES {
             self.cents[i] += self.step[i];
         }
+    }
+}
+/// How a voice without a ladder slides between keys: what `Legato` needs of
+/// the note it started as, and its lowpass and level on the way.
+#[derive(Clone, Copy, Debug)]
+struct Slide {
+    /// The key (MIDI), lowpass (Hz; a sweep's end) and Q it started with.
+    key: f64,
+    cutoff: f32,
+    q: f64,
+    seconds: f32,
+    /// The lowpass's offset (octaves) and the gain: now, and where each goes
+    /// at the pitch's own rate.
+    octaves: [f32; 2],
+    gain: [f32; 2],
+    /// Frames to the lowpass's next retune.
+    countdown: u32,
+}
+impl Slide {
+    /// Head for `tone`, from a voice that started at `level`.
+    fn aim(&mut self, tone: LegatoTone, level: f32) {
+        self.octaves[1] = libm::log2f((tone.cutoff / self.cutoff).max(1e-6));
+        self.gain[1] = if level > 0.0 { tone.level / level } else { 1.0 };
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -939,6 +979,8 @@ pub struct ModalVoice {
     /// A legato note's pitch offset (cents): now, where it goes, and the
     /// per-sample share of the way (0: still).
     legato: [f32; 3],
+    /// The glide of a voice without a ladder (`InstrumentProfile::glide`).
+    slide: Option<Slide>,
     /// A strike's knock (`InstrumentProfile::knock`).
     knock: Option<Knock>,
     /// The voice plays a string from the engine's partial bank at its slot.
@@ -1039,6 +1081,7 @@ impl ModalVoice {
             loss: None,
             drift: None,
             legato: [0.0; 3],
+            slide: None,
             knock: None,
             string: false,
             bowed: false,
@@ -1127,6 +1170,7 @@ impl ModalVoice {
             loss,
             drift,
             legato,
+            slide,
             knock,
             string,
             bowed,
@@ -1204,12 +1248,24 @@ impl ModalVoice {
         *bowed = profile.bowed.is_some();
         *synth = profile.synth.map(synth::State::new);
         *legato = [0.0; 3];
+        *slide = profile.glide.map(|glide| Slide {
+            key: params.midi,
+            seconds: glide.seconds,
+            cutoff: profile.filter_sweep.map_or(profile.cutoff as f32, |s| s.to),
+            q: profile.q,
+            octaves: [0.0; 2],
+            gain: [1.0; 2],
+            countdown: 0,
+        });
         *knock = profile
             .knock
             .map(|k| Knock::new(k, sample_rate, params.start_time, params.midi));
-        *drift = profile
-            .drift
-            .map(|(cents, hz)| Drift::new(cents, hz, sample_rate, params.start_time, params.midi));
+        *drift = match profile.oscillator_clock {
+            Some(clock) => Some(Drift::running(clock)),
+            None => profile.drift.map(|(cents, hz)| {
+                Drift::new(cents, hz, sample_rate, params.start_time, params.midi)
+            }),
+        };
         // The family's graph state comes from its family profile.
         *ice = None;
         *rhodes = None;
@@ -1975,12 +2031,28 @@ impl ModalVoice {
             sum = ice.mix(&source_samples, elapsed);
         }
         self.started = true;
+        // A slide moves the lowpass from where its sweep has it.
+        let gliding = self.slide.is_some() && self.legato[2] > 0.0;
         if let Some(sweep) = &mut self.filter_sweep {
             let frequency = sweep.value(elapsed);
             if frequency != sweep.last {
-                self.filter.retune(frequency as f64, sample_rate, sweep.q);
+                if !gliding {
+                    self.filter.retune(frequency as f64, sample_rate, sweep.q);
+                }
                 sweep.last = frequency;
             }
+        }
+        if let Some(slide) = self.slide.as_mut().filter(|_| gliding) {
+            let share = self.legato[2];
+            slide.octaves[0] += (slide.octaves[1] - slide.octaves[0]) * share;
+            slide.gain[0] += (slide.gain[1] - slide.gain[0]) * share;
+            if slide.countdown == 0 {
+                let base = self.filter_sweep.as_ref().map_or(slide.cutoff, |s| s.last);
+                let hz = (base * libm::exp2f(slide.octaves[0])).clamp(10.0, 24000.0);
+                self.filter.retune(f64::from(hz), sample_rate, slide.q);
+                slide.countdown = synth::CONTROL_FRAMES;
+            }
+            slide.countdown -= 1;
         }
         if let Some(knock) = &mut self.knock {
             sum += knock.next();
@@ -2046,6 +2118,9 @@ impl ModalVoice {
             let modulation = (TAU * lfo.phase).sin() as f32 * *depth;
             filtered *= *base + modulation;
             lfo.phase = (lfo.phase + (lfo.frequency * inverse_rate) as f64).fract();
+        }
+        if let Some(slide) = self.slide.as_ref().filter(|_| gliding) {
+            filtered *= slide.gain[0];
         }
         // Match AudioNode float32 boundaries, including panner -> envelope -> volume.
         let envelope = self.envelope_sample(time);
@@ -2227,6 +2302,8 @@ pub struct InstrumentEngine<const VOICES: usize> {
     waveforms: Option<WaveBank>,
     ice_bank: Option<ice::Bank>,
     rhodes_bank: Option<rhodes::Bank>,
+    /// Next frame at which a released Reed 71 II may meet the hammer.
+    reed_due: u64,
     /// Instrument-scope modulation, one per instrument bus that has played a
     /// tine or string voice on this engine (`Route::bus`). The storage is
     /// allocated with the first tine or string bank (preparation), so
@@ -2264,7 +2341,7 @@ pub struct InstrumentEngine<const VOICES: usize> {
     /// One percussion voice per voice slot (`prepare_percussion_voices`).
     percussion: Option<percussion_voice::Pool>,
     /// The resonator pianos' open strings, one bank per bridge (track):
-    /// allocated with the resonator pool (LIVE.md, open problem 1).
+    /// allocated with the resonator pool.
     open_strings: Option<Vec<open_strings::Bank>>,
     /// The sustain pedal (`set_sustain`): every damper off the strings.
     sustain: bool,
@@ -2364,6 +2441,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
             waveforms: None,
             ice_bank: None,
             rhodes_bank: None,
+            reed_due: u64::MAX,
             scopes: None,
             bursts: None,
             organ_bank: None,
@@ -2390,7 +2468,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
     /// string of the resonator pianos rings (their sympathy), and every
     /// damper is off its strings: a released note still sounding is caught
     /// (its damper lifts again; what the felt took stays taken) and lands
-    /// when the pedal comes up (LIVE.md problem 12). No allocation.
+    /// when the pedal comes up. No allocation.
     pub fn set_sustain(&mut self, down: bool) {
         if self.sustain && !down {
             if let Some(pool) = self.resonators.as_mut() {
@@ -2438,7 +2516,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         }
         self.sustain = down;
     }
-    /// A restruck string (LIVE.md 16): once the strike that took it over
+    /// A restruck string: once the strike that took it over
     /// has settled, the earlier strike's motion is folded into it (one
     /// string, one voice), so a key struck again and again under a raised
     /// felt or the pedal holds one voice, not one per strike. The folded
@@ -2657,9 +2735,8 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
     }
     /// The host renders frames up to `end` (exclusive) before it next sends
     /// a command: until then resonator voices may render ahead in blocks
-    /// (bit for bit the same frames; the piano budget pass,
-    /// docs/piano/BUDGET.md). A host that never says renders them a frame
-    /// at a time.
+    /// (bit for bit the same frames). A host that never says renders them a
+    /// frame at a time.
     pub fn set_render_end(&mut self, end: u64) {
         self.render_end = end;
     }
@@ -2801,13 +2878,31 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         self.bursts
             .get_or_insert_with(|| Box::new(std::array::from_fn(|_| None)));
     }
-    /// True while an unfinished voice plays on instrument bus `bus` (one
-    /// whose onset is still ahead counts).
+    /// Open piano strings can still feed the mixer after the last voice
+    /// has ended. Idle banks retain their owner, but send nothing.
+    fn sounding_buses(&self) -> impl Iterator<Item = usize> + '_ {
+        let voices = self.voice_order[..self.voice_order_len].iter().filter_map(|&slot| {
+            let (_, voice) = self.voices[slot].as_ref()?;
+            (!voice.life.finished()).then_some(voice.bus)
+        });
+        let strings = self.open_strings.iter().flatten().filter_map(|bank| {
+            let (_, bus) = bank.owner?;
+            (bank.is_active() || bank.input != 0.0).then_some(bus)
+        });
+        voices.chain(strings)
+    }
+    /// True for an unfinished voice (including a future onset) or ringing
+    /// open strings. A custom bus must not be rebound while either can play.
     pub fn bus_active(&self, bus: usize) -> bool {
-        self.voices
-            .iter()
-            .flatten()
-            .any(|(_, voice)| voice.bus == bus && !voice.life.finished())
+        self.sounding_buses().any(|b| b == bus)
+    }
+    /// Snapshot for tracking every custom bus's tail in one pass per block.
+    pub fn active_buses(&self) -> [bool; instrument::BUSES] {
+        let mut active = [false; instrument::BUSES];
+        for bus in self.sounding_buses() {
+            active[bus] = true;
+        }
+        active
     }
     /// The percussion envelope a key pressed at `at` on bus `bus` and
     /// destination `destination` joins: the trigger time of a key held
@@ -3697,7 +3792,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
             None,
         )?;
         let key = resonator_voice::ResonatorProfile::key(params.midi);
-        // A restrike (LIVE.md problem 2): a voice of this key on this bridge
+        // A restrike: a voice of this key on this bridge
         // still sounding is the same string, already moving. Its damper
         // lifts again (what it took stays taken), its motion rings on under
         // the new strike, and the new key's up lands it.
@@ -3795,6 +3890,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
             profile.hardness,
             profile.felt,
             profile.centre,
+            profile.damper_time,
             resonator_voice::seed(onset, key.unwrap_or(0)),
             &chain,
         );
@@ -3999,6 +4095,9 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                 rhodes.set_sustain(self.sustain, params.start_time);
             }
         }
+        // Only schedule the additional contact check for possible pairs.
+        // Either member can be admitted first by a sequencer.
+        let mut incoming = false;
         // A key struck again strikes the same tine: an earlier note of it
         // still ringing past its key up (the Pedal, the sustain pedal) on
         // this bus fades out under the new strike.
@@ -4014,11 +4113,81 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                 continue;
             }
             if let Some(rhodes) = voice.rhodes.as_mut() {
-                rhodes.restruck(params.midi, params.start_time);
+                if profile.reed_memory != rhodes.profile().reed_memory {
+                    continue;
+                }
+                if !profile.reed_memory {
+                    rhodes.restruck(params.midi, params.start_time);
+                } else if rhodes.reed_key() == params.midi {
+                    if voice.start < params.start_time {
+                        incoming = true;
+                    } else if voice.start > params.start_time {
+                        rhodes.impact_pending = true;
+                        self.reed_due = self.reed_due.min(voice.scheduled_frame);
+                    }
+                }
             }
+        }
+        if incoming {
+            let (_, new) = self.voices[index].as_mut().unwrap();
+            new.rhodes.as_mut().unwrap().impact_pending = true;
+            self.reed_due = self.reed_due.min(new.scheduled_frame);
         }
         Ok(())
     }
+    /// Resolve scheduled impacts in frame order before advancing a sample
+    /// or dispatching voice workers. The ordinary render path only checks
+    /// the due frame. No collection or allocation on the render thread.
+    fn prepare_reed_impacts(&mut self) {
+        self.reed_due = u64::MAX;
+        let at = self.current_time();
+        let Some(bank) = &self.rhodes_bank else {
+            return;
+        };
+        let size = bank.sine.size() as f64;
+        for i in 0..VOICES {
+            let Some((_, new)) = &mut self.voices[i] else {
+                continue;
+            };
+            let Some(state) = &mut new.rhodes else {
+                continue;
+            };
+            if !state.impact_pending || new.life.finished() || state.stopped {
+                continue;
+            }
+            if new.scheduled_frame > self.frame {
+                self.reed_due = self.reed_due.min(new.scheduled_frame);
+                continue;
+            }
+            state.impact_pending = false;
+            let key = state.reed_key();
+            let owner = (new.destination, new.bus);
+            let mut last = f64::NEG_INFINITY;
+            let mut transfer = None;
+            for (j, slot) in self.voices.iter().enumerate() {
+                let Some((_, old)) = slot else { continue };
+                if i == j
+                    || old.life.finished()
+                    || old.start <= last
+                    || (old.destination, old.bus) != owner
+                {
+                    continue;
+                }
+                let Some(reed) = &old.rhodes else { continue };
+                if let Some(motion) = reed.reed_motion(key, at, &old.modes[0], size) {
+                    last = old.start;
+                    transfer = Some((j, motion));
+                }
+            }
+            if let Some((j, motion)) = transfer {
+                let (_, old) = self.voices[j].as_mut().unwrap();
+                old.rhodes.as_mut().unwrap().yield_reed(at);
+                let (_, new) = self.voices[i].as_mut().unwrap();
+                new.rhodes.as_mut().unwrap().take_reed(motion, &mut new.modes[0]);
+            }
+        }
+    }
+
     /// Start a string-family voice (Ice's graph) from its profiles (a
     /// compiled instrument definition's): `modes` carries the nine sources
     /// (frequencies, detunes, tables), the lowpass and sweep and the linear
@@ -4441,17 +4610,22 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                 voice.volume(value, self.frame, self.sample_rate);
             }
             Command::Clean { .. } => voice.life = voice.life.finish(),
-            Command::Legato { midi, .. } => {
+            Command::Legato { midi, tone, .. } => {
                 if !midi.is_finite() {
                     return Err(Error::InvalidParameter);
                 }
                 let rate = self.sample_rate;
-                let Some(state) = &voice.synth else {
-                    return Err(Error::InvalidParameter);
+                let (key, seconds) = match (&voice.synth, &voice.slide) {
+                    (Some(state), _) => (state.key(), state.glide_seconds()),
+                    (None, Some(slide)) => (slide.key, slide.seconds),
+                    (None, None) => return Err(Error::InvalidParameter),
                 };
                 // An exponential slide, a third of the glide to 1/e.
-                let tau = f64::from(state.glide_seconds()).max(1e-3) / 3.0;
-                voice.legato[1] = ((midi - state.key()) * 100.0) as f32;
+                let tau = f64::from(seconds).max(1e-3) / 3.0;
+                if let (Some(slide), Some(tone)) = (&mut voice.slide, tone) {
+                    slide.aim(tone, voice.level as f32);
+                }
+                voice.legato[1] = ((midi - key) * 100.0) as f32;
                 voice.legato[2] = (1.0 - (-1.0 / (tau * rate)).exp()) as f32;
             }
             Command::Live { values, .. } => {
@@ -4482,6 +4656,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
             self.render_frame(
                 false,
                 false,
+                None,
                 |_| None,
                 |_, _, _, sample| {
                     sum[0] += sample[0];
@@ -4510,11 +4685,12 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         &mut self,
         emit: impl FnMut(Option<VoiceId>, usize, usize, [f32; 2]),
     ) -> Result<(), Error> {
-        self.render_routed_with_cache(false, |_| None, emit)
+        self.render_routed_with_cache(false, None, |_| None, emit)
     }
     fn render_routed_with_cache(
         &mut self,
         prepared: bool,
+        staged_submix: Option<&[usize]>,
         cached: impl Fn(usize) -> Option<CachedVoiceFrame>,
         emit: impl FnMut(Option<VoiceId>, usize, usize, [f32; 2]),
     ) -> Result<(), Error> {
@@ -4525,7 +4701,7 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         {
             return Err(Error::InvalidParameter);
         }
-        self.render_frame(true, prepared, cached, emit)
+        self.render_frame(true, prepared, staged_submix, cached, emit)
     }
     fn advance_voice_clocks(&mut self) {
         // The tonewheel generator turns while keys are on it (stopped, its
@@ -4605,18 +4781,25 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
         &mut self,
         routed: bool,
         prepared: bool,
+        staged_submix: Option<&[usize]>,
         cached: impl Fn(usize) -> Option<CachedVoiceFrame>,
         mut emit: impl FnMut(Option<VoiceId>, usize, usize, [f32; 2]),
     ) -> Result<(), Error> {
         if !prepared {
+            if self.frame >= self.reed_due {
+                self.prepare_reed_impacts();
+            }
             self.advance_voice_clocks();
             self.strike_percussion();
             self.prepare_piano_chords(self.frame.saturating_add(1));
         }
-        let count = if routed { self.voice_order_len } else { VOICES };
+        // Direct voices in a staged block have already reached the mix.
+        // The bridge and cabinet still need their input on each frame.
+        let order = staged_submix.unwrap_or(&self.voice_order[..self.voice_order_len]);
+        let count = if routed { order.len() } else { VOICES };
         for position in 0..count {
             let index = if routed {
-                self.voice_order[position]
+                order[position]
             } else {
                 position
             };
@@ -4643,7 +4826,9 @@ impl<const VOICES: usize> InstrumentEngine<VOICES> {
                         {
                             bank.input += 0.5 * (sample[0] + sample[1]);
                         }
-                        emit(id, voice.destination, voice.bus, sample);
+                        if staged_submix.is_none() {
+                            emit(id, voice.destination, voice.bus, sample);
+                        }
                     }
                 }
                 continue;

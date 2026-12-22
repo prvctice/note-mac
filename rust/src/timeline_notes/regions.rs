@@ -6,7 +6,7 @@
 //! no notes (audio) selects like any other, and the selection follows its
 //! part when another is deleted, split or undone. Moves, loops and trims
 //! land on the shared zoom grid (`timeline_edit::grid_step`), or on a
-//! neighbour's edge near it, or exactly with ⌥ (D4).
+//! neighbour's edge near it, or exactly with ⌥.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -8,7 +8,8 @@ const NoteInstruments = require('../src/audio/audio-instruments.js');
 const {ROOT_NAMES, SCALE_LABELS} = require('../src/core/music.js');
 const {createSoundControls, levelFromText, readoutText, readoutValue} = require('../src/ui/sound-controls.js');
 
-const SUITE = ['note-overtone', 'note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass', 'note-synth', 'note-strings', 'note-star-saw'];
+const SUITE = ['note-overtone', 'note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass', 'note-synth', 'note-strings', 'note-star-saw',
+  'note-reed-71', 'note-pocket-bass', 'note-parlor-poly'];
 const definition = id => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'rust', 'instrument', 'suite', id + '.json'), 'utf8'));
 const controlsOf = def => !def.macros?.length ? [] : ['pad_x', 'pad_y', 'k1', 'k2', 'k3'].map(name => def.macros.find(m => m.name === name))
   .map(m => ({name: m.name, label: m.label, default: m.default, poles: m.poles || null,

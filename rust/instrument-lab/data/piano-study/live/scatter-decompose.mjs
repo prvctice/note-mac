@@ -1,4 +1,4 @@
-// LIVE.md pass 10, B: the key-to-key scatter split by its physical sources.
+// The key-to-key scatter split by its physical sources.
 // Data: every sampled key's readable partials at a layer (hammer-partials-16.json:
 // 20-150 ms energy, 6 dB over between, 10 dB over the floor), each re its
 // key's total partial energy. A smooth law S(key, f) (a robust polynomial:

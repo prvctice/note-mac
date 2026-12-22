@@ -11,7 +11,7 @@ const option=(name,fallback)=>process.argv.find(v=>v.startsWith(name+'='))?.slic
 const output=path.resolve(root,option('--out','artifacts/desktop-close-'+Date.now()));
 if(!output.startsWith(path.join(root,'artifacts')+path.sep))throw Error('QA output belongs in artifacts.');
 fs.mkdirSync(output); // An existing run is always preserved.
-const app=path.resolve(root,option('--app','artifacts/desktop-phase2-2026-11-04/qa/NOTE QA.app'));
+const app=path.resolve(root,option('--app','artifacts/desktop/NOTE QA.app'));
 const executable=path.join(app,'Contents/MacOS/note-desktop');
 const sha=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const read=file=>JSON.parse(fs.readFileSync(file));
@@ -19,7 +19,7 @@ const assert=(condition,message)=>{if(!condition)throw Error(message);};
 const document={version:2,length:4,bpm:137,savedAt:1,muted:[true,false],soloed:[false,false],quantize:[0,.25],instruments:['glass','rhodes'],
   layers:[{track:0,notes:[{id:1,midi:60,velocity:.7,beat:0,duration:1}]},{track:1,notes:[{id:2,midi:67,velocity:.6,beat:1,duration:1}]}]};
 const summary={success:false,output,executable,binaryHash:sha(executable),cases:[]};
-const cases=['held-record','held-reopen','held-record-piano','held-reopen-piano','held-record-felt','held-reopen-felt','failure-keep','failure-retry','failure-discard','unreadable-discard','unsupported-discard','pending-close','pending-timeout','pending-load'];
+const cases=['held-record','held-reopen','held-record-piano','held-reopen-piano','held-record-organ','held-reopen-organ','failure-keep','failure-retry','failure-discard','unreadable-discard','unsupported-discard','pending-close','pending-timeout','pending-load'];
 const selected=option('--case','');if(selected&&!cases.includes(selected))throw Error('Unknown native close case');
 try {
  for(const phase of cases.filter(phase=>!selected||phase===selected)) {

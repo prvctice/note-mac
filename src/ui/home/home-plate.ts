@@ -1,5 +1,4 @@
-/* The Home plate (docs/ui-pass/start-screen-mock/NOTES.md, Display, approved; the owner then asked for the mark and the
-   songs as two separate containers "to mimic how the app looks"): a kit casing that floats over the scene, built once per
+/* The Home plate, with the mark and the songs in two separate screens, as the app is laid out: a kit casing that floats over the scene, built once per
    size (home-size.ts). Its head is the title and the kit's close key; under it two screens side by side, the NOTE mark
    alive in its own (mark-view.ts) and the recent songs in theirs (home-songs.ts); under them the keys (home-keys.ts).
    The mark answers: pointing at a song plays sparkle, New song plays shapes, the pointer on the mark plays one at random.
@@ -39,6 +38,10 @@ export interface PlateOptions {
 /** At rest the mark plays a sequence every 8–14 s. */
 const IDLE: [number, number] = [8000, 14000];
 
+/** One of a release's two lists under its name, or nothing. */
+const changes = (name: string, lines: readonly string[]): HTMLElement[] =>
+  lines.length ? [h('h4', null, name), h('ul', null, ...lines.map(line => h('li', null, line)))] : [];
+
 export function homePlate(o: PlateOptions): PlateView {
   const el = dealKit(h('div', 'kit home-plate ' + o.size.name));
   el.id = 'home'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Home');   // not modal: the instrument stays live
@@ -63,8 +66,8 @@ export function homePlate(o: PlateOptions): PlateView {
 
   // Use the songs window's exact footprint so switching views never moves a key.
   const {cols, rows, pitch} = o.size.songs;
-  const updates = h('section', 'home-screen home-updates', ...releases.map(({version, title, notes}) =>
-    h('article', null, h('h3', null, h('span', null, version), title), h('p', null, notes))));
+  const updates = h('section', 'home-screen home-updates', ...releases.map(({version, added, fixed}) =>
+    h('article', null, h('h3', null, version), ...changes('Added', added), ...changes('Fixed', fixed))));
   updates.setAttribute('aria-label', 'What’s new in NOTE');
   updates.tabIndex = 0;
   updates.style.width = cols * pitch + 'px';

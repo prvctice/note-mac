@@ -90,7 +90,7 @@ fn the_electric_pianos_pedal_works_from_exactly_0_to_exactly_1_and_lengthens_the
     }
     assert!(tails[10] > tails[0] + 15.0, "{tails:?}");
     // Evenly over the travel: no tenth of the knob does more than twice the
-    // mean tenth's change (the definition's curve, LIVE.md problem 12b).
+    // mean tenth's change (the definition's curve).
     let mean = (tails[10] - tails[0]) / 10.0;
     for w in tails.windows(2) {
         assert!(w[1] - w[0] <= 2.0 * mean, "an uneven step: {tails:?}");

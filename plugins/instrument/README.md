@@ -14,6 +14,25 @@ To automate them in a DAW, set Instrument to Piano and choose Piano or Studio
 Piano on the new Piano model lane. Other instruments ignore that lane. The
 eleven positions on the existing Instrument lane stay the same.
 
+**Reed 71**, **Pocket Bass** and **Parlor Poly** are on the **More instruments** lane. While it
+is anything but Off, it decides the sound and the Instrument lane is ignored.
+
+## Instruments made in NOTE
+
+The instrument menu lists the NOTE library under **Your instruments** and always offers
+**Load instrument file…** for a `.noteinstrument` file, with the room, character, recordings
+and impulse files saved in it. The old sound plays until the new one is ready. A file the
+plug-in cannot play is refused with a message.
+
+The instrument is stored in the DAW project, so the project opens on a Mac without the library.
+A file over 100 MB is not stored: the project keeps its name and fingerprint, finds the same
+instrument in the library if it is there, and otherwise stays silent and shows **Instrument file
+needed** with a **Load** button. A project holds one such instrument. To automate it, set More
+instruments to Loaded.
+
+A sandboxed host may not be able to see the NOTE library. Load the file there. On Windows the
+menu has only **Load instrument file…**.
+
 ## Install
 
 Quit your DAW first. Choose a [download for your computer](https://prvctice.com/note/download/). The page also provides checksums and the matching source archive.
@@ -34,8 +53,10 @@ folder, move the old preview out of the scan path before installing system-wide.
 2. Load it on a MIDI or software instrument track. Use VST3 in Live or AU in Logic. Play a MIDI clip
    or arm the track and play a keyboard. The on-screen keys audition the sound inside the plug-in.
 3. Select **Studio Piano**, **Piano**, **Phase 77**, **Electric piano**, **Organ**, **Clav**, **Bells**, **Waves**,
-   **Bass**, **Analog synth**, **Strings** or **Star Saw**. Each instance has its own settings.
-4. Drag the pad and the three sound knobs. **Reset** restores these five controls to the
+   **Bass**, **Analog synth**, **Strings**, **Star Saw**, **Reed 71**, **Pocket Bass** or
+   **Parlor Poly**, or one of your own. Each instance has its own settings.
+4. Drag the pad and the three sound knobs. The synths have a fourth, **Glide**: above zero they
+   play one note at a time and slide between held notes. **Reset** restores these controls to the
    selected instrument's defaults and leaves **Output** alone. Double-click a knob to reset it.
    Output starts at −6 dB and mutes at its minimum.
 5. Click **Meridians** at the upper right to cycle through six patterns. Drag the globe to
@@ -50,11 +71,12 @@ hearing two copies. Existing MIDI clips and controllers can play the plug-in dir
 ## Scope
 
 - Stock voices and instrument processing use [NOTE's Rust engine](../../rust/note-plugin).
-  The standalone mixer, song effects, custom library and drum machine stay in the app.
+  The standalone mixer, song effects and drum machine stay in the app. A loaded instrument has
+  its pad and knobs for the controls it names. The others are greyed out.
 - The processor handles up to 32 voices, sustain (CC64), pitch bend (±2 semitones) and note
   events at offsets within the host buffer. Instrument changes clear the previous voices.
-- The eight host automation lanes are Instrument, Pad X/Y, Control 1–3, Output and Piano model. The pad and
-  three sound lanes use relative offsets. Zero means the current patch's default. The editor
+- The ten host automation lanes are Instrument, Pad X/Y, Control 1–3, Output, Piano model, More
+  instruments and Glide. The pad, three sound lanes and Glide use relative offsets. Zero means the current patch's default. The editor
   shows the resulting values. Switching patches retains the offsets.
 - Shorter signal paths are delayed to match the longest chain. The plug-in reports that latency
   to the host. Allow for it when monitoring live, in addition to your audio interface buffer.
@@ -121,7 +143,9 @@ in the local environment. No signing material is required to build or test the s
 ## Verify on Mac without playing through speakers
 
 `--with-tests` runs the Rust tests, creates an editor image at `editor.png`, checks visual
-state recall and runs the offline probe against the built VST3. After installing, use
+state recall, loads made-up instruments and runs the offline probe against the built VST3 and
+Audio Unit. The Audio Unit is registered inside the probe, so nothing is installed. After
+installing, use
 
 ```sh
 build="${NOTE_INSTRUMENT_BUILD:-$PWD/artifacts/instrument-build}"

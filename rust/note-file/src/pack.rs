@@ -91,7 +91,14 @@ fn gather(document: &serde_json::Value, store: &dyn Store) -> Result<Gathered> {
         assets: BTreeMap::new(),
         left_out: Vec::new(),
     };
+    let mut takes = refs.takes.clone();
     for id in &refs.takes {
+        let notes = Place::TakeNotes(id.clone());
+        if let Some(bytes) = read_all(store, &notes, MAX_JSON)? {
+            takes.extend(song::source_take(&bytes));
+        }
+    }
+    for id in &takes {
         let place = Place::Take(id.clone());
         let Some(take) = measure(store, &place)? else {
             continue;

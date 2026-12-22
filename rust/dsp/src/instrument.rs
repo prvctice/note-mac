@@ -6,13 +6,20 @@ use crate::waveform::Waveform;
 
 pub const MAX_SOURCES: usize = 11;
 pub const COUNT: usize = 9;
-/// Instrument buses beyond the built-ins' (bus ids `COUNT..BUSES`): a host
-/// plays its custom definitions there, one bus per installed plan, so a
-/// replaced definition's sounding notes keep their own bus while new notes
-/// start on another (desktop live swap). The desktop parks idle plans.
-/// Web sessions keep all twelve instruments bound and need room for
-/// the current drum kit and its replacement while the old tails finish.
-pub const CUSTOM_BUSES: usize = if cfg!(feature = "web-suite") { 14 } else { 12 };
+/// Published instrument definitions. A web session holds the whole stock
+/// suite and two kit generations. Desktop still parks idle definitions.
+pub const CUSTOM_PLAN_SLOTS: usize = if cfg!(feature = "web-suite") { 17 } else { 12 };
+/// A retired definition can keep sounding on its bus after its slot is
+/// reused. The desktop graph leaves space for one pass through all 15
+/// stock instruments plus a kit and its replacement without shortening
+/// releases or increasing the number of resident plans. A second pass can
+/// still encounter a full graph. Keep the ordinary bounded wait then.
+pub const CUSTOM_BUSES: usize = if cfg!(feature = "audition-tails") {
+    17
+} else {
+    CUSTOM_PLAN_SLOTS
+};
+const _: () = assert!(CUSTOM_PLAN_SLOTS <= CUSTOM_BUSES);
 /// Audio-input buses (bus ids `COUNT + CUSTOM_BUSES..BUSES`), one per track:
 /// an audio track's recorded or monitored sound enters its track strip here,
 /// as a normal strip with meters, and this bus's processing is the track's
@@ -27,6 +34,8 @@ pub const fn input_bus(track: usize) -> usize {
 }
 /// Every instrument bus an engine and the mixer address.
 pub const BUSES: usize = COUNT + CUSTOM_BUSES + INPUT_BUSES;
+// The mixer uses one bit per bus for routing and draining tails.
+const _: () = assert!(BUSES <= u32::BITS as usize);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BusProfile {
     pub input_gain: f64,
@@ -183,10 +192,12 @@ pub struct InstrumentProfile {
     pub(crate) filter_sweep: Option<Sweep>,
     pub(crate) string_loss: f64,
     pub(crate) drift: Option<(f64, f64)>,
+    pub(crate) oscillator_clock: Option<crate::free_oscillators::Clock>,
     pub(crate) knock: Option<[f32; 3]>,
     pub(crate) string: Option<crate::partials::Profile>,
     pub(crate) bowed: Option<crate::bowed::Profile>,
     pub(crate) synth: Option<crate::synth::Profile>,
+    pub(crate) glide: Option<Glide>,
     pub(crate) initialize_at_admission: bool,
     pub(crate) organ: Option<crate::organ::VoiceProfile>,
     /// An Organ voice's key contacts (see `organ::Contacts`).
@@ -200,6 +211,15 @@ pub struct Sweep {
     pub to: f32,
     pub seconds: f64,
     pub q: f64,
+}
+/// One note at a time on a voice whose filter is a plain lowpass: a held
+/// voice slides to the next key, its lowpass and level with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glide {
+    /// Seconds the slide takes (an exponential, a third of it to 1/e).
+    pub seconds: f32,
+    /// Whether a note at these controls plays this way.
+    pub mono: bool,
 }
 /// Plain construction data for a modal profile. Compiled instrument
 /// definitions build voices from these parts; Organ options are not included.
@@ -243,6 +263,8 @@ pub struct ProfileParts {
     /// An analog voice's ladder filter, its envelope, the amplifier
     /// envelope and glide (`crate::synth`), after the modes; `None`: none.
     pub synth: Option<crate::synth::Profile>,
+    /// Glide on a voice without a ladder (a ladder has its own).
+    pub glide: Option<Glide>,
     /// Web Audio parameter initialization: when the host supplies no
     /// initialization time (`InstrumentEngine::initialize_source`), the
     /// voice's oscillator and tremolo parameters are initialized at its
@@ -271,9 +293,11 @@ impl InstrumentProfile {
             string: parts.string,
             bowed: parts.bowed,
             synth: parts.synth,
+            glide: parts.glide,
             initialize_at_admission: parts.initialize_at_admission,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         }
     }
     /// The voice-envelope profile of a sampled voice: attack, level and
@@ -301,9 +325,11 @@ impl InstrumentProfile {
             string: None,
             bowed: None,
             synth: None,
+            glide: None,
             initialize_at_admission: false,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         }
     }
     /// The voice-envelope profile of a resonator piano voice: attack, level
@@ -334,9 +360,11 @@ impl InstrumentProfile {
             string: None,
             bowed: None,
             synth: None,
+            glide: None,
             initialize_at_admission: false,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         }
     }
     /// The voice-envelope profile of a percussion hit: attack, level and the
@@ -366,9 +394,11 @@ impl InstrumentProfile {
             string: None,
             bowed: None,
             synth: None,
+            glide: None,
             initialize_at_admission: false,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         }
     }
     /// The voice-envelope and source profile of a tine-family voice: the
@@ -408,9 +438,11 @@ impl InstrumentProfile {
             string: None,
             bowed: None,
             synth: None,
+            glide: None,
             initialize_at_admission: false,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         }
     }
     /// The plain parts of this profile. Organ options, if any, are omitted.
@@ -433,6 +465,7 @@ impl InstrumentProfile {
             string: self.string,
             bowed: self.bowed,
             synth: self.synth,
+            glide: self.glide,
             initialize_at_admission: self.initialize_at_admission,
         }
     }
@@ -519,9 +552,11 @@ impl InstrumentProfile {
             string: None,
             bowed: None,
             synth: None,
+            glide: None,
             initialize_at_admission: false,
             organ: None,
             contacts: None,
+            oscillator_clock: None,
         };
         if matches!(kind, Instrument::Piano | Instrument::Felt) {
             return Ok(Self::sampled(&crate::piano::SampledProfile::new(

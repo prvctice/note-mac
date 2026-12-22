@@ -1,10 +1,10 @@
-// LIVE.md pass 6: the recordings' string partials and the tables' strings.
+// The recordings' string partials and the tables' strings.
 //
 // hammer-partials-16.json (harm.mjs rec16, rounded): per sampled key and
 // every one of the reference's 16 layers, each partial's energy 20-150 ms
 // after the strike, the energy midway between partials, and the same bins'
 // floor in the file's tail: [n, hz, y, between, floor] dB.
-// (hammer-partials.json is the same for the four layers 3/7/11/15 of pass 5.)
+// (hammer-partials.json is the same for the four layers 3/7/11/15.)
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -33,11 +33,11 @@ export function partialsOf(midi) {
   const out = [];
   for (let i = 0; i < rows.length; i++) {
     const r = LAYERS.map(l => D[l][i]);
-    // pass 7: the 'between' bins are clean of the partial's own skirt (the
+    // The 'between' bins are clean of the partial's own skirt (the
     // 130 ms Hann's main lobe, +-15 Hz) where the LOCAL spacing is 75 Hz or
     // more; a bass key's high partials are spread that far by inharmonicity,
-    // so the test applies there too (pass 6 skipped it for the whole key and
-    // let the attack's noise through: the bass's 'flat' readings).
+    // so the test applies there too (skipping it for the whole key lets the attack's noise
+    // through: the bass's 'flat' readings).
     const sp = i + 1 < rows.length ? rows[i + 1][1] - rows[i][1] : rows[i][1] - rows[i - 1][1];
     const resolved = sp >= 75;
     out.push({

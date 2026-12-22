@@ -7,7 +7,9 @@ import vm from 'node:vm';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
 import zlib from 'node:zlib';
+import {promisify} from 'node:util';
 import {buildSongFile,buildWebEngine} from './build-web-engine.mjs';
+const STREET_HOSTS = 'https://cctv.klcg.gov.tw https://tcnvr1.taichung.gov.tw https://tcnvr3.taichung.gov.tw https://tcnvr6.taichung.gov.tw https://tcnvr7.taichung.gov.tw https://tcnvr8.taichung.gov.tw';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 
 // Runtime reference scanner, shared with verify-release.mjs and tests/release-references.mjs.
@@ -219,7 +221,7 @@ export function releaseOutput(sources){
 // The ES module of every scene in scene-catalog.js, without its ?v= cache key. The hand list it
 // replaced must stay covered.
 const HAND_LISTED_SCENE_MODULES=['scenes/shared-pool/scene.js','scenes/living-garden/app-scene.js','scenes/aquarium/app-scene.js',
- 'scenes/night-passage/app-scene.js','scenes/constellation/app-scene.js','scenes/signal/app-scene.js','scenes/shimmer/app-scene.js','scenes/clouds/sky-scene.js','scenes/murmuration/app-scene.js'];
+ 'scenes/night-passage/app-scene.js','scenes/constellation/app-scene.js','scenes/signal/app-scene.js','scenes/shimmer/app-scene.js','scenes/static/app-scene.js','scenes/halation/app-scene.js','scenes/clouds/sky-scene.js','scenes/murmuration/app-scene.js','scenes/blue-hour/app-scene.js'];
 export function sceneModules(){
  const context=vm.createContext({});vm.runInContext(fs.readFileSync(path.join(root,'src/core/scene-catalog.js'),'utf8'),context);
  const modules=context.NoteScenes.list.filter(s=>s.module).map(s=>s.module.split('?')[0]);
@@ -255,7 +257,8 @@ const files=new Set([
  'assets/walk/vendor/LICENSE','assets/note-logo.svg','assets/note-favicon.svg','assets/ducks/duck-v2-mesh.json','assets/ducks/beach-ball-mesh.json',
  'scenes/shared-pool/vendor/LICENSE',
  'assets/walk/vendor/GLTFLoader.js',
- 'assets/scenes/passage.jpg','assets/scenes/constellation.jpg','assets/scenes/signal.jpg','assets/scenes/shimmer.jpg','assets/scenes/cumulus.jpg','assets/scenes/murmuration.jpg','assets/scenes/aquarium.jpg','assets/scenes/garden.png',
+ 'assets/scenes/passage.jpg','assets/scenes/constellation.jpg','assets/scenes/signal.jpg','assets/scenes/shimmer.jpg','assets/scenes/static.jpg','assets/scenes/halation.jpg','assets/scenes/cumulus.jpg','assets/scenes/murmuration.jpg','assets/scenes/aquarium.jpg','assets/scenes/garden.png',
+ 'assets/scenes/blue-hour.jpg',
  'scenes/living-garden/assets/poppy-tissue.png'
 ]);
 // Scene entry modules come from the scene catalog; their imports, dynamic imports and new URL assets are followed below.
@@ -267,6 +270,7 @@ for(const source of Object.values(COLLECTION).map(s=>s.file)){
  files.add('scenes/signal/assets/'+source+'.mp4');
  files.add('scenes/signal/assets/'+source+'.jpg');
 }
+for(const clip of ['01','02','03','04','05','06','07','08'])files.add('scenes/blue-hour/assets/'+clip+'.mp4');
 // Cumulus's four cloud templates (Git-ignored, baked into the working tree by scenes/clouds/sky-bake.mjs; ~90 MB): the
 // scene fetches each by a composed name (sky-scene.ts requestTemplate). A missing bake fails the build here.
 for(const formation of ['massifs','mackerel','rollers','street'])files.add('scenes/clouds/sky-data/'+formation+'.bin');
@@ -274,14 +278,15 @@ for(const asset of ['fish-atlas.png','anatomy.json','tank-photo.png','glass-surf
 for(const file of ['pool','cloud','prism','overflow'])files.add('assets/scenes/'+file+'.jpg');
 return files;
 }
-// Signal's footage is Git-ignored (npm run fetch:media downloads it). Without it a build stops, unless --without-media
-// says to leave the clips out: Signal and Shimmer then show their stills (tracked posters) in place of the films.
+// Signal's and Blue Hour's footage is Git-ignored (npm run fetch:media downloads it). Without it a build stops, unless
+// --without-media says to leave the clips out: Signal and Shimmer then show their stills (tracked posters) in place of
+// the films, and Blue Hour does not open.
 function leaveOutMissingFootage(files){
- const missing=[...files].filter(f=>/^scenes\/signal\/assets\/.+\.mp4$/.test(f)&&!fs.existsSync(path.join(root,f)));
+ const missing=[...files].filter(f=>/^scenes\/(?:signal|blue-hour)\/assets\/.+\.mp4$/.test(f)&&!fs.existsSync(path.join(root,f)));
  if(!missing.length)return;
- if(!process.argv.includes('--without-media'))throw Error(missing.length+' Signal clips are missing from scenes/signal/assets. Download them with npm run fetch:media, or build without them with --without-media (Signal and Shimmer then show their stills).');
+ if(!process.argv.includes('--without-media'))throw Error(missing.length+' clips are missing from scenes/signal/assets and scenes/blue-hour/assets. Download them with npm run fetch:media, or build without them with --without-media (Signal and Shimmer then show their stills, and Blue Hour does not open).');
  for(const f of missing)files.delete(f);
- console.error('--without-media: left out '+missing.length+' missing Signal clips; Signal and Shimmer show their stills.');
+ console.error('--without-media: left out '+missing.length+' missing clips; Signal and Shimmer show their stills, and Blue Hour does not open.');
 }
 function build(COLLECTION){
 const basePath=process.argv.find(arg=>arg.startsWith('--base='))?.slice(7)||'/';
@@ -290,7 +295,8 @@ if(!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(basePath))throw Error('Base must be an abso
 if(rust&&!fs.existsSync(path.join(root,'assets/wasm/note_core.wasm')))throw Error('Rust release needs assets/wasm/note_core.wasm; run npm run build:rust first');
 const files=releaseSeeds(COLLECTION);
 leaveOutMissingFootage(files);
-const report=followReleaseReferences(root,files,f=>transformSource(f,fs.readFileSync(path.join(root,f)),basePath,rust).toString());
+const source=f=>{const data=transformSource(f,fs.readFileSync(path.join(root,f)),basePath,rust);return f==='help.html'?helpWithout('web',data):data;};
+const report=followReleaseReferences(root,files,f=>source(f).toString());
 checkReleaseContent(files,'desktop');
 const where=r=>r.file+':'+r.line+' '+r.kind+" '"+r.spec+"'";
 const inDir=d=>[...files].filter(f=>f.startsWith(d)).length;
@@ -303,7 +309,7 @@ const sources=new Map();
 for(const file of [...files].sort()){
  const sourcePath=path.join(root,file);
  if(!fs.lstatSync(sourcePath).isFile())throw Error('Release inputs must be regular files: '+file);
- sources.set(file,transformSource(file,fs.readFileSync(sourcePath),basePath,rust));
+ sources.set(file,source(file));
 }
 const {id,output,precache}=releaseOutput(sources);
 const destination=path.join(root,'artifacts/desktop-frontend'),site=path.join(destination,'site');
@@ -318,9 +324,9 @@ const precacheBytes=precache.reduce((n,f)=>n+output.get(f).length,0);
 const html=fs.readFileSync(path.join(site,'index.html'),'utf8');
 const hashes=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter(m=>m[1].trim()).map(m=>"'sha256-"+crypto.createHash('sha256').update(m[1]).digest('base64')+"'");
 const headers={
- 'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+(rust?" 'wasm-unsafe-eval'":"")+"; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
+ 'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+(rust?" 'wasm-unsafe-eval'":"")+"; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: " + STREET_HOSTS + "; media-src 'self' blob: https://kamera.vegvesen.no; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
  'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin',
- 'Permissions-Policy':'camera=(), geolocation=(), microphone=(self), midi=(self)',
+ 'Permissions-Policy':'camera=(self), geolocation=(), microphone=(self), midi=(self)',
  'Cache-Control':'public, max-age=0, must-revalidate'
 };
 fs.writeFileSync(path.join(destination,'manifest.json'),JSON.stringify({id,basePath,files:entries,totalBytes:entries.reduce((n,f)=>n+f.bytes,0),precache:{files:precache.length,bytes:precacheBytes}},null,2)+'\n');
@@ -338,7 +344,7 @@ function buildRuntime(){
  const result=spawnSync(process.execPath,[path.join(root,'scripts/build-rust.mjs'),'--core-only',...(typescript?['--typescript='+typescript]:[])],{stdio:'inherit'});
  if(result.status!==0)throw Error('Rust website build failed (exit '+result.status+')');
 }
-// ===== The play build (docs/web/WEB-HOST.md, "The play build"): the desktop interface on the web host, play-only, as a
+// ===== The play build (docs/web/WEB-HOST.md, "The play build"): the desktop interface on the web host, as a
 // self-contained static folder for any static server at any base path (every URL in it is relative). The web engine is
 // the page's own (index.html carries <meta name="note-engine" content="web">), built here (rust/browser-audio, feature
 // desktop, simd128) into assets/wasm/note_engine.wasm; what the host lists comes bundled (src/web/host-data.json, read
@@ -358,6 +364,36 @@ export function followReleaseReferences(base,files,read,play=false){
 const FILE_CLASS=[['script',/\.m?js$/],['wasm',/\.wasm$/],['style',/\.css$/],['page',/\.html$/],['data',/\.(?:json|webmanifest)$/],
  ['image',/\.(?:png|jpe?g|webp|svg)$/],['model',/\.(?:glb|gltf|bin|ktx2)$/],['media',/\.(?:mp4|webm|mp3|m4a|wav|flac)$/]];
 export const fileClass=f=>(FILE_CLASS.find(([,re])=>re.test(f))||['other'])[0];
+const compressBrotli=promisify(zlib.brotliCompress);
+async function brotliSize(data){
+ const params={[zlib.constants.BROTLI_PARAM_QUALITY]:11,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:data.length};
+ return (await compressBrotli(data,{params})).length;
+}
+export async function measurePlay(output,measure=brotliSize){
+ // Start the largest clips first so a long compression doesn't leave the other workers idle at the end.
+ const files=[...output.keys()].sort((a,b)=>output.get(b).length-output.get(a).length);
+ const entries=[];
+ let next=0;
+ async function worker(){
+  while(next<files.length){
+   const file=files[next++],data=output.get(file);
+   const brotli=await measure(data);
+   entries.push({path:file,bytes:data.length,brotli,sha256:sha(data)});
+  }
+ }
+ // Keep at most four native compression jobs in flight.
+ try{await Promise.all(Array.from({length:Math.min(4,files.length)},worker));}
+ catch(error){next=files.length;throw error;}
+ // Preserve the old [path,Buffer] sort's comma separator without converting the media to strings.
+ entries.sort(({path:a},{path:b})=>a===b?0:a+','<b+','?-1:1);
+ const classes={};
+ for(const entry of entries){
+  const stats=classes[fileClass(entry.path)]??={files:0,bytes:0,brotli:0};
+  stats.files++;stats.bytes+=entry.bytes;stats.brotli+=entry.brotli;
+ }
+ const total={files:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0),brotli:entries.reduce((n,e)=>n+e.brotli,0)};
+ return {entries,total,classes};
+}
 async function buildPlay(COLLECTION){
  const out=path.resolve(process.argv.find(arg=>arg.startsWith('--out='))?.slice(6)||path.join(os.tmpdir(),'note-play-build')),site=path.join(out,'site');
  if(!fs.existsSync(path.join(root,'assets/wasm/note_core.wasm')))throw Error('The play build needs assets/wasm/note_core.wasm');
@@ -382,20 +418,17 @@ async function buildPlay(COLLECTION){
  }
  const {id,output,precache}=releaseOutput(sources);
  for(const file of PLAY_REQUIRED)if(!precache.includes(file))throw Error('Play assets must fit the offline precache budget: '+file);
+ const {entries,total,classes}=await measurePlay(output);
  fs.rmSync(site,{recursive:true,force:true});
- const entries=[],classes={};
- for(const [file,data] of [...output].sort()){
+ for(const {path:file} of entries){
+  const data=output.get(file);
   const target=path.join(site,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,data);
-  const brotli=zlib.brotliCompressSync(data,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11,[zlib.constants.BROTLI_PARAM_SIZE_HINT]:data.length}}).length;
-  const c=fileClass(file);(classes[c]??={files:0,bytes:0,brotli:0});classes[c].files++;classes[c].bytes+=data.length;classes[c].brotli+=brotli;
-  entries.push({path:file,bytes:data.length,brotli,sha256:sha(data)});
  }
- const total={files:entries.length,bytes:entries.reduce((n,e)=>n+e.bytes,0),brotli:entries.reduce((n,e)=>n+e.brotli,0)};
  const html=output.get('index.html').toString();
  const hashes=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter(m=>m[1].trim()).map(m=>"'sha256-"+crypto.createHash('sha256').update(m[1]).digest('base64')+"'");
  const headers={
-  'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
-  'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(), geolocation=(), microphone=(), midi=(self)','Cache-Control':'public, max-age=0, must-revalidate'};
+  'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: " + STREET_HOSTS + "; media-src 'self' blob: https://kamera.vegvesen.no; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
+  'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(self), geolocation=(), microphone=(), midi=(self)','Cache-Control':'public, max-age=0, must-revalidate'};
  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({id,kind:'play',download:playDownload?new URL(process.argv.find(arg=>arg.startsWith('--download=')).slice(11)).href:null,files:entries,total,classes},null,2)+'\n');
  fs.writeFileSync(path.join(out,'headers.json'),JSON.stringify(headers,null,2)+'\n');
  cleanStagedFiles(site,'play');
@@ -415,8 +448,11 @@ const playDownload=(()=>{
 // --base=<path> (as the release build): the page's <base>, for a host that serves the one page at two addresses
 // (prvctice.com/ and /note/ both answer with /note/index.html). Without it every URL stays relative.
 const playBase=(()=>{const v=process.argv.find(arg=>arg.startsWith('--base='))?.slice(7)||'/';if(!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(v))throw Error('Base must be an absolute directory path ending in /');return v;})();
+// help.html ships in both. A paragraph true of one says which: data-web-only or data-desktop-only.
+function helpWithout(kind,data){return Buffer.from(data.toString().replace(new RegExp('<p data-'+kind+'-only>[^]*?</p>\\n?','g'),''));}
 function playSource(file,data){
  data=transformSource(file,data,playBase,true);
+ if(file==='help.html')data=helpWithout('desktop',data);
  if(file==='index.html'){
   const download=playDownload?'\n<meta name="note-download" content="'+playDownload+'">':'';
   const html=data.toString(),next=html.replace('<head>','<head>\n<meta name="note-engine" content="web">'+download);
@@ -441,7 +477,7 @@ export function cleanStagedFiles(site, kind='desktop') {
 // Build only when run directly; verify-release.mjs and tests import the scanner.
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  // Two builds ship: the desktop app's front end (--desktop, into artifacts/desktop-frontend) and the web's play build
- // (--play). The old website's own release (dist/releases/<id>, before 2026-11-19) is retired.
+ // (--play).
  if(!process.argv.includes('--play')&&!process.argv.includes('--desktop'))
   throw Error('Build --desktop (the app\'s front end) or --play (the web). The old website release is retired.');
  buildRuntime();

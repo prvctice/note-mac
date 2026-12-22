@@ -16,7 +16,7 @@ let controls = glass.default_controls();          // macros + hidden values
 glass.start(&mut engine, VoiceId(1), params, &controls, Route { destination: 0, bus: 0 })?;
 ```
 
-The app plays the nine built-ins through [`Builtins`](src/builtins.rs): it compiles the
+The fifteen [stock instruments](suite/) are what the app lists. The nine older built-ins stay compiled for old songs, and hosts reach them through [`Builtins`](src/builtins.rs): it compiles the
 bundled definitions once (`Builtins::compile()`, ordinary-thread work), one per
 instrument bus (the built-in's `Instrument::code`), prepares an engine for all of them
 (`prepare(engine, uniforms, organ_destinations)`, host noise count `noise_frames(rate)`),
@@ -61,7 +61,7 @@ start every voice from it.
   uniforms number `noise_frames(rate)`).
 - Standard controls: `heard_release`, `release_setting` (inverse), `release_time(ms)`,
   `release_from_display(seconds)`, `heard_attack`, `shown_controls`, `min_attack_ms`.
-- Macros (at most eight; the player controls `pad_x`, `pad_y`, `k1`-`k3` carry `poles` and
+- Macros (at most eight; the player controls `pad_x`, `pad_y`, `k1`-`k3`, `glide` carry `poles` and
   `readout` metadata) and variations: `set_macro`, `apply_variation` (resets to
   defaults, then applies), `macro_value`.
 - `bus_profile()` gives the instrument bus as `note_dsp::instrument::BusProfile`.
@@ -75,9 +75,13 @@ Bundled definitions: [`glass`](definitions/glass.json), [`waves`](definitions/wa
 sampled), [`organ`](definitions/organ.json) (tonewheel), [`rhodes`](definitions/rhodes.json)
 (tine) and [`ice`](definitions/ice.json) (string).
 
+## Earlier signature instruments
+
+The four definitions in [`signature/`](signature/) no longer install; their ids open on stock instruments. Their attitude and environment remain available as sound characters.
+
 ## Custom definitions and live swap (desktop)
 
-A host holds the nine built-ins plus up to `live::SLOTS` (8) custom definitions:
+A host holds the nine built-ins plus custom definitions, of which up to `live::SLOTS` hold a plan slot at once (the app parks unused ones, so the [library](../../docs/rust/LIBRARY.md) is not capped):
 
 - [`InstrumentSet`](src/set.rs) (ordinary thread): `stage(id, json)` validates and
   compiles a definition and picks its slot and next generation without changing the set

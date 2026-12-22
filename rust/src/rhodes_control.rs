@@ -194,7 +194,7 @@ impl Control {
         }
     }
     /// Derived from the phase: in flight counts as released (and stopping
-    /// as stopped), as it did when the flags were set at a command's start.
+    /// as stopped), from a command's start.
     pub fn state(&self) -> State {
         State {
             ended: self.ended,

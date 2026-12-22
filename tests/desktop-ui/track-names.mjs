@@ -1,5 +1,4 @@
-// A track's own name (the owner, 2026-11-12: "we should be able to double-click on the track name and rename the
-// track"; DIRECTION.md, A track's own name). Headless, on the real desktop page and the fake desktop host (muted, no app
+// A track's own name: a double-click on it renames the track. Headless, on the real desktop page and the fake desktop host (muted, no app
 // window):
 //   - A double-click on the header's name makes it a field (focused, its name selected); a single click still only
 //     selects the track (arms it), and the double-click changes nothing else. Return keeps the name, Escape puts it

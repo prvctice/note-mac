@@ -1,0 +1,11 @@
+# Language statistics only. Nothing here changes line endings or checkout.
+
+# Third-party code
+assets/walk/vendor/** linguist-vendored
+scenes/shared-pool/vendor/** linguist-vendored
+
+# Generated files
+src/platform/protocol.generated.ts linguist-generated
+THIRD_PARTY_NOTICES.md linguist-generated
+rust/instrument/tables/** linguist-generated
+rust/note-mcp/tests/snapshots/** linguist-generated

@@ -1,4 +1,4 @@
-// Skills (docs/skills/PLAN.md, Stage B): the native side's store of recipes an assistant follows in NOTE
+// Skills: the native side's store of recipes an assistant follows in NOTE
 // (src-tauri/src/skills.rs over note_core::skills), NOTE's own and Yours, and the two small windows Settings → Skills
 // opens: a skill's own window (src/ui/skill-window.ts, `panel-skill`, 560 × 640) and Ask your assistant… (the add
 // pop-up, src/ui/skill-add-window.ts, `panel-skill-add`, 520 × 280), both dialogs of src-tauri/src/panels.rs.
@@ -84,7 +84,7 @@ const dialog = (panel: string, title: string) => ({
 export const skillWindow = {
   open(name: string): Promise<void> {
     NoteStorage.write('skillWindow', name);
-    // Its title bar says "Skill" whichever it shows (a second Open… changes what it shows, not the native title).
+    // Its title bar says "Skill" whichever it shows (a second Open changes what it shows, not the native title).
     return dialog('skill', 'Skill').open();
   },
   close: dialog('skill', 'Skill').close,

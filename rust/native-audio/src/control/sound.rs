@@ -101,11 +101,23 @@ pub enum SoundAction {
         target: SoundTarget,
     },
     /// Move a track's player controls (the pad's `pad_x`, `pad_y` and the
-    /// knobs `k1`, `k2`, `k3`, each 0..1) for the instrument it plays
+    /// knobs `k1`, `k2`, `k3`, `glide`, each 0..1) for the instrument it plays
     /// (`super::player_controls`).
     Controls {
         target: SoundTarget,
         values: Vec<(String, f64)>,
+    },
+    /// [`Self::Controls`] from a drag still under way: over recorded
+    /// movement the hand is heard until [`Self::LetGo`] of `gesture`.
+    Drag {
+        target: SoundTarget,
+        values: Vec<(String, f64)>,
+        gesture: u64,
+    },
+    /// The drag `gesture` let go.
+    LetGo {
+        target: SoundTarget,
+        gesture: u64,
     },
 }
 /// A character document in the list (the sound core's).
@@ -161,6 +173,9 @@ pub struct SoundView {
 /// [`Host::sound`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundSnapshot {
+    /// Per track, the pad and knob values heard in place of the song's
+    /// (recorded movement playing, or a hand holding it).
+    pub moving: Vec<std::collections::BTreeMap<String, f64>>,
     pub revision: u64,
     pub characters: Arc<[CharacterInfo]>,
     pub song: SongSound,
@@ -283,6 +298,10 @@ impl SoundHost {
             t.controls = controls;
         }
     }
+    /// The song's shared room.
+    pub(super) fn room(&self) -> Option<&FieldSound> {
+        self.song.environment.as_ref()
+    }
     fn choice_mut(&mut self, target: SoundTarget, field: Field) -> &mut Option<FieldSound> {
         match (target, field) {
             (SoundTarget::Track(t), Field::Attitude) => &mut self.song.tracks[t].attitude,
@@ -320,6 +339,7 @@ impl Host {
             song_layout: s.environment.as_ref().map_or(0, |l| l.layout),
             notice: s.notice.clone(),
             instrument_fields: s.instrument_fields.clone(),
+            moving: self.moving_controls(),
         }
     }
     /// Replace the library characters (after the shipped ones, which win on
@@ -364,7 +384,9 @@ impl Host {
             | SoundAction::Set { target, .. }
             | SoundAction::Reset { target, .. }
             | SoundAction::Describe { target }
-            | SoundAction::Controls { target, .. } => *target,
+            | SoundAction::Controls { target, .. }
+            | SoundAction::Drag { target, .. }
+            | SoundAction::LetGo { target, .. } => *target,
         };
         if let SoundTarget::Track(t) = target {
             if t >= TRACKS {
@@ -377,9 +399,21 @@ impl Host {
                 let SoundTarget::Track(track) = target else {
                     return Err("The pad and knobs belong to a track's instrument.".into());
                 };
-                self.set_track_controls(track, &values)?;
+                self.turn_track_controls(track, &values, None)?;
                 self.remember_empty_position(track)?;
             }
+            SoundAction::Drag {
+                target,
+                values,
+                gesture,
+            } => {
+                let SoundTarget::Track(track) = target else {
+                    return Err("The pad and knobs belong to a track's instrument.".into());
+                };
+                self.turn_track_controls(track, &values, Some(gesture))?;
+                self.remember_empty_position(track)?;
+            }
+            SoundAction::LetGo { gesture, .. } => self.release_hands(gesture),
             SoundAction::Choose {
                 target,
                 field,
@@ -465,6 +499,99 @@ impl Host {
         }
         self.sound_fields.revision += 1;
         self.describe_sound(target)
+    }
+    /// Track `track`'s sound as the song keeps it.
+    pub(super) fn stored_track_sound(&self, track: usize) -> TrackSound {
+        self.sound_fields
+            .song
+            .tracks
+            .get(track)
+            .cloned()
+            .unwrap_or_default()
+    }
+    /// Put track `track`'s sound back. The pad and knobs alone move as a
+    /// hand moves them; a changed field builds its chain again, as choosing
+    /// a character does.
+    pub(super) fn restore_track_sound(&mut self, track: usize, sound: TrackSound) -> Result<()> {
+        self.adopt_stored_sound();
+        if self.stored_track_sound(track) == sound {
+            return Ok(());
+        }
+        let rest = sound.controls.is_none();
+        self.put_track_sound(track, sound)?;
+        let (choice, compiled) = self.track_definition(track)?;
+        if rest {
+            self.forget_empty_position(choice.id())?;
+        }
+        if let Some(compiled) = compiled {
+            self.send_live_controls(track, choice.id(), &compiled)?;
+        }
+        self.remember_empty_position(track)
+    }
+    /// Track `track` is given another instrument, which opens as itself: the
+    /// square on the track was the last one's. The pad and knobs name the
+    /// instrument they belong to: no other plays them, and it has them again
+    /// when it is chosen again.
+    pub(super) fn open_track_sound(&mut self, track: usize) -> Result<()> {
+        self.adopt_stored_sound();
+        let now = self.stored_track_sound(track);
+        if now.attitude.is_none() && now.environment.is_none() {
+            return Ok(());
+        }
+        self.put_track_sound(track, TrackSound { controls: now.controls, ..Default::default() })
+    }
+    fn put_track_sound(&mut self, track: usize, sound: TrackSound) -> Result<()> {
+        let now = self.stored_track_sound(track);
+        let fields = now.attitude != sound.attitude || now.environment != sound.environment;
+        self.sound_fields.set_track_controls(track, sound.controls.clone());
+        if fields {
+            match self.build_track(track, &sound) {
+                Ok(live) => {
+                    self.sound_fields.song.tracks[track] = sound;
+                    self.install_track(track, live)?;
+                    self.sync_choice_overrides(SoundTarget::Track(track));
+                }
+                Err(why) => self.play_without_characters(track, &why)?,
+            }
+        }
+        self.sync_plan_chains()?;
+        self.sync_track_sound_macros()?;
+        self.sound_fields.revision += 1;
+        self.sound_fields_changed_later();
+        Ok(())
+    }
+    /// Track `track`'s characters cannot be built (one is gone, say): it
+    /// plays on without them, its pad and knobs as they are, and the notice
+    /// says `why`. What opening a song with them does.
+    fn play_without_characters(&mut self, track: usize, why: &str) -> Result<()> {
+        let sound = TrackSound {
+            controls: self.stored_track_sound(track).controls,
+            ..Default::default()
+        };
+        let live = self.build_track(track, &sound).unwrap_or(None);
+        self.sound_fields.song.tracks[track] = sound;
+        self.install_track(track, live)?;
+        self.sound_fields.notice = Some(format!("Track {}: {why}", track + 1));
+        self.sound_fields.revision += 1;
+        self.sound_fields_changed_later();
+        Ok(())
+    }
+    /// Put the song's room back; one that is gone is said and left out.
+    pub(super) fn restore_room(&mut self, room: Option<FieldSound>) -> Result<()> {
+        self.adopt_stored_sound();
+        let (room, live) = match self.build_environment(room.as_ref()) {
+            Ok(live) => (room, live),
+            Err(why) => {
+                self.sound_fields.notice = Some(why);
+                (None, None)
+            }
+        };
+        self.sound_fields.song.environment = room;
+        self.install_environment(live)?;
+        self.sync_choice_overrides(SoundTarget::Song);
+        self.sound_fields.revision += 1;
+        self.sound_fields_changed_later();
+        Ok(())
     }
     /// The `ParamSet` batches for what changed on `target`'s chain.
     fn send_sound_updates(&mut self, target: SoundTarget) -> Result<()> {
@@ -982,6 +1109,12 @@ impl Host {
             ],
         )
     }
+    /// An edit made since the last ordered capture is real even during
+    /// the coalescing interval, before the looper revision advances.
+    pub(super) fn sound_change_pending(&self) -> bool {
+        self.sound_fields.document_due.is_some()
+            && normalized(&self.sound_fields.written) != normalized(&self.sound_fields.song)
+    }
     /// Write a pending field move into the song document now (closing,
     /// saving): the last moments of a drag are never lost.
     pub fn flush_sound_document(&mut self) -> Result<()> {
@@ -1021,6 +1154,15 @@ impl Host {
             .filter(|l| l.snapshot.is_some())
             .map(|l| l.sound.clone().unwrap_or_else(empty_song))
     }
+    /// Selection can follow a track before the next sound pump. In both
+    /// cases the looper owns a newly loaded song's or moved track's fields.
+    pub(super) fn adopt_stored_sound(&mut self) {
+        if let Some(stored) = self.stored_sound() {
+            if normalized(&stored) != normalized(&self.sound_fields.written) {
+                self.adopt_sound(stored);
+            }
+        }
+    }
     /// Once per pump: take a reopened song's sound, follow the tracks'
     /// instruments and kinds, write pending moves into the document and keep
     /// the beat grid.
@@ -1028,11 +1170,7 @@ impl Host {
         if self.stopped() {
             return Ok(());
         }
-        if let Some(stored) = self.stored_sound() {
-            if normalized(&stored) != normalized(&self.sound_fields.written) {
-                self.adopt_sound(stored);
-            }
-        }
+        self.adopt_stored_sound();
         let plays = self.track_plays()?;
         // What each track's instrument has of its own (the square starts
         // there).
@@ -1079,7 +1217,13 @@ impl Host {
                         // The new instrument's body does not fit with these
                         // characters: they play on without it.
                         self.sound_fields.notice = Some(format!("Track {}: {e}", track + 1));
-                        self.build_track_with(track, &sound, false)?
+                        match self.build_track_with(track, &sound, false) {
+                            Ok(live) => live,
+                            Err(why) => {
+                                self.play_without_characters(track, &why)?;
+                                continue;
+                            }
+                        }
                     }
                 };
                 self.install_track(track, live)?;

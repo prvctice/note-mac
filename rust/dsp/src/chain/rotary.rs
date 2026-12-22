@@ -394,7 +394,7 @@ impl Rotary {
 mod rate_tests {
     use super::*;
 
-    /// The owner's master Rotary (speed 0 = slow, doppler 1, width 0.75,
+    /// A master Rotary (speed 0 = slow, doppler 1, width 0.75,
     /// reflection 0.4, mix 0.69) on a held chord, measured at `fs`:
     /// the stereo balance swing at the rotors' rates (dB), the side level
     /// against the mid (dB), and the mono sum's level swing (dB), all over

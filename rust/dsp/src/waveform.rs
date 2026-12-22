@@ -1,7 +1,7 @@
 //! Prepared band-limited oscillator tables for the website's basic waveforms.
 //! Construction allocates off the render thread. Sampling is bounded and has
 //! no allocation or host calls. The Fourier/lookup conventions are documented
-//! in docs/rust/WAVEFORMS.md; this is an independent Rust implementation.
+//! in docs/rust/SHARED-RENDERER.md; this is an independent Rust implementation.
 use crate::Error;
 use std::f64::consts::TAU;
 

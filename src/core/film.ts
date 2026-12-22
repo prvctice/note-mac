@@ -1,5 +1,5 @@
 /* The film stage: the visual on screen played offline, frame by frame, to a film's clock (a video export: src/desktop/film.ts
-   asks for it; docs/files/VIDEO.md). The same page, the same scene code and settings as the live visual: the export looks
+   asks for it). The same page, the same scene code and settings as the live visual: the export looks
    as the app does. While it films:
 
    - the live visual is held: the main loop stops (main.ts halted/requestFrame), the scene on screen is covered by a still
@@ -22,8 +22,8 @@ import type {AppSettings} from './app-settings.js';
 export const STAGE = {width: 1440, height: 810} as const;
 /** Visuals that cannot be filmed yet, and why (in the options step's words). */
 export const UNFILMABLE: Readonly<Record<string, string>> = {
-  signal: 'Signal plays film clips, which cannot be filmed frame by frame yet. Choose another visual to export a video.',
-  shimmer: 'Shimmer plays film clips, which cannot be filmed frame by frame yet. Choose another visual to export a video.',
+  signal: 'Signal uses clips or live video. Choose another visual for frame-by-frame video export.',
+  shimmer: 'Shimmer uses clips or live video. Choose another visual for frame-by-frame video export.',
 };
 /** A film's event: the events lane's own (src/platform/protocol.generated.ts Event), at the song time it sounds. */
 export interface FilmEvent { type: string; audioTime: number; [field: string]: unknown }
@@ -31,7 +31,8 @@ export interface FilmEvent { type: string; audioTime: number; [field: string]: u
 export interface FilmPlan { width: number; height: number; fps: number; frames: number; events: readonly FilmEvent[] }
 /** Where each frame goes: drawn (synchronously, while the scene's drawing buffer holds it), then let go (it may wait). */
 export interface FilmSink {
-  draw(canvas: HTMLCanvasElement, index: number, lit: number): void;
+  /** A held exposure reuses the last captured picture at this frame's own timestamp. */
+  draw(canvas: HTMLCanvasElement, index: number, lit: number, held: boolean): void;
   next(index: number): Promise<void>;
 }
 /** The live presentation of the engine's events (the desktop bus): held while filming, the film's own fed instead. */
@@ -220,16 +221,28 @@ export function createFilmStage(o: FilmStageHost): FilmStage {
       for (const id of new Set([entry, 'cloud'])) { const c = o.canvasOf(id); if (c) stage(c, restore); }
       // The film: frame n shows what sounds up to the middle of frame n.
       const events = [...plan.events].sort((a, b) => a.audioTime - b.audioTime);
+      const scene = o.sceneHost.instance?.(entry);
+      let lastCanvas: HTMLCanvasElement | null = null, lastExposure: unknown;
       let at = 0;
       for (let n = 0; n < plan.frames; n++) {
         stopped();
+        if (scene?.prepareFilmFrame) {
+          await scene.prepareFilmFrame(n / plan.fps);
+          stopped();
+        }
         const until = (n + 0.5) / plan.fps, batch: FilmEvent[] = [];
         while (at < events.length && events[at].audioTime < until) batch.push(events[at++]);
         if (batch.length) presentation.feed(batch);
         frame();
-        const drawn = canvas();
+        const capture = o.sceneHost.capture();
+        const drawn = capture?.canvas ?? canvas();
         if (!drawn) throw Error('The visual stopped drawing.');
-        sink.draw(drawn, n, batch.filter(e => e.type === 'lightOn').length);
+        // A 24 Hz drawing can span several output frames. After a wait the WebGL buffer may be gone.
+        const exposure = capture?.cadence === 'film' ? capture.frame() : null;
+        const held = exposure != null && exposure === lastExposure && drawn === lastCanvas;
+        sink.draw(drawn, n, batch.filter(e => e.type === 'lightOn').length, held);
+        lastCanvas = drawn;
+        lastExposure = exposure;
         await sink.next(n);
       }
     } finally {

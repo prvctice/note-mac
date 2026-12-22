@@ -75,6 +75,7 @@ impl MixerView {
                 strip,
                 key,
                 value: next.value(key).unwrap(),
+                gesture: None,
             });
         }
     }

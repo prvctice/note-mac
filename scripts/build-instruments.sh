@@ -48,9 +48,15 @@ for file in 'VST3/NOTE Instruments.vst3' 'AU/NOTE Instruments.component'; do
     echo "$bundle"
 done
 if [[ $tests == ON ]]; then
+    # Made-up instruments for the host checks below.
+    export NOTE_TEST_FIXTURES="$build/fixtures"
+    export NOTE_LIBRARY_DIR="$build/fixtures/no-library"
     cargo test --locked --manifest-path rust/note-plugin/Cargo.toml
     cmake --build "$build/cmake" --config Release --target NoteHostProbe NoteSnapshot
     "$build/cmake/NoteSnapshot" "$build/editor.png" default 26
-    "$build/cmake/NoteHostProbe_artefacts/Release/NoteHostProbe" \
-        "$build/cmake/NoteInstruments_artefacts/Release/VST3/NOTE Instruments.vst3"
+    # The built Audio Unit is registered inside the probe, not installed.
+    for file in 'VST3/NOTE Instruments.vst3' 'AU/NOTE Instruments.component'; do
+        "$build/cmake/NoteHostProbe_artefacts/Release/NoteHostProbe" \
+            "$build/cmake/NoteInstruments_artefacts/Release/$file" "$NOTE_TEST_FIXTURES/tape-bell.noteinstrument"
+    done
 fi

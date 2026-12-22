@@ -18,6 +18,7 @@ export function createGlare(pass:(material:T.ShaderMaterial,target:T.WebGLRender
       gl_FragColor=vec4(sum/total,1.);}`});
   return {
     texture:a.texture,
+    dispose(){a.dispose();b.dispose();extract.dispose();blur.dispose();},
     resize(w:number,h:number){a.setSize(Math.max(1,w>>3),Math.max(1,h>>3));b.setSize(a.width,a.height);},
     render(source:T.Texture,energy:number,stretch:number,opal=false){
       extract.uniforms.threshold.value=opal?.95:.38;

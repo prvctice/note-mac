@@ -10,7 +10,7 @@ const context = vm.createContext({
   SETTINGS_KEY: 'test', NoteInstruments,
   localStorage: {getItem: () => saved, setItem: (_, value) => { saved = value; }},
   applyGround() {}, refreshControls() {},
-  visualWorld() { return ['pool','prism','overflow','garden','aquarium','signal','constellation','murmuration'].includes(context.settings.ground) ? context.settings.ground : 'cloud'; }
+  visualWorld() { return ['pool','prism','overflow','garden','aquarium','signal','constellation','murmuration','blue-hour','static','halation'].includes(context.settings.ground) ? context.settings.ground : 'cloud'; }
 });
 require('./lib/catalog.cjs')(context);
 require('./lib/core.cjs')(context);
@@ -47,7 +47,7 @@ vm.runInContext('settings = loadSettings();', context);
 assert.equal(context.settings.root, 5);
 assert.equal(context.settings.scale, 'major');
 assert.equal(context.settings.scaleMode, 'scale');
-for (const world of ['prism', 'overflow', 'pool', 'cloud', 'signal', 'aquarium', 'constellation', 'garden', 'overflow', 'prism']) {
+for (const world of ['prism', 'overflow', 'pool', 'cloud', 'signal', 'aquarium', 'constellation', 'garden', 'blue-hour', 'static', 'halation', 'overflow', 'prism']) {
   vm.runInContext(`switchWorld('${world}')`, context);
   vm.runInContext('settings = loadSettings();', context);
   assert.equal(context.visualWorld(), world, `normal startup must preserve ${world}`);
@@ -70,8 +70,8 @@ require('./lib/catalog.cjs')(legacyContext);
 appSettings(legacyContext);
 assert.equal(legacyContext.settings.world, 'cloud', 'first script initialization preserves a saved legacy scene');
 
-// Ink (and its old name Paper, taken out 2026-11-14) and Impression are retired: the core's scene migration reopens their
-// saves on the default visual, Murmuration, and drops their remembered settings (B9; tests/desktop-ui/visual-retired.mjs).
+// Ink (and its old name Paper) and Impression are retired: the core's scene migration reopens their
+// saves on the default visual, Murmuration, and drops their remembered settings (tests/desktop-ui/visual-retired.mjs).
 const catalog={};vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../src/core/scene-catalog.js'),'utf8'),catalog);
 for(const [old,live,ground] of [['paper','murmuration','murmuration'],['ink','murmuration','murmuration'],['sketch','murmuration','murmuration']]){
  saved=JSON.stringify({...context.settings,ground:old,world:old,sketchRain:1.3,sketchSubject:'lilies',paperMotion:1.2,worlds:{[old]:{ground:old}}});
@@ -86,7 +86,7 @@ assert.equal(catalog.NoteScenes.resolve('paper'),null,'?scene=paper is ignored')
 assert.equal(catalog.NoteScenes.resolve('sketch'),null,'?scene=sketch is ignored');
 console.log('PASS retired Ink, Paper and Impression saves reopen Murmuration');
 
-// Nature (skate) was taken out (2026-11-19): a save on it reopens the default scene, Murmuration, and its settings go.
+// Nature (skate) is not a scene: a save on it reopens the default scene, Murmuration, and its settings go.
 // A Dance Floor save from when the Dance Floor was Nature's walk mode still opens the Dance Floor.
 for(const previous of ['neighborhood','nature','overflow']){
  saved=JSON.stringify({ground:'skate',world:'skate',walkMode:previous,trekCharacter:'dog',trekTime:'night',trekWeather:'rain',trekStyle:'natural',walkSpeed:.3,worlds:{skate:{trekTime:'night',walkMode:previous}}});

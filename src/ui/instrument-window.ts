@@ -1,4 +1,4 @@
-/* The instrument window (docs/ui-pass/DIRECTION.md, the desktop rule: progress screens are pop-up windows): making an
+/* The instrument window (progress screens are pop-up windows): making an
    instrument from a recording, in a small native window of its own, built as the Export window is
    (src-tauri/src/panels.rs: a dialog, `panel-instrument`, 460 x 264, centred over the main window as its child), loaded
    as panel.html?desktop=1&panel=instrument and booted by src/panel-app.ts. The main window opens it as a capture begins

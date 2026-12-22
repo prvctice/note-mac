@@ -1,4 +1,4 @@
-// LIVE.md pass 4, problem 8: write the hammer's contact law
+// Write the hammer's contact law
 // (hammer-contact.json, from hammer-contact-fit.mjs) into the tables.
 // Every key's excitation becomes [slope, 0, 1, contact_s, alpha, q]: its
 // fitted (recorded) keys their own shrunk values, every other key the

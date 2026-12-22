@@ -1,6 +1,6 @@
 //! The library seam, end to end: three producers write instrument folders
 //! into one temporary library (the capture fitter's library writer, the
-//! MCP tools, and hand-written folders, the review's cases among them),
+//! MCP tools, and hand-written folders, awkward cases among them),
 //! and for every folder the app's own loader, the shared check and the
 //! server's listing give the same verdict, with the same file and JSON
 //! path. Nothing here touches the real `~/Library`.
@@ -140,7 +140,7 @@ fn every_producer_and_the_app_agree_on_what_plays() {
         assert!(!instruments.join(id).exists(), "{id}");
     }
 
-    // ---- Hand-written folders: the review's cases.
+    // ---- Hand-written folders: the awkward cases.
     let tone = pcm(48000, 1, 4800);
     let hand =
         |id: &str, ok: bool, files: &[(&str, Vec<u8>)], expected: &mut Vec<(String, bool)>| {

@@ -1,5 +1,5 @@
 /* The "Keys play" switch: what the computer keys play (src/input/keys-target.ts owns the value), as a kit selector
-   (src/ui/kit.ts; docs/ui-pass/DIRECTION.md, "The kit"): its printed label, then two keys in a group, the instrument's
+   (src/ui/kit.ts): its printed label, then two keys in a group, the instrument's
    real name ("Electric piano") and Drums, the chosen one a solid block. The instrument lights in the deal's on ink;
    Drums lights in the shown pattern's poster ink with its pair letters, flat. Pressing a key (or an arrow, as any
    radiogroup) is the only way, with ⌘K, the keys change what they play.

@@ -1,5 +1,5 @@
-//! The table file the resonator voice reads: `note.piano-tables/2`
-//! (documented in `docs/piano/TABLES.md`). Version 1 files still read:
+//! The table file the resonator voice reads: `note.piano-tables/2`.
+//! Version 1 files still read:
 //! their modes start in sine phase and their keys have no excitation law,
 //! so they play exactly as they did.
 //!
@@ -15,14 +15,14 @@
 //!                          "noise": [ [hz, level_db, t60_s], ... ] } }, ... ] }
 //! ```
 //!
-//! `knock` (version 2, optional, added in M3) is the attack: absent reads
+//! `knock` (version 2, optional) is the attack: absent reads
 //! as none, so earlier version 2 files play as they did. `image` (version
-//! 2, optional, added in M4) is the spaced pair's image: absent reads as
+//! 2, optional) is the spaced pair's image: absent reads as
 //! mono, the same signal in both channels. `longitudinal` (version 2,
-//! optional, BASS.md) is the strings' longitudinal motion. `arrival`
-//! (version 2, optional, ATTACK.md), `{ "f0": hz, "b": B, "board": share }`,
+//! optional) is the strings' longitudinal motion. `arrival`
+//! (version 2, optional), `{ "f0": hz, "b": B, "board": share }`,
 //! is how the strings arrive: absent, every mode starts together.
-//! `damper` (version 2, optional, M5), `{ "damped": bool, "delay_s",
+//! `damper` (version 2, optional), `{ "damped": bool, "delay_s",
 //! "landing_s", "partials": [felt rate per partial, 1/s], "body": [...],
 //! "buzz", "thump_db", "thump_pulse_s" }`, is what the key up does:
 //! absent, the plain damper, as before.
@@ -38,7 +38,7 @@ fn r(v: f32, digits: i32) -> f64 {
     crate::piano_study::r(f64::from(v), digits)
 }
 
-/// A key's damper (M5) as JSON.
+/// A key's damper as JSON.
 pub fn damper_json(d: &Damper) -> Value {
     let rates = |v: &[f32]| v.iter().map(|x| json!(r(*x, 3))).collect::<Vec<_>>();
     json!({
@@ -179,7 +179,7 @@ pub fn to_json(name: &str, reference_velocity: f64, keys: &[(Key, Role)], source
                 out["strip_contact"] = Value::Array(k.strip_contact.iter().map(|g| json!(r(*g, 3))).collect());
             }
             if !k.hammer.is_empty() {
-                // LIVE.md pass 6: per partial, its gain at the 16 nodes.
+                // Per partial, its gain at the 16 nodes.
                 out["hammer"] = Value::Array(
                     k.hammer
                         .gains_db
@@ -371,8 +371,7 @@ mod tests {
         let mut mixed = v1.clone();
         mixed["keys"][0]["image"] = v["keys"][0]["image"].clone();
         assert!(from_json(&mixed).is_err());
-        // A version 2 file without a knock (M2's) has none; without an
-        // image (M3's), the key is mono.
+        // A version 2 file without a knock has none; without an image, the key is mono.
         let mut m2 = v.clone();
         m2["keys"][0].as_object_mut().unwrap().remove("knock");
         m2["keys"][0].as_object_mut().unwrap().remove("image");

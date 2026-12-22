@@ -42,7 +42,7 @@ pub fn prebuilt_start(when: f64, now: f64) -> f64 {
 pub const DRUM_PATTERN: &str = "drums";
 /// The transport owner a bus note is scheduled under: `player`, `demo`,
 /// `loop` (the song, no track), `loop:<track>` (a track of the song),
-/// `drums`. A cancel reaches every owner under its name (`loop` cancels
+/// `drums`, `bass`. A cancel reaches every owner under its name (`loop` cancels
 /// every track's, [`Owner::owns`]). Both hosts' rule (the desktop host's
 /// `schedule`, the web session's song notes).
 pub fn note_owner(owner: crate::note_bus::Owner) -> Owner {
@@ -71,6 +71,7 @@ pub fn note_owner(owner: crate::note_bus::Owner) -> Owner {
             name
         }
         Bus::Drums => Owner::from(DRUM_PATTERN),
+        Bus::Bass => Owner::from("bass"),
     }
 }
 

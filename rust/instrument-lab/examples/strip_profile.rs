@@ -1,5 +1,5 @@
 //! The felt strip and the Hammer's voicing, measured through the app's engine
-//! path (docs/piano/LIVE.md, pass 10, B): nothing is played.
+//! path: nothing is played.
 //!
 //! ```text
 //! cargo run --release --manifest-path rust/instrument-lab/Cargo.toml --example strip_profile -- \

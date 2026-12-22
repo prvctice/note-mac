@@ -2,7 +2,8 @@
 // Read-only. Only --live contacts the public server. Never follow a manifest URL.
 import {createHash, verify} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {closeSync, createReadStream, mkdtempSync, openSync, readFileSync, rmSync} from 'node:fs';
+import {closeSync, createReadStream, mkdtempSync, openSync, readFileSync, rmSync, statSync} from 'node:fs';
+import {sha256 as fileSha256, videoPath} from './small-update.mjs';
 import {tmpdir} from 'node:os';
 import {universalInstaller, universalZip} from './universal-mac.mjs';
 import {basename, join, resolve} from 'node:path';
@@ -106,3 +107,18 @@ try {
   }
   check(bytes > 0 && bytes === m?.bytes, zip + ' ' + bytes + ' bytes, expected ' + m?.bytes);
 } catch (e) { check(false, zip + ' ' + (e.cause?.message || e.message)); }
+// The small update archive (scripts/small-update.mjs), when the manifest names one.
+if (m?.small) {
+  const name = zip.replace('.zip', '-small.zip');
+  try {
+    const {file, bytes, sha256: digest, videos} = m.small;
+    check(file === name && Number.isSafeInteger(bytes) && bytes > 0 && bytes < m.bytes && /^[a-f0-9]{64}$/.test(digest) &&
+      digest !== m.sha256 && Array.isArray(videos) && videos.length >= 1 && videos.length <= 500 &&
+      videos.every(v => videoPath(v.path) && Number.isSafeInteger(v.bytes) && v.bytes > 0 && /^[a-f0-9]{64}$/.test(v.sha256)),
+    'small update metadata');
+    if (live) {
+      const found = Number((await request('download/' + name, 'HEAD')).headers.get('content-length'));
+      check(found === bytes, name + ' ' + found + ' bytes, expected ' + bytes);
+    } else check(statSync(join(dir, name)).size === bytes && fileSha256(join(dir, name)) === digest, name + ' size and SHA-256 agree with manifest');
+  } catch (e) { check(false, name + ' ' + (e.cause?.message || e.message)); }
+}

@@ -1,4 +1,4 @@
-//! Automated QA runs in the background on macOS: it never takes the owner's
+//! Automated QA runs in the background on macOS: it never takes the user's
 //! screen, keyboard or Dock (docs/rust/QA-BACKGROUND.md).
 //!
 //! The drivers (`scripts/test-desktop-*.mjs`) start `NOTE QA.app` dozens of
@@ -11,14 +11,14 @@
 //!   other window, never in front, and never makes it key;
 //! - keeps WebKit rendering while that window is covered: the WKWebView's
 //!   window-occlusion detection is turned off, because an occluded page is
-//!   treated as hidden and gets no animation frames (the locked-Mac scene run
-//!   of 2026-11-04 delivered none). The window stays on a screen, so the
+//!   treated as hidden and gets no animation frames. The window stays on a
+//!   screen, so the
 //!   display link that drives `requestAnimationFrame` still exists; it is not
 //!   hidden or minimised, both of which also stop frames.
 //!
 //! The explicit focus test (`NOTE_DESKTOP_QA_FOCUS`, tests/desktop/focus.js)
 //! keeps the previous foreground behaviour, because it must take the real
-//! keyboard focus: it needs the owner's OK before it runs. The real `NOTE.app`
+//! keyboard focus: it needs the user's OK before it runs. The real `NOTE.app`
 //! is never affected.
 
 /// How this launch presents itself to the window server.
@@ -49,7 +49,7 @@ pub fn presence(qa_run: bool, qa_bundle: bool, focus_test: bool, autorun: bool) 
 }
 
 /// Before the event loop starts: registered as an accessory app, and the
-/// launch does not steal activation from the app the owner is using.
+/// launch does not steal activation from the app the user is using.
 #[cfg(target_os = "macos")]
 pub fn configure_builder<R: tauri::Runtime>(
     builder: tauri::Builder<R>,

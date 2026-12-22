@@ -1,9 +1,9 @@
-// Every canvas a scene draws on has one owner of its WebGL context (docs/state-machines/web-scenes.md, B5): the scene
+// Every canvas a scene draws on has one owner of its WebGL context (docs/architecture.md, "State and phases"): the scene
 // host for every canvas it makes (it reloads the scene on a fresh canvas), Galaxy for the playing surface (it rebuilds
 // in place). Nothing a scene draws on is left for the recovery screen, so a lost context never stops a take.
-// Pool is the case that was missed: its entry is `gl: false` (it does not count in the warm set), and that flag also
-// decided whether the host listened on its canvas, so a lost Pool context (or any GPU reset after Pool was visited:
-// Pool is kept, its hidden canvas keeps a live context) went to the recovery screen and halted the frame loop.
+// Pool is the trap: its entry is `gl: false` (it does not count in the warm set), and if that flag also
+// decided whether the host listens on its canvas, a lost Pool context (or any GPU reset after Pool was visited:
+// Pool is kept, its hidden canvas keeps a live context) would go to the recovery screen and halt the frame loop.
 // The app's real scene table (src/core/scenes.ts) on the Rust scene host, with a fake DOM. Pure Node.
 //   NOTE_TEST_CORE=rust node -r ./tests/lib/rust-test-backend.cjs tests/scene-context-owner.mjs
 import assert from 'node:assert/strict';

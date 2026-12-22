@@ -1,27 +1,10 @@
 # Native audio devices and playback
 
-The production callback now lives in [note-audio-render](../audio-render/README.md),
-shared by native and WebAssembly builds. This crate supplies CPAL conversion,
-platform entropy and native OS/control services. See the
-[shared renderer verification](../../docs/rust/SHARED-RENDERER.md).
+The audio callback is [note-audio-render](../audio-render/README.md), shared with the web player. This crate supplies the devices (CPAL), platform entropy, the control thread's services, recording and audio tracks, the instrument library, sample workers and export. The desktop app plays the [fifteen stock instruments](../instrument/suite/) through the [shared audio graph](../../docs/rust/SHARED-RENDERER.md).
 
-The desktop app plays the [twelve stock instruments](../instrument/suite/) through the
-shared Rust audio graph. See [native mixer integration](../../docs/rust/NATIVE-MIXER.md)
-for the signal flow. The single-instrument device tests below cover earlier development milestones.
-[Native Rhodes](src/control/rhodes_host.rs) reuses the shared Rhodes lifecycle, prepares OS entropy
-before device startup and reads actual generation-stamped gain feedback. Its callback allocation test
-joins the existing ownership and clock checks. The finite CLI history below keeps its original scope.
+## The command-line capture tool
 
-The shared library now also supports the window's continuous session: reusable score Play/Stop, retained
-player input, a recent 2,048-frame PCM window and capped diagnostic traces. Explicit monitoring is smoothed
-independently of pre-monitor music capture, and `--silent` hard-locks output off. The CLI described below remains a finite
-capture tool. See continuous native verification.
-
-This isolated executable takes a real NOTE score through the shared Rust music systems and Glass renderer, opens the default native output device, and saves its pre-monitor stereo music plus a lifecycle report. It is a device integration slice, not the finished desktop app. It does not change the website.
-
-The default device signal is silence. Rendering and capture continue independently, so verification exercises an actual stream without playing speakers. `--audible` is the explicit playback opt-in; it uses the shared global monitor gain. Capture retains float samples after room/master processing and before monitor volume/click. The finite CLI has no window or live-input controls.
-
-The crate has compiled and passed nine unit fixtures and strict Clippy. The device boundary is now a reusable library shared with the native audition window. After that extraction, two fresh real-device runs on the MacBook Pro Speakers output at 48 kHz passed with silence sent to the device: a complete Aquarium score and an explicit stop after 0.3 seconds. The separately captured PCM contains the rendered music. This proves the native device boundary and cleanup; it is not an audible listening review or a hardware loopback recording. The window validation log lists these post-extraction checks separately from the original device milestone below.
+`note-native-audio` plays a score through the default output device and saves the pre-monitor stereo music and a lifecycle report. The device signal is silent unless `--audible` is given.
 
 ```mermaid
 flowchart LR
@@ -54,7 +37,7 @@ The control thread reads the renderer's frame counter. Future onsets retain thei
 Run the portable verification from the repository root. It checks formatting, runs the tests and strict Clippy, and builds the release executable. It does not open an audio device.
 
 ```sh
-npm run test:native-audio
+node scripts/test-native-audio.mjs
 ```
 
 The unit fixtures exercise a complete shared score, independent wall-clock cleanup, failure teardown, silent output with nonzero capture, stale generations, rejected late starts, and bounded capture overflow. The integration log records the native test and Clippy results.
@@ -77,37 +60,9 @@ NOTE_NATIVE_AUDIO_BIN=$(node --input-type=module -e 'import {nativeAudioExecutab
 
 These explicit runs remain silent unless `--audible` is present. The automated verification never adds that flag.
 
-The read-only artifact verifier independently parses RIFF chunk sizes and float samples, calculates the PCM fingerprint, peak and RMS, checks stereo channel energy and the silent tail, and checks resource ownership. It also compares complete scheduled notes—or the stopped prefix—with the frozen browser sequencer. It does not launch Cargo, a device, or the native executable.
+Press Enter for a normal stop with tail drain; end of file on stdin is ignored. `--stop-after` does the same at a set time. Existing output files are refused. The default maximum run is 120 seconds; `--max-seconds` takes 2 to 300. Default device formats f32, i16 and u16 with 1 to 32 channels at 8 to 192 kHz are supported.
 
-```sh
-node tests/dsp/native-device-report.mjs \
-  --report artifacts/native-audio/finite-v1.json \
-  --wav artifacts/native-audio/finite-v1.wav \
-  --score rust/native-window/fixtures/aquarium.json --expect finished
-
-node tests/dsp/native-device-report.mjs \
-  --report artifacts/native-audio/stop-v1.json \
-  --wav artifacts/native-audio/stop-v1.wav \
-  --score rust/native-window/fixtures/aquarium.json --expect user-stop
-```
-
-Both recorded runs passed that independent verifier:
-
-| Evidence | Complete Aquarium | Explicit stop |
-| --- | ---: | ---: |
-| Captured stereo frames | 1,502,720 | 18,944 |
-| Device callbacks | 2,935 | 37 |
-| Allocated / logically ended / renderer retired voices | 48 / 48 / 48 | 1 / 1 / 1 |
-| Sent / acknowledged render commands | 528 / 528 | 16 / 16 |
-| Nonzero device samples, late starts, callback faults | 0 / 0 / 0 | 0 / 0 / 0 |
-| Retained resources / forced lease teardown | 0 / 0 | 0 / 0 |
-| Float PCM FNV-1a64 | `1a8beadade0a5561` | `b2faea4e4201f8b9` |
-
-The full score is about 31.31 seconds of captured audio, including cleanup. Its complete note order and scheduled times match the frozen browser sequencer. Both reports confirm tail drain before device destruction: finite report and stop report. The device validation record binds the source and artifact hashes. The capture is the dry renderer signal before the device mute/gain gate; it does not measure speaker output.
-
-Press Enter to request a normal stop with tail drain. EOF on redirected stdin is ignored so automated runs can finish. `--stop-after` supplies the same request deterministically. A hard process kill is not a graceful drain. Existing output files are rejected; the program writes only the two explicit output paths, after the stream has closed. The default maximum run/capture duration is 120 seconds; `--max-seconds` accepts 2–300 and must leave room for score tails. Supported default device sample formats are f32, i16 and u16, with 1–32 channels at 8–192 kHz; unsupported defaults fail explicitly.
-
-Acceptance should check `success: true`, a positive callback count and nonzero capture RMS, `device.nonzeroOutputSamples: 0`, `tailsDrainedBeforeDeviceDrop: true`, zero late starts, retained resources and forced teardown, equal allocated/logical-ended/render-retired voice counts, and equal sent/acknowledged command counts. An intentionally early stop can produce zero capture if it precedes the first onset; finite-score acceptance should include audible notes in the independent capture.
+A good run reports `success: true`, a positive callback count, nonzero capture level, no nonzero device samples unless audible, drained tails, no late starts or retained resources, and matching voice and command counts.
 
 ## Dependency choices
 
@@ -115,4 +70,4 @@ The host pins CPAL 0.18.2. Its device API returns fallible stream creation and i
 
 The queue dependency is pinned to rtrb 0.4.1. Its single-producer/single-consumer queues allocate a fixed capacity at construction and return immediately on full or empty buffers. Each endpoint has one thread owner. See the primary [rtrb documentation](https://docs.rs/rtrb/latest/rtrb/).
 
-These dependencies are isolated from the browser build and from `note-core` and `note-dsp`. The native audition window reuses the same control host and device boundary; it does not require a second music implementation.
+These dependencies are isolated from the browser build and from `note-core` and `note-dsp`.

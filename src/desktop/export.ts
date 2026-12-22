@@ -9,7 +9,7 @@ import {snapshot, subscribe} from './client.js';
 import {formsText} from '../ui/message-line.js';
 import {NoteStorage} from '../core/storage.js';
 import {EXPORT_RATES, EXPORT_STOPPED, FILM_HEIGHTS, FILM_RATES} from '../platform/protocol.generated.js';
-import type {ExportKind, ExportReceipt, ExportRenders, FilmOptions, SongsState} from '../platform/protocol.generated.js';
+import type {ExportFinish, ExportKind, ExportReceipt, ExportRenders, ExportRequest, FilmOptions, ListenRequest, SongsState} from '../platform/protocol.generated.js';
 import {followFilm} from './film.js';
 import {filmStage} from '../core/film.js';
 
@@ -40,6 +40,17 @@ export function lastAudioFormat(): AudioFormat {
     return (AUDIO_FORMATS as readonly string[]).includes(stored ?? '') ? stored as AudioFormat : 'wav';
 }
 export function rememberAudioFormat(format: AudioFormat): void { NoteStorage.write('exportFormat', format); }
+/** How audio and video leave: As is (the bounce itself), Warm or Loud, mastered to a loudness. */
+export const FINISHES: readonly ExportFinish[] = ['asis', 'warm', 'loud'];
+export function finishWord(finish: ExportFinish): string { return finish === 'warm' ? 'Warm' : finish === 'loud' ? 'Loud' : 'As is'; }
+export const FINISH_LINE = 'Audio and video take the finish. Stems, MIDI and DAWproject stay as is.';
+export function lastFinish(): ExportFinish {
+    const stored = NoteStorage.readText('exportFinish');
+    return (FINISHES as readonly string[]).includes(stored ?? '') ? stored as ExportFinish : 'asis';
+}
+export function rememberFinish(finish: ExportFinish): void { NoteStorage.write('exportFinish', finish); }
+/** Whether a kind can wear a finish: the song's mix as audio or film. */
+export const takesFinish = (kind: ExportKind): boolean => kind === 'video' || (AUDIO_FORMATS as readonly string[]).includes(kind);
 /** A WAV export's sample format: 24-bit (the default) or 32-bit float (Settings → Export). */
 export type WavDepth = '24' | '32f';
 export function wavDepth(): WavDepth { return NoteStorage.readText('exportWavDepth') === '32f' ? '32f' : '24'; }
@@ -67,6 +78,8 @@ export interface ExportOptions {
     /** A video's picture (absent: 1080p at 30 fps). */
     film?: FilmChoice;
     range?: [number, number];
+    /** Absent: the Finish menu's choice (lastFinish). */
+    finish?: ExportFinish;
 }
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 const tauri = (globalThis as typeof globalThis & {__TAURI__?: {core: {invoke: Invoke}}}).__TAURI__;
@@ -74,20 +87,29 @@ const tauri = (globalThis as typeof globalThis & {__TAURI__?: {core: {invoke: In
 /** Export a song. Resolves with what was written, or null when the save was cancelled; rejects with a sentence (for
     example while a song records). Called directly, not on the command lane: the save sheet and the bounce take seconds
     and must not hold up the notes behind them. */
-export async function exportSong({kind, id, name, float, film, range}: ExportOptions): Promise<ExportReceipt | null> {
+export async function exportSong(o: ExportOptions): Promise<ExportReceipt | null> {
     if (!tauri) throw Error('Export is a desktop feature.');
+    return sendExport(requestFor(o));
+}
+/** Ask for an export as `request` says. */
+export function sendExport(request: ExportRequest): Promise<ExportReceipt | null> {
+    if (!tauri) return Promise.reject(Error('Export is a desktop feature.'));
+    return tauri.core.invoke<ExportReceipt | null>('desktop_export', {version: DESKTOP_BRIDGE_VERSION, request});
+}
+/** The request for an export, with what Settings and the Finish menu chose (As is goes unsaid). */
+export function requestFor({kind, id, name, float, film, range, finish}: ExportOptions): ExportRequest {
     const wavs = kind === 'wav' || kind === 'stems', floating = float ?? (wavs && wavDepth() === '32f');
     const rate = exportRate();
-    const request = {kind, ...(range ? {range} : {}), name: name || 'Song', ...(id ? {song: id} : {}), ...(floating && wavs ? {float: true} : {}), ...(rate !== 'device' ? {rate: Number(rate)} : {}),
+    const feel = finish ?? lastFinish();
+    return {kind, ...(takesFinish(kind) && feel !== 'asis' ? {finish: feel} : {}), ...(range ? {range} : {}), name: name || 'Song', ...(id ? {song: id} : {}), ...(floating && wavs ? {float: true} : {}), ...(rate !== 'device' ? {rate: Number(rate)} : {}),
         ...(kind === 'video' ? {film: film ?? lastFilm()} : {})};
-    return tauri.core.invoke<ExportReceipt | null>('desktop_export', {version: DESKTOP_BRIDGE_VERSION, request});
 }
 /** A time in minutes and seconds, as 3:12. */
 export function duration(seconds: number): string {
     const s = Math.max(0, Math.round(seconds));
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
-/** What it says when one is done, in the lengths the display may choose from (DIRECTION.md, Short panels: a result is
+/** What it says when one is done, in the lengths the display may choose from (a result is
     shortened, never cut, and where the file went keeps the file's name): “Bounced ‘Song’ as FLAC · 3:12 ·
     Desktop/Song.flac”, then without the time, then “Saved Desktop/Song.flac”, then “Saved Song.flac”, then “Saved in
     Desktop” (stems: “Exported a universal folder for ‘Song’ · 3:12 · Desktop/Song stems”); and how many takes
@@ -141,6 +163,8 @@ export type ExportStep = 'preparing' | 'rendering' | 'finishing';
 export interface ExportView {
     readonly state: ExportState;
     readonly kind: ExportKind;
+    /** The finish it wears (absent: as is). */
+    readonly finish?: ExportFinish;
     /** The song's name. */
     readonly name: string;
     /** While running: where it is. */
@@ -209,11 +233,11 @@ function failureForms(text: string): string[] {
     then songs.ended until it is dismissed): null when there is nothing to show. */
 export function exportViewOf(songs: SongsState | null | undefined): ExportView | null {
     const e = songs?.export;
-    if (e && e.phase !== 'choosing') return {state: 'running', kind: e.kind, name: e.name, phase: e.phase, fraction: e.phase === 'preparing' ? null : e.fraction,
+    if (e && e.phase !== 'choosing') return {state: 'running', kind: e.kind, ...(e.finish ? {finish: e.finish} : {}), name: e.name, phase: e.phase, fraction: e.phase === 'preparing' ? null : e.fraction,
         renders: e.renders ?? null, started: e.started ?? null, took: null, receipt: null, message: [], id: null};
     const d = songs?.ended;
     if (!d) return null;
-    return {state: d.outcome, kind: d.kind, name: d.name, phase: 'finishing', fraction: d.outcome === 'finished' ? 1 : d.fraction, renders: null, started: null, took: d.took,
+    return {state: d.outcome, kind: d.kind, ...(d.finish ? {finish: d.finish} : {}), name: d.name, phase: 'finishing', fraction: d.outcome === 'finished' ? 1 : d.fraction, renders: null, started: null, took: d.took,
         receipt: d.receipt ?? null, message: d.outcome === 'failed' ? failureForms(d.message || 'The export did not finish.') : [], id: d.id};
 }
 /** The time it has taken, in seconds: running, from its file chosen; ended, what it took. */
@@ -239,6 +263,11 @@ export const exportWindow = {
     stop(): Promise<boolean> {
         const call = invoke(); if (!call) return Promise.resolve(false);
         return call<boolean>('desktop_export_cancel', {version: DESKTOP_BRIDGE_VERSION});
+    },
+    /** Listen…: open it, choose a feel, play, stop, close. */
+    listen(request: ListenRequest): Promise<boolean> {
+        const call = invoke(); if (!call) return Promise.reject(Error('Export is a desktop feature.'));
+        return call<boolean>('desktop_finish_listen', {version: DESKTOP_BRIDGE_VERSION, request});
     },
     /** Dismiss how the export ended (its Done): no window shows it any more. */
     dismiss(id: number): Promise<boolean> {
@@ -277,6 +306,15 @@ function follow(): void {
     r.renders = e.renders ?? null;
     emit('change');
 }
+/** The range an audio or video export of the open song is asked for: its beats, undefined (the whole song) or null
+    (cancelled, or another choice is already open). */
+async function askedRange(o: ExportOptions): Promise<[number, number] | undefined | null> {
+    const loop = snapshot.audio?.loop;
+    if (o.id || !loop?.state.playable || !(loop.state.beats > 0) || ['recording', 'overdubbing'].includes(loop.state.state)) return undefined;
+    const {chooseExportRange} = await import('../ui/export-range.js');
+    if (document.querySelector('dialog.export-range') || exportRun.busy) return null;
+    return chooseExportRange(loop, kindWord(o.kind));
+}
 /** The main window's export: one at a time. It starts it, opens the Export window once its file is chosen, and tells
     its voice what to carry while that window is closed (connectExportVoice). */
 export const exportRun = {
@@ -288,6 +326,17 @@ export const exportRun = {
     get busy(): boolean { return !!run || !!snapshot.songs?.exporting; },
     /** change: it moved; ended: it ended (its file was chosen); openFailed: its Export window could not open. */
     onChange(fn: (event: RunEvent) => void): () => void { runListeners.add(fn); return () => { runListeners.delete(fn); }; },
+    /** Listen… before an audio export: the range asked as an export asks it, then the Export window opens with the
+        finishes to hear (its Export key writes the file). Nothing is written here. */
+    async listen(o: ExportOptions & {name: string}): Promise<void> {
+        if (exportRun.busy) throw Error('One export at a time: this one is still going.');
+        const range = await askedRange(o);
+        if (range === null) return;
+        if (range) o = {...o, range};
+        // The window starts on the feel last chosen, As is said outright.
+        await exportWindow.listen({action: 'open', request: {...requestFor(o), finish: o.finish ?? lastFinish()}});
+        await exportWindow.open().catch(async error => { await exportWindow.listen({action: 'close'}); throw error; });
+    },
     /** Export a song. Resolves once it has ended however it ended (the Export window shows that); rejects only with a
         refusal before its file was chosen (one at a time, recording, nothing to play, the MP3 add-on), for the caller
         to say. A cancelled save sheet resolves with nothing said. A second export asked for while one runs is refused
@@ -306,15 +355,10 @@ export const exportRun = {
             const why = filmStage() ? filmStage()!.visual().why : 'Films are made in the main window.';
             if (why) throw Error(why);
         }
-        const loop = snapshot.audio?.loop;
-        if (askRange && !o.id && loop?.state.playable && loop.state.beats > 0 &&
-            !['recording', 'overdubbing'].includes(loop.state.state) &&
-            (o.kind === 'video' || AUDIO_FORMATS.includes(o.kind as AudioFormat))) {
-            const {chooseExportRange} = await import('../ui/export-range.js');
-            if (document.querySelector('dialog.export-range') || exportRun.busy) return;
-            const range = await chooseExportRange(loop, kindWord(o.kind));
+        if (askRange && takesFinish(o.kind)) {
+            const range = await askedRange(o);
             if (range === null) return;
-            o = {...o, range};
+            if (range) o = {...o, range};
         }
         if (!watching) { watching = true; subscribe(follow); }
         const r: Run = {kind: o.kind, name: o.name, seen: 'none', shown: false, timer: 0, phase: 'preparing', fraction: null, renders: null, started: null};
@@ -387,7 +431,8 @@ let exportCarry: ExportCarry = {kind: 'unknown'};
 /** Where the main window's export voice stands (tests, an assistant reading the page). */
 export function exportCarryOf(): ExportCarry { return exportCarry; }
 /** The main window's one voice for the export: while the Export window is open it says nothing of it; once it has
-    closed (or could not open) the voice carries the export as it did before the window existed (the phase and the
+    closed (or could not open) the voice carries the export itself (the phase and the
+
     percent in forms, held), then says how it ended, once. Nothing is said while the save sheet is open, nor before the
     window was first seen. */
 export function connectExportVoice(say: (text: string, hold?: boolean, alert?: boolean) => void): void {

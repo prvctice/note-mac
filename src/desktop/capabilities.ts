@@ -28,11 +28,11 @@ const appCapabilities = {
     // transparent and its title hidden (src-tauri/tauri.conf.json) and opens the page with ?strip=1; so do the headless
     // tests (tests/lib/fake-desktop.mjs desktopPath). Without it there is no Home key and Home opens from ⇧⌘H.
     titleStrip: query.get('strip') === '1',
-    // The desktop's film is a video export (File → Export video…: src/desktop/film.ts, docs/files/VIDEO.md), made offline
+    // The desktop's film is a video export (File → Export video…: src/desktop/film.ts), made offline
     // from the song, not the website's live Film + sound take (its record menu stays blocked below).
     filmRecording: true,
     sampler: false, songAudio: false, library: false, soundRecording: false,
-    // What a host may not have (docs/web/WEB-HOST.md): the app has them all; the web host (play-only) none. Each hides
+    // What a host may not have (docs/web/WEB-HOST.md): the app has them all, the web host only some. Each hides
     // its entry points through `hiddenFor` below and the composition (src/app.ts), never through a check of the host.
     // Export MIDI… (⌥⇧⌘E): the open song as a MIDI file. The web host has it (docs/web/WEB-EXPORT.md: a download) while
     // its exportAudio (audio, stems and video) is the app's.
@@ -48,8 +48,8 @@ const appCapabilities = {
     // The Mixer's effects racks (each strip's chain of units, saved chains). Without them (the website) each rack shows
     // empty and its Add and saved-chain picker open "NOTE on the web" (src/ui/panels/mixer-rack.ts).
     effects: true,
-    // The host is the desktop app itself. The web host (play-only) is a taste of it: there the NOTE mark opens "NOTE on
-    // the web" (src/ui/web-about.ts: what the app adds, what to expect, a key to get the app) instead of About, and a
+    // The host is the desktop app itself. On the web it is not: there the NOTE mark opens "NOTE on
+    // the web" (src/ui/web-about.ts: what the app adds, what to expect, a key to get the app), and a
     // first visit says that sound starts on the first key or click.
     desktopApp: true,
 };
@@ -64,6 +64,9 @@ export const desktopCapabilities: Readonly<Capabilities> = (() => {
     }
     return caps;
 })();
+// The browser also has a host bridge. Only the desktop app plays local video folders.
+export const desktopVideoFolders = desktop && desktopCapabilities.desktopApp;
+
 /** Each capability's entry points in the page, hidden when the host has not got it (some are made by the page's own
     code after this runs: a style rule covers those too). */
 const hiddenFor: [keyof Capabilities, string][] = [
@@ -93,8 +96,6 @@ export function applyDesktopCapabilities(): void {
     // The web's own sound and film takes (the record menu's Film + sound and Sound only) do not run here: the desktop
     // records into the tracks (●). The website's own pages (Recordings, Audio & MIDI) are not registered here at all
     // (src/app.ts, panel-registry.ts webOnly), so there is nothing else to hide.
-    // About's link to the help page (help.html): a host has the Help panel instead, whose Credits link opens the page.
-    document.getElementById('about-help')?.setAttribute('hidden', '');
     const blocked = new Set(['rec-video', 'rec-audio']);
     const held = (id: string) => blocked.has(id);
     function disable(): void {

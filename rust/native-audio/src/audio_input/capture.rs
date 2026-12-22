@@ -136,7 +136,7 @@ pub struct InputShared {
 impl InputShared {
     /// Blocks go to the record ring: a take is open, or one is starting.
     /// Each fact has one writer, so a take that finishes just as the next
-    /// begins can never switch recording off under it (native-audio #4).
+    /// begins can never switch recording off under it.
     pub fn recording(&self) -> bool {
         self.takes_active.load(Ordering::Acquire) || self.begin_pending()
     }

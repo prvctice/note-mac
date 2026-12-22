@@ -49,6 +49,82 @@ fn onsets(signal: impl Iterator<Item = f32>, threshold: f32) -> Vec<usize> {
     }
     out
 }
+/// A device's output and input as Core Audio describes them, in frames at
+/// its `rate`, and the timestamps CPAL makes of them.
+#[derive(Clone, Copy, Debug)]
+struct Device {
+    rate: u32,
+    buffer: u64,
+    output: Half,
+    input: Half,
+}
+#[derive(Clone, Copy, Debug)]
+struct Half {
+    safety: u64,
+    latency: u64,
+    /// `kAudioStreamPropertyLatency`, which CPAL never reads.
+    stream: u64,
+}
+impl Device {
+    const fn new(rate: u32, buffer: u64, output: [u64; 3], input: [u64; 3]) -> Self {
+        const fn half([safety, latency, stream]: [u64; 3]) -> Half {
+            Half {
+                safety,
+                latency,
+                stream,
+            }
+        }
+        Self {
+            rate,
+            buffer,
+            output: half(output),
+            input: half(input),
+        }
+    }
+    /// A MacBook Pro's speakers and microphone (read off one).
+    const fn built_in(rate: u32, buffer: u64) -> Self {
+        Self::new(rate, buffer, [48, 56, 639], [36, 14, 1439])
+    }
+    /// An interface that says all of its latency is the device's.
+    const fn interface(rate: u32, buffer: u64) -> Self {
+        Self::new(rate, buffer, [24, 72, 0], [24, 61, 0])
+    }
+    /// A device that says it has none.
+    const fn no_latency(rate: u32, buffer: u64) -> Self {
+        Self::new(rate, buffer, [0; 3], [0; 3])
+    }
+    fn ns(&self, frames: u64) -> u64 {
+        (frames as f64 * 1e9 / f64::from(self.rate)).round() as u64
+    }
+    /// What NOTE reads from the device (`timing::latency_ns`).
+    fn latency_ns(&self, half: Half) -> u64 {
+        self.ns(half.latency) + self.ns(half.stream)
+    }
+    /// The output callback at `now_ns`: Core Audio's host time is when the
+    /// first frame reaches the hardware, a buffer and the safety offset on.
+    fn output_timestamp(&self, now_ns: u64) -> cpal::OutputStreamTimestamp {
+        let half = self.output;
+        let hardware = now_ns + self.ns(self.buffer + half.safety);
+        cpal::OutputStreamTimestamp {
+            callback: cpal::StreamInstant::from_nanos(hardware),
+            playback: cpal::StreamInstant::from_nanos(
+                hardware + self.ns(self.buffer + half.safety + half.latency),
+            ),
+        }
+    }
+    /// The input callback for frames that reached the microphone at
+    /// `captured_ns`: the host time is when the hardware had them.
+    fn input_timestamp(&self, captured_ns: u64) -> cpal::InputStreamTimestamp {
+        let half = self.input;
+        let hardware = captured_ns + self.latency_ns(half);
+        cpal::InputStreamTimestamp {
+            callback: cpal::StreamInstant::from_nanos(hardware),
+            capture: cpal::StreamInstant::from_nanos(
+                hardware.saturating_sub(self.ns(self.buffer + half.safety + half.latency)),
+            ),
+        }
+    }
+}
 struct Rig {
     renderer: Renderer,
     host: Host,
@@ -62,6 +138,15 @@ struct Rig {
     /// output latency, callback to speaker.
     callback: usize,
     latency_ns: u64,
+    rate: u32,
+    /// The device whose own timestamps reach the renderer, through the
+    /// device layer (`device::timing`); None: the truth does.
+    device: Option<Device>,
+    /// The device clock at the last output callback.
+    called_ns: u64,
+    /// The output's device is gone: the worker renders without one, and
+    /// without its clock (`device/output_worker.rs`).
+    lost: bool,
 }
 impl Rig {
     /// The rig these checks use: audio takes start at once (no count-in
@@ -78,9 +163,12 @@ impl Rig {
         rig
     }
     fn with_floor(dir: &std::path::Path) -> Self {
-        let (mut renderer, port) = Renderer::new(OUT_RATE).unwrap();
+        Self::at_rate(dir, OUT_RATE)
+    }
+    fn at_rate(dir: &std::path::Path, rate: u32) -> Self {
+        let (mut renderer, port) = Renderer::new(rate).unwrap();
         let tracks = renderer.take_tracks().unwrap();
-        let mut host = Host::interactive(port, OUT_RATE, Some(40.0)).unwrap();
+        let mut host = Host::interactive(port, rate, Some(120.0)).unwrap();
         let anchor = tracks.anchor.clone();
         host.attach_output_clock(anchor.clone());
         host.attach_audio_tracks(tracks).unwrap();
@@ -100,7 +188,27 @@ impl Rig {
             anchor,
             callback: BLOCK,
             latency_ns: OUTPUT_LATENCY_NS,
+            rate,
+            device: None,
+            called_ns: 0,
+            lost: false,
         }
+    }
+    /// Playing through `device`: its first frame is heard a buffer, the
+    /// safety offset and both of its latencies after the callback.
+    fn with_device(dir: &std::path::Path, device: Device) -> Self {
+        let mut rig = Self::at_rate(dir, device.rate);
+        rig.host
+            .looping
+            .as_ref()
+            .unwrap()
+            .core()
+            .set_audio_count_in(0.0);
+        rig.callback = device.buffer as usize;
+        let half = device.output;
+        rig.latency_ns = device.ns(device.buffer + half.safety) + device.latency_ns(half);
+        rig.device = Some(device);
+        rig
     }
     /// A device running at `frames` per callback: like a real one, its
     /// output latency is a buffer plus a 2 ms safety offset.
@@ -111,7 +219,7 @@ impl Rig {
         rig
     }
     fn host_ns(&self, frame: u64) -> u64 {
-        EPOCH_NS + (frame as f64 * 1e9 / f64::from(OUT_RATE)).round() as u64
+        EPOCH_NS + (frame as f64 * 1e9 / f64::from(self.rate)).round() as u64
     }
     fn step(&mut self, seconds: f64) {
         self.try_step(seconds).unwrap();
@@ -130,9 +238,10 @@ impl Rig {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
-    /// Pump (rendering) until `done`, also waiting on the worker threads.
+    /// Pump (rendering) until `done`, also waiting on the worker threads (on
+    /// a busy machine they take their time).
     fn until(&mut self, done: impl Fn(&Host) -> bool) {
-        for _ in 0..400 {
+        for _ in 0..6000 {
             if done(&self.host) {
                 return;
             }
@@ -162,7 +271,7 @@ fn take_ready(host: &Host) -> bool {
 fn heard_latency(rig: &Rig) -> f64 {
     let frames = rig.host.port.shared.monitor_latency.load(Ordering::Acquire);
     let reported = rig.host.audio_snapshot().unwrap().mixer_ms;
-    let truth = frames as f64 / f64::from(OUT_RATE);
+    let truth = frames as f64 / f64::from(rig.rate);
     assert!(
         (reported / 1000.0 - truth).abs() < 1e-9,
         "the audio tracks report {reported} ms, the renderer {frames} frames"
@@ -285,8 +394,10 @@ fn record_and_check_at(
             &take_path(&dir, &audio.id),
             &dir.join(format!("{}.json", audio.id)),
             OUT_RATE,
+            true,
         )
         .unwrap();
+        let pcm = pcm.unwrap();
         assert_eq!(channels, 1);
         assert!(pcm
             .iter()
@@ -641,7 +752,7 @@ fn a_take_record_opened_closes_its_input_when_it_ends() {
     finish(rig, dir);
 }
 
-/// README row 5: a take the looper does not record (its operation failed
+/// A take the looper does not record (its operation failed
 /// after the take began) is stopped at the next looper step and kept,
 /// never left recording until the session ends.
 #[test]
@@ -702,7 +813,7 @@ fn a_take_start_the_recorder_never_gets_does_not_keep_the_input_recording() {
     finish(rig, dir);
 }
 
-/// native-audio #1 bug 3: a refusal said during take N+1 stays when take N
+/// A refusal said during take N+1 stays when take N
 /// finishes late; it goes with its own take.
 #[test]
 fn a_late_finish_never_wipes_a_newer_refusal() {
@@ -759,7 +870,7 @@ fn a_late_finish_never_wipes_a_newer_refusal() {
     finish(rig, dir);
 }
 
-/// native-audio #3: a clip asked of a take still being written waits for
+/// A clip asked of a take still being written waits for
 /// it, instead of loading a file that is not there and marking it missing.
 #[test]
 fn a_clip_of_a_take_still_recording_waits_for_it() {
@@ -774,7 +885,7 @@ fn a_clip_of_a_take_still_recording_waits_for_it() {
         .audio
         .as_mut()
         .unwrap()
-        .clip(1, id.clone(), now, 0.0, now + 30.0)
+        .clip(1, id.clone(), now, 0.0, now + 30.0, Default::default())
         .unwrap();
     rig.step(0.3);
     let state = |h: &Host| {
@@ -798,6 +909,7 @@ fn record_on_an_audio_track_without_an_input_is_refused_not_fatal() {
     let (mut rig, dir) = lifecycle_rig("no-input");
     // No input can open here (tests never open a real one).
     rig.host.loop_command(Command::Record).unwrap();
+    rig.until(|h| input(h).error.is_some());
     rig.step(0.05);
     let s = input(&rig.host);
     assert!(!s.open && s.recording.is_none(), "{s:?}");
@@ -807,6 +919,226 @@ fn record_on_an_audio_track_without_an_input_is_refused_not_fatal() {
         !matches!(state, looper::Mode::Recording | looper::Mode::Overdubbing),
         "Record was refused: {state:?}"
     );
+    finish(rig, dir);
+}
+
+/// An input device as slow as the test likes: each opening waits, on the
+/// opening thread, to be told whether it opens. Its lease arrives here.
+struct SlowInput {
+    asked: mpsc::Receiver<()>,
+    opens: mpsc::Sender<bool>,
+    leases: mpsc::Receiver<InputLease>,
+}
+impl SlowInput {
+    fn attach(rig: &mut Rig) -> Self {
+        let (ask, asked) = mpsc::channel();
+        let (opens, told) = mpsc::channel();
+        let (lent, leases) = mpsc::channel();
+        let device = std::sync::Mutex::new((ask, told, lent));
+        rig.host.audio.as_mut().unwrap().opener = Some(Arc::new(move |mut processor| {
+            let device = device.lock().unwrap();
+            let (ask, told, lent) = &*device;
+            let _ = ask.send(());
+            if !told.recv().unwrap_or(false) {
+                return Err((
+                    "It would not open.".into(),
+                    Some(Home::Here(Box::new(processor))),
+                ));
+            }
+            processor.attach(OUT_RATE, 1);
+            let (lease, returned) = audio_input::lend(processor);
+            let _ = lent.send(lease);
+            Ok(OpenInput {
+                stream: Stream::External,
+                returned,
+                name: "Slow input".into(),
+                rate: OUT_RATE,
+                channels: 1,
+            })
+        }));
+        Self {
+            asked,
+            opens,
+            leases,
+        }
+    }
+    /// It has begun to open, and answers.
+    fn answer(&self) -> InputLease {
+        let wait = std::time::Duration::from_secs(5);
+        self.asked.recv_timeout(wait).expect("the input is opening");
+        self.opens.send(true).unwrap();
+        self.leases.recv_timeout(wait).unwrap()
+    }
+    fn open(&self, rig: &mut Rig) {
+        rig.lease = Some(self.answer());
+        rig.until(|h| input(h).open);
+    }
+}
+fn mode(rig: &Rig) -> looper::Mode {
+    rig.host.snapshot().looper.unwrap().state.state
+}
+/// Opening an input must not hold the control thread, and the song with it,
+/// for as long as the device takes.
+#[test]
+fn the_song_plays_on_while_the_input_opens_and_record_waits_for_it() {
+    let (mut rig, dir) = lifecycle_rig("slow-open");
+    // A song of keys plays on Track 1.
+    rig.host.loop_command(Command::Arm(0.0)).unwrap();
+    rig.host.loop_command(Command::Record).unwrap();
+    for _ in 0..4 {
+        rig.host.player_on(60, 0.7).unwrap();
+        rig.step(0.15);
+        rig.host.player_off(60).unwrap();
+        rig.step(0.15);
+    }
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.host.loop_command(Command::Arm(1.0)).unwrap();
+    rig.step(0.05);
+    assert_eq!(mode(&rig), looper::Mode::Playing);
+    let slow = SlowInput::attach(&mut rig);
+    let before = std::time::Instant::now();
+    rig.host.arm_audio(true).unwrap();
+    rig.host.loop_command(Command::Record).unwrap();
+    // The device has not been answered yet, so the calls returned without it:
+    // the input is armed and not open. The limit leaves room for a busy machine.
+    assert!(before.elapsed() < std::time::Duration::from_secs(2));
+    let s = input(&rig.host);
+    assert!(s.armed && !s.open && s.error.is_none(), "opening: {s:?}");
+    let beat = |rig: &Rig| rig.host.playing_beat_at(rig.host.now());
+    let at = beat(&rig).unwrap();
+    rig.step(SPB);
+    let on = (beat(&rig).unwrap() - at).rem_euclid(1.0);
+    assert!(on < 0.1 || on > 0.9, "a beat later: {on}");
+    assert_eq!(mode(&rig), looper::Mode::Playing);
+    assert!(rig.event("audio-record").is_empty(), "no take yet");
+    // It opens: the take begins by itself, once, and lands on the beat.
+    rig.lease = Some(slow.answer());
+    rig.until(|h| input(h).recording.is_some());
+    let record = rig.event("audio-record");
+    assert_eq!(record.len(), 1);
+    let (start, when) = (
+        record[0]["beat"].as_f64().unwrap(),
+        record[0]["when"].as_f64().unwrap(),
+    );
+    let first = (start + 1.0).ceil();
+    let mut source = VirtualInput::new(clicks(OUT_RATE), VirtualOptions::default()).unwrap();
+    source.cue(rig.heard(when, first - start));
+    rig.source = Some(source);
+    rig.step(3.0 * SPB);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(0.1);
+    rig.until(take_ready);
+    let wav = audio_input::read_wav(&take_path(&dir, "take-1")).unwrap();
+    let heard = onsets(wav.samples.iter().copied(), 0.3)[0] as f64;
+    let expected = (first - start) * SPB * f64::from(OUT_RATE);
+    assert!((heard - expected).abs() <= 1.0, "{heard} {expected}");
+    finish(rig, dir);
+}
+/// Whatever calls the opening off leaves no take and no open microphone,
+/// and the next one opens as ever.
+#[test]
+fn an_input_called_off_while_it_opens_closes_and_starts_no_take() {
+    let (mut rig, dir) = lifecycle_rig("called-off");
+    let slow = SlowInput::attach(&mut rig);
+    let calls: [fn(&mut Rig); 5] = [
+        |rig| rig.host.arm_audio(false).unwrap(),
+        // Record again, Stop, another song, another track.
+        |rig| drop(rig.host.loop_command(Command::Record).unwrap()),
+        |rig| drop(rig.host.loop_command(Command::Stop(String::new())).unwrap()),
+        |rig| drop(rig.host.loop_command(Command::Clear).unwrap()),
+        |rig| drop(rig.host.loop_command(Command::Arm(0.0)).unwrap()),
+    ];
+    for (n, call_off) in calls.into_iter().enumerate() {
+        rig.host.set_track_kind(1, TrackKind::Audio).unwrap();
+        rig.host.loop_command(Command::Arm(1.0)).unwrap();
+        rig.step(0.02);
+        if n == 0 {
+            rig.host.arm_audio(true).unwrap();
+        }
+        rig.host.loop_command(Command::Record).unwrap();
+        rig.step(0.05);
+        assert!(rig.host.audio.as_ref().unwrap().opening.is_some(), "{n}");
+        slow.asked
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        call_off(&mut rig);
+        rig.step(0.05);
+        // The device answers only now: its stream closes again.
+        slow.opens.send(true).unwrap();
+        drop(slow.leases.recv().unwrap());
+        rig.until(|h| {
+            matches!(
+                h.audio.as_ref().unwrap().home,
+                Some(Home::Here(_) | Home::Returning(_))
+            )
+        });
+        let s = input(&rig.host);
+        assert!(!s.open && !s.armed && s.error.is_none(), "{n}: {s:?}");
+        assert!(rig.event("audio-record").is_empty(), "{n}");
+        assert!(!matches!(mode(&rig), looper::Mode::Recording), "{n}");
+    }
+    // Off and on again before the device answers: the second one opens.
+    rig.host.loop_command(Command::Arm(1.0)).unwrap();
+    rig.step(0.02);
+    rig.host.arm_audio(true).unwrap();
+    slow.asked
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    rig.host.arm_audio(false).unwrap();
+    rig.host.arm_audio(true).unwrap();
+    slow.opens.send(true).unwrap();
+    drop(slow.leases.recv().unwrap());
+    slow.open(&mut rig);
+    // Another input that does not open: the one that worked comes back.
+    rig.lease = None;
+    rig.host.select_audio_input(Some("other".into())).unwrap();
+    slow.asked
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    slow.opens.send(false).unwrap();
+    rig.until(|h| input(h).notice.is_some());
+    slow.open(&mut rig);
+    let s = input(&rig.host);
+    assert!(s.selected.is_none() && s.armed, "{s:?}");
+    assert_eq!(s.notice.as_deref(), Some("It would not open."));
+    // The session ends while one opens: nothing waits for the device.
+    rig.lease = None;
+    rig.host.arm_audio(false).unwrap();
+    rig.host.arm_audio(true).unwrap();
+    let before = std::time::Instant::now();
+    // The device is never answered: returning at all shows nothing waits for it.
+    finish(rig, dir);
+    assert!(before.elapsed() < std::time::Duration::from_secs(5));
+}
+/// Arming an audio track mid-pass waits for its input too: the keys' pass
+/// goes on until the take can begin.
+#[test]
+fn an_arm_that_begins_a_take_waits_for_the_input() {
+    let (mut rig, dir) = lifecycle_rig("slow-arm");
+    rig.host.loop_command(Command::Arm(0.0)).unwrap();
+    let slow = SlowInput::attach(&mut rig);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.host.player_on(60, 0.7).unwrap();
+    rig.step(0.3);
+    rig.host.player_off(60).unwrap();
+    rig.host.loop_command(Command::Arm(1.0)).unwrap();
+    rig.step(0.6);
+    assert_eq!(rig.host.loop_armed(), 0);
+    assert!(rig.event("audio-record").is_empty());
+    slow.open(&mut rig);
+    rig.until(|h| input(h).recording.is_some());
+    assert_eq!(rig.host.loop_armed(), 1);
+    feed(&mut rig);
+    rig.step(0.5);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(0.1);
+    rig.until(take_ready);
+    // One take (a layer for each cycle it ran), and the key.
+    assert_eq!(rig.event("audio-record").len(), 1);
+    let layers = audio_layers(&rig.host);
+    assert!(!layers.is_empty() && layers.iter().all(|(track, _)| *track == 1.0));
+    let doc = document(&rig.host).unwrap();
+    assert_eq!(doc.layers.iter().map(|l| l.notes.len()).sum::<usize>(), 1);
     finish(rig, dir);
 }
 
@@ -834,22 +1166,28 @@ fn an_input_that_hears_only_digital_silence_says_so() {
 impl Rig {
     /// `step`, but a session error is returned instead of panicking.
     fn try_step(&mut self, seconds: f64) -> Result<()> {
-        let end = self.frame + (seconds * f64::from(OUT_RATE)) as u64;
+        let end = self.frame + (seconds * f64::from(self.rate)) as u64;
         let mut output = vec![0.0f32; self.callback * 2];
         while self.frame < end {
             let callback = self.host_ns(self.frame);
-            self.renderer.output_to_device_at(
-                &mut output,
-                2,
-                Some((callback + self.latency_ns, callback)),
-            );
+            let stamp = match &self.device {
+                Some(device) => timing::heard(
+                    device.output_timestamp(callback),
+                    device.latency_ns(device.output),
+                    callback,
+                ),
+                None => (callback + self.latency_ns, callback),
+            };
+            self.renderer
+                .output_to_device_at(&mut output, 2, (!self.lost).then_some(stamp));
+            self.called_ns = callback;
             self.frame += self.callback as u64;
             let now = self.host_ns(self.frame);
             if let (Some(source), Some(lease)) = (self.source.as_mut(), self.lease.as_mut()) {
                 source.pull_until(now, lease);
                 Self::keep_pace(lease);
             }
-            self.host.pump(self.frame as f64 / f64::from(OUT_RATE))?;
+            self.host.pump(self.frame as f64 / f64::from(self.rate))?;
         }
         Ok(())
     }
@@ -939,8 +1277,10 @@ fn takes_past_the_memory_budget_are_a_notice_and_alternatives_make_room() {
     let (mut rig, dir) = lifecycle_rig("budget");
     rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
     feed(&mut rig);
+    let loaded = |h: &Host| input(h).takes.iter().filter(|t| t.loaded).count();
     let errors = record_takes(&mut rig, 4);
     assert!(errors.is_empty(), "{errors:?}");
+    rig.until(|h| loaded(h) == 4);
     let per_take = input(&rig.host).loaded_bytes / 4;
     // Room for five takes: the sixth and later ones the song plays cannot
     // load, which is a notice, never a session error.
@@ -948,6 +1288,7 @@ fn takes_past_the_memory_budget_are_a_notice_and_alternatives_make_room() {
     rig.host.audio.as_mut().unwrap().clips.set_budget(budget);
     let errors = record_takes(&mut rig, 4);
     assert!(errors.is_empty(), "{errors:?}");
+    rig.until(|h| loaded(h) == 5 && input(h).takes.iter().all(|t| t.state == TakeState::Ready));
     let s = input(&rig.host);
     assert_eq!(s.takes.len(), 8);
     assert!(
@@ -1151,15 +1492,15 @@ impl Rig {
     /// arrived, timestamped as the native input host stamps it (its
     /// process-clock time, `audio_input::mono_ns`).
     fn play(&mut self, seconds: f64, keys: &mut Vec<Key>) {
-        let end = self.frame + (seconds * f64::from(OUT_RATE)) as u64;
+        let end = self.frame + (seconds * f64::from(self.rate)) as u64;
         while self.frame < end {
-            self.step(BLOCK as f64 / f64::from(OUT_RATE));
+            self.step(BLOCK as f64 / f64::from(self.rate));
             let now = self.host_ns(self.frame);
             let anchor = self.anchor.read().unwrap();
             while keys.first().is_some_and(|k| k.deliver <= now) {
                 let key = keys.remove(0);
                 let mono = i128::from(anchor.mono_ns) + i128::from(key.played)
-                    - i128::from(anchor.callback_ns);
+                    - i128::from(self.called_ns);
                 self.host
                     .struck(Some(mono as u64), |host| {
                         if key.on {
@@ -1176,7 +1517,7 @@ impl Rig {
     /// heard (device clock ns): after the monitor and output latency.
     fn heard(&self, when: f64, beat: f64) -> u64 {
         let bus = heard_latency(self);
-        self.host_ns(((when + beat * SPB + bus) * f64::from(OUT_RATE)).round() as u64)
+        self.host_ns(((when + beat * SPB + bus) * f64::from(self.rate)).round() as u64)
             + self.latency_ns
     }
     /// Keys struck on `beats` as they are heard, held 0.12 s, each reaching
@@ -1214,7 +1555,7 @@ fn with_audio(host: &mut Host) -> Option<f64> {
 
 #[test]
 fn one_pass_records_the_keys_to_track_1_and_the_voice_to_track_2_on_the_beat() {
-    one_pass_at(BLOCK);
+    one_pass_at(BLOCK, None, 1.0);
 }
 /// The keys (MIDI) and the voice (audio) still land on the beat at every
 /// Buffer step: notes are placed by their timestamps, takes by capture
@@ -1223,20 +1564,93 @@ fn one_pass_records_the_keys_to_track_1_and_the_voice_to_track_2_on_the_beat() {
 fn keys_and_voice_land_on_the_beat_at_every_buffer_step() {
     for buffer in [128, 512, 1024] {
         println!("buffer {buffer}");
-        one_pass_at(buffer);
+        one_pass_at(buffer, None, 1.0);
     }
 }
-fn one_pass_at(callback: usize) {
+/// The keys and the voice land within a sample of where they were played on
+/// real devices' own timestamps: a host time ahead of the callback (output)
+/// or behind the microphone (input), and a stream latency CPAL leaves out.
+#[test]
+fn keys_and_voice_land_within_a_sample_on_real_device_clocks() {
+    for device in [
+        Device::built_in(44_100, 512),
+        Device::built_in(44_100, 128),
+        Device::built_in(48_000, 256),
+        Device::built_in(48_000, 512),
+        Device::interface(48_000, 128),
+        Device::interface(44_100, 256),
+        Device::no_latency(48_000, 512),
+        Device::no_latency(44_100, 128),
+    ] {
+        println!("{device:?}");
+        let sample_ms = 1000.0 / f64::from(device.rate);
+        one_pass_at(device.buffer as usize, Some(device), sample_ms);
+    }
+}
+/// Headphones with another latency taking over mid-take is not clock drift:
+/// the take keeps its own speed.
+#[test]
+fn a_route_change_during_a_take_does_not_stretch_it() {
+    let dir = std::env::temp_dir().join(format!("note-audio-route-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rig = Rig::with_device(&dir, Device::built_in(48_000, 256));
+    rig.step(0.1);
+    assert!(rig.host.set_track_kind(1, TrackKind::Audio).unwrap());
+    rig.host.loop_command(Command::Arm(1.0)).unwrap();
+    rig.lease = Some(rig.host.arm_audio_external(48_000, 1).unwrap());
+    let source = VirtualInput::new(clicks(48_000), VirtualOptions::default()).unwrap();
+    rig.source = Some(source);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(2.0);
+    // 20 ms more: thousands of ppm over this take if it counted as drift.
+    rig.device.as_mut().unwrap().output.stream += 960;
+    rig.step(2.0);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(0.1);
+    rig.until(take_ready);
+    let sidecar: Value =
+        serde_json::from_slice(&std::fs::read(sidecar_path(&dir, "take-1")).unwrap()).unwrap();
+    let drift = sidecar["drift"].as_f64().unwrap();
+    assert!((drift - 1.0).abs() < DRIFT_FLOOR, "drift {drift}");
+    finish(rig, dir);
+}
+/// Headphones pulled out while singing: the take keeps everything up to
+/// then, still on the beat.
+#[test]
+fn a_take_is_kept_when_the_output_is_lost() {
+    let (mut rig, dir) = lifecycle_rig("lost");
+    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
+    rig.host.loop_command(Command::Record).unwrap();
+    let when = rig.event("audio-record")[0]["when"].as_f64().unwrap();
+    let mut source = VirtualInput::new(clicks(OUT_RATE), VirtualOptions::default()).unwrap();
+    source.cue(rig.heard(when, 0.0));
+    rig.source = Some(source);
+    rig.step(4.5 * SPB);
+    rig.host.output_lost().unwrap();
+    rig.lost = true;
+    rig.step(0.5);
+    rig.until(take_ready);
+    let take = input(&rig.host).takes[0].clone();
+    assert!(!take.truncated && take.error.is_none(), "{take:?}");
+    assert!((take.seconds - 4.5 * SPB).abs() < 0.2, "{take:?}");
+    let doc = document(&rig.host).expect("the take is in the song");
+    let layer = doc.layers.iter().find(|l| l.audio.is_some()).unwrap();
+    assert_eq!(layer.audio.as_ref().unwrap().id, "take-1");
+    finish(rig, dir);
+}
+fn one_pass_at(callback: usize, device: Option<Device>, tolerance_ms: f64) {
     let dir = std::env::temp_dir().join(format!(
-        "note-audio-targets-{}-{callback}",
-        std::process::id()
+        "note-audio-targets-{}-{callback}{}",
+        std::process::id(),
+        device.map_or(String::new(), |d| format!("-{}-{}", d.rate, d.output.latency))
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut rig = if callback == BLOCK {
-        Rig::new(&dir)
-    } else {
-        Rig::with_buffer(&dir, callback)
+    let mut rig = match device {
+        Some(device) => Rig::with_device(&dir, device),
+        None if callback == BLOCK => Rig::new(&dir),
+        None => Rig::with_buffer(&dir, callback),
     };
+    let rate = rig.rate;
     rig.host.set_count_in(0).unwrap();
     rig.step(0.1);
     assert!(rig.host.set_track_kind(1, TrackKind::Audio).unwrap());
@@ -1257,7 +1671,7 @@ fn one_pass_at(callback: usize) {
 
     // The input opens for the alongside audio track, on its pair, and its
     // meter reads that pair (input 3), not input 1.
-    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 4).unwrap());
+    rig.lease = Some(rig.host.arm_audio_external(rate, 4).unwrap());
     rig.step(0.02);
     let s = input(&rig.host);
     assert!(s.open, "the input stays open for the alongside audio track");
@@ -1275,9 +1689,11 @@ fn one_pass_at(callback: usize) {
 
     // One pass: Record starts both at once (audio has no first note to wait for).
     let mut source = VirtualInput::new(
-        clicks_on_input_3(OUT_RATE),
+        clicks_on_input_3(rate),
         VirtualOptions {
-            latency_ns: 12_000_000,
+            latency_ns: device.map_or(12_000_000, |d| {
+                d.ns(d.input.safety) + d.latency_ns(d.input)
+            }),
             ppm: 0.0,
             block: callback,
         },
@@ -1290,6 +1706,9 @@ fn one_pass_at(callback: usize) {
     assert_eq!(record[0]["beat"], 0.0);
     let when = record[0]["when"].as_f64().unwrap();
     source.cue(rig.heard(when, 0.0));
+    source.stamp = device.map(|d| -> Box<dyn Fn(u64) -> u64 + Send> {
+        Box::new(move |at| timing::captured(d.input_timestamp(at), d.latency_ns(d.input)))
+    });
     rig.source = Some(source);
     let struck: Vec<f64> = (0..8).map(|k| f64::from(k) * 2.0).collect();
     let mut keys = rig.keys_on(when, &struck, 60);
@@ -1318,7 +1737,7 @@ fn one_pass_at(callback: usize) {
         let error_ms = (note.raw.unwrap_or(note.beat) - beat) * SPB * 1000.0;
         worst_note = worst_note.max(error_ms.abs());
         assert!(
-            error_ms.abs() <= 1.0,
+            error_ms.abs() <= tolerance_ms,
             "the note on beat {beat} is {error_ms:.3} ms off"
         );
     }
@@ -1339,10 +1758,10 @@ fn one_pass_at(callback: usize) {
     let mut worst_click = 0.0f64;
     for (k, at) in found.iter().enumerate() {
         let error_ms =
-            (*at as f64 - k as f64 * SPB * f64::from(OUT_RATE)) / f64::from(OUT_RATE) * 1000.0;
+            (*at as f64 - k as f64 * SPB * f64::from(rate)) / f64::from(rate) * 1000.0;
         worst_click = worst_click.max(error_ms.abs());
         assert!(
-            error_ms.abs() <= 1.0,
+            error_ms.abs() <= tolerance_ms,
             "click {k} recorded {error_ms:.3} ms off"
         );
     }
@@ -1922,6 +2341,7 @@ fn a_take_an_arm_starts_without_an_input_is_a_notice_and_no_layer() {
     rig.host
         .loop_command(Command::Arm(1.0))
         .expect("a take that cannot start never ends the session");
+    rig.until(|h| h.loop_armed() == 1);
     rig.try_step(0.5).unwrap();
     let s = input(&rig.host);
     assert!(s.recording.is_none() && s.takes.is_empty(), "{s:?}");
@@ -2220,7 +2640,7 @@ fn a_restart_takes_the_kept_input_setup_and_starts_with_monitor_off() {
 }
 
 #[test]
-fn audit_crash_recovery_preserves_saved_racks_and_volume() {
+fn crash_recovery_preserves_saved_racks_and_volume() {
     let mut broken = Vec::new();
     for version in [7u8, 8] {
         let (mut rig, dir) = lifecycle_rig(&format!("audit-crash-v{version}"));
@@ -2339,3 +2759,464 @@ fn recovery_does_not_attach_to_a_different_library_song_or_failed_restore() {
         let _ = std::fs::remove_dir_all(&after);
     }
 }
+
+// ---- The microphone or interface going away during a take.
+
+/// The device vanishes: its stream reports it and hands the input back.
+fn unplug(rig: &mut Rig) {
+    rig.host.audio.as_ref().unwrap().input.note_disconnected();
+    rig.source = None;
+    rig.lease = None;
+}
+
+#[test]
+fn an_unplugged_input_ends_an_audio_only_pass_and_keeps_the_take() {
+    let (mut rig, dir) = lifecycle_rig("unplugged");
+    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
+    feed(&mut rig);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(1.0);
+    unplug(&mut rig);
+    rig.step(0.05);
+    rig.until(take_ready);
+    assert!(
+        matches!(mode(&rig), looper::Mode::Paused),
+        "nothing left to record, so the pass ended: {:?}",
+        mode(&rig)
+    );
+    let s = input(&rig.host);
+    assert!(!s.armed && !s.open && s.recording.is_none(), "{s:?}");
+    assert!(s.notice.as_deref().unwrap().contains("disconnected"), "{s:?}");
+    let doc = document(&rig.host).expect("the take is in the song");
+    assert!(doc.layers.iter().any(|l| l.audio.is_some()));
+    // Plugged back in: it arms and records again.
+    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
+    feed(&mut rig);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(0.5);
+    let s = input(&rig.host);
+    assert!(s.open && s.armed && s.recording.is_some(), "{s:?}");
+    rig.host.loop_command(Command::Stop(String::new())).unwrap();
+    rig.step(0.1);
+    rig.until(take_ready);
+    finish(rig, dir);
+}
+
+#[test]
+fn an_unplugged_input_lets_a_pass_with_notes_play_on() {
+    let dir = std::env::temp_dir().join(format!("note-audio-unplug-pair-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rig = Rig::new(&dir);
+    rig.host.set_count_in(0).unwrap();
+    rig.step(0.05);
+    assert!(rig.host.set_track_kind(1, TrackKind::Audio).unwrap());
+    rig.host
+        .loop_command(Command::RecordTargets {
+            midi: Some(0.0),
+            audio: Some(1.0),
+        })
+        .unwrap();
+    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
+    feed(&mut rig);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(1.0);
+    unplug(&mut rig);
+    rig.step(0.3);
+    // The take joins the song when the pass ends; its file is written now.
+    rig.until(|h| input(h).recording.is_none());
+    let publication = rig.host.snapshot().looper.unwrap().state;
+    assert!(publication.phase.in_pass(), "the notes are still recording");
+    let s = input(&rig.host);
+    assert!(s.notice.as_deref().unwrap().contains("disconnected"), "{s:?}");
+    rig.host.loop_command(Command::Stop(String::new())).unwrap();
+    rig.step(0.1);
+    let doc = document(&rig.host).expect("the take is in the song");
+    assert!(doc.layers.iter().any(|l| l.audio.is_some()));
+    finish(rig, dir);
+}
+
+// ---- Files brought onto tracks (audio_tracks_import.rs).
+
+/// A WAV of drum-like hits at `bpm`, `beats` long, at `rate`.
+fn song_file(dir: &std::path::Path, name: &str, bpm: f64, beats: usize, rate: u32) -> std::path::PathBuf {
+    std::fs::create_dir_all(dir).unwrap();
+    let beat = 60.0 / bpm * f64::from(rate);
+    let mut samples = vec![0.0f32; (beat * beats as f64) as usize];
+    let mut noise = 1u32;
+    for hit in 0..beats * 2 {
+        let at = (hit as f64 * beat / 2.0) as usize;
+        let loud = match hit % 8 {
+            0 => 0.9,
+            4 => 0.7,
+            _ if hit % 2 == 0 => 0.5,
+            _ => 0.2,
+        };
+        for n in 0..(rate as usize / 20).min(samples.len() - at) {
+            noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let x = (noise >> 16) as f32 / 32768.0 - 1.0;
+            samples[at + n] = x * loud * (-(n as f32) / (rate as f32 * 0.008)).exp();
+        }
+    }
+    let path = dir.join(name);
+    let mut wav = audio_input::WavWriter::create(&path, rate, 1).unwrap();
+    wav.write_frames(&samples).unwrap();
+    wav.finish().unwrap();
+    path
+}
+fn import_rig(name: &str) -> (Rig, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("note-import-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut rig = Rig::new(&dir);
+    rig.host.set_count_in(0).unwrap();
+    rig.host.set_loop_tempo(120.0).unwrap();
+    rig.step(0.05);
+    (rig, dir)
+}
+fn import_one(rig: &mut Rig, path: std::path::PathBuf, track: usize, at: f64) {
+    rig.host
+        .import_audio(vec![path], Some(track), at)
+        .unwrap();
+    rig.until(|h| input(h).imports.is_empty());
+}
+fn audio_part(host: &Host) -> (usize, note_core::loop_format::Layer) {
+    let doc = document(host).expect("a song");
+    let (i, layer) = doc
+        .layers
+        .iter()
+        .enumerate()
+        .find(|(_, l)| l.audio.is_some())
+        .expect("an audio part");
+    (i, layer.clone())
+}
+fn take_of(host: &Host) -> String {
+    audio_part(host).1.audio.unwrap().id
+}
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-3
+}
+/// Every part has the file it plays, and nothing is being made.
+fn follows(host: &Host) -> bool {
+    let audio = input(host);
+    audio.imports.is_empty()
+        && audio.takes.iter().all(|t| t.loaded && t.state == TakeState::Ready)
+        && host.audio.as_ref().unwrap().settled()
+}
+/// The versions on disk.
+fn versions_in(dir: &std::path::Path) -> Vec<String> {
+    let folder = crate::audio_follow::folder(dir);
+    if !folder.exists() {
+        return Vec::new();
+    }
+    let mut names = files_in(&folder);
+    names.retain(|n| n.ends_with(".wav"));
+    names
+}
+
+#[test]
+fn the_tempo_a_file_is_counted_at_outlives_a_load_that_read_the_old_one() {
+    let (mut rig, dir) = import_rig("settled");
+    let file = song_file(&dir.join("from"), "loop.wav", 100.0, 16, 44_100);
+    import_one(&mut rig, file, 1, 4.0);
+    let take = take_of(&rig.host);
+    let audio = |rig: &mut Rig, tempo: f64| {
+        rig.host.audio.as_mut().unwrap().count_take_at(&dir, &take, tempo);
+    };
+    let counted = |rig: &Rig| input(&rig.host).takes[0].source.tempo;
+    // It loads again, and its notes change before what was read arrives.
+    rig.host.loop_command(Command::Undo).unwrap();
+    rig.host.loop_command(Command::Redo).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    audio(&mut rig, 110.0);
+    rig.until(|h| input(h).takes[0].loaded);
+    assert_eq!(counted(&rig), Some(110.0));
+    // Written over and over, the notes are whole whenever they are read.
+    let writer = {
+        let (dir, take) = (dir.clone(), take.clone());
+        std::thread::spawn(move || {
+            for _ in 0..500 {
+                crate::audio_follow::count_at(&dir, &take, 110.0);
+            }
+        })
+    };
+    while !writer.is_finished() {
+        assert_eq!(crate::audio_follow::source_of(&dir, &take).tempo, Some(110.0));
+    }
+    writer.join().unwrap();
+    finish(rig, dir);
+}
+
+#[test]
+fn an_imported_file_lands_where_dropped_and_matching_is_its_own_step() {
+    let (mut rig, dir) = import_rig("one");
+    let file = song_file(&dir.join("from"), "loop.wav", 100.0, 16, 44_100);
+    let seconds = 16.0 * 0.6;
+    import_one(&mut rig, file, 1, 4.0);
+    let (index, part) = audio_part(&rig.host);
+    assert_eq!(part.track, 1.0);
+    let clip = part.audio.clone().unwrap();
+    assert!(near(clip.at, 4.0), "{clip:?}");
+    assert_eq!(clip.tempo, Some(0.0), "it keeps its own speed until told");
+    let [from, to] = part.span.unwrap();
+    assert!(near(from, 4.0) && near(to, 4.0 + seconds * 2.0), "{part:?}");
+    assert_eq!(document(&rig.host).unwrap().kinds[1], TrackKind::Audio);
+    let take = take_of(&rig.host);
+    let notes = || -> Value {
+        serde_json::from_slice(&std::fs::read(sidecar_path(&dir, &take)).unwrap()).unwrap()
+    };
+    let own = notes()["tempo"].as_f64().unwrap();
+    assert!((own - 100.0).abs() < 1.0, "{own}");
+    let original = std::fs::read(take_path(&dir, &take)).unwrap();
+
+    // One step: the part and its track's kind go and come back together.
+    rig.host.loop_command(Command::Undo).unwrap();
+    assert!(document(&rig.host).is_none_or(|d| d.layers.is_empty()));
+    rig.host.loop_command(Command::Redo).unwrap();
+    assert_eq!(take_of(&rig.host), take);
+    rig.step(0.05);
+
+    let offer = input(&rig.host).tempo_offer.expect("the question");
+    assert!(offer.can_use && near(offer.song, 120.0), "{offer:?}");
+    rig.host.answer_tempo_offer(TempoAnswer::Match).unwrap();
+    rig.until(follows);
+    // The song still names the take, which is as it was; its part lasts the
+    // take's beats and says nothing more about tempo.
+    let (_, part) = audio_part(&rig.host);
+    let clip = part.audio.unwrap();
+    assert_eq!((clip.id.as_str(), clip.tempo), (take.as_str(), None));
+    assert_eq!(std::fs::read(take_path(&dir, &take)).unwrap(), original);
+    let [from, to] = part.span.unwrap();
+    let beats = seconds * own / 60.0;
+    assert!(near(from, 4.0) && near(clip.at, 4.0) && near(to, 4.0 + beats), "{to}");
+    assert_eq!(versions_in(&dir).len(), 1);
+
+    // Following again changes nothing; its own speed comes back as its own
+    // step.
+    rig.host.follow_audio_tempo(index, true).unwrap();
+    rig.step(0.05);
+    assert!(input(&rig.host).imports.is_empty());
+    let end = |rig: &Rig| audio_part(&rig.host).1.span.unwrap()[1];
+    let tempo = |rig: &Rig| audio_part(&rig.host).1.audio.unwrap().tempo;
+    rig.host.follow_audio_tempo(index, false).unwrap();
+    assert_eq!(tempo(&rig), Some(0.0));
+    assert!(near(end(&rig), 4.0 + seconds * 2.0), "{}", end(&rig));
+    rig.host.loop_command(Command::Undo).unwrap();
+    assert_eq!(tempo(&rig), None);
+    assert!(near(end(&rig), 4.0 + beats));
+    rig.host.loop_command(Command::Undo).unwrap();
+    assert_eq!(tempo(&rig), Some(0.0));
+    assert!(near(end(&rig), 4.0 + seconds * 2.0));
+    finish(rig, dir);
+}
+
+#[test]
+fn the_tempo_question_waits_for_the_transport_and_a_song_can_take_the_files_tempo() {
+    let (mut rig, dir) = import_rig("offer");
+    let file = song_file(&dir.join("from"), "loop.wav", 100.0, 16, 48_000);
+    import_one(&mut rig, file.clone(), 0, 4.0);
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_some());
+    rig.host.loop_command(Command::Play).unwrap();
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_none(), "held while playing");
+    rig.host.loop_command(Command::Stop(String::new())).unwrap();
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_some());
+    rig.host.answer_tempo_offer(TempoAnswer::Use).unwrap();
+    rig.step(0.05);
+    let tempo = rig.host.looping.as_ref().unwrap().tempo;
+    assert!((tempo - 100.0).abs() < 1.0, "{tempo}");
+    let (_, part) = audio_part(&rig.host);
+    let [from, to] = part.span.unwrap();
+    assert!(near(from, 4.0) && near(to, 4.0 + 9.6 * tempo / 60.0), "{part:?}");
+    assert!(input(&rig.host).tempo_offer.is_none());
+
+    // A part that goes takes its question with it; a file at the song's
+    // tempo raises none.
+    rig.host.loop_command(Command::Clear).unwrap();
+    rig.host.set_loop_tempo(120.0).unwrap();
+    import_one(&mut rig, file, 0, 0.0);
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_some());
+    rig.host.loop_command(Command::Undo).unwrap();
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_none());
+    let same = song_file(&dir.join("from"), "same.wav", 120.0, 16, 48_000);
+    import_one(&mut rig, same, 0, 0.0);
+    rig.step(0.05);
+    assert!(input(&rig.host).tempo_offer.is_none());
+    finish(rig, dir);
+}
+
+#[test]
+fn several_files_take_a_track_each_and_the_ones_with_no_room_are_named() {
+    let (mut rig, dir) = import_rig("several");
+    let files: Vec<_> = ["a.wav", "b.wav", "c.wav"]
+        .iter()
+        .map(|n| song_file(&dir.join("from"), n, 120.0, 4, 48_000))
+        .collect();
+    // From the lane under the pointer down.
+    rig.host.import_audio(files.clone(), Some(2), 2.0).unwrap();
+    rig.until(|h| input(h).imports.is_empty());
+    let mut tracks: Vec<f64> = audio_layers(&rig.host).iter().map(|l| l.0).collect();
+    tracks.sort_by(f64::total_cmp);
+    assert_eq!(tracks, vec![2.0, 3.0, 4.0]);
+    rig.host.loop_command(Command::Undo).unwrap();
+    assert!(audio_layers(&rig.host).is_empty(), "one step for all of them");
+    rig.host.loop_command(Command::Redo).unwrap();
+
+    // One track is left from there down: the rest are named.
+    rig.host.import_audio(files.clone(), Some(5), 0.0).unwrap();
+    rig.until(|h| input(h).imports.is_empty());
+    assert_eq!(audio_layers(&rig.host).len(), 4);
+    let notice = input(&rig.host).notice.unwrap();
+    assert!(notice.contains("no empty track for b.wav, c.wav"), "{notice}");
+
+    // Refusals say why, and name the file when there are several.
+    let text = dir.join("from/notes.txt");
+    std::fs::write(&text, "not sound").unwrap();
+    import_one(&mut rig, text, 0, 0.0);
+    let notice = input(&rig.host).notice.unwrap();
+    assert!(!notice.contains("notes.txt") && !notice.is_empty(), "{notice}");
+    finish(rig, dir);
+}
+
+fn files_in(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_cancel_a_song_change_and_a_quit_leave_nothing_behind() {
+    use std::sync::atomic::AtomicBool;
+    let (mut rig, dir) = import_rig("cancel");
+    let file = song_file(&dir.join("from"), "loop.wav", 100.0, 8, 48_000);
+    let held = Arc::new(AtomicBool::new(true));
+    rig.host.audio.as_mut().unwrap().imports.held = Some(held.clone());
+    let start = |rig: &mut Rig| {
+        rig.host
+            .import_audio(vec![file.clone()], Some(0), 0.0)
+            .unwrap();
+        rig.step(0.02);
+        assert_eq!(input(&rig.host).imports.len(), 1);
+    };
+    // Cancelled from its lane.
+    start(&mut rig);
+    let id = input(&rig.host).imports[0].id;
+    rig.host.cancel_import(id).unwrap();
+    rig.until(|h| input(h).imports.is_empty());
+    assert!(audio_layers(&rig.host).is_empty());
+    assert!(files_in(&dir).is_empty(), "{:?}", files_in(&dir));
+    // Another song is opened.
+    start(&mut rig);
+    rig.host.loop_command(Command::Clear).unwrap();
+    rig.step(0.05);
+    assert!(input(&rig.host).imports.is_empty());
+    assert!(files_in(&dir).is_empty(), "{:?}", files_in(&dir));
+    // The app quits.
+    rig.host.audio.as_mut().unwrap().imports.held = Some(held.clone());
+    start(&mut rig);
+    drop(rig);
+    assert!(files_in(&dir).is_empty(), "{:?}", files_in(&dir));
+    // It crashed: what was half written is swept, never recovered.
+    std::fs::write(dir.join("take-9.wav.import"), b"RIFF").unwrap();
+    std::fs::write(dir.join("take-9.json"), b"{}").unwrap();
+    let mut rig = Rig::new(&dir);
+    rig.step(0.05);
+    assert!(input(&rig.host).recovered.is_empty());
+    assert!(files_in(&dir).is_empty(), "{:?}", files_in(&dir));
+    finish(rig, dir);
+}
+
+#[test]
+fn a_file_dropped_while_another_track_records_arrives_when_the_pass_ends() {
+    let (mut rig, dir) = import_rig("recording");
+    let file = song_file(&dir.join("from"), "loop.wav", 120.0, 4, 48_000);
+    assert!(rig.host.set_track_kind(1, TrackKind::Audio).unwrap());
+    rig.host.loop_command(Command::Arm(1.0)).unwrap();
+    rig.lease = Some(rig.host.arm_audio_external(OUT_RATE, 1).unwrap());
+    feed(&mut rig);
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.step(0.5);
+    rig.host
+        .import_audio(vec![file], Some(2), 8.0)
+        .unwrap();
+    for _ in 0..60 {
+        rig.step(0.02);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(input(&rig.host).imports.len(), 1, "waiting for the pass");
+    assert!(input(&rig.host).recording.is_some(), "which carries on");
+    rig.host.loop_command(Command::Record).unwrap();
+    rig.until(|h| input(h).imports.is_empty() && audio_layers(h).len() == 2);
+    // Two steps: the import, then the recording.
+    rig.host.loop_command(Command::Stop(String::new())).unwrap();
+    rig.host.loop_command(Command::Undo).unwrap();
+    assert_eq!(audio_layers(&rig.host).len(), 1);
+    assert_eq!(audio_layers(&rig.host)[0].0, 1.0, "the recording stays");
+    finish(rig, dir);
+}
+
+#[test]
+fn a_matched_import_bounces_the_same_from_a_folder_holding_only_what_the_song_plays() {
+    use crate::bounce::{Bounce, Setup, Song};
+    let (mut rig, dir) = import_rig("bounce");
+    let file = song_file(&dir.join("from"), "loop.wav", 100.0, 8, 44_100);
+    import_one(&mut rig, file, 1, 4.0);
+    rig.step(0.05);
+    rig.host.answer_tempo_offer(TempoAnswer::Match).unwrap();
+    rig.until(follows);
+    let document = document(&rig.host).expect("a song");
+    let song = Song {
+        document,
+        tempo: 100.0_f64.max(120.0),
+        settings: rig.host.music_settings(),
+        range: None,
+        fallback: crate::control::Choice::Builtin(crate::control::Instrument::Glass),
+    };
+    let render = |takes: &std::path::Path| {
+        let setup = Setup {
+            rate: OUT_RATE,
+            instruments: crate::control::Instruments::new(),
+            library: None,
+            takes: Some(takes.to_path_buf()),
+            clip_budget: None,
+        };
+        let mut out = Vec::new();
+        let rendered = Bounce::prepare(song.clone(), &setup)
+            .unwrap()
+            .render(
+                &mut |frames| {
+                    out.extend_from_slice(frames);
+                    Ok(())
+                },
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(rendered.missing_takes, 0);
+        out
+    };
+    let here = render(&dir);
+    assert!(here.iter().any(|f| f[0].abs() > 0.05), "the file is heard");
+    let fresh = dir.join("fresh");
+    std::fs::create_dir_all(&fresh).unwrap();
+    // Its takes alone: the version is made again there.
+    let id = take_of(&rig.host);
+    for (from, to) in [
+        (take_path(&dir, &id), take_path(&fresh, &id)),
+        (sidecar_path(&dir, &id), sidecar_path(&fresh, &id)),
+    ] {
+        std::fs::copy(from, to).unwrap();
+    }
+    assert!(here == render(&fresh), "the same sound from the fresh folder");
+    assert_eq!(versions_in(&fresh), versions_in(&dir));
+    finish(rig, dir);
+}
+
+#[path = "audio_tracks_follow_e2e.rs"]
+mod follow;

@@ -79,9 +79,9 @@ printf '\nIn this checkout:\n'
 if [ -f node_modules/typescript/package.json ]; then ok "TypeScript (node_modules)"; else need "TypeScript, NOTE's one npm package" "npm ci"; fi
 optional() { printf '  optional %s\n           %s\n' "$1" "$2"; }
 if node scripts/fetch-signal-media.mjs --check >/dev/null 2>&1; then
-    ok "Signal footage (scenes/signal/assets)"
+    ok "the scenes' footage (scenes/signal/assets, scenes/blue-hour/assets)"
 else
-    optional "Signal footage (about 700 MB from prvctice.com, not kept in Git; without it Signal and Shimmer show stills)" \
+    optional "the scenes' footage (about 820 MB from prvctice.com, not kept in Git; without it Signal and Shimmer show stills and Blue Hour does not open)" \
         "npm run fetch:media   (or build with: npm run release:mac -- --without-media)"
 fi
 printf '\n'

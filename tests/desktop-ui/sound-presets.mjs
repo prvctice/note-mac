@@ -18,7 +18,14 @@ const action = async (label, p = page) => {
 const occupied = () => page.eval(`[...document.querySelectorAll('#sound-presets [data-slot]:not(.empty)')].map(b => +b.dataset.slot)`);
 const bank = () => page.eval(`JSON.parse(localStorage.getItem('note.sound-presets.v1'))`);
 const choose = async id => {
-  await page.clickOn('#instrument-buttons button[data-value="' + id + '"]');
+  const selector = '#instrument-buttons button[data-value="' + id + '"]';
+  await page.eval(`(() => {
+    const row = document.querySelector(${JSON.stringify(selector)});
+    row.closest('.family-group')?.querySelector('.family-name[aria-expanded=false]')?.click();
+    row.scrollIntoView({block: 'nearest'});
+  })()`);
+  await sleep(200);
+  await page.clickOn(selector);
   await page.waitFor(`window.NoteDesktop.snapshot().audio.instrument === '${id}'`);
   await sleep(250);
 };
@@ -53,6 +60,16 @@ try {
   assert.deepEqual(await occupied(), []);
   await page.clickOn(slot(1));
   await wait(slot(1) + '.lit');
+  // A preset saved before Star Saw had Glide is still there, and recalls with Glide at rest.
+  await page.eval(`(() => { const all = JSON.parse(localStorage.getItem('note.sound-presets.v1'));
+    all['note-star-saw'] = [{pad_x: .6, pad_y: .4, k1: .2, k2: .3, k3: .5}, null, null];
+    localStorage.setItem('note.sound-presets.v1', JSON.stringify(all)); window.dispatchEvent(new StorageEvent('storage', {key: 'note.sound-presets.v1'})); })()`);
+  await choose('note-star-saw');
+  assert.deepEqual(await occupied(), [1]);
+  await page.clickOn(slot(1));
+  await wait(slot(1) + '.lit');
+  assert.deepEqual((await fake.messages('soundFields')).filter(m => m.action.kind === 'controls').at(-1).action.values,
+    {pad_x: .6, pad_y: .4, k1: .2, k2: .3, k3: .5, glide: 0});
   await choose('note-piano');
   assert.deepEqual(await occupied(), [], 'the original Piano has a separate preset bank');
   await choose('note-overtone');
@@ -71,8 +88,25 @@ try {
     assert.equal(sent.action.track, 0);
     assert.equal(await level(), original);
   }
+  // Replace and Clear act at once; the toast's Undo puts the old preset back, unless the slot was written again since.
+  const undo = '#note-toasts .note-toast:not(.leaving) .note-toast-key';
+  const said = text => page.waitFor(`document.querySelector('#note-toasts .note-toast:not(.leaving) .note-toast-text')?.textContent === ${JSON.stringify(text)}`, {what: 'the toast: ' + text});
   await action('Replace 1');
   assert.deepEqual((await bank())['note-overtone'][0], piano[2]);
+  await said('Preset 1 replaced');
+  await page.clickOn(undo);
+  assert.deepEqual((await bank())['note-overtone'], piano, 'Undo puts the replaced preset back');
+  await action('Clear 1');
+  await said('Preset 1 cleared');
+  assert.deepEqual(await occupied(), [2, 3]);
+  await page.clickOn(undo);
+  assert.deepEqual((await bank())['note-overtone'], piano, 'and a cleared one');
+  await page.waitFor("!document.querySelector('#note-toasts .note-toast:not(.leaving)')");
+  await action('Clear 1');
+  await said('Preset 1 cleared');
+  await page.clickOn(slot(1));
+  await wait(slot(1) + '.lit');
+  assert.equal(await page.eval(`document.querySelector('#note-toasts .note-toast:not(.leaving)')`), null, 'a slot written again ends the offer');
   await action('Clear 1');
   assert.deepEqual(await occupied(), [2, 3]);
   assert.ok((await bank())['note-bells'][0]);

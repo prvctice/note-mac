@@ -1,5 +1,5 @@
 /* The older layers that stay: the record menu (#record-menu, design-system.ts: Film + sound or Sound only, the website's
-   takes) and About (#about-dialog, a kit sheet), on the casing with a hairline edge; and the shared resets the record menu and the
+   takes), on the casing with a hairline edge; and the shared resets the record menu and the
    Tracks band (#tracks-band, transport-ui.css) rely on. Everything else is the kit's (kit.css) or a panel's
    (panels.css). Tokens: instrument-tokens.css. */
 body.instrument-ui{font-family:var(--note-font)}
@@ -8,8 +8,6 @@ body.field-ui #instrument-rail #record-menu.field-utility{
  background:var(--note-casing);-webkit-backdrop-filter:none;backdrop-filter:none;
  border:1px solid var(--note-edge);border-radius:var(--note-radius-panel);box-shadow:none;
 }
-/* About is a kit sheet (release.css): the sheets' radius and hairline. */
-body.field-ui #about-dialog.about-sheet{background:var(--note-casing);border:0;border-radius:10px;outline:1px solid var(--note-rule);outline-offset:-1px;box-shadow:none}
 /* ================= Shared type and control reset ================= */
 body.field-ui :is(#record-menu,#tracks-band){
  font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);font-variant-numeric:var(--note-numeric);
@@ -22,7 +20,7 @@ body.field-ui :is(#record-menu,#tracks-band) :is(button,summary,select,input,a):
 }
 body.field-ui :is(#record-menu,#tracks-band) :is(button,summary){cursor:pointer;transition:color var(--note-dur) var(--note-ease)}
 body.field-ui :is(#record-menu,#tracks-band) [hidden]{display:none!important}
-body.field-ui :is(#record-menu,#tracks-band,#about-dialog) :focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus)}
+body.field-ui :is(#record-menu,#tracks-band) :focus-visible{outline:1px solid var(--note-text);outline-offset:3px;border-radius:var(--note-radius-focus)}
 body.field-ui #record-menu :is(p,.session-help,.record-help){
  margin:0;max-width:52ch;color:var(--note-text-muted);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);letter-spacing:0;
 }
@@ -67,11 +65,7 @@ body.field-ui #instrument-rail #record-menu.field-utility>.field-action{
 }
 body.field-ui #instrument-rail #record-menu.field-utility>.field-action:hover{color:var(--note-text)}
 
-/* ================= About ================= */
-body.field-ui #about-dialog{transition:opacity var(--note-dur) var(--note-ease),translate var(--note-dur) var(--note-ease)}
-@starting-style{body.field-ui #about-dialog[open]{opacity:0;translate:0 var(--note-rise)}}
-
 @media(max-width:600px){body.field-ui #instrument-rail #record-menu.field-utility{width:auto}}
 @media(prefers-reduced-motion:reduce){
- body.field-ui :is(#record-menu,#tracks-band) *,body.field-ui :is(#record-menu,#tracks-band,#about-dialog){transition:none}
+ body.field-ui :is(#record-menu,#tracks-band) *,body.field-ui :is(#record-menu,#tracks-band){transition:none}
 }

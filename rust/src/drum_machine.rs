@@ -830,7 +830,7 @@ pub struct DrumMachine {
     #[cfg_attr(feature = "typescript", ts(optional, as = "Option<Vec<PadSample>>"))]
     pub samples: Vec<PadSample>,
     /// The kit the pads were last chosen, loaded or saved as, and their
-    /// sound then (A2, second audit): the song owns it and undoes it with
+    /// sound then: the song owns it and undoes it with
     /// its drums. Absent: the stock kit `kit` as it comes.
     /// [`DrumMachine::kit_changed`] says whether the pads moved since.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1328,6 +1328,10 @@ impl DrumMachine {
             Mode::Pattern => self.holds(self.selected),
             Mode::Song => self.chain.iter().flatten().any(|&slot| self.holds(slot)),
         }
+    }
+    /// Nothing was written: no pattern holds a step and no chain is laid out.
+    pub fn is_blank(&self) -> bool {
+        self.chain.is_empty() && self.patterns.iter().all(|p| p.lanes.iter().all(|l| l.steps.is_empty()))
     }
     /// Pattern `slot` is stored and holds a step.
     fn holds(&self, slot: u16) -> bool {

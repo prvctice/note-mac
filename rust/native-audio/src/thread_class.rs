@@ -10,6 +10,7 @@
 //! | `note-control` | [`ThreadClass::Interactive`] | Schedules every note start (a 12 ms lead) and drains the renderer's rings: if it is preempted past the lead a note is late. |
 //! | `note-audio-takes` | [`ThreadClass::Initiated`] | Writes takes to disk: it must keep up with a 5 s ring, but it never needs a note's punctuality, so it sits below the control thread. Not utility: macOS throttles utility I/O, and a throttled writer drops take audio. |
 //! | `note-library` | [`ThreadClass::Initiated`] | Watches the library folder and decodes the instrument the person just chose: they wait for it, so it sits beside the take writer, below the control thread. Utility was tried and starved it: under a loaded machine (the full test suite) a chosen sampled instrument took over 5 s to load (`choosing_a_parked_sampled_instrument_loads_it_at_once`). |
+//! | `note-audio-import` | [`ThreadClass::Utility`] | Reads and stretches audio files while the song plays and records. |
 //! | export workers | [`ThreadClass::Utility`] | A bounce runs as fast as it can; it must not take cores from the live control thread if the person plays meanwhile. |
 //!
 //! A class is a request, not a guarantee: setting it never fails the

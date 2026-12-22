@@ -31,6 +31,11 @@
             tagline: 'Slow cosmic trails', accent: '#b9a4ff',
             howTo: 'Each note blooms a new color; drag to swirl the cloud.'
         },
+        {
+          id: 'blue-hour', name: 'Blue Hour', group: 'Water', poster: poster('blue-hour'), module: 'scenes/blue-hour/app-scene.js',
+          tagline: 'Three seas in one exposure', accent: '#79c6eb',
+          howTo: 'Play a note. The picture drifts out of tune, then settles.'
+        },
         // ---- Film ----
         {
             id: 'signal', name: 'Signal', group: 'Film', poster: poster('signal'), module: 'scenes/signal/app-scene.js',
@@ -70,6 +75,16 @@
         },
         // ---- Light ----
         {
+          id: 'static', name: 'Static', group: 'Light', poster: poster('static'), module: 'scenes/static/app-scene.js',
+          tagline: 'Analog video feedback', accent: '#8e9cff',
+          howTo: 'Play a few chords to pull a new picture out of the static.'
+        },
+        {
+            id: 'halation', name: 'Halation', group: 'Light', poster: poster('halation'), module: 'scenes/halation/app-scene.js',
+            tagline: 'Stars on videotape', accent: '#ffa3bd',
+            howTo: 'Play a low note and watch the flash melt into gold.'
+          },
+          {
             id: 'prism', name: 'Prism', group: 'Light', poster: poster('prism'),
             tagline: 'Reflections and refractions', accent: '#f0cf73',
             howTo: 'Touch anywhere to play; drag with a mouse to spin it.'
@@ -97,6 +112,11 @@
         overflow: { key: 'overflowContent', label: 'Dancers', options: [
                 { value: 'tim', label: 'Tim' }, { value: 'balls', label: 'Disco balls' }
             ] },
+        halation: {key: 'halationLights', label: 'Lights', options: [
+          {value: 'shuffle', label: 'Shuffle'}, {value: 'all', label: 'All lights'},
+          {value: 'rays', label: 'Sunburst'}, {value: 'prism', label: 'Soft focus'},
+          {value: 'silver', label: 'Silver'}, {value: 'spray', label: 'Glitter'}
+        ]},
         murmuration: {key: 'murmurationMood', label: 'Mood', options: [
           {value: 'one-wind', label: 'One Wind'}, {value: 'brass', label: 'Brass'},
           {value: 'paper-moon', label: 'Paper Moon'}, {value: 'after-hours', label: 'After Hours'},
@@ -143,8 +163,15 @@
         ],
         signal: [],
         shimmer: [],
+        halation: [
+          look('warm', 'Medium', {halationHeat: 1}),
+          look('soft', 'Low', {halationHeat: .45}),
+          look('hot', 'High', {halationHeat: 1.3})
+        ],
+        static: [],
         cumulus: [],
         murmuration: [],
+        'blue-hour': [],
         passage: [
             look('metro', 'Metro', { passageStock: 'metro', passageShutter: 0.64, passagePace: 0.45, passageFilm: 0.58 }),
             look('sodium', 'Sodium', { passageStock: 'sodium', passageShutter: 0.85, passagePace: 0.3, passageFilm: 0.8 }),
@@ -197,7 +224,7 @@
                 aquariumLight: unit(.8), aquariumGlass: unit(0), aquariumSoftness: unit(.70), aquariumStretch: unit(.78), aquariumPace: num(.85, 0, 1.5, .01), aquariumWarmth: unit(.18) } },
         garden: { own: { gardenRain: fixed(.16), gardenSoftness: fixed(.14), gardenBreeze: fixed(.75) } },
         // Galaxy: the fluid light renderer (main.js), whose looks are its presets. The defaults
-        // are Tim's dialed-in Flow (2026-09-03): big dense cloud, short trails, light tracers.
+        // are the tuned Flow look: big dense cloud, short trails, light tracers.
         cloud: { own: { exposure: num(2.6, .4, 3.2, .05), trails: unit(.42), size: num(2.0, .5, 2.2, .05), drift: num(.1, 0, 2, .05), grain: num(.06, 0, .2, .005),
                 print: unit(.07), cloud: num(2.0, 0, 2, .02), trace: unit(.2), mono: flag(false), glyph: flag(false),
                 colorMode: pick('primary', ['cobalt', 'primary', 'spectrum', 'neon', 'tide', 'ember', 'bloom', 'scan']),
@@ -206,6 +233,7 @@
         pool: { own: { roomLight: unit(.8), pet: pick('beams', ['ducks', 'ball', 'beams', 'duck-beams'], 'ducks'), ducks: flag(true) },
             shared: ['exposure', 'weather', 'weatherIntensity'] },
         overflow: { own: { overflowContent: pick('tim', ['tim', 'balls']), walkMode: { default: 'nature', options: ['nature', 'overflow'], fallback: 'nature', world: true } } },
+        halation: {own: {halationLights: pick('shuffle', SUBJECTS.halation.options.map(o => o.value)), halationHeat: num(1, 0, 1.35, .05)}},
         murmuration: {own: {murmurationMood: pick('one-wind', SUBJECTS.murmuration.options.map(o => o.value))}},
         prism: { own: { prismObject: pick('logo', ['star', 'heart', 'halo', 'logo']), prismGlass: num(.45, 0, 1, .05),
                 prismLighting: pick('warm', ['warm', 'daylight', 'cool', 'noir']), prismMaterial: pick('metal', ['metal', 'gold', 'glass']) } }
@@ -310,7 +338,7 @@
             if (merged.worlds && merged.worlds.skate && merged.worlds.skate.walkMode === 'overflow' && !merged.worlds.overflow)
                 merged.worlds.overflow = Object.assign({}, merged.worlds.skate, { ground: 'overflow' });
         },
-        // Nature (skate) is retired (2026-11-19); its Dance Floor saves moved above.
+        // Nature (skate) is retired; its Dance Floor saves moved above.
         function (merged, saved, defaults) {
             if (merged.ground === 'skate' || merged.world === 'skate')
                 retire(merged, defaults);
@@ -318,8 +346,8 @@
                 delete merged.worlds.skate;
             ['walkSpeed', 'trekCharacter', 'trekStyle', 'trekTime', 'trekWeather'].forEach(function (key) { delete merged[key]; });
         },
-        // Ink (and its old name Paper) left the app (2026-11-14): its saves take the default
-        // visual and its remembered settings go (B9: the core's scenes step, run on every load).
+        // Ink (and its old name Paper) is not in the app: its saves take the default
+        // visual and its remembered settings go (the core's scenes step, run on every load).
         function (merged, saved, defaults) {
             ['ink', 'paper'].forEach(function (id) {
                 if (merged.ground === id || merged.world === id)
@@ -378,13 +406,24 @@
                     look.prismMaterial = SPECS.prismMaterial.fallback;
             });
         },
-        // The NOTE logo replaced Tim as Constellation's centre; move the old default once.
+        // The NOTE logo is Constellation's default centre; move the older default once.
         function (merged, saved) {
             if (saved.constellationLogoV1)
                 return;
             forSceneLooks(merged, 'constellation', function (look) { if (look.constellationCenter === 'tim')
                 look.constellationCenter = 'logo'; });
             merged.constellationLogoV1 = true;
+        },
+        function (merged) {
+            if (merged.world === 'open-water' || merged.ground === 'open-water')
+                merged.world = merged.ground = 'blue-hour';
+            if (merged.worlds) delete merged.worlds['open-water'];
+            forSceneLooks(merged, 'blue-hour', function (look) { delete look.blueHourSky; });
+        },
+        function (merged) {
+            forSceneLooks(merged, 'halation', function (look) {
+                if (look.halationLights === 'foil') look.halationLights = SPECS.halationLights.default;
+            });
         }
     ];
     function migrateSettings(merged, saved, defaults) {
@@ -398,7 +437,7 @@
             s.subject = SUBJECTS[s.id];
     });
     // Scene picker and tour order.
-    var ORDER = ['murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+    var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
     SCENES.sort(function (a, b) { return ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
     var GROUP_NAMES = ['Water', 'Film', 'Worlds', 'Light'];
     var GROUPS = GROUP_NAMES.map(function (name) {
@@ -407,6 +446,7 @@
     var BY_ID = {};
     SCENES.forEach(function (s, i) { BY_ID[s.id] = s; s.index = i; });
     var ALIASES = {
+        'open-water': 'blue-hour',
         'galaxy': 'cloud',
         'dance-floor': 'overflow',
         'dancefloor': 'overflow',

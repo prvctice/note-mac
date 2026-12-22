@@ -1,6 +1,6 @@
 //! The stock suite's Electric piano and Clav through the app's engine path,
 //! against the behaviours they were tuned to (see
-//! `docs/rust/SUITE-KEYS.md`): the bark grows with velocity and turns
+//! `docs/instruments/electric-piano.md` and `clav.md`): the bark grows with velocity and turns
 //! reedy along the pad, the damper lands at the key up without a click,
 //! the tremolo swings the speakers in antiphase at the speed knob's rate;
 //! the Clav's second partial leads, its pickup notch holds, its key-off

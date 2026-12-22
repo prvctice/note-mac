@@ -1,6 +1,5 @@
-/* The Tracks band's height, set by the player (docs/ui-pass/DIRECTION.md, The band's height). Tim, 2026-11-12: "We should
-   be able to vertically resize the track … section … because of this problem where it gets too tight up top. And then you
-   can kind of scroll through the tracks."
+/* The Tracks band's height, set by the player: a fixed height gets too tight at the top, so the band can be resized
+   and the tracks scrolled.
 
    The handle is the band's top edge: a strip across the air between the rail's Display and the band's ruler, in the rail
    (#tracks-resize, transport-ui.css), so it travels with the band and takes no room from the lanes. Drag it up for a

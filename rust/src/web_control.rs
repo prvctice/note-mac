@@ -27,6 +27,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 mod recall;
+mod settings_undo;
 mod song_file;
 
 /// Which clicks a cancel reaches: the looper's (count-in and loop clicks)
@@ -114,6 +115,11 @@ pub enum Op {
         level: f64,
         pan: f64,
     },
+    /// Silent strips (one bit per track, then drums). Let the renderer glide
+    /// their gain, keeping the notes underneath in time with the song.
+    /// Drum edits and track removals apply at the next service, as they
+    /// do in the desktop host's pump. Other gate changes apply immediately.
+    MuteGates { mask: u32, deferred: bool },
     /// One control of one Mixer strip (`key`: its place in
     /// [`mixer::KEYS`]: level, pan, low, mid, high) at its value now (dB,
     /// pan −1…1): the renderer's side sends it as the desktop host's
@@ -125,6 +131,22 @@ pub enum Op {
     /// The strip the Mixer's display analyses (none: none), as the desktop
     /// host's `set_spectrum`.
     Spectrum { strip: Option<usize> },
+    /// Undo or Redo brought back instrument `id`'s own Release, Tone and
+    /// Reverb: for the page, which keeps them (attack and release in
+    /// seconds, brightness of 8500 Hz).
+    Voice {
+        id: String,
+        attack: f64,
+        release: f64,
+        brightness: f64,
+        reverb: f64,
+    },
+    /// The control changed the song's sound itself (an Undo or Redo, an
+    /// instrument that opens as itself): for the page, whose pad, knobs and
+    /// square show it. An empty song has no document to read it from.
+    SongSound {
+        sound: Option<Box<crate::loop_format::SongSound>>,
+    },
 }
 #[derive(Clone, Copy, Debug)]
 enum Timer {
@@ -197,6 +219,7 @@ pub struct WebControl {
     /// host keeps them; and the track places they follow
     /// (`song_control::TrackPlaces`). Portable songs carry these settings.
     mixer: MixerState,
+    mute_mask: u32,
     /// File properties outside the undoable arrangement, including the mix
     /// controls represented only on desktop.
     song_properties: serde_json::Map<String, Value>,
@@ -214,7 +237,7 @@ impl WebControl {
     /// it, at the desktop's starting tempo, the click off.
     pub fn new(now: f64, selection: &str) -> Result<Self> {
         let mut control = Self {
-            looper: looper::Looper::new(song_control::looper_config(false)),
+            looper: looper::Looper::new(song_control::looper_config(false)).with_live_mixer(),
             controller: click::Controller::new(),
             metro: metronome::Metronome::default(),
             metro_timer: None,
@@ -239,11 +262,12 @@ impl WebControl {
             drums: None,
             pads: Default::default(),
             mixer: MixerState::new(Shape::new(TRACK_COUNT as u32)),
+            mute_mask: 0,
             song_properties: Default::default(),
             places: Default::default(),
             lanes: LaneCache::default(),
         };
-        control.loop_command(Command::Clear)?;
+        control.loop_command(Command::NewSong)?;
         control.take_ops();
         Ok(control)
     }
@@ -300,6 +324,8 @@ impl WebControl {
                 .and_then(Value::as_u64)
                 .and_then(|v| u8::try_from(v).ok())
         };
+        // A drag still on a control: its moves are one undo step.
+        let gesture = message.get("gesture").and_then(Value::as_u64);
         match text("type") {
             Some("recall") => {
                 let action = serde_json::from_value(message["action"].clone())
@@ -317,7 +343,7 @@ impl WebControl {
                     number("value"),
                 )
                 .map_err(str::to_owned)
-                .and_then(|command| self.loop_command(command));
+                .and_then(|command| self.hand_loop(command));
                 // Run or refused, the request is answered (the desktop
                 // session's `LoopRequest`).
                 if let Some(ticket) = ticket {
@@ -334,7 +360,7 @@ impl WebControl {
             }
             Some("tempo") => {
                 let bpm = number("bpm").filter(|b| song_control::admits_tempo(*b));
-                self.change_tempo(bpm.ok_or("Invalid desktop command")?)
+                self.hand_tempo(bpm.ok_or("Invalid desktop command")?, gesture)
                     .map(|_| Some(Value::Null))
             }
             Some("countIn") => {
@@ -355,11 +381,38 @@ impl WebControl {
             Some("click") => {
                 let enabled = message.get("enabled").and_then(Value::as_bool);
                 let command = song_control::click_command(text("action"), enabled)?;
-                self.click_command(command).map(|_| Some(Value::Null))
+                self.hand_click(command).map(|_| Some(Value::Null))
             }
+            // The player's choice, or (`restored`) the one the page opens with.
             Some("instrument") => {
                 let id = text("id").ok_or("Invalid desktop command")?;
-                self.select(id).map(|_| Some(Value::Null))
+                if message["restored"] == Value::Bool(true) {
+                    self.select(id)?;
+                } else {
+                    self.hand_instrument(None, id)?;
+                }
+                Ok(Some(Value::Null))
+            }
+            // An instrument's own Release, Tone and Reverb, which the page
+            // keeps: the change is a step (its undo is an [`Op::Voice`]).
+            Some("voice") => {
+                let id = text("id").ok_or("Invalid desktop command")?;
+                let sound = |key: &str| {
+                    let number = |k: &str| message[key][k].as_f64().filter(|v| v.is_finite());
+                    Some(crate::music_settings::Sound {
+                        attack: number("attack")?,
+                        release: number("release")?,
+                        brightness: number("brightness")?,
+                        volume: 0.0,
+                        reverb: number("reverb")?,
+                    })
+                };
+                match (sound("before"), sound("after")) {
+                    (Some(before), Some(after)) => self
+                        .hand_voice(id, before, after, gesture)
+                        .map(|_| Some(Value::Null)),
+                    _ => Err("Invalid desktop command".into()),
+                }
             }
             // A timeline edit (`desktop_command` `edit`): the wire shape
             // checked by the shared validation, then admitted and run as the
@@ -400,8 +453,7 @@ impl WebControl {
                     .cloned()
                     .and_then(|e| serde_json::from_value(e).ok())
                     .ok_or("Invalid desktop command")?;
-                let gesture = message.get("gesture").and_then(Value::as_u64);
-                self.drum_edit(edit, gesture).map(Some)
+                self.hand_drum(edit, gesture).map(Some)
             }
             Some("drumFill") => {
                 let on = message
@@ -451,7 +503,8 @@ impl WebControl {
                 let key = text("key").ok_or("Invalid desktop command")?;
                 let value = number("value").ok_or("Invalid desktop command")?;
                 let (strip, key, value) = song_control::mixer_message(strip, key, value)?;
-                self.set_mixer(strip, key, value).map(|_| Some(Value::Null))
+                self.hand_mixer(strip, key, value, gesture)
+                    .map(|_| Some(Value::Null))
             }
             Some("spectrum") => {
                 let strip = match message.get("strip") {
@@ -479,7 +532,7 @@ impl WebControl {
                     .filter(|t| usize::from(*t) < TRACK_COUNT)
                     .ok_or("Invalid desktop command")?;
                 let id = text("id").ok_or("Invalid desktop command")?;
-                self.set_track(usize::from(track), id)
+                self.hand_instrument(Some(usize::from(track)), id)
                     .map(|_| Some(Value::Null))
             }
             _ => Ok(None),
@@ -825,8 +878,12 @@ impl WebControl {
     // ===== The looper (the desktop's `loop_command`, `run_loop`, `loop_effect`).
 
     pub fn loop_command(&mut self, command: Command) -> Result<Response> {
+        let defer_gates = matches!(
+            command,
+            Command::Drum { .. } | Command::RemoveTrack | Command::RemoveTrackAt(_)
+        );
         let adds = matches!(command, Command::AddTrack);
-        let replaces = matches!(command, Command::Load(..) | Command::Clear);
+        let replaces = matches!(command, Command::Load(..) | Command::Clear | Command::NewSong);
         let was_in_pass = self.in_pass();
         let armed = self.armed();
         if replaces || matches!(command, Command::Record | Command::Stop(_)) {
@@ -861,11 +918,15 @@ impl WebControl {
         // `follow_track_moves`).
         self.follow_track_moves();
         self.refresh_loop()?;
+        self.follow_mutes(defer_gates);
         // A song with drums plays its kit (the desktop host's
         // `sync_drum_kit` at the end of every loop command).
         self.follow_drums();
         self.follow()?;
         self.refresh_click()?;
+        if self.looper.settings_waiting() {
+            self.apply_settings()?;
+        }
         Ok(response)
     }
     /// Handle an input the player made while hearing renderer time
@@ -1134,6 +1195,19 @@ impl WebControl {
         self.view.can_undo = can_undo;
         self.view.can_redo = can_redo;
         Ok(())
+    }
+    /// The desktop's sync_volume_lanes. Always use the looper's effective
+    /// gates, including solos, changes of track order and song loads.
+    fn follow_mutes(&mut self, deferred: bool) {
+        let (muted, drums) = self.looper.mixer_mutes();
+        let mut mask = u32::from(drums) << TRACK_COUNT;
+        for (i, off) in muted.into_iter().enumerate() {
+            mask |= u32::from(off) << i;
+        }
+        if mask != self.mute_mask {
+            self.ops.push(Op::MuteGates { mask, deferred });
+            self.mute_mask = mask;
+        }
     }
     /// The desktop's `set_loop_tempo`: the interval at the old tempo is
     /// accounted for first.
@@ -1907,7 +1981,7 @@ impl click::Host for WebControl {
 //   kind 6, Export MIDI (input: {name, instruments, kits}) -> the same as kind 1, result {file, bytes}
 //   kind 7, the lanes' parts changed since (input: [`LaneRevisions`]) -> [`WebControl::lanes_since`]
 //   kind 8, open a portable song document; 9, snapshot it (`{savedAt}`);
-//   kind 10, update the current song sound fields and knob settings.
+//   kind 10, update the current song sound fields and knob settings (`{sound, gesture}`).
 // Every answer but kinds 3 and 7 carries `next`: when the next timer is due
 // (renderer seconds; null: none runs), so the host pumps then, not before.
 // `now` (seconds) is the renderer's time at the call. Status 0, else 1 (no
@@ -1922,7 +1996,7 @@ thread_local! {
         const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
     static NEXT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 #[no_mangle]
 pub extern "C" fn note_web_control_version() -> u32 {
     ABI_VERSION
@@ -2076,7 +2150,9 @@ pub extern "C" fn note_web_control_call(handle: u32, kind: u32, now: f64, length
                     }
                     (8, Some(document)) => control.open_song(document).map(|()| Value::Bool(true)),
                     (9, Some(input)) => control.save_song(input["savedAt"].as_u64()),
-                    (10, Some(sound)) => control.set_song_sound(sound).map(|()| Value::Bool(true)),
+                    (10, Some(mut input)) => control
+                        .hand_song_sound(input["sound"].take(), input["gesture"].as_u64())
+                        .map(|()| Value::Bool(true)),
                     _ => Err("Unknown call.".into()),
                 };
                 let (result, error) = match result {

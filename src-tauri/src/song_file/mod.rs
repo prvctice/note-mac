@@ -129,8 +129,8 @@ pub async fn desktop_song_file_save(
 /// QA only: an unattended QA launch cannot answer the open sheet. With
 /// NOTE_DESKTOP_QA_OPEN_SONG set it opens that file; a normal launch asks.
 fn qa_song_file() -> Option<PathBuf> {
-    std::env::var_os("NOTE_DESKTOP_QA_OPEN_SONG")
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    crate::qa::var("NOTE_DESKTOP_QA_OPEN_SONG")
+        .filter(|_| crate::qa::in_qa_bundle() || crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some())
         .map(PathBuf::from)
 }
 
@@ -193,8 +193,8 @@ pub async fn desktop_midi_import(
     songs: tauri::State<'_, crate::songs::State>,
 ) -> Result<Option<MidiImported>, String> {
     admitted(version, &desktop)?;
-    let path = match std::env::var_os("NOTE_DESKTOP_QA_MIDI_SONG")
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    let path = match crate::qa::var("NOTE_DESKTOP_QA_MIDI_SONG")
+        .filter(|_| crate::qa::in_qa_bundle() || crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some())
     {
         Some(path) => Some(PathBuf::from(path)),
         None => {

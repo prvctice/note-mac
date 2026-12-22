@@ -1,4 +1,4 @@
-// LIVE.md pass 11, third part: how much of a key's first 30 ms is the strings
+// How much of a key's first 30 ms is the strings
 // and how much the knock. (a) In the engine, exactly: the onset judge's
 // 0-30 ms band energy (onset-judge.mjs) of a render with the tables' knock
 // silenced (every knock mode and noise band at -200 dB) against the full

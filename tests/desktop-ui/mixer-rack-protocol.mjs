@@ -3,7 +3,7 @@
 //   - `rack` actions answer every strip's rack; the `racks` state shows the same: the Add menu's four groups, the
 //     saved chains, each unit's front controls with their labels and shown values.
 //   - Add, set (clamped, shown as the engine shows it), move, switch off and on, remove; a chain loaded by name
-//     remembers its name and says when it has been edited; save as lists the owner's chain after the shipped ones.
+//     remembers its name and says when it has been edited; save as lists the saved chain after the shipped ones.
 //   - Undo takes a rack edit back (a drag's moves under one gesture are one step); a ninth unit is refused in words.
 //   A tiny scripted example for the UI builder: the steps below are the calls a Mixer page makes.
 //   node tests/desktop-ui/mixer-rack-protocol.mjs     (needs a build: npm run build)
@@ -66,7 +66,7 @@ await withDesktopPage(async ({page, fake}) => {
   s = await rack({kind: 'saveAs', strip: T0, name: 'My phaser'});
   assert.equal(strip(s).chain, 'my-phaser'); assert.equal(strip(s).changed, false);
   assert.equal(s.chains.at(-1).name, 'My phaser'); assert.equal(s.chains.at(-1).builtin, false);
-  ok('load by name remembers it; an edit marks it changed; save as lists the owner\'s chain');
+  ok('load by name remembers it; an edit marks it changed; save as lists the saved chain');
 
   // ---- The master; the limits in words.
   s = await rack({kind: 'load', strip: {kind: 'master'}, chain: 'master-tape-glue'});

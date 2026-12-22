@@ -9,27 +9,40 @@
   var meta = document.querySelector('meta[name="note-engine"]'), engine = query.get('engine') || (meta && meta.content);
   if (window.__TAURI__ || engine !== 'web') return;
   var base = document.currentScript ? document.currentScript.src : location.href;
-  // The host's boot (docs/state-machines/web-scenes.md, B2): one phase, owned here and changed only by `enter`:
+  // The host's boot (docs/architecture.md, "State and phases"): one phase, owned here and changed only by `enter`:
   //   {phase: 'loading', pending}  the host's module, data and engine are on their way;
   //   {phase: 'ready', host}       every call goes to the host;
   //   {phase: 'failed', error, at} the boot failed (a download, the engine's compile, the worklet, the processor's own
   //                                start): every lane answers a failed health with the reason, so the page's recovery
   //                                screen shows with its Reload; desktop_restart reloads the page (the retry). Final.
   // Published as __NOTE_WEB_HOST__.boot ({phase, error}) for tests and tools.
-  var BRIDGE_VERSION = 51; // DESKTOP_BRIDGE_VERSION, as src/web/host.js VERSION (both checked in tests/web-host-boot.mjs)
   var boot = {phase: 'loading', pending: null};
   function enter(next) {
     var legal = boot.phase === 'loading' && (next.phase === 'ready' || next.phase === 'failed');
     if (!legal) throw Error('web host boot: ' + boot.phase + ' cannot become ' + next.phase);
     boot = next;
   }
+  // The page's own slow-loading screen ends with its first picture, which can come long before the engine's files. Files
+  // still on their way after this long bring it back (Reload or Keep waiting): a slow download is not a failed one.
+  var SLOW_MS = 60000, slowTimer = null, slowShown = false;
+  function filesHere() {
+    clearTimeout(slowTimer);
+    if (slowShown) { slowShown = false; window.NoteRecovery.ready(); }
+  }
   function load() {
     if (boot.phase === 'ready') return Promise.resolve(boot.host);
     if (boot.phase === 'failed') return Promise.reject(Error(boot.error));
-    if (!boot.pending) boot.pending = import(new URL('host.js', base).href)
-      .then(function (m) { return m.createWebHost({query: query, bundled: !!meta}); })
+    if (boot.pending) return boot.pending;
+    slowTimer = setTimeout(function () {
+      if (!window.NoteRecovery || window.NoteRecovery.active) return;
+      slowShown = true;
+      window.NoteRecovery.show('The sound is taking longer than usual to load. Check your connection, keep waiting, or reload to retry.', true);
+    }, SLOW_MS);
+    boot.pending = import(new URL('host.js', base).href)
+      .then(function (m) { return m.createWebHost({query: query, bundled: !!meta, loaded: filesHere}); })
       .then(function (host) { enter({phase: 'ready', host: host}); return host; },
         function (error) {
+          filesHere();
           var text = String((error && error.message) || error || 'The web host could not start.');
           console.error('NOTE: the web host could not start:', error);
           enter({phase: 'failed', error: text, at: Date.now()});
@@ -39,18 +52,22 @@
   }
   /** What a failed boot answers (the desktop interface's lanes, src/desktop/client.ts): its health says failed. */
   function failed(command) {
+    if (command === 'desktop_restart') { setTimeout(function () { location.reload(); }, 0); return Promise.resolve(null); }
+    // The bridge's version comes from the interface's own module, which the page has already loaded.
+    return import(new URL('../platform/protocol.generated.js', base).href).then(function (m) { return failedLane(command, m.DESKTOP_BRIDGE_VERSION); });
+  }
+  function failedLane(command, version) {
     var health = {phase: 'failed', ready: false, done: false, error: boot.error, monitor: false, hardMuted: false};
     switch (command) {
-      case 'desktop_events': return {version: BRIDGE_VERSION, closeRequest: null, health: health, clock: null, events: [],
+      case 'desktop_events': return {version: version, closeRequest: null, health: health, clock: null, events: [],
         receipts: {received: 0, voiceOn: 0, voiceOff: 0, lightOn: 0, lightOff: 0, moves: 0, resets: 0, dropped: 0, lastSequence: 0, lastAudioFrame: null, lastControlSeconds: null, producerClosed: false, fault: null}};
-      case 'desktop_state': return {version: BRIDGE_VERSION, revision: 1, baseRevision: 0, full: true, changes: [{type: 'health', value: health}]};
-      case 'desktop_meters': return {version: BRIDGE_VERSION, audioTime: 0, peak: 0, rms: 0, strips: [], inputs: null, drums: null, spectrum: null};
-      case 'desktop_restart': setTimeout(function () { location.reload(); }, 0); return null;
+      case 'desktop_state': return {version: version, revision: 1, baseRevision: 0, full: true, changes: [{type: 'health', value: health}]};
+      case 'desktop_meters': return {version: version, audioTime: 0, peak: 0, rms: 0, strips: [], inputs: null, drums: null, spectrum: null};
       default: throw Error(boot.error);
     }
   }
   function invoke(command, args) {
-    if (boot.phase === 'failed') return new Promise(function (resolve) { resolve(failed(command)); });
+    if (boot.phase === 'failed') return failed(command);
     return load().then(function (h) { return h.invoke(command, args); }, function () { return failed(command); });
   }
   window.__NOTE_WEB_HOST__ = {

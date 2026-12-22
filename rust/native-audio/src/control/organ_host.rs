@@ -48,10 +48,12 @@ impl Host {
         let (kind, track) = match owner {
             // Drums play past the track strips (drum_host.rs): the
             // non-track destination, through their kit's own bus.
-            bus::Owner::Drums => return TRACKS as usize,
+            // So does the chords' bass while no track is set to it (bass_host.rs).
+            bus::Owner::Drums | bus::Owner::Bass => return TRACKS as usize,
             bus::Owner::Demo => ("demo", None),
-            // Recall owns its releases separately but sounds on the same
-            // strip as live keys, including when another track is armed.
+            // Recall uses the non-track output, so a mono preview cannot
+            // steal a key or write live controls onto the armed instrument.
+            bus::Owner::Loop(None) if self.recall.preview.is_some() => return TRACKS as usize,
             bus::Owner::Loop(None) => ("player", None),
             bus::Owner::Loop(Some(track)) => ("loop", Some(track.into())),
             bus::Owner::Player => ("player", None),

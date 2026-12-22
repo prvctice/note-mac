@@ -45,6 +45,10 @@ pub struct PlayRequest {
     /// Output frames [start, end) the voice sounds.
     pub start_frame: u64,
     pub end_frame: u64,
+    /// Frames it fades in over where it cuts into the file; 0: the usual
+    /// [`FADE_SECONDS`]. One voice taking over from another takes the other's
+    /// `stop_over` length, so the two always sum to one.
+    pub fade_in: u64,
 }
 
 enum Command {
@@ -62,6 +66,8 @@ enum Command {
     Stop {
         key: u64,
         at: u64,
+        /// 0: the usual fade.
+        fade: u64,
     },
     StopAll {
         at: u64,
@@ -130,8 +136,9 @@ struct Voice {
     origin: i64,
     start: u64,
     end: u64,
-    fade_in: bool,
-    fade_out: bool,
+    /// Frames of fade at each end (0: none).
+    fade_in: u64,
+    fade_out: u64,
 }
 
 pub struct ClipPlayer {
@@ -301,7 +308,16 @@ impl ClipControl {
     }
 
     pub fn stop(&mut self, key: u64, at_frame: u64) -> Result<(), String> {
-        self.send(Command::Stop { key, at: at_frame })
+        self.stop_over(key, at_frame, 0)
+    }
+
+    /// `stop`, fading out over `fade` frames (0: the usual fade).
+    pub fn stop_over(&mut self, key: u64, at_frame: u64, fade: u64) -> Result<(), String> {
+        self.send(Command::Stop {
+            key,
+            at: at_frame,
+            fade,
+        })
     }
 
     pub fn stop_all(&mut self, at_frame: u64) -> Result<(), String> {
@@ -355,7 +371,7 @@ impl ClipPlayer {
         let end = at + fade;
         if end < voice.end {
             voice.end = end;
-            voice.fade_out = true;
+            voice.fade_out = fade;
         }
     }
 
@@ -417,8 +433,16 @@ impl ClipPlayer {
                     start: r.start_frame,
                     end: r.end_frame,
                     // Fade only where the voice cuts into the file.
-                    fade_in: (r.start_frame as i128) > r.origin_frame as i128,
-                    fade_out: (r.end_frame as i128) < file_end,
+                    fade_in: match r.fade_in {
+                        _ if r.start_frame as i128 <= r.origin_frame as i128 => 0,
+                        0 => self.fade,
+                        frames => frames,
+                    },
+                    fade_out: if (r.end_frame as i128) < file_end {
+                        self.fade
+                    } else {
+                        0
+                    },
                 };
                 match self.voices.iter_mut().find(|v| v.is_none()) {
                     Some(free) => *free = Some(voice),
@@ -427,10 +451,11 @@ impl ClipPlayer {
                     }
                 }
             }
-            Command::Stop { key, at } => {
+            Command::Stop { key, at, fade } => {
+                let fade = if fade == 0 { self.fade } else { fade };
                 for voice in self.voices.iter_mut().flatten() {
                     if voice.key == key {
-                        Self::stop_voice(voice, at.max(frame0), self.fade);
+                        Self::stop_voice(voice, at.max(frame0), fade);
                     }
                 }
             }
@@ -461,8 +486,6 @@ impl ClipPlayer {
             self.apply(command, frame0);
         }
         let block_end = frame0 + frames as u64;
-        let fade = self.fade;
-        let inv_fade = 1.0 / fade as f32;
         let mut active = 0;
         for slot in self.voices.iter_mut() {
             let Some(voice) = slot else { continue };
@@ -477,8 +500,10 @@ impl ClipPlayer {
             let lo = (voice.start.max(frame0) as i128).max(voice.origin as i128);
             let hi =
                 (voice.end.min(block_end) as i128).min(voice.origin as i128 + clip.frames as i128);
-            let fade_in_end = voice.start as i128 + if voice.fade_in { fade as i128 } else { 0 };
-            let fade_out_start = voice.end as i128 - if voice.fade_out { fade as i128 } else { 0 };
+            let fade_in_end = voice.start as i128 + voice.fade_in as i128;
+            let fade_out_start = voice.end as i128 - voice.fade_out as i128;
+            let in_step = 1.0 / voice.fade_in.max(1) as f32;
+            let out_step = 1.0 / voice.fade_out.max(1) as f32;
             let track = &mut out[voice.track];
             if lo < hi {
                 used[voice.track] = true;
@@ -499,10 +524,10 @@ impl ClipPlayer {
                 } else {
                     let mut gain = 1.0f32;
                     if f < fade_in_end {
-                        gain *= ((f - voice.start as i128) as f32 + 0.5) * inv_fade;
+                        gain *= ((f - voice.start as i128) as f32 + 0.5) * in_step;
                     }
                     if f >= fade_out_start {
-                        gain *= ((voice.end as i128 - 1 - f) as f32 + 0.5) * inv_fade;
+                        gain *= ((voice.end as i128 - 1 - f) as f32 + 0.5) * out_step;
                     }
                     dst[0] += sample[0] * gain;
                     dst[1] += sample[1] * gain;
@@ -590,6 +615,7 @@ mod tests {
             origin_frame: origin,
             start_frame: start,
             end_frame: end,
+            fade_in: 0,
         }
     }
 
@@ -659,6 +685,28 @@ mod tests {
         assert_eq!(b[1000], [0.5, 0.5]);
         assert_eq!(b[4999], [0.5, 0.5]);
         assert_eq!(b[5000], [0.0, 0.0]);
+    }
+
+    #[test]
+    fn audio_input_clips_one_voice_takes_over_from_another_at_full_level() {
+        let (mut control, mut player) = clip_channel(48000);
+        let h = control.install(vec![0.5f32; 20_000].into(), 1).unwrap();
+        control.play(play(1, h, 0, 0, 0, 20_000)).unwrap();
+        // The same sound going on under another end, then over a longer fade.
+        control.stop(1, 1000).unwrap();
+        control.play(play(2, h, 0, 0, 1000, 18_000)).unwrap();
+        control.stop_over(2, 5000, 720).unwrap();
+        control
+            .play(PlayRequest {
+                fade_in: 720,
+                ..play(3, h, 0, 0, 5000, 12_000)
+            })
+            .unwrap();
+        let [a, _] = render_span(&mut player, 0, 12_100, 256);
+        for (f, s) in a[..12_000 - 96].iter().enumerate() {
+            assert!((s[0] - 0.5).abs() < 1e-6, "{f}: {}", s[0]);
+        }
+        assert_eq!(a[12_000], [0.0; 2]);
     }
 
     #[test]

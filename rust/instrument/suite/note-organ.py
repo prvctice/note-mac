@@ -150,7 +150,7 @@ doc = {
     "description": "A tonewheel organ as a 1977 session had it: the classic three drawbars with soft third percussion, the scanner on chorus 3, the two-rotor cabinet on slow with its tube amp just breaking up, miked close in a wooden room and printed to 2-inch tape at 15 ips.",
     "macros": [
         {"name": "pad_x", "label": "Drawbars", "poles": ["soft drawbars", "full drawbars"], "default": 0.5},
-        {"name": "pad_y", "label": "Leslie", "poles": ["leslie slow", "leslie fast"], "default": 0.25},
+        {"name": "pad_y", "label": "Rotary", "poles": ["rotary slow", "rotary fast"], "default": 0.25},
         {"name": "k1", "label": "Percussion", "default": 0.45, "readout": {"from": 0, "to": 100, "unit": "%"}},
         {"name": "k2", "label": "Drive", "default": 0.4, "readout": {"from": 0, "to": 100, "unit": "%"}},
         {"name": "k3", "label": "Room", "default": 0.4, "readout": {"from": 0, "to": 100, "unit": "%"}},

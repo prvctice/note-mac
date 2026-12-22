@@ -344,6 +344,11 @@ window.renderModalReference=async function(config) {
     const buffer=await rendering,interleaved=new Float32Array(frames*2),left=buffer.getChannelData(0),right=buffer.getChannelData(1);
     for(let i=0;i<frames;i++){interleaved[2*i]=left[i];interleaved[2*i+1]=right[i];}
     retainedPCM=new Uint8Array(interleaved.buffer);
+    // A sample's end is told on the page's own thread, whose clock can be behind the rendering on a busy machine: the
+    // note did not end before the last sound heard.
+    let heard=frames;while(heard>0&&left[heard-1]===0&&right[heard-1]===0)heard--;
+    for(const e of events)if(e.origin==='original-piano-onended')e.frame=Math.max(e.frame,Math.ceil(heard/128)*128);
+    events.sort((a,b)=>a.frame-b.frame);
     return {rate,frames,events:config.pianoSamples?events.filter(e=>e.frame<frames):events,states:[...voices].map(([id,voice])=>({id,released:voice.released,ended:voice.ended,pitchBend:voice.pitchBend})),userAgent:navigator.userAgent,cleanupTimersDeferred:true};
   } finally {
     try {for(const voice of voices.values()){if(rhodes)voice.stop();else voice.clean();}for(const zero of preparedCabinetInputs){zero.stop();zero.disconnect();}for(const timer of rhodesTimers)timer.callback();}

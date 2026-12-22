@@ -16,6 +16,7 @@
 //   - No console errors.
 //   node tests/desktop-ui/audio-settings.mjs [--shots <dir>]      (needs the TypeScript build and the wasm core)
 import assert from 'node:assert/strict';
+import {ENGINE_TRACK_COUNT} from '../../src/platform/protocol.generated.js';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -40,7 +41,7 @@ async function shoot(page, name, clip = null) {
   const {data} = await page.send('Page.captureScreenshot', {format: 'png', ...(clip ? {clip: {...clip, scale: 1}} : {})});
   const file = resolve(shots, name + '.png'); writeFileSync(file, Buffer.from(data, 'base64')); console.log('  shot', file);
 }
-/** The usability sweep's layout check (scripts/usability-shots.mjs CHECK) over the page: what is clipped, cut off,
+/** The layout check (scripts/usability-shots.mjs CHECK) over the page: what is clipped, cut off,
     overlapping or scrolling sideways; `scope` keeps the findings inside one element (by their `where`). */
 async function layout(page, scope) {
   const c = await page.eval(CHECK).catch(e => ({error: e.message}));
@@ -227,10 +228,10 @@ try {
   await fake.send({type: 'audioInput', track: 1, monitor: true});
   const kept = () => main(`JSON.parse(localStorage.getItem('note.audio-inputs.v1') || 'null')`);
   await page.waitFor(`(k => k && k.trimMs === -3 && k.tracks[1].firstChannel === 2 && k.tracks[1].gainDb === 9)(JSON.parse(localStorage.getItem('note.audio-inputs.v1') || 'null'))`, {what: 'the setup kept'});
-  // Every engine track is kept (the engine has four; the later ones here at their defaults).
+  // Every engine track is kept, including the later tracks still at their defaults.
   const keptNow = await kept();
   assert.deepEqual({...keptNow, tracks: keptNow.tracks.slice(0, 2)}, {trimMs: -3, tracks: [{firstChannel: 0, source: 'mono1', gainDb: 0}, {firstChannel: 2, source: 'stereo', gainDb: 9}]}, 'kept, Monitor not among it');
-  assert.deepEqual(keptNow.tracks.slice(2), Array.from({length: keptNow.tracks.length - 2}, () => ({firstChannel: 0, source: 'mono1', gainDb: 0})), 'the later tracks at their defaults');
+  assert.deepEqual(keptNow.tracks.slice(2), Array.from({length: ENGINE_TRACK_COUNT - 2}, () => ({firstChannel: 0, source: 'mono1', gainDb: 0})), 'the later tracks at their defaults');
   // The device too (note.input-device.v1): a four-input interface chosen.
   const DEVICES = [{id: 'builtin', name: 'MacBook Pro Microphone', systemDefault: true, channels: 1}, {id: 'studio', name: 'Studio interface', systemDefault: false, channels: 4}];
   await fake.set({audioTracks: {input: {devices: DEVICES}}});

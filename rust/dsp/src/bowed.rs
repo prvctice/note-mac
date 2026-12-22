@@ -1079,51 +1079,6 @@ mod tests {
             .count();
         (slips / periods, stuck as f64 / (v.len() - a) as f64)
     }
-    #[test]
-    #[ignore]
-    fn debug_regimes() {
-        for (beta, k) in [(0.08f32, 16.0f32), (0.1, 16.0), (0.15, 16.0)] {
-            for hz in [65.4, 98.0, 130.8, 196.0, 440.0, 880.0, 1760.0] {
-                let row: Vec<String> = (0..=10)
-                    .map(|i| {
-                        let (s, st) = regime(
-                            Profile {
-                                position: beta,
-                                brightness: k,
-                                pressure: i as f32 / 10.0,
-                                ..profile()
-                            },
-                            hz,
-                        );
-                        format!("{s:.1}/{st:.2}")
-                    })
-                    .collect();
-                eprintln!("beta {beta} k {k} {hz} Hz: {}", row.join(" "));
-            }
-        }
-    }
-    #[test]
-    #[ignore]
-    fn debug_period() {
-        let p = profile();
-        for press in [0.5f32, 1.0] {
-            let (v, b) = bow_point_and_bow(
-                Profile {
-                    pressure: press,
-                    ..p
-                },
-                196.0,
-                1.2,
-            );
-            let n = 2 * (RATE / 196.0) as usize;
-            let a = (1.0 * RATE) as usize;
-            let s: Vec<String> = (a..a + n)
-                .step_by(3)
-                .map(|i| format!("{:.1}", v[i] / b[i]))
-                .collect();
-            eprintln!("pressure {press}:\n{}", s.join(" "));
-        }
-    }
     fn cents_off(profile: Profile, hz: f64) -> i32 {
         let mut s = Section::new(RATE);
         s.start(profile, hz, 0.0);
@@ -1144,28 +1099,6 @@ mod tests {
             .map(|c: i32| (c, level(hz * (f64::from(c) / 1200.0).exp2())))
             .fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m })
             .0
-    }
-    #[test]
-    #[ignore]
-    fn debug_pitch() {
-        for hz in [65.4, 196.0, 660.0, 1046.0, 1760.0, 2637.0] {
-            let row: Vec<String> = [0.0f32, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-                .iter()
-                .map(|pr| {
-                    format!(
-                        "{}",
-                        cents_off(
-                            Profile {
-                                pressure: *pr,
-                                ..profile()
-                            },
-                            hz
-                        )
-                    )
-                })
-                .collect();
-            eprintln!("{hz} Hz cents off at pressure 0/0.5/1: {}", row.join(" "));
-        }
     }
     /// A steady bow sets up Helmholtz motion: once settled, one slip per
     /// period, and the string at the bow moves with the bow (not slipping
@@ -1258,62 +1191,6 @@ mod tests {
                 hz,
             );
             assert!(hard <= c + 1, "{hz} Hz: {c} cents, hard {hard}");
-        }
-    }
-    #[test]
-    #[ignore]
-    fn debug_bridge_spectrum() {
-        let hz = 196.0;
-        for (speed, pressure, w) in [
-            (0.08f32, 0.2f32, 0.0f32),
-            (0.4, 0.8, 0.0),
-            (0.08, 0.2, 0.03),
-            (0.4, 0.8, 0.03),
-        ] {
-            let (k, beta) = (16.0f32, 0.1f32);
-            let mut s = Section::new(RATE);
-            s.start(
-                Profile {
-                    position: beta,
-                    pressure,
-                    brightness: k,
-                    width: w,
-                    speed,
-                    ..profile()
-                },
-                hz,
-                0.0,
-            );
-            let mut d = Vec::new();
-            for i in 0..(1.5 * RATE) as usize {
-                s.sample(i as f64 / RATE);
-                d.push(s.last_drive);
-            }
-            let seg = &d[(0.5 * RATE) as usize..];
-            let lv = |f: f64| {
-                let n = (0.04 * RATE) as usize;
-                let mut p = 0.0;
-                for frame in seg.chunks_exact(n) {
-                    let (mut re, mut im) = (0.0, 0.0);
-                    for (i, v) in frame.iter().enumerate() {
-                        let w = 0.5 - 0.5 * (TAU * i as f64 / n as f64).cos();
-                        let ph = TAU * f * i as f64 / RATE;
-                        re += w * v * ph.cos();
-                        im += w * v * ph.sin();
-                    }
-                    p += re * re + im * im;
-                }
-                10.0 * p.log10()
-            };
-            let h1 = lv(hz);
-            let row: Vec<String> = [2, 4, 6, 8, 10, 12, 16]
-                .iter()
-                .map(|k| format!("{:.0}", lv(hz * f64::from(*k)) - h1))
-                .collect();
-            eprintln!(
-                "speed {speed} p {pressure} width {w}: h2,4,6,8,10,12,16 re h1 {}",
-                row.join(" ")
-            );
         }
     }
 }

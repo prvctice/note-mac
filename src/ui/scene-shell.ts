@@ -2,9 +2,8 @@
    then one of its looks and its subject are chosen: src/ui/panels/visual-panel.ts, over the source this shell serves), a
    scene's notice (it could not load; Reload in a stale tab), MIDI program-change selection, first-gesture audio unlock and
    the per-scene accent. There is no fine-tuning surface: a scene is chosen, then a look. The scene stays playable under
-   all of it. No words describe a scene or how to play it over the scene (Tim, 2026-11-11: "You can
-   get rid of them. They don't make any sense anymore"): the first-run prompt, the how-to line on a change of scene and
-   the first visit's tour line are gone. */
+   all of it. No words describe a scene or how to play it over the scene. */
+import {shimmerCamera, signalCamera, videoInput} from '../input/shimmer-camera.js';
 import {notice} from './notify.js';
 import type {NoticeKind} from './notify.js';
 import {createMessageLine, printForms, PRIORITY, type Priority} from './message-line.js';
@@ -110,7 +109,7 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
   const status = el('p', 'scene-status note-voice'); status.id = 'scene-status'; status.setAttribute('role', 'status'); status.hidden = true;
   // One line, several owners (ui/message-line.ts): lines held while their owner's state lasts (the newest shows), and
   // passing say() lines over them for their moment.
-  // No line is laid out on the scene any more (DIRECTION.md, Alerts and toasts): the status is for assistive tech only
+  // No line is laid out on the scene any more: the status is for assistive tech only
   // (visually hidden); what the eye should see goes up as a toast or an alert (notify.ts).
   status.classList.remove('note-voice'); status.classList.add('note-sr');
   const line = createMessageLine((text, quiet) => {
@@ -134,7 +133,7 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
   const browseName = el('span', 'scene-browse-name'), browseLook = el('span', 'scene-browse-look', 'Visual');
   browse.append(browseName, browseLook);
   readout.append(status);
-  $('about-toggle').after(browse);
+  $('corner-bl').before(browse);
   const readoutAnchor = $('stats');
   document.body.insertBefore(readout, readoutAnchor && readoutAnchor.parentNode === document.body ? readoutAnchor : null);
 
@@ -157,29 +156,58 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
     howtoLine.classList.add('is-showing'); document.body.classList.add('howto-showing');
   });
 
-  // ===== The Visual panel's source (src/ui/panels/visual-panel.ts): the catalogue in its order, the scene on screen, its
-  // looks and subject and which are chosen; and the three choices. The panel reads it here in the main window and,
-  // popped out, over the panel bridge (src/app.ts serves it as 'visual').
+  // ===== The Visual panel's source (src/ui/panels/visual-panel.ts): the scenes as it lists them and which are favorites,
+  // the scene on screen, its looks and subject and which are chosen; and the choices. The panel reads it here in the
+  // main window and, popped out, over the panel bridge (src/app.ts serves it as 'visual').
   const visualListeners = new Set<() => void>();
-  const scenesOut = Scenes.list.map(scene => ({id: scene.id, name: scene.name, poster: scene.poster}));
+  const scenesOut = Scenes.panel.map(scene => ({id: scene.id, name: scene.name, poster: scene.poster}));
+  // The favorites as stored: an id this version does not know stays there, and is not shown.
+  let kept = storage.read('visualFavorites');
+  const favorites = () => kept.flatMap(id => scenesOut.find(scene => scene.id === id) ?? []);
+  /** The scenes as the panel lists them: the favorites in the order they were added, then the rest. */
+  const listed = () => { const first = favorites(); return [...first, ...scenesOut.filter(scene => !first.includes(scene))]; };
+  const lookLabel = () => world.id === 'halation' ? 'Intensity' : 'Look';
   function visualState(): VisualState {
     const looks = looksFor(world.id), look = currentLook(world.id), subject = subjectFor(world.id), option = currentSubject(world.id);
-    return {scenes: scenesOut, scene: world.id, looks: looks.map(l => ({id: l.id, name: l.name})), look: look ? look.id : null,
+    const input = videoInput(world.id);
+    // Keep the default first in the catalogue and arrange the controls by strength.
+    if (world.id === 'halation') looks.sort((a, b) => Number(a.values.halationHeat) - Number(b.values.halationHeat));
+    return {scenes: listed(), favorites: favorites().map(scene => scene.id), scene: world.id, lookLabel: lookLabel(), looks: looks.map(l => ({id: l.id, name: l.name})), look: look ? look.id : null,
       subject: subject ? {label: subject.label, options: subject.options.map(o => ({value: String(o.value), label: o.label}))} : null,
-      subjectValue: option ? String(option.value) : null};
+      subjectValue: option ? String(option.value) : null,
+      ...(input ? {camera: input.state()} : {})};
   }
   const visual: VisualSource = {
     state: () => world ? visualState() : null,
     subscribe(fn) { visualListeners.add(fn); return () => { visualListeners.delete(fn); }; },
     choose(id) { select(id, 'click'); },
+    favorite(id, on) {
+      if (!scenesOut.some(scene => scene.id === id) || kept.includes(id) === on) return;
+      kept = on ? [...kept, id] : kept.filter(k => k !== id);
+      storage.write('visualFavorites', kept);
+      visualChanged();
+    },
     look(id) { applyLook(id); },
     subject(value) { applySubject(value); },
+    camera(device) {
+      const input = videoInput(currentScene().id);
+      if (device === null) input?.stop();
+      else if (typeof device === 'string') void input?.start(device);
+    },
+    folder(files) { videoInput(currentScene().id)?.playFolder(files); },
+    stepFolder(direction) { videoInput(currentScene().id)?.stepFolder(direction); },
+    road(id) { videoInput(currentScene().id)?.startRoad(id); },
+    shuffleCameras(on) { videoInput(currentScene().id)?.shuffleCameras(on); },
+    mirror(on) { videoInput(currentScene().id)?.setMirror(on); },
   };
   const visualChanged = () => { for (const fn of [...visualListeners]) fn(); };
 
+  shimmerCamera.subscribe(visualChanged);
+  signalCamera.subscribe(visualChanged);
+
   function syncLooks() {
     const look = currentLook(world.id), subject = subjectFor(world.id), option = currentSubject(world.id);
-    browse.setAttribute('aria-label', 'Visual: ' + world.name + (look ? ', look: ' + look.name : '') +
+    browse.setAttribute('aria-label', 'Visual: ' + world.name + (look ? ', ' + lookLabel().toLowerCase() + ': ' + look.name : '') +
       (subject && option ? ', ' + subject.label.toLowerCase() + ': ' + option.label : ''));
     // The Display in the rail (transport-ui.js) names the scene and look in the scene's light.
     window.dispatchEvent(windowEvent('note-scene-shown', {id: world.id, name: world.name, look: look ? look.name : '', accent: world.accent}));
@@ -222,7 +250,7 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
     browseName.textContent = scene.name;
     syncLooks();
   }
-  /** The poster pair ink of a scene's accent: La Duelle's nearest ink to it, and the first of that ink's curated pairs
+  /** The poster pair ink of a scene's accent: the nearest ink to it, and the first of that ink's curated pairs
       that reads on it at 7:1 or more (Ink's cream → off-black, Pool's sky blue → navy); off-black if none does. Pale
       scenes print their status line in it. 7:1 against the accent, not 4.5: a pale scene's ground is the accent's
       lightness or a little darker (Ink's paper and its vignette), and the line must still read at 4.5:1 on it. */
@@ -242,10 +270,11 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
   NoteStore.subscribe(['session.scene', 'settings'], queueWorld);
 
   // ===== MIDI program change. No computer key changes the scene or its look: the keys are the instrument's notes.
+  // Next and previous go through the scenes as the Visual panel lists them, and wrap.
   function step(delta: number): boolean {
     // Read the live world, so two quick steps inside one sync tick both land.
-    const next = Scenes.step(currentScene().id, delta); if (!next) return false;
-    return select(next.id, 'click');
+    const scenes = listed(), n = scenes.length, at = scenes.findIndex(s => s.id === currentScene().id);
+    return select(scenes[((at + delta) % n + n) % n].id, 'click');
   }
   window.addEventListener('note-midi-control', event => {
     const detail = (event as CustomEvent<{type?: string; number?: unknown} | null>).detail;

@@ -1,6 +1,6 @@
-// LIVE.md pass 11, second part: the unison as a law. Today a law key borrows a
+// The unison as a law. Today a law key borrows a
 // measured unison (its detunes in cents, gains, phases) from a nearby recorded
-// key and times it by its own strongest mode (fit.rs, the M2 bake), so two
+// key and times it by its own strongest mode (fit.rs's bake), so two
 // neighbouring keys can carry two different recorded keys' beats and their
 // middle and late windows jump. Here no key inherits another key's beat:
 //

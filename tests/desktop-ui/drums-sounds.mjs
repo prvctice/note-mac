@@ -1,4 +1,4 @@
-// Your own drum sounds (DIRECTION.md, Your own drum sounds; src/ui/drum-machine.ts, src-tauri/src/drop.rs), on the real
+// Your own drum sounds (src/ui/drum-machine.ts, src-tauri/src/drop.rs), on the real
 // desktop page and the fake host (headless, muted, no app window):
 //   - the voice inspector: Load a sound… (the chooser), Replace…, Use the kit's sound; the sound's name in its window,
 //     whole when it fits, cut in the middle only when it does not; undo of a sound set;
@@ -157,7 +157,7 @@ try {
   const at = await read(`(r => { const b = r.getBoundingClientRect(); return {x: b.left + 20, y: b.top + b.height / 2}; })([...document.querySelectorAll('.kit-pop [data-kit=menuitem]')].find(r => r.dataset.label === 'Garage tape'))`);
   await page.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: at.x, y: at.y, button: 'right', clickCount: 1});
   await page.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: at.x, y: at.y, button: 'right', clickCount: 1}); await sleep(400);
-  check(J(await menuRows()) === J(['Rename…', 'Export kit…', 'Delete kit']), 'your kit’s own Menu: Rename…, Export kit…, Delete kit ' + J(await menuRows()));
+  check(J(await menuRows()) === J(['Rename…', 'Export kit…', 'Delete kit…']), 'your kit’s own Menu: Rename…, Export kit…, Delete kit ' + J(await menuRows()));
   await pick('Rename…');
   await read(`(i => { i.value = 'Garage tape loud'; return true; })(document.querySelector('#side-panel .dm-kit-name input'))`);
   await page.key('Enter'); await sleep(900);
@@ -182,9 +182,9 @@ try {
   await read(`__fakeDesktop.set({confirmAnswer: false})`);
   const n0 = (await alerts()).length;
   await openKits(); await read(`(r => r.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, clientX: r.getBoundingClientRect().left + 20, clientY: r.getBoundingClientRect().top + 8})))([...document.querySelectorAll('.kit-pop [data-kit=menuitem]')].find(r => r.dataset.label === 'Garage tape loud'))`); await sleep(300);
-  await pick('Delete kit'); await sleep(500);
+  await pick('Delete kit…'); await sleep(500);
   let asked = (await alerts()).slice(n0);
-  check(asked.length === 1 && asked[0].confirm === 'Delete' && /Delete the kit “Garage tape loud”\?/.test(asked[0].message), 'Delete kit asks first ' + J(asked));
+  check(asked.length === 1 && asked[0].confirm === 'Delete' && /Delete the kit “Garage tape loud”\?/.test(asked[0].message) && /It goes to the Trash/.test(J(asked[0])), 'Delete kit asks first, and says where it goes ' + J(asked));
   check((await fake.state()).userKits.length === 1, 'Cancel: the kit stays');
   await read(`__fakeDesktop.set({confirmAnswer: true})`);
   await page.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: 120, y: 112, button: 'right', clickCount: 1}).catch(() => {});
@@ -192,8 +192,8 @@ try {
   const pk = await page.box('#side-panel .kit-picker');
   await page.send('Input.dispatchMouseEvent', {type: 'mousePressed', x: pk.x, y: pk.y, button: 'right', clickCount: 1});
   await page.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: pk.x, y: pk.y, button: 'right', clickCount: 1}); await sleep(400);
-  check(J(await menuRows()) === J(['Rename…', 'Export kit…', 'Delete kit']), 'the picker’s right-click while it shows your kit: its Menu');
-  await pick('Delete kit'); await sleep(800);
+  check(J(await menuRows()) === J(['Rename…', 'Export kit…', 'Delete kit…']), 'the picker’s right-click while it shows your kit: its Menu');
+  await pick('Delete kit…'); await sleep(800);
   check((await fake.state()).userKits.length === 0 && !/Garage tape/.test(await kitLabel()), 'deleted');
   ok('the kit Menu: built in, yours; Save kit as… in place; rename; delete asks first; the changed lamp');
 
@@ -238,6 +238,10 @@ try {
   const b2 = (await alerts()).length;
   p0 = await rowPoint(7); await fake.nativeDrag('enter', p0.x, p0.y, ['/a/loop.mp3']); await sleep(150); await fake.nativeDrag('drop', p0.x, p0.y); await sleep(900);
   check((await alerts()).slice(b2).some(x => /MP3/.test(x.message + (x.detail || ''))), 'a refused file dropped on a row: an alert');
+  // A drop the engine could not take (the native side says refused): a toast, and no row left named.
+  p0 = await rowPoint(2); await fake.nativeDrag('enter', p0.x, p0.y, ['/a/late-clap.wav']); await sleep(150); await fake.nativeDrag('refused', null, null); await sleep(200);
+  check(await read(`[...document.querySelectorAll('#note-toasts .note-toast')].some(t => /NOTE couldn’t take “late-clap.wav” just now/.test(t.title))`) && !(await ring()), 'a drop the engine could not take: a toast');
+  await fake.nativeDrag('leave');
   ok('a drop elsewhere makes an instrument; several files; leave; a refused drop');
 
   // ---- Popped out: the same in its own window.

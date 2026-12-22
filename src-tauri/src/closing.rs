@@ -6,21 +6,27 @@
 //! This module drives it: it asks the page to drain, starts the closing save,
 //! shows the decision dialog and carries out the close, quit or restart once
 //! the lifecycle allows it. Window close, Cmd-Q, the recovery screen's Reload
-//! and a destroyed window all go through the same transitions.
+//! and a destroyed window all go through the same transitions. An export
+//! under way is asked about first: closing would throw it away.
 use crate::Desktop;
 use note_native_audio::lifecycle::{Decided, Decision, Intent, Lifecycle, Phase, Request};
 use serde_json::json;
-use std::{io::Write, time::Duration};
+use std::{
+    io::Write,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 use tauri::Manager;
 use tauri_plugin_dialog::{
     DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
 };
 
-/// The shell's view of the session lifecycle (no second copy of the phase).
-pub struct Gate(Lifecycle);
+/// The shell's view of the session lifecycle (no second copy of the phase),
+/// and whether the question about a running export is on screen.
+pub struct Gate(Lifecycle, AtomicBool);
 impl Gate {
     pub fn new(lifecycle: Lifecycle) -> Self {
-        Self(lifecycle)
+        Self(lifecycle, AtomicBool::new(false))
     }
     /// Ordinary page commands, including the ones the page drains while a
     /// close is being prepared.
@@ -78,6 +84,15 @@ fn reveal(app: &tauri::AppHandle) {
 
 pub fn request(app: &tauri::AppHandle, intent: Intent) {
     let state = app.state::<Desktop>();
+    let exports = &app.state::<crate::songs::State>().exports;
+    if exports.under_way() {
+        // Silent QA answers no question.
+        if state.qa_dir.is_none() {
+            ask_about_export(app, intent);
+            return;
+        }
+        exports.stop();
+    }
     let token = match state.handle.lifecycle().request_close(intent) {
         Request::Begun(token) => token,
         Request::Pending => return,
@@ -89,6 +104,32 @@ pub fn request(app: &tauri::AppHandle, intent: Intent) {
         }
     };
     begin(app, token);
+}
+const QUIT: &str = "Quit NOTE";
+/// An export runs: keep it going, or stop it and close. Asked again while the
+/// question is on screen, it stays the one question.
+fn ask_about_export(app: &tauri::AppHandle, intent: Intent) {
+    if app.state::<Desktop>().closing.1.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    reveal(app);
+    let mut dialog = app
+        .dialog()
+        .message("If you quit now, the export stops and its file is not made.")
+        .title("NOTE is still exporting")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Keep exporting".into(), QUIT.into()));
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.parent(&window);
+    }
+    let app = app.clone();
+    dialog.show_with_result(move |result| {
+        app.state::<Desktop>().closing.1.store(false, Ordering::Release);
+        if matches!(result, MessageDialogResult::Custom(text) if text == QUIT) {
+            app.state::<crate::songs::State>().exports.stop();
+            request(&app, intent);
+        }
+    });
 }
 /// Preparing: ask the page to drain, then save (see `ready`).
 pub(crate) fn begin(app: &tauri::AppHandle, token: u32) {
@@ -132,6 +173,8 @@ const OPEN_WAIT: Duration = Duration::from_secs(
     note_native_window::waits::open::STAGES.as_secs() + OPEN_WAIT_MARGIN_SECONDS,
 );
 const OPEN_WAIT_MARGIN_SECONDS: u64 = 5;
+/// How long a close waits for an export it stopped to take back what it wrote.
+const EXPORT_WAIT: Duration = Duration::from_secs(5);
 /// The page drained: once no song open is running, save (Preparing ->
 /// Saving). A song open admitted before the close keeps its transaction
 /// (journal, files, load): the close waits for it rather than saving beside
@@ -144,6 +187,7 @@ pub fn ready(app: &tauri::AppHandle, token: u32) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let songs = app.state::<crate::songs::State>();
+        songs.exports.wait_stopped(EXPORT_WAIT);
         if !songs.wait_idle(OPEN_WAIT) {
             failed(&app, token, Phase::Preparing, "A song is still opening, so NOTE could not save yet. NOTE is still open; retry closing in a moment.".into());
             return;
@@ -293,9 +337,9 @@ mod tests {
     use super::*;
     use note_native_window::waits::{open, LOADER_SECONDS};
 
-    /// The close used to wait 40 s for an open whose stages could take 60 s
-    /// (capture 5, save 10, load 35, the target's first save 10): it
-    /// refused to save while the open was still within its own limits.
+    /// An open's stages can take 60 s (capture 5, save 10, load 35, the
+    /// target's first save 10): a close that waits less refuses to save
+    /// while the open is still within its own limits.
     #[test]
     fn a_close_waits_out_the_longest_song_open() {
         let worst = open::CAPTURE + open::SAVE + open::LOAD + open::SAVE;

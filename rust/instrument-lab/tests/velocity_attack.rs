@@ -1,12 +1,11 @@
 //! A lower velocity gives a softer front of the note, not only a quieter
-//! one (the owner on his export `runaway05`: "there's no way to fix the
-//! attack on some of these ... if I want to edit that note later in
-//! post"). Each instrument the pass changed, through the app's engine path
+//! one, because a hard attack cannot be fixed by editing the note afterwards. Each instrument with
+//! this response, through the app's engine path
 //! and `note_instrument_lab::attack` (one measure for all: the first 30
 //! ms's spectral centroid, the 10-90 % rise, the front over the sustain),
 //! from velocity 1 down to 0.1: never brighter, never quicker, as the
-//! velocity falls. Plus the Analog synth's first note at the owner's
-//! settings in `runaway05`, the one he heard as hard.
+//! velocity falls. Plus the Analog synth's first note at a saved song's settings, which sounded
+//! hard.
 use note_instrument_lab::attack::{note, Attack, COMPUTER_KEYS};
 use note_instrument_lab::Definition;
 
@@ -66,7 +65,7 @@ fn softens(
     s
 }
 
-/// The owner's Analog synth track in `runaway05`.
+/// A saved song's Analog synth track.
 const HIS_SYNTH: [(&str, f64); 5] = [
     ("pad_x", 0.226_678_318_733_153_64),
     ("pad_y", 0.097_201_643_318_965_52),
@@ -77,7 +76,7 @@ const HIS_SYNTH: [(&str, f64); 5] = [
 
 /// The Analog synth: the filter envelope's depth and both envelopes'
 /// attacks follow velocity (docs/instruments/analog-synth.md, "Velocity
-/// and the front of the note"), at rest and at his settings.
+/// and the front of the note"), at rest and at that track's settings.
 #[test]
 fn the_analog_synth_softens_its_front_with_velocity() {
     softens("note-synth", 60.0, &[], 1.0, 8.0, true);
@@ -108,9 +107,9 @@ fn the_organ_softens_its_front_below_the_computer_keys() {
     }
 }
 
-/// His first note of `runaway05` (E3 at the computer keys' velocity, his
-/// pluck-side settings): before this pass its front stood 8.5 dB over the
-/// note with a 2.6 ms rise; now under 7 dB with a rise over 4 ms, the
+/// That track's first note (E3 at the computer keys' velocity, pluck-side settings): without the
+/// velocity response its front stands 8.5 dB over the note with a 2.6 ms rise; with it, under 7 dB
+/// with a rise over 4 ms, the
 /// level of the note within half a dB of what it was (-23.6 dB).
 #[test]
 fn his_first_synth_note_is_not_hard() {
@@ -124,7 +123,7 @@ fn his_first_synth_note_is_not_hard() {
 /// in the timeline to 32 (the note menu's Velocity…, or Option-drag) plays
 /// with a softer front through the app's engine path, not only in the
 /// editor: a slower rise and a front that stands less far out of the note.
-/// The Analog synth at rest and at his `runaway05` settings.
+/// The Analog synth at rest and at that track's settings.
 #[test]
 fn a_note_edited_down_in_the_timeline_plays_with_a_softer_front() {
     let synth = suite("note-synth");

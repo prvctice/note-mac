@@ -1,4 +1,4 @@
-// The songs list follows the engine's song phase (src/desktop/songs.ts; second state-machine pass A5): it is read again
+// The songs list follows the engine's song phase (src/desktop/songs.ts): it is read again
 // once an open ends, never on an export's progress steps or the other fields the songs state carries.
 // Headless: the real client on a fake bridge (tests/lib/node-desktop.mjs).
 //   node tests/songs-watch.mjs        (needs npm run build:ts)
@@ -19,7 +19,7 @@ const before = reads();
 // An export runs: twenty progress steps, the window opening and closing, files waiting.
 for (let i = 1; i <= 20; i++) await desk.publish([{type: 'songs', value: {...idle, exporting: true, export: {phase: 'rendering', fraction: i / 20}, exportWindow: i < 10}}]);
 await desk.publish([{type: 'songs', value: {...idle, filesWaiting: 1}}]);
-assert.equal(reads(), before, 'an export\'s progress does not read the song list again (A5)');
+assert.equal(reads(), before, 'an export\'s progress does not read the song list again');
 assert.ok(changes >= 20, 'the rows still follow the songs state (an export running shows)');
 
 // An open: the list is read once, when it ends.

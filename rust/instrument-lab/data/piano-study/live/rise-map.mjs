@@ -1,4 +1,4 @@
-// LIVE.md pass 9, item 1: rise.mjs over every sampled key, recording against
+// Rise.mjs over every sampled key, recording against
 // a set of engine renders (artifacts/piano-live/p8/n/<tag>-<point>-<key>-<layer>.wav).
 // usage: node rise-map.mjs [tag] [point] [layers]
 import { rise } from './rise.mjs';

@@ -1,4 +1,4 @@
-// A key's age on the web (src/web/host.js, docs/web/WEB-SPEED.md section 8): the desktop interface sends each live
+// A key's age on the web (src/web/host.js, docs/web/WEB-SPEED.md, "Latency and recovery details"): the desktop interface sends each live
 // note's On and Off with `age` (src/desktop/client.ts: ms since the key or pointer event, 0-1000), and the web host
 // stamps the note where it was played: `heard` (when the player heard the music, which recording takes) is reckoned
 // from the event's moment, not from when the main thread got round to the command. Before, the host ignored `age`.

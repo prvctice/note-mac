@@ -74,8 +74,8 @@ pub(super) struct LoopHost {
     /// while [`Host::struck`] runs it.
     strike: Option<u64>,
 }
-/// The notice for a tempo change while the song has audio takes (they do
-/// not stretch yet).
+/// The notice for a tempo change that some of the song's audio cannot
+/// follow: too far from its own, or its own is not known.
 pub const TEMPO_NOTICE: &str =
     "Recorded audio keeps its own tempo, so it won't follow this change.";
 /// What the host keeps per track place, not in the song: the mixer strip
@@ -300,7 +300,9 @@ impl Host {
             .filter(|state| !state.disposed)
             .and_then(|state| state.snapshot.as_ref())
             .ok_or("No native arrangement is available.")?;
-        if current.revision != guard.revision || self.settings_revision != guard.settings_revision {
+        if current.revision != guard.revision || self.settings_revision != guard.settings_revision
+            || self.sound_change_pending()
+        {
             return Err(
                 "The music changed while this arrangement was preparing. Open it again.".into(),
             );
@@ -357,11 +359,10 @@ impl Host {
     /// The tempo stays as it is (an empty song has none of its own).
     pub fn clear_loop_document(&mut self, guard: LoopLoadGuard) -> Result<LoopLoadReceipt> {
         self.check_loop_load(guard)?;
-        self.loop_command(Command::Clear)?;
-        // Ordinary Clear retains the first track's sound. Opening a new,
-        // empty song instead starts a playable track at its own defaults.
+        self.loop_command(Command::NewSong)?;
+        // The first track of a new song starts at its instrument's own
+        // defaults (Clear all, an edit of the song, leaves it its sound).
         if self.installed(NEW_TRACK_INSTRUMENT) {
-            self.loop_command(Command::SetKind(0.0, note_core::loop_format::TrackKind::Midi))?;
             self.loop_command(Command::SetSound(None))?;
             self.loop_command(Command::SetInstrument(
                 0.0,
@@ -505,7 +506,56 @@ impl Host {
         state.core = looper::Looper::new(song_control::looper_config(true));
     }
 
+    /// Run `command`. One the engine declines is said as a notice and
+    /// answers "no"; an error is a fault, which ends the session.
     pub fn loop_command(&mut self, command: Command) -> Result<Response> {
+        let done = self.admit_loop_command(command, false);
+        Ok(self.settled(done)?.unwrap_or(Response::Bool(false)))
+    }
+    /// The one place a refusal and a fault part, for what the host is asked
+    /// to do and for its own steps.
+    pub(super) fn settled<T>(
+        &mut self,
+        done: std::result::Result<T, Stopped>,
+    ) -> Result<Option<T>> {
+        match done {
+            Ok(value) => Ok(Some(value)),
+            Err(Stopped::Declined(why)) => {
+                self.refuse_audio(why);
+                Ok(None)
+            }
+            Err(Stopped::Fault(error)) => Err(error),
+        }
+    }
+    /// Run the command that waited for the audio input, now that the input
+    /// has answered.
+    pub(super) fn run_waiting_command(&mut self) -> Result<()> {
+        let Some(command) = self.audio.as_mut().and_then(|a| a.ready_command()) else {
+            return Ok(());
+        };
+        let recording = self
+            .looping
+            .as_ref()
+            .and_then(|l| l.publication.as_ref())
+            .is_some_and(|p| p.phase.in_pass());
+        // Record would end a pass that began meanwhile.
+        if recording && matches!(command, Command::Record) {
+            return Ok(());
+        }
+        // An Arm runs whether or not its input opened.
+        let waited = matches!(command, Command::Arm(_));
+        let done = self.admit_loop_command(command, waited);
+        self.settled(done).map(|_| ())
+    }
+    fn admit_loop_command(
+        &mut self,
+        command: Command,
+        waited: bool,
+    ) -> std::result::Result<Response, Stopped> {
+        // Listen…'s excerpt gives way to the song itself.
+        if matches!(command, Command::Record | Command::Play | Command::PlayAt(_)) {
+            self.preview_stop();
+        }
         // An old song opens on the suite (desktop, once the suite is in).
         let command = match command {
             Command::Load(mut document, name) => {
@@ -519,9 +569,11 @@ impl Host {
         };
         // Preserve a saved document rather than substitute the wrong sound.
         match &command {
-            Command::Load(document, _) => Self::validate_loop_document(document)?,
-            Command::SetInstrument(_, Some(id)) | Command::KeepPhrase { instrument: id, .. } => {
-                validate_loop_instrument(id)?;
+            Command::Load(document, _) => {
+                Self::validate_loop_document(document).map_err(Stopped::Declined)?
+            }
+            Command::SetInstrument(_, Some(id)) | Command::KeepPhrase { instrument: id, .. } | Command::KeepPerformance { instrument: id, .. } => {
+                validate_loop_instrument(id).map_err(Stopped::Declined)?;
             }
             _ => {}
         }
@@ -529,8 +581,10 @@ impl Host {
             &command,
             Command::SetInstrument(..)
                 | Command::KeepPhrase { .. }
+                | Command::KeepPerformance { .. }
                 | Command::Load(..)
                 | Command::Clear
+                | Command::NewSong
                 | Command::Undo
                 | Command::Redo
                 | Command::AddTrack
@@ -543,10 +597,16 @@ impl Host {
                 .ok_or("No native looper.")?
                 .instruments_dirty = true;
         }
-        if matches!(command, Command::Record) && !self.audio_record_ready() {
-            // Refused (the input could not open): the input's error says why.
-            return Ok(Response::Unit);
-        }
+        // A take on an audio track waits for its input, or is refused (the
+        // input's error says why).
+        let command = if waited {
+            command
+        } else {
+            match self.await_input(command) {
+                Some(command) => command,
+                None => return Ok(Response::Unit),
+            }
+        };
         let strip_change = matches!(command, Command::Solo(..) | Command::Mute(..));
         // The last track leaving (by either command) forgets its input.
         let removes = match &command {
@@ -563,7 +623,9 @@ impl Host {
         let duplicate = if let Command::DuplicateTrack { track, .. } = &command {
             self.flush_sound_document()?;
             if !self.duplicate_rack_fits(*track)? {
-                return Err("Duplicating this track would exceed the song’s effects limit.".into());
+                return Err(Stopped::Declined(
+                    "Duplicating this track would exceed the song’s effects limit.".into(),
+                ));
             }
             Some(*track)
         } else {
@@ -571,7 +633,27 @@ impl Host {
         };
         // Undo and redo can bring back a track with its own instrument.
         let restores = matches!(command, Command::Undo | Command::Redo);
-        let replaces = matches!(command, Command::Load(..) | Command::Clear);
+        let replaces =
+            matches!(command, Command::Load(..) | Command::Clear | Command::NewSong);
+        if restores
+            || replaces
+            || matches!(
+                command,
+                Command::SetInstrument(..) | Command::RemoveTrack | Command::RemoveTrackAt(_)
+            )
+        {
+            self.drop_hands();
+        }
+        // Direct loads and Clear can also switch the armed instrument. Its
+        // release must never flush an outgoing drag into the replacement.
+        if replaces {
+            self.flush_sound_document()?;
+            // Files coming in were for the song that is leaving.
+            if let Some(audio) = self.audio.as_mut() {
+                audio.abandon_imports();
+                audio.song_opened();
+            }
+        }
         if matches!(command, Command::Record | Command::Stop(_)) || replaces {
             self.stop_recall()?;
         }
@@ -581,7 +663,20 @@ impl Host {
             self.midi_out_stop(true);
         }
         let stop_output = replaces || matches!(command, Command::Stop(_));
-        let response = self.run_loop(command);
+        // A take that ends may leave a knob where the hand did: in the sound
+        // the track has now, not the one last written into the song.
+        if self.sound_change_pending() && self.loop_in_pass() {
+            self.flush_sound_document()?;
+        }
+        let mut response = self.run_loop(command);
+        // An undo step's settings, and a knob a take left, are applied the
+        // way a hand would.
+        let waiting = |l: &LoopHost| l.core.settings_waiting();
+        if response.is_ok() && self.looping.as_ref().is_some_and(waiting) {
+            if let Err(e) = self.apply_settings() {
+                response = Err(e);
+            }
+        }
         if stop_output && !matches!(response, Err(_) | Ok(Response::Bool(false))) {
             self.midi_out_stop(false);
         }
@@ -622,11 +717,11 @@ impl Host {
             }
         }
         // Whatever the operation did, a take the looper does not name stops
-        // now (README row 5): an operation that failed after its take began
+        // now: an operation that failed after its take began
         // never leaves that take running.
         // Tracks that moved (a track removed from the middle, or its undo)
         // take their strip and input settings with them.
-        if matches!(response, Ok(_)) {
+        if response.is_ok() {
             self.follow_track_moves(duplicate.filter(|_| matches!(response, Ok(Response::Bool(true)))))?;
         }
         let reconciled = self.follow_loop_take();
@@ -746,7 +841,7 @@ impl Host {
             .map_or(Ok(()), |audio| audio.follow_take(take.as_deref(), now))
     }
     /// The page's transport request `ticket` has been handled or refused:
-    /// its "requested" state can end (README pass 3). Tickets only grow; a
+    /// its "requested" state can end. Tickets only grow; a
     /// page that reloads starts above the last one it reads.
     pub fn answer_loop(&mut self, ticket: u32) {
         if let Some(looping) = self.looping.as_mut() {
@@ -760,6 +855,9 @@ impl Host {
     pub fn loop_revision(&self) -> u64 {
         self.looping.as_ref().map_or(0, |l| l.revision)
     }
+    pub(super) fn live_output_anchor(&self) -> Option<crate::audio_input::OutputAnchor> {
+        self.looping.as_ref()?.clock.as_ref()?.read()
+    }
     pub(super) fn playing_beat_at(&self, time: f64) -> Option<f64> {
         let state = self.looping.as_ref()?;
         state.core.playing_beat_at(time, state.tempo)
@@ -771,21 +869,46 @@ impl Host {
             .and_then(|l| l.publication.as_ref())
             .map_or(0, |p| p.armed)
     }
-    /// Record on an audio target opens the input first, so a missing or
-    /// refused input is a notice, never a failed take that ends the session.
-    fn audio_record_ready(&mut self) -> bool {
+    /// The input went away during a pass. One that records only audio has
+    /// nothing left to take in, so it ends as Stop would, keeping the take;
+    /// one that also records notes plays on, with the notice on screen.
+    pub(super) fn end_lost_take(&mut self) -> Result<()> {
+        if !self.audio.as_mut().is_some_and(|a| a.take_lost()) {
+            return Ok(());
+        }
+        let audio_only = self
+            .looping
+            .as_ref()
+            .and_then(|l| l.publication.as_ref())
+            .is_some_and(|p| {
+                p.phase.in_pass() && p.tracks.get(p.armed).is_some_and(|t| t.kind.is_audio())
+            });
+        if audio_only {
+            self.loop_command(Command::Stop(String::new()))?;
+        }
+        Ok(())
+    }
+    /// Which audio track `command` begins a take on, if any: Record on an
+    /// audio target, or an Arm that moves a running pass to an audio track
+    /// (see `AudioTracks::await_input`).
+    fn await_input(&mut self, command: Command) -> Option<Command> {
         let Some(publication) = self.looping.as_ref().and_then(|l| l.publication.as_ref()) else {
-            return true;
+            return Some(command);
         };
-        let starts = !publication.phase.in_pass();
-        let audio_target = publication.with_audio.is_some()
-            || publication
-                .tracks
-                .get(publication.armed)
-                .is_some_and(|t| t.kind.is_audio());
+        let audio = |t: &usize| publication.tracks.get(*t).is_some_and(|t| t.kind.is_audio());
+        let recording = publication.phase.in_pass();
+        let begins = match &command {
+            Command::Record if !recording => publication
+                .with_audio
+                .or(Some(publication.armed).filter(audio)),
+            Command::Arm(track) if recording => Some(*track as usize)
+                .filter(|t| *t as f64 == *track)
+                .filter(audio),
+            _ => None,
+        };
         match self.audio.as_mut() {
-            Some(audio) if starts && audio_target => audio.open_for_record(),
-            _ => true,
+            Some(audio) => audio.await_input(command, begins),
+            None => Some(command),
         }
     }
     /// Translate a local monotonic timestamp to the renderer frame whose
@@ -872,20 +995,13 @@ impl Host {
         self.refresh_loop()
     }
     /// The player changes the tempo (the tempo control, tap tempo). Audio
-    /// takes do not stretch, so while the song has any the performer is told
-    /// they keep their own tempo; the change still applies. Songs and
+    /// follows it; the performer is told when some cannot. Songs and
     /// settings that load their own tempo use [`Self::set_loop_tempo`].
     pub fn change_loop_tempo(&mut self, bpm: f64) -> Result<()> {
         let before = self.looping.as_ref().map(|l| l.tempo);
         self.set_loop_tempo(bpm)?;
-        let audio = self.looping.as_ref().is_some_and(|l| {
-            l.document
-                .as_ref()
-                .as_ref()
-                .is_some_and(|d| d.layers.iter().any(|layer| layer.audio.is_some()))
-        });
-        if audio && before.is_some_and(|tempo| tempo != bpm) {
-            self.refuse_audio(TEMPO_NOTICE);
+        if before.is_some_and(|tempo| tempo != bpm) {
+            self.tell_of_tempo();
         }
         Ok(())
     }
@@ -1141,7 +1257,7 @@ impl Host {
             Effect::AudioStop { when } => {
                 self.event(json!({"kind":"audio-stop","when":when,"audioTime":self.now()}));
                 if let Some(audio) = self.audio.as_mut() {
-                    audio.stop(when)?;
+                    audio.stop(when);
                 }
             }
             Effect::Clip {
@@ -1150,10 +1266,11 @@ impl Host {
                 when,
                 offset,
                 until,
+                count,
             } => {
                 self.event(json!({"kind":"audio-clip","track":track,"id":id,"when":when,"offset":offset,"until":until,"audioTime":self.now()}));
                 if let Some(audio) = self.audio.as_mut() {
-                    audio.clip(track, id, when, offset, until)?;
+                    audio.clip(track, id, when, offset, until, count)?;
                 }
             }
             // Drum hits (songs with drums): drum_host.rs sounds them.
@@ -1588,7 +1705,7 @@ mod tests {
         close(&mut renderer, &mut host);
     }
 
-    /// README pass 3: the page's transport request ends when the engine
+    /// The page's transport request ends when the engine
     /// answers its ticket, whether it ran the command or refused it, and an
     /// older ticket never takes the answer back.
     #[test]
@@ -1614,9 +1731,8 @@ mod tests {
         doc.instruments[0] = Some(looper::InstrumentId(
             "Unknown sound".encode_utf16().collect(),
         ));
-        assert!(host
-            .loop_command(Command::Load(doc, String::new()))
-            .is_err());
+        let answer = host.loop_command(Command::Load(doc, String::new()));
+        assert!(matches!(answer, Ok(Response::Bool(false))));
         assert!(host.snapshot().looper.unwrap().document.is_none());
         assert!(Arc::ptr_eq(
             &before.notes,

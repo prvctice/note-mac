@@ -1,7 +1,7 @@
-// The Mixer panel (src/ui/panels/mixer-panel.ts; docs/ui-pass/PLAN.md stage 7) on the real desktop page and the fake
+// The Mixer panel (src/ui/panels/mixer-panel.ts) on the real desktop page and the fake
 // desktop host, then on the website (no host): muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - Its door: the rail's Mixer docks it (its cap's aria-expanded, aria-controls), focus on Track 1's fader; again,
-//     it closes and its strips leave the page. It pops out (stage H: pop-windows.mjs).
+//     it closes and its strips leave the page. It pops out (pop-windows.mjs).
 //   - The strips: Track 1, Track 2, Drums (while the song has drums), Master; each named, with its instrument; Drums
 //     has Pan only, Master no Mute or Solo; every slot lines up across strips (knob rows, latches, Reset and the
 //     fader's window); nothing overlaps or leaves its strip.
@@ -85,7 +85,7 @@ try {
   assert.equal(await shows(), 'docked', 'the rail\'s Mixer docks the Mixer panel');
   assert.deepEqual(await read(`[document.getElementById('mixer-toggle').getAttribute('aria-expanded'), document.getElementById('mixer-toggle').getAttribute('aria-controls')]`), ['true', 'side-panel']);
   assert.equal(await read(`document.getElementById('side-panel-title').textContent`), 'Mixer');
-  assert.equal(await read(`document.getElementById('side-panel-pop-out').hidden`), false, 'the Mixer pops out (stage H)');
+  assert.equal(await read(`document.getElementById('side-panel-pop-out').hidden`), false, 'the Mixer pops out');
   assert.equal(await read(`document.getElementById('panel-audio')`), null, 'no older card: it is gone');
   assert.equal(await read(`document.activeElement?.id`), 'mixer-track0-level', 'focus on Track 1\'s fader');
   await page.clickOn('#mixer-toggle'); await settle();
@@ -113,7 +113,7 @@ try {
   same(await tops('.mx-ms'), 'the latches\' slots (Master\'s kept)');
   const resetTop = same(await tops('.mx-reset > .kit-key'), 'Reset');
   same(await tops('.kit-fader > .kit-win'), 'the faders\' windows');
-  // Reset directly under Solo (the owner, 2026-11: close the gap between Solo and Reset; it no longer waits at the foot
+  // Reset directly under Solo (no gap between Solo and Reset; it does not wait at the foot
   // beside the level window).
   const soloFoot = await read(`Math.round(document.querySelector('#side-panel .mx-strip[data-channel=track0] .mx-ms > .kit-key:last-child').getBoundingClientRect().bottom)`);
   assert.ok(resetTop - soloFoot >= 0 && resetTop - soloFoot <= 10, 'Reset directly under Solo: ' + J([soloFoot, resetTop]));
@@ -204,6 +204,30 @@ try {
   await read(`__vizi.mixer.reset('track1'), true`); await settle();
   ok('knobs (keys, a drag, typed, a double-click), the fader (keys, off, unity, a double-click) and Reset: the engine follows each');
 
+  // ---- A scroll moves a fader only once it is chosen (pressed, tabbed to or keyed, and still focused).
+  const level = () => engine('track0', 'level');
+  const scrollFader = async () => { const b = await center('#mixer-track0-level .lane'); await page.mouse('mouseWheel', b.x, b.y, {deltaX: 0, deltaY: 300, button: 'none', clickCount: 0}); await settle(); };
+  await read(`document.activeElement?.blur?.(), true`);
+  await scrollFader();
+  assert.equal(await level(), 0, 'a scroll over an unfocused fader leaves it');
+  await page.clickOn('#mixer-toggle'); await page.waitFor(`!document.querySelector('.mx-page')?.isConnected`, {what: 'closed'}); await page.clickOn('#mixer-toggle'); await settle();
+  assert.equal(await read(`document.activeElement?.id`), 'mixer-track0-level', 'focus given by opening the panel');
+  await scrollFader();
+  assert.equal(await level(), 0, 'and a scroll over it still leaves it: nobody chose it');
+  const cap = await center('#mixer-track0-level .cap');
+  await page.click(cap.x, cap.y); await sleep(400);
+  await scrollFader();
+  assert.ok(await level() < -1, 'pressed, it follows the scroll: ' + await level());
+  await focusOn('#mixer-track0-level'); await page.key('0'); await sleep(300);
+  await focusOn('#side-panel button[aria-label="Reset Track 1"]'); await scrollFader();
+  assert.equal(await level(), 0, 'focus gone elsewhere: the scroll leaves it');
+  await page.key('Tab'); await sleep(200);
+  assert.equal(await read(`document.activeElement?.id`), 'mixer-track0-level', 'Tab reaches the fader');
+  await scrollFader();
+  assert.ok(await level() < -1, 'tabbed to, it follows the scroll: ' + await level());
+  await focusOn('#mixer-track0-level'); await page.key('0'); await sleep(300);
+  ok('the fader: a passing scroll leaves it; pressed or tabbed to, the scroll moves it');
+
   // ---- The display: the EQ curve of the strip used last (Master on opening), its readout naming the strip and its gains;
   // the Drums (no EQ) give the one-line display; a touched control still names itself.
   const disp = () => read(`(d => ({graphic: d.dataset.graphic || '', zone: d.dataset.zone, h: Math.round(d.getBoundingClientRect().height)}))(document.querySelector('#side-panel .kit-display'))`);
@@ -233,7 +257,7 @@ try {
   await focusOn('#mixer-drums-level'); await page.key('ArrowUp'); await settle(); await untouched();
   d = await disp();
   assert.deepEqual([d.graphic, d.zone, d.h], ['', 'none', 52], 'the Drums (no EQ): no curve, the one-line display');
-  // The fake's drums strip reads a steady −12 dB while metering: its live level (DIRECTION.md, The Mixer's live levels).
+  // The fake's drums strip reads a steady −12 dB while metering: its live level.
   assert.equal(await status(), 'strip Drums, peak −12.0, pan C', 'reading the strip, its live level and its pan');
   await focusOn('#mixer-drums-level'); await page.key('ArrowDown'); await settle();
   await focusOn(slider('Track 2 mid')); await page.key('ArrowDown'); await settle();
@@ -261,7 +285,7 @@ try {
   assert.ok(fit.content[1] <= fit.body[1] + 1 && fit.content[0] <= fit.body[0] + 1, 'no scroll: ' + J(fit));
   assert.deepEqual(await layoutFaults(), [], 'nothing overlaps at 1440 × 900 with the band open');
   // Six tracks and the Drums: eight strips, in order, each at least its least width; where the panel is narrower than eight
-  // of them, the body scrolls sideways under its thumb (DIRECTION.md, Lanes for one to six tracks).
+  // of them, the body scrolls sideways under its thumb.
   const six = {version: 6, length: 16, tracks: 6, muted: Array(6).fill(false), soloed: Array(6).fill(false), quantize: Array(6).fill(0),
     instruments: ['note-electric-piano', 'note-bells', 'note-organ', 'note-piano', 'note-bass', 'note-synth'], layers: [0, 1, 2, 3, 4, 5].map(t => ({track: t, notes: [{id: t + 1, beat: t, duration: 1, midi: 60 + t, velocity: .7}]}))};
   await fake.set({loop: six}); await read(`NoteDesktop.drum({kind: 'toggle', pattern: 0, voice: 0, step: 0})`); await sleep(1000);
@@ -287,7 +311,7 @@ try {
   // ---- Narrow: the strips keep their width; the body scrolls sideways with its thumb.
   await page.send('Emulation.setDeviceMetricsOverride', {width: 900, height: 900, deviceScaleFactor: 1, mobile: false}); await sleep(900);
   const narrow = await read(`(b => ({w: b.clientWidth, sw: b.scrollWidth, thumb: !b.parentElement.querySelector('.thumb.h').hidden, least: Math.min(...[...document.querySelectorAll('.mx-strip:not([hidden])')].map(s => s.getBoundingClientRect().width))}))(document.getElementById('side-panel-body'))`);
-  // The strips share the panel's width (usability B1: four in a 518 panel, five in a 620 one); only under their least
+  // The strips share the panel's width (four in a 518 panel, five in a 620 one); only under their least
   // (118) would the body scroll sideways, its thumb showing.
   assert.ok(narrow.least >= 117.5 && (narrow.sw <= narrow.w + 1 || narrow.thumb), 'narrow: the strips share the width, whole: ' + J(narrow));
   assert.ok(narrow.sw <= narrow.w + 1, 'four strips fit a 480 panel with no sideways scroll: ' + J(narrow));
@@ -320,7 +344,7 @@ try {
   await page.send('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true}); await sleep(1200);
   assert.equal(await read(`document.body.classList.contains('side-cover')`), true, 'at 390 the panel covers the frame');
   const phone = await read(`(b => ({w: b.clientWidth, sw: b.scrollWidth, thumb: !b.parentElement.querySelector('.thumb.h').hidden}))(document.getElementById('side-panel-body'))`);
-  // Its three strips share the 372 (usability B1: strips flex down to 118); more would scroll sideways with the thumb.
+  // Its three strips share the 372 (strips flex down to 118); more would scroll sideways with the thumb.
   assert.ok(phone.sw <= phone.w + 1 || phone.thumb, 'a phone: the strips fit, or scroll sideways with the thumb: ' + J(phone));
   assert.deepEqual(await layoutFaults(), [], 'nothing overlaps on a phone');
   ok('a phone: the Mixer covers the frame, its strips sharing the width');

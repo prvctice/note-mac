@@ -1,9 +1,8 @@
 // The Library's songs on the desktop UI (src/ui/panels/library-panel.ts, docked in the split view), headless
 // (tests/lib/fake-desktop.mjs; muted headless Chrome, its own $TMPDIR profile, no app window). The song list on disk is
-// rust/native-window/src/songs.rs's (its cargo tests); this walks the page's side: Library is the songs (the older card's
-// Setups and Recordings give way), New song keeps the open one, Open swaps the music, Rename in place, Delete with Undo
-// (the hint's Undo key and ⌘Z; it outlives loop edits, ⌘Z then being the looper's, and lapses after about 30 s), Clear
-// all undone with ⌘Z, Export there (tests/desktop-ui/export.mjs walks it), and New song and Open refused ("Stop
+// rust/native-window/src/songs.rs's (its cargo tests); this walks the page's side: Library is the songs, New song keeps the open one, Open swaps the music, Rename in place, Delete with Undo
+// (the hint's Undo key and ⌘Z; it outlives loop edits, ⌘Z then being the looper's, and other song actions, until the
+// next deletion), Clear all undone with ⌘Z, Export there (tests/desktop-ui/export.mjs walks it), and New song and Open refused ("Stop
 // recording first.") while a pass records, counts in or waits for its first note. The hint is the panel display's; the
 // panel's page carries it as data-hint (data-said counts what it said).
 //
@@ -20,7 +19,7 @@ const args = process.argv.slice(2), shotsAt = args.indexOf('--shots'), shots = s
 if (shots) mkdirSync(shots, {recursive: true});
 const J = JSON.stringify, META = 4;
 
-await withDesktopPage(async ({page, fake, errors}) => {
+await withDesktopPage(async ({page, fake, errors, launched}) => {
   const read = expression => page.eval(expression);
   const shot = async name => {
     if (!shots) return;
@@ -145,12 +144,12 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await page.mouse('mouseMoved', 1300, 200);
 
   // ===== Rename in place: Esc puts the name back; Return saves.
-  await menuWord(0, 'Rename');
+  await menuWord(0, 'Rename…');
   await page.waitFor(`!!document.activeElement?.closest('.lib-rename')`, {what: 'the name field in the row'});
   assert.equal(await read(`document.activeElement.value`), list[0].name === openName ? openName : (await rows())[0].name ?? '', 'the field holds the name');
   await page.eval(`document.activeElement.value = 'Not this'`); await page.key('Escape');
   await waitRows(`!document.querySelector('.lib-rename') && rows[0].querySelector('.name')?.textContent === ${J(openName)}`, 'Esc puts the name back');
-  await menuWord(0, 'Rename');
+  await menuWord(0, 'Rename…');
   await page.waitFor(`!!document.activeElement?.closest('.lib-rename')`, {what: 'the name field again'});
   await page.eval(`document.activeElement.value = 'Rain sketch'; document.activeElement.select()`);
   await shot('03-songs-renaming');
@@ -190,30 +189,52 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await menuWord(1, 'Delete song');
   await waitRows(`rows.length === 2`, 'deleted a third time');
   await page.eval(`document.activeElement?.blur()`);
-  const muted = await read(`window.__fakeDesktop.state().publication?.revision ?? 0`);
-  await fake.send({type: 'loop', action: 'mute', track: 1, value: 1});
-  await page.waitFor(`(window.NoteDesktop.snapshot().audio?.loop?.revision ?? 0) > ${muted}`, {what: 'the mute reaching the page'});
+  const parts = await layers(), before = await read(`window.__fakeDesktop.state().publication?.revision ?? 0`);
+  await fake.send({type: 'loop', action: 'clearTrack', track: 1});
+  await page.waitFor(`(window.NoteDesktop.snapshot().audio?.loop?.revision ?? 0) > ${before}`, {what: 'the cleared track reaching the page'});
+  assert.ok(await layers() < parts, 'the track is empty');
   await page.waitFor(`!document.querySelector(${J(UNDO)})?.hasAttribute('aria-keyshortcuts')`, {what: '⌘Z handed back to the looper'});
-  assert.equal(await line(), '“' + victim.name + '” deleted.', 'the hint stays after a mute of the open song');
+  assert.equal(await line(), '“' + victim.name + '” deleted.', 'the hint stays after an edit of the open song');
   assert.equal(await read(`!document.querySelector(${J(UNDO)}).hidden`), true, 'and its Undo');
   assert.equal(await read(`document.querySelector(${J(UNDO)}).hasAttribute('aria-keyshortcuts')`), false, '⌘Z is the looper’s now');
-  const parts = await layers();
   await page.key('z', META);
-  await page.waitFor(`(window.__fakeDesktop.state().publication?.layers ?? 0) === ${parts - 1}`, {what: '⌘Z undoing the looper’s last step'});
+  await page.waitFor(`(window.__fakeDesktop.state().publication?.layers ?? 0) === ${parts}`, {what: '⌘Z undoing the looper’s last step'});
   assert.equal((await rows()).length, 2, '⌘Z went to the looper, not over it to the deleted song');
-  await fake.set({loop: SONG}); // the open song's music as it was (a loop change too)
-  await page.waitFor(`(window.__fakeDesktop.state().publication?.layers ?? 0) === ${parts}`, {what: 'the music back'});
   await press(UNDO);
   await waitRows(`rows.length === 3 && rows.some(r => r.dataset.songId === ${J(victim.id)})`, 'the song restored by Undo after a loop change');
-  // It lapses after about 30 s (the page's clock moved on) or at the next song action.
+  // Renaming, making and opening songs leave it standing, however long ago it was deleted, and it follows the Library
+  // into a window opened since. The next deletion ends it: that song is offered instead, the earlier one is in the Trash.
   await menuWord(1, 'Delete song');
   await waitRows(`rows.length === 2`, 'deleted a fourth time');
-  await page.eval(`(now => { window.__realNow = now; Date.now = () => now() + 31000; })(Date.now), true`);
-  await fake.send({type: 'loop', action: 'mute', track: 1, value: 0});
-  await page.waitFor(`document.querySelector(${J(UNDO)}).hidden`, {what: 'the Undo lapsing after 30 s'});
-  await page.eval(`Date.now = window.__realNow, true`);
-  await fake.songs({kind: 'restore', id: victim.id}); await press('#library-toggle'); await closed('library-toggle');
-  await press('#library-toggle'); await placed(); await waitRows(`rows.length === 3`, 'the song put back for what follows');
+  const kept = (await rows())[0];
+  await menuWord(0, 'Rename…');
+  await page.waitFor(`!!document.activeElement?.closest('.lib-rename')`, {what: 'the name field once more'});
+  await page.key('Enter');
+  await lineIs('Renamed.', 'the rename said');
+  await press(NEW);
+  await waitRows(`rows.length === 3 && rows[0].dataset.songId !== ${J(kept.id)}`, 'a new song made and opened');
+  const extra = (await rows())[0];
+  await clickRow((await rows()).findIndex(r => r.id === kept.id), OPEN);
+  await waitRows(`rows[0].dataset.songId === ${J(kept.id)}`, 'the first song open again');
+  assert.equal(await read(`(u => u.title + (u.hidden ? ' hidden' : ''))(document.querySelector(${J(UNDO)}))`), '“' + victim.name + '” deleted', 'Undo still stands, and names the song');
+  await press('#side-panel-pop-out');
+  await page.waitFor(`__vizi.sidePanel.shows('library') === 'floating'`, {what: 'the Library popped out'});
+  const pop = await fake.openWindow(launched, 'library');
+  await pop.waitFor(`document.querySelector(${J(UNDO)})?.hidden === false`, {what: 'Undo offered in the window too'});
+  assert.equal(await pop.eval(`document.querySelector(${J(UNDO)}).title`), '“' + victim.name + '” deleted');
+  await pop.clickOn('#side-panel-put-back');
+  await page.waitFor(`__vizi.sidePanel.shows('library') === 'docked'`, {what: 'the Library docked again'});
+  pop.close();
+  await placed(); await waitRows(`rows.length === 3`, 'the same three songs');
+  await menuWord((await rows()).findIndex(r => r.id === extra.id), 'Delete song');
+  await waitRows(`rows.length === 2`, 'another song deleted');
+  assert.equal(await read(`document.querySelector(${J(UNDO)}).title`), '“' + extra.name + '” deleted', 'the newest deletion is the one offered');
+  const store2 = (await fake.state()).songs;
+  assert.deepEqual([store2.macTrash.map(s => s.id), store2.trash.map(s => s.id)], [[victim.id], [extra.id]], 'the earlier one went to the Trash');
+  // For what follows, the song put back in place of the new one.
+  Object.assign(store2, {songs: [...store2.songs, store2.macTrash[0]], macTrash: [], trash: [], undoable: null});
+  await fake.set({songs: store2}); await press('#library-toggle'); await closed('library-toggle');
+  await press('#library-toggle'); await placed(); await waitRows(`rows.length === 3`, 'three songs again');
 
   // ===== Deleting the open song opens the most recent other first.
   const open = (await rows())[0];
@@ -231,7 +252,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await page.eval(`[...document.querySelectorAll('[role=menu] [role=menuitem]')].find(b => b.textContent.startsWith('Clear all')).setAttribute('data-test', 'clear')`);
   await press('[data-test=clear]');
   await page.waitFor(`(window.__fakeDesktop.state().publication?.layers ?? 0) === 0`, {what: 'the song cleared'});
-  await page.waitFor(`/^Song cleared · (⌘Z|Ctrl\\+Z) to undo$/.test(document.querySelector('.tracks-status')?.textContent || '')`, {what: 'the band saying how to undo'});
+  await page.waitFor(`[...document.querySelectorAll('#note-toasts .note-toast')].some(t => /^Song cleared · (⌘Z|Ctrl\\+Z) to undo$/.test(t.textContent))`, {what: 'the page saying how to undo'});
   assert.equal((await fake.songs({kind: 'list'})).songs.length, 3, 'the cleared song stays in the list');
   await page.eval(`document.activeElement?.blur()`);
   await page.key('z', META);
@@ -285,10 +306,10 @@ await withDesktopPage(async ({page, fake, errors}) => {
   assert.equal(await read(`document.querySelector(${J(ROW + ' [aria-label^="Export "]')}).title`), 'One moment: a song is opening.');
   await read(`__vizi.looper.record(), true`); await sleep(300);
   assert.ok(!['recording', 'overdubbing'].includes(await read(`__vizi.looper.state`)) && !(await read(`window.NoteDesktop.snapshot().audio?.loop?.state?.waiting`)), 'record waits for the open (the songs’ one rule)');
-  // Clear all refused meanwhile offers no undo.
+  // Clear all refused meanwhile says nothing of an undo.
   await read(`__vizi.looper.clear(), true`); await sleep(300);
   assert.equal(await layers(), 2, 'the music is still there');
-  assert.doesNotMatch(await read(`document.querySelector('.tracks-status')?.textContent || ''`), /Song cleared/, 'a refused clear offers no undo');
+  assert.doesNotMatch(await read(`(document.querySelector('.tracks-status')?.textContent || '') + (document.querySelector('#note-toasts')?.textContent || '')`), /Song cleared · /, 'a refused clear offers no undo');
   await fake.set({songsState: {opening: null}});
   await waitRows(`rows.length === 3`, 'song actions back once the open ends');
   assert.equal(await read(`document.querySelector(${J(ROW + ' [aria-label^="Export "]')}).getAttribute('aria-disabled')`), null);

@@ -41,6 +41,9 @@ pub struct VirtualInput {
     cue_frame: i64,
     next: u64,
     scratch: Vec<f32>,
+    /// Tests: the capture time a device's own stamps give for a true one.
+    #[cfg(test)]
+    pub(crate) stamp: Option<Box<dyn Fn(u64) -> u64 + Send>>,
 }
 
 impl VirtualInput {
@@ -66,6 +69,8 @@ impl VirtualInput {
             cue_frame: 0,
             next: 0,
             scratch: vec![0.0; block * channels],
+            #[cfg(test)]
+            stamp: None,
             wav,
         })
     }
@@ -123,6 +128,8 @@ impl VirtualInput {
                 }
             }
             let capture_ns = (t0 + self.next as f64 * self.period_ns).round() as u64;
+            #[cfg(test)]
+            let capture_ns = self.stamp.as_ref().map_or(capture_ns, |stamp| stamp(capture_ns));
             processor.process(&self.scratch, channels, capture_ns);
             self.next += block as u64;
         }

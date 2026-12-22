@@ -214,10 +214,9 @@ piano-study compare --render <render.wav> --reference <recording> --key <midi> [
 
 ## Piano fit (`piano-study fit`, `score-tables`, `listen`)
 
-The synthesized piano's pipeline (`src/piano_fit/`, `docs/piano/M1.md`):
+The synthesized piano's pipeline (`src/piano_fit/`):
 measure (`analyze`), fit whole-keyboard laws, bake the tables the engine's
-resonator voice reads (`note_dsp::resonator_piano`, format in
-`docs/piano/TABLES.md`), render and score.
+resonator voice reads (`note_dsp::resonator_piano`), render and score.
 
 ```text
 piano-study fit --analysis <analysis.json> --out <dir> [--samples <dir>]
@@ -256,8 +255,7 @@ piano-study release-listen --tables <tables.json> --out <dir>
 `cargo test` runs the known-answer suites in `tests/capture_*.rs` against
 synthetic signals (`tests/support`) at 44.1, 48 and 96 kHz, mono and stereo,
 including independently generated piano tones. The sample-loader tests use
-Node to generate a deterministic FLAC bank in the build cache. Historical
-comparisons of the retired sampled piano are opt-in with `NOTE_PIANO_ASSETS=/path/to/reference-bank cargo test --test piano -- --ignored`.
+Node to generate a deterministic FLAC bank in the build cache.
 `tests/capture_independent.rs` uses signals the analyzer's and the chain's
 code did not make: an additive singer at ±10/30/60 cents and 44.1/48/96 kHz
 (vibrato, no wow, flutter or compressor), a dry dark pluck through the

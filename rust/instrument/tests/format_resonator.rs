@@ -75,7 +75,7 @@ fn a_resonator_piano_compiles_with_its_parameters() {
     assert_eq!(p.lowpass, Some((9000.0, 0.8)));
     assert_eq!(p.shelf, Some((200.0, 0.707, 2.0)));
     assert_eq!(p.attack, 0.002);
-    // No felt strip and the fitted image unless the definition asks (M10).
+    // No felt strip and the fitted image unless the definition asks.
     assert_eq!((p.felt, p.centre), (0.0, 0.0));
     let mut doc = definition();
     doc["voice"]["sources"][0]["felt"] = json!("0.5 + 0.25 * v");

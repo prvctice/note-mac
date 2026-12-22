@@ -1,4 +1,4 @@
-// Standalone DSP verification; run with npm run test:dsp.
+// Standalone DSP verification; run with node scripts/test-dsp.mjs.
 // From the repository root, after the standalone binary has been built:
 //   node tests/dsp/glass-compare.mjs
 // Options may instead be supplied with NOTE_DSP_* environment variables below.
@@ -12,7 +12,7 @@ const root=resolve(process.env.NOTE_REPO_ROOT||process.cwd());
 const {launch}=await import(pathToFileURL(join(root,'tests/lib/browser.mjs')));
 const {dspExecutable}=await import(pathToFileURL(join(root,'scripts/rust-target.mjs')));
 const binary=process.env.NOTE_DSP_BINARY||dspExecutable;
-assert.ok(existsSync(binary),'Build and verify native DSP with npm run test:dsp');
+assert.ok(existsSync(binary),'Build and verify native DSP with node scripts/test-dsp.mjs');
 const keep=process.env.NOTE_DSP_ARTIFACTS,dir=keep?resolve(keep):mkdtempSync(join(tmpdir(),'note-glass-dsp-'));
 mkdirSync(dir,{recursive:true});
 const cases=[];

@@ -1,6 +1,6 @@
-// LIVE.md problem 11: the damper felt's rate, fitted on the reference's key-up recordings.
+// The damper felt's rate, fitted on the reference's key-up recordings.
 //
-// M5's felt law (no recordings then) made each partial's felt rate grow with
+// The earlier felt law (fitted without recordings) made each partial's felt rate grow with
 // its frequency (sin^2 of the felt's place, times 1 + f / 2 kHz) on top of a
 // fundamental's damped T60 anchored at 0.9 s (A0) to 0.15 s (F6). The key-up
 // recordings (Salamander harmL, every minor third A0-D#6) say otherwise: after

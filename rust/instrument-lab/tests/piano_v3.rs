@@ -34,7 +34,7 @@ fn a_crescendo_rises_without_a_seam_and_brightens() {
     let piano = Definition::Json(steady(&dry(DEFINITION)));
     // How much brighter the loudest strike is than the softest (the
     // sweep's centroid over its first 60 ms, mono): what the reference's
-    // own layers 1 and 16 do, less a margin (docs/piano/LIVE.md, pass 7).
+    // own layers 1 and 16 do, less a margin.
     // C2: 143 -> 264 Hz, 1.85x. C4: 388 -> 514 Hz, 1.32x: a C4 does not get
     // 1.5x brighter in its first 60 ms, so 1.5 there asked for more than the
     // instrument does.
@@ -68,12 +68,12 @@ fn the_dampers_stop_the_strings_the_top_rings_and_the_pedal_lifts_them() {
     let options = Options::default();
     let keys = [36.0, 60.0, 84.0, 96.0];
     // The felts resting (Pedal 0): the natural damping the reference's
-    // key ups show (the knob's default is a light pedal, problem 12).
+    // key ups show (the knob's default is a light pedal).
     let rows = damper(&piano_dry(), &keys, &with(&[("k2", 0.0)]), &options).unwrap();
     let fall = |rows: &Value, i: usize| f(&rows[i], "fall_250_350ms_db");
-    // The fitted felt (LIVE.md problem 11): the reference's key ups fall
+    // The fitted felt: the reference's key ups fall
     // 10 dB in 0.13-0.27 s and 20 in 0.27-0.51 s; so -12 dB or more by
-    // 0.25-0.35 s (it was -30, M5's felt, 2-4 times too fast).
+    // 0.25-0.35 s (a law-only felt reads -30, 2-4 times too fast).
     for i in 0..3 {
         assert!(fall(&rows, i) < -12.0, "{rows}");
     }
@@ -120,7 +120,7 @@ fn top_and_loudness(s: &note_instrument_lab::piano_study::Signal, secs: f64) -> 
     )
 }
 
-/// The Hammer knob voices the felt (LIVE.md pass 10): its static stiffness
+/// The Hammer knob voices the felt: its static stiffness
 /// a quarter to four times the fitted, at fixed loudness. At C4 (velocity
 /// 0.6, the dry voice) the share of energy above 2 kHz rises 6 dB or more
 /// from the knob's soft end to its hard end while the loudness stays within
@@ -148,7 +148,7 @@ fn the_hammer_brightens_without_getting_louder() {
     assert!((hard_lufs - soft_lufs).abs() <= 1.5, "{soft_lufs} {hard_lufs}");
 }
 
-/// Version 5 centres the low end (`docs/piano/M10.md`): the recordings'
+/// Version 5 centres the low end: the recordings'
 /// spaced pair put the bass keys' low partials left and out of phase,
 /// which swam on headphones; now the lowest keys sit in the middle.
 #[test]
@@ -170,7 +170,7 @@ fn at_rest_it_is_as_loud_as_version_two_and_the_hammer_keeps_the_loudness() {
     let c = compare(&options).unwrap();
     let rest = &c["rest"];
     let lufs = |name: &str| f(&c[name]["v3"], "ballad_lufs");
-    // docs/piano/M8.md records the original sampled piano at -19.9 LUFS.
+    // The original sampled piano reads -19.9 LUFS.
     // Supplying its external bank also rerenders that version directly.
     let sampled_rest = rest["v2"]["ballad_lufs"].as_f64().unwrap_or(-19.9);
     let d = lufs("rest") - sampled_rest;

@@ -1,4 +1,4 @@
-// LIVE.md pass 7, test 2: is a partial's fast growth the hammer, or a
+// Is a partial's fast growth the hammer, or a
 // product of lower partials (a string or bridge nonlinearity) landing near it?
 // In a long window (Hann, `len` s from 20 ms after the strike, zero-padded to
 // 0.09 Hz bins, both channels' power) the measured partial peaks f_a, f_b

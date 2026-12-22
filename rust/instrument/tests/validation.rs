@@ -183,7 +183,7 @@ fn a_voice_over_the_budget_is_refused() {
 
 #[test]
 fn every_bundled_instrument_fits_the_budget() {
-    // Calibrated costs (docs/rust/INSTRUMENT-FORMAT.md, Integration status).
+    // Calibrated costs.
     let expected = [
         ("glass", 12),
         ("waves", 19),

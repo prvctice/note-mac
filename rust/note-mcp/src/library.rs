@@ -28,8 +28,10 @@
 //!   inside an instrument folder links are refused, for reads and writes.
 //!   Ids follow the format's rule and file names come from a validated
 //!   definition, so nothing names a path outside the library.
-//! - **Removed** instruments move whole into a hidden trash (one rename, so
-//!   the watcher sees them vanish at once); the newest few are kept.
+//! - **Removed and replaced** things go to the Mac's Trash (`discard`): an
+//!   instrument's folder, a chain or a character another takes the id of,
+//!   and an instrument as it was before the first change in place this
+//!   server makes to it (`keep_instrument`).
 //! - **Staging** (a capture's folder before it is published) lives in
 //!   `instruments/.note-mcp-staging/<pid>-<n>/`, each holding a lock its
 //!   server keeps while it runs, so one server never removes another live
@@ -39,12 +41,13 @@ use note_instrument::library::{self as shared, Candidate, Limits, Memory, Reject
 pub use note_instrument::library::{field_file, ATTITUDE, CAPTURE, DEFINITION, ENVIRONMENT};
 use note_instrument::{compile, compile_character};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
-/// Hidden folders inside `instruments/` the app ignores.
-pub const TRASH: &str = ".note-mcp-trash";
+use std::sync::{Arc, Mutex};
+/// A hidden folder inside `instruments/` the app ignores.
 pub const STAGING: &str = ".note-mcp-staging";
-/// Removed instruments kept in the trash.
-pub const TRASH_KEEP: usize = 20;
+/// What a refused id says about replacing what has it.
+pub const REPLACE: &str = "give overwrite true to replace it (the old one goes to the Mac's Trash), or use another id";
 
 fn unique() -> String {
     shared::unique()
@@ -126,10 +129,15 @@ pub struct Library {
     pub instruments: PathBuf,
     pub characters: PathBuf,
     json_bytes: usize,
+    /// A folder that stands in for the Mac's Trash (tests).
+    trash: Option<PathBuf>,
+    /// The instruments whose version from before this server's first change
+    /// is in the Trash, or that it made itself.
+    kept: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Library {
-    pub fn new(root: &Path, json_bytes: usize) -> Self {
+    pub fn new(root: &Path, json_bytes: usize, trash: Option<PathBuf>) -> Self {
         // Writes are checked against the root itself; a root given as a
         // link (the user's choice) is followed once, here.
         let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
@@ -138,6 +146,8 @@ impl Library {
             characters: root.join("characters"),
             root,
             json_bytes,
+            trash,
+            kept: Arc::default(),
         }
     }
 
@@ -242,6 +252,20 @@ impl Library {
     /// Write `bytes` to `dir/rel` atomically (temporary file, sync,
     /// rename). `rel` is relative and plain (`samples/c4.wav`).
     pub fn write_atomic(&self, dir: &Path, rel: &str, bytes: &[u8]) -> ToolResult<PathBuf> {
+        self.write(dir, rel, bytes, |_| Ok(()))
+    }
+    /// As `write_atomic`, and a file it replaces goes to the Trash. When it
+    /// cannot, nothing is written.
+    pub fn write_replacing(&self, dir: &Path, rel: &str, bytes: &[u8]) -> ToolResult<PathBuf> {
+        self.write(dir, rel, bytes, |old| if old.exists() { self.discard(old) } else { Ok(()) })
+    }
+    fn write(
+        &self,
+        dir: &Path,
+        rel: &str,
+        bytes: &[u8],
+        make_way: impl FnOnce(&Path) -> ToolResult<()>,
+    ) -> ToolResult<PathBuf> {
         let rel_path = Path::new(rel);
         if rel.is_empty()
             || rel_path
@@ -263,19 +287,56 @@ impl Library {
         let target = parent.join(name);
         Self::refuse_link(&target)?;
         let temp = parent.join(format!(".{name}.note-mcp-{}.tmp", unique()));
-        let result = (|| -> std::io::Result<()> {
+        let io = |e: std::io::Error| ToolError::new(format!("{}: {e}", target.display()));
+        let result = (|| -> ToolResult<()> {
             use std::io::Write;
-            let mut f = std::fs::File::create(&temp)?;
-            f.write_all(bytes)?;
-            f.sync_all()?;
+            let mut f = std::fs::File::create(&temp).map_err(io)?;
+            f.write_all(bytes).and_then(|()| f.sync_all()).map_err(io)?;
             drop(f);
-            std::fs::rename(&temp, &target)
+            make_way(&target)?;
+            std::fs::rename(&temp, &target).map_err(io)
         })();
         if let Err(e) = result {
             let _ = std::fs::remove_file(&temp);
-            return Err(ToolError::new(format!("{}: {e}", target.display())));
+            return Err(e);
         }
         Ok(target)
+    }
+
+    /// Move `path` to the Mac's Trash.
+    fn discard(&self, path: &Path) -> ToolResult<()> {
+        note_native_audio::trash::move_to_trash(path, self.trash.as_deref()).map_err(|e| {
+            ToolError::new(format!("{} was not changed: it could not go to the Trash ({e})", path.display()))
+        })
+    }
+    /// Put a copy of library instrument `id` as it is into the Trash, before
+    /// it is replaced: its own folder never leaves its place, so the app goes
+    /// on playing it. Nothing to do for an id that is free.
+    pub fn keep_instrument(&self, id: &str) -> ToolResult<()> {
+        let folder = self.instrument_dir(id);
+        if folder.join(DEFINITION).is_file() {
+            let staging = self.staging()?;
+            let copy = staging.dir.join(id);
+            let kept = Self::files(&folder)
+                .iter()
+                .try_for_each(|(rel, _)| {
+                    let to = copy.join(rel);
+                    std::fs::create_dir_all(to.parent().expect("a file has a parent"))?;
+                    std::fs::copy(folder.join(rel), to).map(|_| ())
+                })
+                .map_err(|e| ToolError::new(format!("{}: {e}", folder.display())))
+                .and_then(|()| self.discard(&copy));
+            let _ = std::fs::remove_dir_all(&staging.dir);
+            kept?;
+        }
+        self.kept.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+        Ok(())
+    }
+    /// `keep_instrument`, before the first change in place only: later ones
+    /// are steps of the same work.
+    pub fn keep_instrument_once(&self, id: &str) -> ToolResult<()> {
+        let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner()).contains(id);
+        if kept { Ok(()) } else { self.keep_instrument(id) }
     }
 
     /// Read a library text file (a definition or a character) of at most
@@ -400,8 +461,8 @@ impl Library {
             .collect()
     }
 
-    /// Move an instrument folder into the trash (one rename).
-    pub fn remove_instrument(&self, id: &str) -> ToolResult<PathBuf> {
+    /// Move an instrument's folder to the Trash.
+    pub fn remove_instrument(&self, id: &str) -> ToolResult<()> {
         Self::check_instrument_id(id, "id")?;
         let folder = self.instrument_dir(id);
         // A linked instrument folder (an instrument on another drive) moves
@@ -415,26 +476,7 @@ impl Library {
                 ))
             }
         }
-        let trash = self.ensure_dir(&self.instruments.join(TRASH))?;
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let dest = trash.join(format!("{stamp:012}-{id}-{}", unique()));
-        std::fs::rename(&folder, &dest)
-            .map_err(|e| ToolError::new(format!("{}: {e}", folder.display())))?;
-        let mut kept: Vec<PathBuf> = std::fs::read_dir(&trash)
-            .map(|d| d.flatten().map(|e| e.path()).collect())
-            .unwrap_or_default();
-        kept.sort();
-        while kept.len() > TRASH_KEEP {
-            let old = kept.remove(0);
-            // A link is removed as a link, never followed.
-            let _ = match std::fs::symlink_metadata(&old) {
-                Ok(m) if m.file_type().is_symlink() => std::fs::remove_file(old),
-                _ => std::fs::remove_dir_all(old),
-            };
-        }
-        Ok(dest)
+        self.discard(&folder)
     }
 
     /// A fresh hidden staging folder inside `instruments/` (same volume,
@@ -732,8 +774,8 @@ pub fn live_status(root: &Path, id: &str) -> Value {
 /// [`live_status`] just after this server wrote the instrument's files: the
 /// app's file can only describe the version before (its watcher reads a new
 /// or changed folder within a second or two), so the answer is "pending",
-/// with what the app last made of the earlier version as `before` (E1,
-/// second audit: a re-put was told its new version played).
+/// with what the app last made of the earlier version as `before` (a re-put must not be told its
+/// new version played).
 pub fn live_after_write(root: &Path, id: &str) -> Value {
     let before = live_status(root, id);
     if before["known"] != true {
@@ -838,7 +880,7 @@ mod tests {
     #[test]
     fn writes_stay_inside_the_library_and_never_follow_links() {
         let dir = temp("links");
-        let lib = Library::new(&dir, 1 << 20);
+        let lib = Library::new(&dir, 1 << 20, Some(dir.join("trash")));
         let folder = lib.instrument_dir("plucked");
         lib.write_atomic(&folder, "samples/a.wav", b"RIFF").unwrap();
         assert_eq!(
@@ -878,7 +920,7 @@ mod tests {
     #[test]
     fn imported_and_deleted_instruments_list_as_their_folders_are() {
         let dir = temp("files");
-        let lib = Library::new(&dir, 1 << 20);
+        let lib = Library::new(&dir, 1 << 20, Some(dir.join("trash")));
         let mut doc: Value = serde_json::from_str(note_instrument::bundled("rhodes").unwrap()).unwrap();
         for id in ["my-tines", "my-tines-2"] {
             doc["id"] = json!(id);
@@ -947,7 +989,7 @@ mod tests {
     #[test]
     fn a_failed_publish_keeps_the_previous_version_whole() {
         let dir = temp("publish");
-        let lib = Library::new(&dir.join("lib"), 1 << 20);
+        let lib = Library::new(&dir.join("lib"), 1 << 20, Some(dir.join("trash")));
         let v1 = stage(
             &dir.join("v1"),
             "plucked",
@@ -1009,8 +1051,8 @@ mod tests {
     #[test]
     fn cleanup_never_removes_a_live_servers_staging() {
         let dir = temp("staging");
-        let a = Library::new(&dir, 1 << 20);
-        let b = Library::new(&dir, 1 << 20);
+        let a = Library::new(&dir, 1 << 20, Some(dir.join("trash")));
+        let b = Library::new(&dir, 1 << 20, Some(dir.join("trash")));
         let live = a.staging().unwrap();
         std::fs::write(live.dir.join("work.wav"), b"x").unwrap();
         // Older than any age rule: only the lock says it is in use.

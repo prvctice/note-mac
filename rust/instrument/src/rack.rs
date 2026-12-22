@@ -1,4 +1,4 @@
-//! Strip racks: the effects the owner adds to a Mixer strip (each track,
+//! Strip racks: the effects a player adds to a Mixer strip (each track,
 //! the drums, the master), one unit at a time, and the saved chains a rack
 //! loads by name (`note.chain/1`).
 //!
@@ -785,7 +785,10 @@ pub fn compile_rack(units: &[Unit]) -> Result<CompiledRack, String> {
         }
     }
     let blocks: Vec<Value> = units.iter().map(Unit::block).collect();
-    let chain = compile_blocks(&blocks)?;
+    let mut chain = compile_blocks(&blocks)?;
+    if let Some(c) = &mut chain {
+        c.rack = true;
+    }
     let mut infos = Vec::new();
     let mut hundredths_check = 0u32;
     if let Some(chain) = &chain {
@@ -853,10 +856,7 @@ pub fn compile_rack(units: &[Unit]) -> Result<CompiledRack, String> {
     let _ = hundredths_check;
     let total = chain.as_ref().map_or(0, |c| c.cost());
     if total > STRIP_BUDGET {
-        return Err(format!(
-            "That is more than one strip can run: these effects need {total} of its {STRIP_BUDGET}. \
-             Remove one, or use a lighter one."
-        ));
+        return Err("That is more than one strip can run. Remove one, or use a lighter one.".into());
     }
     Ok(CompiledRack {
         chain,
@@ -876,7 +876,7 @@ pub struct ChainDocument {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// Shipped with NOTE (else the owner's own, in the library folder).
+    /// Shipped with NOTE (else the player's own, in the library folder).
     pub builtin: bool,
     pub units: Vec<Unit>,
 }
@@ -1262,6 +1262,30 @@ mod tests {
         assert!(have == want, "tests/fixtures/rack-catalog.json is stale: RACK_FIXTURE=write cargo test -p note-instrument rack");
     }
     use super::*;
+    #[test]
+    fn strip_preparation_uses_the_same_high_resolution_path_as_an_explicit_rack() {
+        let unit = new_unit("delay", std::iter::empty()).unwrap();
+        let compiled = compile_rack(&[unit]).unwrap();
+        let c = compiled.chain.as_ref().unwrap();
+        let values = compiled.values();
+        let files = crate::chain::NoFiles;
+        let spec = c.spec(&values, &files).unwrap();
+        let rate = 48000.;
+        let mut strip = c.prepare_values(rate, &values, &files).unwrap();
+        use note_dsp::chain::{Chain, Keys};
+        let mut reference = Chain::prepare_rack(&spec, rate).unwrap();
+        let mut legacy = Chain::prepare(&spec, rate).unwrap();
+        assert_eq!(strip.latency(), legacy.latency());
+        let mut different = false;
+        for frame in 0..96000 {
+            let x = [((frame as f32) * 1.31).sin() * 0.1; 2];
+            let out = strip.process(x, &Keys::NONE);
+            assert_eq!(out, reference.process(x, &Keys::NONE));
+            different |= out != legacy.process(x, &Keys::NONE);
+        }
+        assert!(different);
+    }
+
     /// Every type the menu offers has a face and a rack default that
     /// compiles alone within a strip's budget, with no hiss or noise, and
     /// whose front controls name real parameters.

@@ -1,7 +1,7 @@
-/* Cumulus live sky (round 7): the sky fills with the owner's formations until the winning ink becomes the ground.
+/* Cumulus live sky: the sky fills with cloud formations until the winning ink becomes the ground.
 
    The sky is made of FORMATIONS (sky-templates.ts, from the show-events library): cumulus massifs, mackerel
-   rows, roller trains, a cloud street, each seen from the approved inside viewpoint (in or just above the clouds).
+   rows, roller trains, a cloud street, each seen from an inside viewpoint (in or just above the clouds).
    A LAYER is one formation's sky in four dot inks from the chain (ink-deals.ts takeChain4): ground X(m), winning ink
    A = X(m+1) (the formations), next ink B = X(m+2) (their shade and the next sky's own formations), accents
    C = X(m+3), D = X(m+4) (sunlit massif rims, wave crests, roller flecks, a few early clouds).
@@ -21,7 +21,7 @@
    in the next formation (rotation, or keys 1–4) with a slow camera move to its viewpoint. Only playing moves it: in
    silence M falls back and built dots leave; nothing takes over.
 
-   Drums live inside the 3D dots, never as a flat shape over them (the owner rejected the old kick ring, 2026-12-10):
+   Drums live inside the 3D dots, never as a flat shape over them:
    kick, the sky near the camera leans toward you a few percent and settles back (~0.4 s), a scatter of its dots
    flicking to a lighter ink of their own deal, and the nearest depths of the formation fill in a little; snare, a
    burst of the furthest accent ink in one cloud, its dots chosen by distance in 3D (a soft-edged stipple, no disc).
@@ -106,7 +106,7 @@ const WINDS: [number, number][] = [[2.5, 0], [-2, 1], [3, -1], [-2.8, -0.6], [1.
 /** The wind carries a layer's sky as it always did for its first WIND_EASE_AFTER seconds of motion, then dies down
     (the speed eases to nothing over about a minute, the way a roller train settles), so the sky travels at most
     WIND_EASE_AFTER + WIND_SETTLE seconds of wind however long the layer lives. The camera never follows the wind: a
-    layer left alone for twenty minutes used to carry its whole sky out of the frame, leaving the ground ink and notes
+    layer left alone for twenty minutes would carry its whole sky out of the frame, leaving the ground ink and notes
     building where nobody could see them. The formations' own motions (crests, rows, street, packets) go on. */
 export const WIND_EASE_AFTER = 120;
 const WIND_SETTLE = 60;
@@ -115,7 +115,7 @@ export function windTravel(mt: number): number {
   if (mt <= WIND_EASE_AFTER) return mt;
   return WIND_EASE_AFTER + WIND_SETTLE * (1 - Math.exp(-(mt - WIND_EASE_AFTER) / WIND_SETTLE));
 }
-/** The approved tableaux's colourways: ground, then winning, next and accent inks (the chain enters as near as the rules allow). */
+/** The tableaux's colourways: ground, then winning, next and accent inks (the chain enters as near as the rules allow). */
 const ENTRY: Record<Formation, {ground: InkName; prefer: InkName[]}> = {
   massifs: {ground: 'royal', prefer: ['skyblue', 'cream', 'sunny', 'white']},
   mackerel: {ground: 'hotpink', prefer: ['cream', 'navy', 'sunny', 'skyblue']},
@@ -217,6 +217,14 @@ export function requestTemplate(k: Formation): Promise<Template> {
 }
 void templateBuffers; void buildTemplate;
 
+/* A template's camera never moves, and every note asks for it once per dot: build it once. */
+const templateCams = new WeakMap<CamSpec, ReturnType<typeof camOf>>();
+function templateCam(spec: CamSpec): ReturnType<typeof camOf> {
+  let c = templateCams.get(spec);
+  if (!c) templateCams.set(spec, c = camOf(spec));
+  return c;
+}
+
 /* ---- per template: event dot lists, placement candidates ---- */
 interface TempExtra { evDots: Int32Array[]; cands: Int32Array; pieceDots: Int32Array; nearZ: number }
 const extras = new WeakMap<Template, TempExtra>();
@@ -224,7 +232,7 @@ function extraOf(t: Template): TempExtra {
   const hit = extras.get(t);
   if (hit) return hit;
   const lists: number[][] = t.events.map(() => []), cands: number[] = [], piece: number[] = [], zs: number[] = [];
-  const asp = camOf(t.cam).aspect;
+  const asp = templateCam(t.cam).aspect;
   for (let i = 0; i < t.n; i++) {
     lists[t.ev[i]].push(i);
     if (t.M[i * 4 + 1] < 6) {
@@ -450,7 +458,7 @@ function convergeDeal(d: [number, number, number]): number {
   const sh = pick([d[0], d[1], d[2]], [0]), ac = pick([d[1], d[2]], [0, sh]);
   return dealOf(0, sh, ac);
 }
-/** The open chain (ink-deals.ts openChain), entering on the formation's approved ground when the rules allow a chain
+/** The open chain (ink-deals.ts openChain), entering on the formation's base ground when the rules allow a chain
     from it, otherwise on the nearest ground that does (royal cannot start one: measured). */
 function startChain(ground: InkName, seed: number): {inks: InkName[]; note: string} {
   for (const g of [ground, 'crimson', 'skyblue', 'grass', 'orange', 'pink'] as InkName[]) {
@@ -459,7 +467,7 @@ function startChain(ground: InkName, seed: number): {inks: InkName[]; note: stri
   }
   return openChain('crimson', seed, 120);
 }
-/** Grounds that can open a 120-layer chain from any seed (measured 2026-12-10: orange, crimson and pink under 0.2 s,
+/** Grounds that can open a 120-layer chain from any seed (measured: orange, crimson and pink under 0.2 s,
     skyblue and grass under 0.75 s; vermilion, magenta, hotpink, gold, sunny and royal never can). */
 const START_GROUNDS: InkName[] = ['crimson', 'orange', 'pink', 'skyblue', 'grass'];
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
@@ -532,7 +540,7 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
   }
   /** Coverage of built dots by screen cell (rest view), for preferring open sky. */
   function mark(L: Layer, i: number, w: number): void {
-    const t = L.t, sx = t.S[i * 3], sy = t.S[i * 3 + 1], asp = camOf(t.cam).aspect;
+    const t = L.t, sx = t.S[i * 3], sy = t.S[i * 3 + 1], asp = templateCam(t.cam).aspect;
     const gx = Math.floor((sx / asp + 1) / 2 * GX), gy = Math.floor((1 - sy) / 2 * GY);
     if (gx >= 0 && gx < GX && gy >= 0 && gy < GY) L.cells[gy * GX + gx] += w * Math.min(4, t.P[i * 4 + 3] * 900 / Math.max(1, t.S[i * 3 + 2]));
   }
@@ -618,12 +626,14 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
   function wave(L: Layer, sx: number, sy: number, r: number, deal: number, lumpSeed: number, pushK = 0.05): number {
     const pd = extraOf(L.t).pieceDots;
     let n = 0;
+    // Past the lumpiest edge (1.2 + 0.1) a dot cannot be in, so it needs no angle; one already in the deal stays.
+    const reach = r * 1.3 * (1 + WAVE_EDGE * 0.5) + 1e-9;
     for (let j = 0; j < pd.length; j++) {
       const i = pd[j];
-      if (!(L.build[i * 4] <= time + 1 && time < L.build[i * 4 + 1])) continue;
+      if (!(L.build[i * 4] <= time + 1 && time < L.build[i * 4 + 1]) || dealNow(L, i) === deal) continue;
       const [x, y] = screenOf(L, i);
       const dx = x - sx, dy = y - sy;
-      if (Math.abs(dx) > 1.7 * r || Math.abs(dy) > 1.7 * r) continue;
+      if (dx * dx + dy * dy > reach * reach) continue;
       const a = Math.atan2(dy, dx), lump = 1 + 0.2 * Math.sin(3 * a + lumpSeed) + 0.1 * Math.sin(5 * a + 2 * lumpSeed);
       const q = Math.hypot(dx, dy) / (r * lump);
       // The edge is a stippled mix (each dot's own threshold), and each dot changes near the front at its own moment.
@@ -646,17 +656,20 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
     }
     for (let k = 0; k < NINK; k++) L.share[k] = n ? c[k] / n : (k < NMAIN ? 0.2 : 0);
   }
+  // One pair for every answer (each caller takes its two numbers at once): a note asks for hundreds of thousands.
+  const AT: [number, number] = [0, 0];
+  const at = (x: number, y: number): [number, number] => { AT[0] = x; AT[1] = y; return AT; };
   /** Current screen position (half-heights, y up) of a dot of the layer, from the layer's template view (the street's
       stream moved; everything else as at rest). */
   function screenOf(L: Layer, i: number): [number, number] {
     const t = L.t;
-    if (t.M[i * 4 + 1] !== 5) return [t.S[i * 3], t.S[i * 3 + 1]];
-    const c = camOf(t.cam), z0 = t.X1[i * 4], len = t.X1[i * 4 + 1], al = z0 + ((((t.A[i * 4] - z0 - t.X1[i * 4 + 2] * L.mt) % len) + len) % len);
+    if (t.M[i * 4 + 1] !== 5) return at(t.S[i * 3], t.S[i * 3 + 1]);
+    const c = templateCam(t.cam), z0 = t.X1[i * 4], len = t.X1[i * 4 + 1], al = z0 + ((((t.A[i * 4] - z0 - t.X1[i * 4 + 2] * L.mt) % len) + len) % len);
     const wx = t.P[i * 4], wy = t.P[i * 4 + 1], wz = t.X1[i * 4 + 3] - al;
     const rx = wx - c.pos[0], ry = wy - c.pos[1], rz = wz - c.pos[2], tanY = Math.tan(c.fovY / 2);
     const zc = rx * c.fwd[0] + ry * c.fwd[1] + rz * c.fwd[2];
-    if (zc < 0.5) return [99, 99];
-    return [(rx * c.right[0] + ry * c.right[1] + rz * c.right[2]) / zc / tanY, (rx * c.up[0] + ry * c.up[1] + rz * c.up[2]) / zc / tanY];
+    if (zc < 0.5) return at(99, 99);
+    return at((rx * c.right[0] + ry * c.right[1] + rz * c.right[2]) / zc / tanY, (rx * c.up[0] + ry * c.up[1] + rz * c.up[2]) / zc / tanY);
   }
   /** Current world position (before the wind) of a dot of the layer, as screenOf sees it: the street's stream moved,
       everything else at rest. */
@@ -672,7 +685,7 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
     for (const i of extraOf(L.t).evDots[ev]) {
       const [x, y] = screenOf(L, i);
       const dx = x - sx, dy = y - sy;
-      if (Math.abs(dx) > 1.5 * r || Math.abs(dy) > 1.5 * r) continue;
+      if (dx * dx + dy * dy > 1.8 * r * r) continue;   // past the lumpiest edge (1.34 r)
       const a = Math.atan2(dy, dx), lump = 1 + 0.22 * Math.sin(3 * a + lumpSeed) + 0.12 * Math.sin(5 * a + 2 * lumpSeed);
       const q = Math.hypot(dx, dy) / (r * lump);
       if (q > 1 || L.t.M[i * 4 + 1] >= 6) continue;
@@ -718,6 +731,35 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       if (pad >= 37 && pad <= 40 && popOk()) snare(L);
       return;
     }
+    // A note looks over every dot of the sky (several milliseconds). The first after a frame is dealt at once; the rest
+    // of a chord follow, one each frame, so the page is never held for all of them together.
+    // What the note adds to the sky's cover is counted now, so the sky matures at the same moment either way.
+    const force = clamp01(note.vel ?? 0.7);
+    feed(cur, force >= 0.88 ? 3 : force <= 0.35 ? 0.5 : 0.5 + 0.5 * clamp01((force - 0.35) / 0.35));
+    if (struck || waiting.length) { waiting.push({note, at: time, mt: cur.mt, off: null}); return; }
+    struck = true;
+    strike(note);
+  }
+  const waiting: {note: SceneRegistryNote; at: number; mt: number; off: number | null}[] = [];
+  let struck = false;
+  /** Deal the waiting notes, `count` of them, each as of the moment it was played (its pieces' own times are kept). */
+  function dealWaiting(count: number): void {
+    const now = time;
+    for (const w of waiting.splice(0, count)) {
+      // The stream (the street's moving cloud) is read where it was then, too.
+      const L = cur, mt = L?.mt ?? 0;
+      time = w.at; if (L) L.mt = w.mt;
+      strike(w.note);
+      if (L) L.mt = mt;
+      if (w.off != null) { time = w.off; release(w.note.midi); }
+    }
+    time = now;
+  }
+  /** A pitched note's clouds: where it lands, what it re-colours and what it grows. */
+  function strike(note: SceneRegistryNote): void {
+    if (!cur) return;
+    const L = cur, t = L.t, asp = visX;
+    const vel = clamp01(note.vel ?? 0.7);
     noteCount++;
     const hard = vel >= 0.88, soft = vel <= 0.35, mid = clamp01((vel - 0.35) / 0.35);
     const tx = note.positioned && note.x != null ? (note.x * 2 - 1) * asp : (-0.85 + 1.7 * clamp01((note.midi - 36) / 60)) * asp;
@@ -761,11 +803,14 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       growAt(L, ev, sx, sy, r, hard ? 0.55 : 0.4, noteCount * 1.7, deal);
       if (hard) t.events.forEach((e, ei) => { if (ei !== ev && !e.compact && !e.name.startsWith('engulf')) growAt(L, ei, sx, sy, r * 0.8, 0.55, noteCount * 2.3, deal); });
     }
-    feed(L, hard ? 3 : soft ? 0.5 : 0.5 + 0.5 * mid);
     formations.onNote?.({m: L.m, formation: L.kind, x: (sx / asp + 1) / 2, y: (1 - sy / visY) / 2, vel, hard, time});
   }
-  function noteOff(id: number): void {
+  function release(id: number): void {
     if (cur) for (const N of cur.notes) if (N.id === id && N.release == null) N.release = Math.max(time, N.onset + 0.35);
+  }
+  function noteOff(id: number): void {
+    for (const w of waiting) if (w.note.midi === id && w.off == null) w.off = time;
+    release(id);
   }
   /** Kick: the near sky leans in (the shader, u_kick) and the formation's nearest depths in the frame fill in a little:
       a sparse share of its dots there, each its own depth threshold (no edge) and arriving at its own moment (no front). */
@@ -798,7 +843,7 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       if (isBuilt(L, c) && (nearest < 0 || t.S[c * 3 + 2] < t.S[nearest * 3 + 2])) nearest = c;
     }
     if (nearest >= 0) pick = nearest; else if (middle >= 0) pick = middle;
-    const c = worldOf(L, pick), R = SNARE_R * Math.max(1, t.S[pick * 3 + 2]) * Math.tan(camOf(t.cam).fovY / 2);
+    const c = worldOf(L, pick), R = SNARE_R * Math.max(1, t.S[pick * 3 + 2]) * Math.tan(templateCam(t.cam).fovY / 2);
     L.snare = {t: time, x: c[0], y: c[1], z: c[2], r: R};
     let n = 0;
     for (const i of ex.evDots[t.ev[pick]]) {
@@ -977,6 +1022,8 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
   const scene: SceneRegistryScene = {
     frame(seconds: number) {
       if (!active) return;
+      struck = false;
+      if (waiting.length) { dealWaiting(Math.ceil(waiting.length / 4)); struck = true; }
       const dt = Math.min(0.25, Math.max(0, Number.isFinite(seconds) ? seconds : 0));
       time += dt;
       motionNow += (motion - motionNow) * (1 - Math.exp(-dt / 0.5));
@@ -994,13 +1041,14 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       // it shows again).
       active = !!on;
       canvas.style.display = active ? 'block' : 'none';
+      if (!active) { dealWaiting(waiting.length); struck = false; }
       if (!active && cur) for (const N of cur.notes) if (N.release == null) N.release = time;
       return active;
     },
     setRenderScale(scale: number) { renderScale = Math.min(1, Math.max(0.25, scale || 1)); },
     dispose() {
       if (disposed) return;
-      disposed = true; active = false;
+      disposed = true; active = false; waiting.length = 0;
       ctx?.dispose(); ctx = null; staticBufs.clear(); free.length = 0; remnant = null; cur = null;
       if (--live <= 0) { live = 0; retire(); }
     },
@@ -1063,7 +1111,7 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       shares: () => cur ? Array.from(cur.share) : null,
       lastNote: () => lastNote,
       built: () => { if (!cur) return 0; let n = 0; for (let i = 0; i < cur.t.n; i++) if (isBuilt(cur, i)) n++; return Math.round(n / cur.t.n * 10000) / 10000; },
-      /** Restart from a formation's first layer (and its approved entry colourway). */
+      /** Restart from a formation's first layer (and its entry colourway). */
       restart: (f?: unknown) => {
         const k = typeof f === 'string' && FORMATIONS.includes(f as Formation) ? f as Formation : first;
         chain = startChain(ENTRY[k].ground, seed);

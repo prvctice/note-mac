@@ -366,14 +366,34 @@ interface Particle {x: number; y: number; hx: number; hy: number; vx: number; vy
     }
     const fibers=program(filaments),object=program(scene),lens=program(optics),film=program(finish),halation=program(blur),buffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,-1,1,1,-1,1,1]),gl.STATIC_DRAW);
+    // Every program uses the same quad and owns its canvas. Vertex input
+    // survives program switches, target changes and canvas resizes.
+    for (const p of [fibers,object,lens,film,halation]) {
+      gl.enableVertexAttribArray(p.position);
+      gl.vertexAttribPointer(p.position,2,gl.FLOAT,false,0,0);
+    }
     function renderTarget(): RenderTarget{
-      const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+      const texture=gl.createTexture(),fbo=gl.createFramebuffer();
+      if(!texture||!fbo)throw new Error('Prism could not create an image target.');
+      gl.bindTexture(gl.TEXTURE_2D,texture);
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
-      const fbo=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
-      return {texture,fbo} as RenderTarget; // width and height are set on the first frame's resize, before any use
+      gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+      return {texture,fbo,width:0,height:0};
     }
     const objectTarget=renderTarget(),blurX=renderTarget(),blurY=renderTarget();
     const opticsTarget=renderTarget(),filamentTarget=renderTarget();
+    const targets=[objectTarget,opticsTarget,blurX,blurY,filamentTarget];
+    // None of these passes samples the previous frame. Keep the last presented
+    // canvas and the body simulation, but release all five offscreen images.
+    function releaseTargets(){
+      if(!objectTarget.width||gl.isContextLost())return;
+      for(const target of targets){
+        gl.bindTexture(gl.TEXTURE_2D,target.texture);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,targetType,null);
+        target.width=target.height=0;
+      }
+      gl.bindTexture(gl.TEXTURE_2D,null);
+    }
     gl.useProgram(film.p);gl.uniform1i(gl.getUniformLocation(film.p,'bloom'),1);
     const voices=new Float32Array(48),levels=new Float32Array(12);let active=false,time=0,energy=0,held=0;
     // Ambient, key, fill, played highlight, outer/inner background, played glows.
@@ -401,6 +421,10 @@ interface Particle {x: number; y: number; hx: number; hy: number; vx: number; vy
           ax:Math.sin(i*1.7)*.4,ay:Math.cos(i*1.7)*.16,wx:0,wy:0});
       }
     }
+    // A note's kick, in full until the body would coast `limit` from home, then only what still fits: chord after
+    // chord would otherwise carry every form out of the picture. ahead: where it would coast to, from home.
+    const kick=(push: number,ahead: number,limit: number,drag: number)=>
+      push>0?Math.min(push,Math.max(0,(limit-ahead)*drag)):Math.max(push,Math.min(0,(-limit-ahead)*drag));
     function updateBodies(dt: number,strength: number){
       const aspect=canvas.width/canvas.height;
       const impulse=Math.max(0,strength-previousStrength);previousStrength=strength;
@@ -416,11 +440,11 @@ interface Particle {x: number; y: number; hx: number; hy: number; vx: number; vy
           const force=distance<gap?-(gap-distance)*.035:.00008/(.1+distance*distance);
           fx+=dx/distance*force/aspect;fy+=dy/distance*force;
         }
-        p.vx+=fx*dt+Math.cos(phase)*impulse*.006/aspect;
-        p.vy+=fy*dt+Math.sin(phase)*impulse*.006;
+        p.vx+=fx*dt+kick(Math.cos(phase)*impulse*.006/aspect,p.x+p.vx/.28-p.hx,.2/aspect,.28);
+        p.vy+=fy*dt+kick(Math.sin(phase)*impulse*.006,p.y+p.vy/.28-p.hy,.2,.28);
         p.vx*=Math.exp(-dt*.28);p.vy*=Math.exp(-dt*.28);
         p.x+=p.vx*dt;p.y+=p.vy*dt;
-        p.vz+=((p.hz-p.z)*.06+Math.sin(time*.13+phase)*.03)*dt-impulse*.10;
+        p.vz+=((p.hz-p.z)*.06+Math.sin(time*.13+phase)*.03)*dt+kick(-impulse*.10,p.z+p.vz/.35-p.hz,p.hz*.3,.35);
         p.vz*=Math.exp(-dt*.35);p.z+=p.vz*dt;
         p.wx+=impulse*Math.sin(phase+1.)*.18;p.wy+=impulse*Math.cos(phase)*.12;
         p.wx*=Math.exp(-dt*.40);p.wy*=Math.exp(-dt*.40);
@@ -460,12 +484,30 @@ interface Particle {x: number; y: number; hx: number; hy: number; vx: number; vy
       p.vx+=dx*.08;p.vy+=dy*.08;
       drag.x=x;drag.y=y;drag.last=now;
     }
-    function draw(p: ReturnType<typeof program>,target: WebGLFramebuffer | null){gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.useProgram(p.p);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.enableVertexAttribArray(p.position);gl.vertexAttribPointer(p.position,2,gl.FLOAT,false,0,0);gl.uniform2f(p.resolution,canvas.width,canvas.height);gl.uniform1f(p.time,time);gl.uniform1f(p.dayMix,dayMix);gl.uniform1f(p.nightMix,nightMix);gl.uniform1f(p.energy,energy);gl.uniform1f(p.materialKind,Math.max(0,['metal','gold','glass'].indexOf(getSettings().prismMaterial)));gl.uniform1f(p.objectKind,Math.max(0,['star','heart','halo','sphere','logo'].indexOf(getSettings().prismObject)));gl.uniform1f(p.glass,getSettings().prismGlass ?? .45);if(p.palette)gl.uniform3fv(p.palette,palette);if(p.voices)gl.uniform4fv(p.voices,voices);if(p.bodies)gl.uniform4fv(p.bodies,bodies);if(p.spins)gl.uniform2fv(p.spins,spins);gl.drawArrays(gl.TRIANGLES,0,6);}
-    return {canvas,beginSpin,moveSpin,endSpin(){drag=null;},setActive(value: boolean){active=value;canvas.style.display=value?'block':'none';if(!value){voices.fill(0);energy=0;drag=null;previousStrength=0;}},
+    function draw(p: ReturnType<typeof program>,target: WebGLFramebuffer | null,settings: PrismSettings){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+      gl.useProgram(p.p);
+      if(p.resolution)gl.uniform2f(p.resolution,canvas.width,canvas.height);
+      if(p.time)gl.uniform1f(p.time,time);
+      if(p.dayMix)gl.uniform1f(p.dayMix,dayMix);
+      if(p.nightMix)gl.uniform1f(p.nightMix,nightMix);
+      if(p.energy)gl.uniform1f(p.energy,energy);
+      if(p.materialKind)gl.uniform1f(p.materialKind,Math.max(0,['metal','gold','glass'].indexOf(settings.prismMaterial)));
+      if(p.objectKind)gl.uniform1f(p.objectKind,Math.max(0,['star','heart','halo','sphere','logo'].indexOf(settings.prismObject)));
+      if(p.glass)gl.uniform1f(p.glass,settings.prismGlass ?? .45);
+      if(p.palette)gl.uniform3fv(p.palette,palette);
+      if(p.voices)gl.uniform4fv(p.voices,voices);
+      if(p.bodies)gl.uniform4fv(p.bodies,bodies);
+      if(p.spins)gl.uniform2fv(p.spins,spins);
+      gl.drawArrays(gl.TRIANGLES,0,6);
+    }
+    return {canvas,beginSpin,moveSpin,endSpin(){drag=null;},setActive(value: boolean){active=value;canvas.style.display=value?'block':'none';if(!value){voices.fill(0);energy=0;drag=null;previousStrength=0;releaseTargets();}},
       frame(dt: number){if(!active)return;dt=Math.min(Math.max(dt,0),.05);time+=dt;
         const cw=canvas.clientWidth||innerWidth,ch=canvas.clientHeight||innerHeight; // its own box: the scene's opening
         const scale=Math.min(devicePixelRatio||1,1.25,1400/cw)*NoteSceneQuality.scale;const w=Math.round(cw*scale),h=Math.round(ch*scale);
-        if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;populate(w/h);for(const target of [objectTarget,opticsTarget,blurX,blurY,filamentTarget]){const small=target===blurX||target===blurY;target.width=small?Math.max(1,Math.round(w/4)):target===objectTarget?Math.round(w*1.5):w;target.height=small?Math.max(1,Math.round(h/4)):target===objectTarget?Math.round(h*1.5):h;gl.bindTexture(gl.TEXTURE_2D,target.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,target.width,target.height,0,gl.RGBA,targetType,null);
+        if(!objectTarget.width||canvas.width!==w||canvas.height!==h){
+          if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+          populate(w/h);for(const target of targets){const small=target===blurX||target===blurY;target.width=small?Math.max(1,Math.round(w/4)):target===objectTarget?Math.round(w*1.5):w;target.height=small?Math.max(1,Math.round(h/4)):target===objectTarget?Math.round(h*1.5):h;gl.bindTexture(gl.TEXTURE_2D,target.texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,target.width,target.height,0,gl.RGBA,targetType,null);
           gl.bindFramebuffer(gl.FRAMEBUFFER,target.fbo);
           if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){targetType=gl.UNSIGNED_BYTE;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,target.width,target.height,0,gl.RGBA,targetType,null);}
         }gl.viewport(0,0,w,h);}
@@ -474,24 +516,24 @@ interface Particle {x: number; y: number; hx: number; hy: number; vx: number; vy
         let strength=0;for(const level of levels)strength+=level*level;
         const warmthTarget=currentExpression()?.energy ?? 1-Math.exp(-strength*1.4);
         energy+=(warmthTarget-energy)*(1-Math.exp(-dt*(warmthTarget>energy?12:1.8)));
-        const mood=lighting[getSettings().prismLighting]||lighting.daylight;
+        const settings=getSettings(),mood=lighting[settings.prismLighting]||lighting.daylight;
         const blend=1-Math.exp(-dt*7);
-        dayMix+=((getSettings().prismLighting==='daylight'?1:0)-dayMix)*blend;
-        nightMix+=((getSettings().prismLighting==='warm'?1:0)-nightMix)*blend;
+        dayMix+=((settings.prismLighting==='daylight'?1:0)-dayMix)*blend;
+        nightMix+=((settings.prismLighting==='warm'?1:0)-nightMix)*blend;
         for(let i=0;i<24;i++)palette[i]+=(mood[Math.floor(i/3)][i%3]-palette[i])*blend;
         updateBodies(dt,strength);
         // Unbind the sampled texture while writing the object pass.
-        gl.viewport(0,0,objectTarget.width,objectTarget.height);gl.bindTexture(gl.TEXTURE_2D,null);draw(object,objectTarget.fbo);
-        gl.bindTexture(gl.TEXTURE_2D,objectTarget.texture);gl.viewport(0,0,w,h);draw(lens,opticsTarget.fbo);
-        gl.bindTexture(gl.TEXTURE_2D,opticsTarget.texture);draw(fibers,filamentTarget.fbo);
+        gl.viewport(0,0,objectTarget.width,objectTarget.height);gl.bindTexture(gl.TEXTURE_2D,null);draw(object,objectTarget.fbo,settings);
+        gl.bindTexture(gl.TEXTURE_2D,objectTarget.texture);gl.viewport(0,0,w,h);draw(lens,opticsTarget.fbo,settings);
+        gl.bindTexture(gl.TEXTURE_2D,opticsTarget.texture);draw(fibers,filamentTarget.fbo,settings);
         gl.viewport(0,0,blurX.width,blurX.height);
         gl.useProgram(halation.p);gl.uniform2f(halation.direction,1/blurX.width,0);
-        gl.bindTexture(gl.TEXTURE_2D,filamentTarget.texture);draw(halation,blurX.fbo);
+        gl.bindTexture(gl.TEXTURE_2D,filamentTarget.texture);draw(halation,blurX.fbo,settings);
         gl.uniform2f(halation.direction,0,1/blurX.height);
-        gl.bindTexture(gl.TEXTURE_2D,blurX.texture);draw(halation,blurY.fbo);
+        gl.bindTexture(gl.TEXTURE_2D,blurX.texture);draw(halation,blurY.fbo,settings);
         gl.viewport(0,0,w,h);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,blurY.texture);
-        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,filamentTarget.texture);draw(film,null);
+        gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,filamentTarget.texture);draw(film,null,settings);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,null);gl.activeTexture(gl.TEXTURE0);
       },get stats(){return{count:particles.length,dragging:!!drag,motion:particles.map(p=>({x:p.x,y:p.y,z:p.z,spin:p.ax,speed:Math.hypot(p.vx,p.vy)})),held,energy,spread:Math.max(...Array.from({length:12},(_,i)=>voices[i*4+2])),width:canvas.width,height:canvas.height,highPrecision:targetType!==gl.UNSIGNED_BYTE};}
     };

@@ -249,6 +249,35 @@ pub(crate) fn checkpoint(dir: &Path, next: Option<&[u8]>) -> Result<Option<Versi
         .filter(|v| next.is_some() && v.pending))
 }
 
+/// The recovery copy of a pass still being recorded: a pending version of
+/// its own, so an interruption offers it exactly as it offers an unfinished
+/// save. `bytes` replaces the copy this session wrote before (`last`); none
+/// removes it, once the pass is over and its song is saved. The song's own
+/// file is never touched.
+pub(crate) fn running_pass(
+    dir: &Path,
+    last: Option<&Path>,
+    bytes: Option<&[u8]>,
+) -> Result<Option<PathBuf>, String> {
+    let _lock = loop_file_lock();
+    let mut made = None;
+    if let Some(bytes) = bytes {
+        let Some(id) = owner(dir)? else {
+            return Ok(None);
+        };
+        let folder = directory(dir, &id, true)?.unwrap();
+        let mut entries = scan(&folder)?;
+        append(&folder, &mut entries, bytes, now_ms(), true)?;
+        made = entries.into_iter().next().map(|v| v.path);
+    }
+    if let Some(last) = last {
+        if regular(last)? {
+            fs::remove_file(last).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(made)
+}
+
 pub(crate) fn interrupted(dir: &Path) -> bool {
     let _lock = loop_file_lock();
     let Ok(Some(id)) = owner(dir) else {

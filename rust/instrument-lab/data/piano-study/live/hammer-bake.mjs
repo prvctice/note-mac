@@ -1,4 +1,4 @@
-// LIVE.md pass 6, step 3: bake the hammer meeting the string into the
+// Bake the hammer meeting the string into the
 // tables. For every key: the hammer's parameters (hammer-law-phys.json: a
 // fitted key its own fit, every other key the law), the key's own string
 // (its table partials' frequencies and decays, the unison prior, x0's law),

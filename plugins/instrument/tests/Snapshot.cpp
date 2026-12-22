@@ -2,6 +2,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#if JUCE_MAC
+ #include <CoreFoundation/CoreFoundation.h>
+#endif
 
 namespace {
 constexpr int sampleRate = 48000, fps = 25, framesPerStep = sampleRate / fps;
@@ -74,6 +77,190 @@ bool checkLegacySelectors()
     return true;
 }
 
+juce::MemoryBlock versionThree(int sound, int model)
+{
+    juce::MemoryBlock block;
+    {
+        juce::MemoryOutputStream state(block, false);
+        state.writeInt(0x4e544931);
+        state.writeInt(3);
+        state.writeInt(sound);
+        for (int n=0; n<5; ++n) state.writeFloat((float)n);
+        state.writeFloat(-9.f);
+        state.writeInt(1);
+        state.writeInt(4);
+        state.writeInt(model);
+    }
+    return block;
+}
+
+void restore(NoteProcessor& synth, const juce::MemoryBlock& state)
+{
+    synth.setStateInformation(state.getData(), (int)state.getSize());
+}
+
+#if JUCE_MAC
+// Half a second of one note from a fresh engine.
+std::vector<float> noteFrom(NoteProcessor& synth)
+{
+    synth.prepareToPlay(sampleRate, 512);
+    std::vector<float> heard;
+    juce::AudioBuffer<float> audio(2, 512);
+    for (int block=0; block<47; ++block)
+    {
+        juce::MidiBuffer notes;
+        if (block == 0) notes.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)100), 0);
+        synth.processBlock(audio, notes);
+        heard.insert(heard.end(), audio.getReadPointer(0), audio.getReadPointer(0)+512);
+    }
+    return heard;
+}
+
+bool audible(const std::vector<float>& heard)
+{
+    return std::any_of(heard.begin(), heard.end(), [](float x) { return std::abs(x) > 1.0e-4f; });
+}
+
+// Wait for the loader thread and the message it sends.
+bool settle(const std::function<bool()>& done, int turns = 500)
+{
+    for (int i=0; i<turns; ++i)
+    {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, .02, false);
+        if (done()) return true;
+    }
+    return false;
+}
+
+bool checkLoaded(const juce::File& fixtures, const juce::File& pictures)
+{
+    const auto fail = [](const char* what) { std::cerr << what << std::endl; return false; };
+    const auto file = fixtures.getChildFile("tape-bell.noteinstrument");
+    const auto library = fixtures.getChildFile("library");
+    const auto nothing = fixtures.getChildFile("no-library");
+    const auto lookIn = [](const juce::File& folder) {
+        setenv("NOTE_LIBRARY_DIR", folder.getFullPathName().toRawUTF8(), 1);
+    };
+    lookIn(nothing);
+    NoteProcessor synth;
+    synth.choosePatch(3);
+    synth.prepareToPlay(sampleRate, 512);
+    synth.loadFile(file);
+    if (!settle([&] { return synth.selectedPatch() == NoteProcessor::loadedSound; }))
+        return fail("A file did not load and become the instrument");
+    // The engine that was already running takes it over.
+    juce::AudioBuffer<float> audio(2, 512);
+    juce::MidiBuffer notes;
+    notes.addEvent(juce::MidiMessage::noteOn(1, 48, (juce::uint8)100), 0);
+    synth.processBlock(audio, notes);
+    notes.clear();
+    synth.processBlock(audio, notes);
+    if (audio.getMagnitude(0, 512) <= 1.0e-4f) return fail("The loaded instrument is silent");
+    const auto original = noteFrom(synth);
+    if (!audible(original)) return fail("The loaded instrument is silent after preparing");
+
+    const auto save = [](NoteProcessor& from) {
+        juce::MemoryBlock state;
+        from.getStateInformation(state);
+        return state;
+    };
+    const auto picture = [&](NoteProcessor& from, const char* name) {
+        std::unique_ptr<NoteEditor> view(from.createEditor());
+        juce::FileOutputStream out(pictures.getChildFile(name));
+        if (out.openedOk() && out.setPosition(0) && out.truncate().wasOk())
+            juce::PNGImageFormat{}.writeImageToStream(view->createComponentSnapshot(view->getLocalBounds(), true, 2), out);
+    };
+    picture(synth, "editor-loaded.png");
+
+    // The whole instrument travels in the project.
+    const auto whole = save(synth);
+    NoteProcessor elsewhere;
+    restore(elsewhere, whole);
+    if (elsewhere.selectedPatch() != NoteProcessor::loadedSound || noteFrom(elsewhere) != original)
+        return fail("The project did not open the same without a library");
+    if (save(elsewhere) != whole) return fail("Saving again changed the project");
+
+    // Over the size limit only its name travels, and nothing stands in for it.
+    synth.embedLimit = 100;
+    const auto named = save(synth);
+    if (named.getSize() >= whole.getSize() / 2) return fail("A large file stayed in the project");
+    NoteProcessor without;
+    restore(without, named);
+    if (without.selectedPatch() != NoteProcessor::loadedSound || !without.loadedInstrument().needsFile
+        || audible(noteFrom(without))) return fail("A missing instrument was not left silent");
+    picture(without, "editor-needs-file.png");
+    if (save(without) != named) return fail("Saving again lost the missing instrument");
+    without.loadFile(file);
+    if (!settle([&] { return !without.loadedInstrument().needsFile; }) || noteFrom(without) != original)
+        return fail("Load did not bring the missing instrument back");
+    lookIn(library);
+    NoteProcessor found;
+    restore(found, named);
+    if (noteFrom(found) != original) return fail("The library's copy was not used");
+    const auto listed = NoteProcessor::libraryInstruments();
+    if (listed.size() != 1 || listed[0].second != "Tape Bell") return fail("The library is not listed");
+
+    // A refused file changes nothing and says why.
+    const auto bad = fixtures.getChildFile("bad.noteinstrument");
+    bad.replaceWithText("not an instrument");
+    found.loadFile(bad);
+    if (!settle([&] { return found.loadedInstrument().problem.isNotEmpty(); })) return fail("No message for a bad file");
+    if (found.loadedInstrument().name != "Tape Bell" || noteFrom(found) != original)
+        return fail("A bad file changed the sound");
+    picture(found, "editor-refused.png");
+
+    // A damaged project is ignored.
+    NoteProcessor untouched;
+    for (const auto size : {whole.getSize()-1, (size_t)60})
+    {
+        untouched.setStateInformation(whole.getData(), (int)size);
+        if (untouched.selectedPatch() != (int)note_initial_instrument()) return fail("A cut-off project was applied");
+    }
+    // A project restored after a load finished, before the plug-in selected it, stays
+    // as restored: once with another instrument held, once with the same one.
+    NoteProcessor undone;
+    juce::MemoryBlock sameInstrument;
+    for (int pass=0; pass<2; ++pass)
+    {
+        const auto before = undone.loadedChanges();
+        undone.loadFile(file);
+        for (int i=0; i<500 && undone.loadedChanges() < before+2; ++i) juce::Thread::sleep(10);
+        if (undone.loadedChanges() < before+2) return fail("The file did not load");
+        restore(undone, pass == 0 ? versionThree(3, 0) : sameInstrument);
+        settle([] { return false; }, 10);
+        if (undone.selectedPatch() != 3) return fail("A finished load replaced the restored project");
+        if (pass == 0)
+        {
+            undone.loadFile(file);
+            if (!settle([&] { return undone.selectedPatch() == NoteProcessor::loadedSound; }))
+                return fail("A later load was not selected");
+            undone.choosePatch(3);
+            sameInstrument = save(undone);
+        }
+    }
+    // An older project after this one puts its own sound back.
+    restore(found, versionThree(3, 0));
+    if (found.selectedPatch() != 3 || found.moreInstruments->getIndex() != 0
+        || found.loadedInstrument().held) return fail("An older project kept the loaded instrument");
+    return true;
+}
+#endif
+
+bool checkOlderProjects()
+{
+    NoteProcessor old;
+    for (int sound=0; sound<11; ++sound)
+        for (int model=0; model<2; ++model)
+        {
+            old.choosePatch(13);
+            restore(old, versionThree(sound, model));
+            const int expected = sound == 0 && model == 1 ? (int)note_initial_instrument() : sound;
+            if (old.selectedPatch() != expected || old.moreInstruments->getIndex() != 0
+                || std::abs(old.controls[4]->get()-4.f) > .001f) return false;
+        }
+    return true;
+}
+
 bool checkDisplay(NoteProcessor& synth, NoteEditor& editor)
 {
     juce::RangedAudioParameter* level = synth.output;
@@ -127,7 +314,16 @@ int main(int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI initialiser;
     NoteProcessor synth;
     if (synth.selectedPatch() != (int)note_initial_instrument() || !checkLegacySelectors()) return 7;
-    std::cout << "Both legacy session formats and 11 automation positions restored.\n";
+    if (!checkOlderProjects()) return 8;
+    std::cout << "Project versions 1 to 3 and 11 automation positions restored.\n";
+   #if JUCE_MAC
+    if (const auto* fixtures = std::getenv("NOTE_TEST_FIXTURES"))
+    {
+        const auto pictures = juce::File::getCurrentWorkingDirectory().getChildFile(destination).getParentDirectory();
+        if (!checkLoaded(juce::File(juce::String::fromUTF8(fixtures)), pictures)) return 9;
+        std::cout << "Loaded instruments: load, project round trip, size limit and refusal.\n";
+    }
+   #endif
     if (demo) *synth.instrument = 2;
     else if (argc > 2 && juce::String(argv[2]) != "default")
         synth.choosePatch(juce::String(argv[2]).getIntValue());

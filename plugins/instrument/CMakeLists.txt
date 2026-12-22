@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(NoteInstruments VERSION 0.1.3 LANGUAGES C CXX)
+project(NoteInstruments VERSION 0.2.0 LANGUAGES C CXX)
 if(APPLE)
     set(note_formats VST3 AU)
 elseif(WIN32)
@@ -72,7 +72,8 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${logo}" "${font
 file(READ "${logo}" svg)
 file(READ "${font}" faces)
 string(REGEX MATCH "const SMALL = [^{]*[{][^}]*" small "${faces}")
-string(REGEX MATCHALL "'[a-zA-Z0-9 ]': '[.# ]+'" rows "${small}")
+# Names a person typed can carry punctuation the stock names do not.
+string(REGEX MATCHALL "'[a-zA-Z0-9 .,()&+!?#:/-]': '[.# ]+'" rows "${small}")
 set(glyphs "")
 foreach(row IN LISTS rows)
     string(REGEX REPLACE "'(.)': '(.+)'" "{'\\1', \"\\2\"}," pair "${row}")

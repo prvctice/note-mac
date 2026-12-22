@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md pass 9: render every sampled key (voice alone) from a patched copy
+# Render every sampled key (voice alone) from a patched copy
 # of the tables, then put the shipped tables back (nothing is committed).
 # usage: [DUR=<render s>] render-patched.sh <patched note-grand.json> <tag> <layers e.g. "3 11 15"> [point] [held s]
 set -e

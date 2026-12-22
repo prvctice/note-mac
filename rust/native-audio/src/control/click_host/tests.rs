@@ -178,7 +178,7 @@ fn dropped_device_forces_owned_clicks_and_closed_host_cannot_restart() {
     assert!(r.host.click_command(click::Command::Tap).is_err());
     assert!(r.host.set_count_in(1).is_err());
 }
-/// native-audio #20: the device's drop clears every host timer; the
+/// The device's drop clears every host timer; the
 /// metronome's timer and its running flag go with them, together.
 #[test]
 fn a_device_drop_stops_the_metronome_with_its_timer() {

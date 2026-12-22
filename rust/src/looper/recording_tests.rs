@@ -686,7 +686,7 @@ fn repeats_and_copies_of_a_trimmed_part_carry_what_sounds() {
     let mut host = Host::new();
     four_note_part(&mut host, &looper);
     assert!(trim(&mut host, &looper, 0.0, 0.0, 4.0));
-    // A live loop (D3) repeats what sounds: the notes the trim hid past the
+    // A live loop repeats what sounds: the notes the trim hid past the
     // end stay hidden, and the part's notes are not copied.
     let before = host.document(&looper);
     assert!(host.bool(&looper, Command::RegionLoop(0.0, 1.0)));
@@ -862,10 +862,7 @@ fn audio_cover_is_per_track_and_newest_on_top() {
     let layer = |track: f64, span: [f64; 2], id: &str| loop_format::Layer {
         track,
         span: Some(span),
-        audio: Some(loop_format::AudioClip {
-            id: id.into(),
-            at: span[0],
-        }),
+        audio: Some(loop_format::AudioClip::new(id, span[0])),
         ..Default::default()
     };
     let layers = [
@@ -1506,4 +1503,74 @@ fn an_audio_record_target_always_counts_in_at_least_a_bar() {
     // A host without audio has no floor.
     let (counting, beat) = starts(Config::default(), TrackKind::Audio, 0.0, false);
     assert!(!counting && beat.is_none());
+}
+
+/// The recovery copy of a running pass is what Stop would keep at that
+/// moment, and taking it changes nothing the player hears, keeps or undoes.
+#[test]
+fn a_copy_of_a_running_pass_is_what_stop_keeps_and_leaves_the_pass_alone() {
+    let song = serde_json::json!({
+        "version": 2, "length": 8, "layers": [{
+            "track": 0, "span": [0, 8],
+            "notes": [{"beat": 1, "duration": 0.5, "midi": 48, "velocity": 0.5}]
+        }], "cycle": [0, 4]
+    });
+    for case in ["first take", "cycle", "tape", "with audio"] {
+        let perform = |copies: bool| {
+            let looper = Looper::new(audio_config());
+            let mut host = Host::new();
+            let audio = case == "with audio";
+            if case != "first take" {
+                host.load(&looper, song.clone());
+                host.run(&looper, Command::Arm(1.0));
+            }
+            if case == "tape" {
+                host.run(&looper, Command::SetLoop(false));
+            }
+            if audio {
+                host.run(&looper, Command::ClearTrack(0.0));
+                assert!(host.bool(&looper, Command::SetKind(0.0, TrackKind::Audio)));
+                assert!(targets(&mut host, &looper, Some(1.0), Some(0.0)));
+            }
+            host.run(&looper, Command::Record);
+            assert!(looper.pass_document(host.tempo, 4.0).is_none());
+            host.events.clear();
+            // Through a wrap of the cycle, ending with a key still down.
+            for (i, midi) in [60.0, 64.0, 67.0, 71.0, 72.0].into_iter().enumerate() {
+                let at = 0.6 * i as f64;
+                host.tick_to(&looper, at + 0.2);
+                host.press(&looper, midi);
+                if copies {
+                    assert!(looper.pass_document(host.tempo, 4.0).is_some(), "{case}");
+                }
+                host.tick_to(&looper, at + 0.5);
+                if i < 4 {
+                    host.lift(&looper, midi);
+                }
+            }
+            let copy = looper.pass_document(host.tempo, 4.0).unwrap();
+            let heard = format!("{:?}", host.events);
+            host.run(&looper, Command::Stop(String::new()));
+            assert!(looper.pass_document(host.tempo, 4.0).is_none());
+            let kept = host.document(&looper);
+            host.run(&looper, Command::Undo);
+            let Response::Document(undone) = host.run(&looper, Command::Snapshot) else {
+                panic!("document")
+            };
+            (copy, kept, format!("{undone:?}"), heard)
+        };
+        let (copy, kept, undone, heard) = perform(true);
+        // The take being written is left to the audio recovery.
+        let midi = |doc: &Document| -> Vec<_> {
+            let notes = doc.layers.iter().filter(|layer| layer.audio.is_none());
+            notes.map(|l| (l.track, l.notes.clone(), l.span, l.active)).collect()
+        };
+        assert_eq!(midi(&copy), midi(&kept), "{case}");
+        assert_eq!(copy.layers.len() < kept.layers.len(), case == "with audio");
+        assert_eq!((copy.length, copy.cycle), (kept.length, kept.cycle), "{case}");
+        let (_, plain, plain_undone, plain_heard) = perform(false);
+        assert_eq!(format!("{kept:?}"), format!("{plain:?}"), "{case}");
+        assert_eq!(undone, plain_undone, "{case}");
+        assert_eq!(heard, plain_heard, "{case}");
+    }
 }

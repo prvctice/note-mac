@@ -18,11 +18,16 @@ pub(crate) const PARAMS: [Param; 8] = [
     Param::new("mix", "", 0.0, 1.0, 0.25, 0.03),
 ];
 const MAX_TIME: f64 = 2.0 * 1.07 + 0.02;
+/// Reach on either side of the rack's longest interpolation kernel.
+const REACH: usize = 10;
 
 pub(crate) struct Delay {
     rate: f64,
     p: [Smooth; 7],
     lines: [DelayLine; 2],
+    /// Frames of fresh history since a reset. The ring starts zero-filled.
+    history: usize,
+    reader: super::sinc::Reader,
     tone: [OnePole; 2],
     low: [OnePole; 2],
     wow: Lfo,
@@ -30,14 +35,17 @@ pub(crate) struct Delay {
     drift: Drift,
     feedback: [f64; 2],
     countdown: u32,
+    rack: bool,
 }
 impl Delay {
-    pub fn new(rate: f64, seed: u64, v: &[f64]) -> Self {
+    pub fn new(rate: f64, seed: u64, v: &[f64], rack: bool) -> Self {
         let frames = (MAX_TIME * rate) as usize + 8;
         Self {
             rate,
             p: std::array::from_fn(|i| Smooth::new(v[i], rate, PARAMS[i].smoothing)),
             lines: [DelayLine::new(frames), DelayLine::new(frames)],
+            history: usize::MAX,
+            reader: super::sinc::Reader::new(rate, rack),
             tone: [OnePole::new(v[2], rate); 2],
             low: [OnePole::new(v[3], rate); 2],
             wow: Lfo::new(0.0),
@@ -45,6 +53,7 @@ impl Delay {
             drift: Drift::new(seed ^ 31, rate, 0.5),
             feedback: [0.0; 2],
             countdown: 0,
+            rack,
         }
     }
     pub fn set(&mut self, local: usize, value: f64) {
@@ -54,7 +63,10 @@ impl Delay {
     }
     fn control(&mut self) {
         let retune = self.p[2].moving() || self.p[3].moving();
-        for i in 1..7 {
+        // Only filter coefficients need the control clock in a rack.
+        // Keep authored instrument chains on their original clock.
+        let range = if self.rack { 2..4 } else { 1..7 };
+        for i in range {
             self.p[i].advance(CONTROL_FRAMES);
         }
         if retune {
@@ -67,14 +79,27 @@ impl Delay {
         }
     }
     #[inline]
-    pub fn process(&mut self, x: Stereo) -> Stereo {
+    fn step(&mut self) {
         if self.countdown == 0 {
             self.control();
             self.countdown = CONTROL_FRAMES;
         }
         self.countdown -= 1;
+        // Even a tiny step in stereo spread jumps the read head several
+        // samples on long echoes. Follow its continuous glide, including
+        // while resting. Smooth wobble and the feedback path identically.
+        self.p[0].next();
+        if self.rack {
+            for i in [1, 4, 5, 6] {
+                self.p[i].next();
+            }
+        }
+    }
+    #[inline]
+    pub fn process(&mut self, x: Stereo) -> Stereo {
+        self.step();
         let rate = self.rate;
-        let time = self.p[0].next();
+        let time = self.p[0].value;
         let feedback = self.p[1].value;
         let wobble = self.p[4].value;
         let spread = self.p[5].value;
@@ -88,7 +113,12 @@ impl Delay {
         for ch in 0..2 {
             let t = time * if ch == 1 { 1.0 + 0.07 * spread } else { 1.0 } + modulation;
             // Read before this frame's write: one frame less than the time.
-            let read = f64::from(self.lines[ch].read((t * rate - 1.0).max(1.0)));
+            let delay = (t * rate - 1.0).max(1.0);
+            let read = if delay >= self.history as f64 + REACH as f64 {
+                0.0
+            } else {
+                f64::from(self.reader.read(&self.lines[ch], delay))
+            };
             y[ch] = read as f32;
             let filtered = self.low[ch].highpass(self.tone[ch].lowpass(read));
             let fed = if drive > 0.0 {
@@ -105,6 +135,9 @@ impl Delay {
                 write as f32
             });
         }
+        if self.history != 0 || x != [0.0; 2] {
+            self.history = self.history.saturating_add(1);
+        }
         y
     }
     /// Whether, fed exact silence, the echo plays exact zeros from here on
@@ -112,19 +145,14 @@ impl Delay {
     /// nothing in its feedback filters.
     pub fn rests(&self) -> bool {
         self.tone.iter().chain(&self.low).all(|p| p.faint())
-            && self.lines.iter().all(DelayLine::is_clear)
+            && (self.history == 0 || self.lines.iter().all(DelayLine::is_clear))
     }
     /// One frame of exact silence while [`Self::rests`] holds: the control
     /// clock, the time's glide and the wobble move as `process` moves them.
     #[inline]
     pub fn idle(&mut self) {
-        if self.countdown == 0 {
-            self.control();
-            self.countdown = CONTROL_FRAMES;
-        }
-        self.countdown -= 1;
+        self.step();
         let rate = self.rate;
-        self.p[0].next();
         self.wow.skip(0.6, rate);
         self.drift.next();
         self.flutter.skip(6.5, rate);
@@ -139,15 +167,44 @@ impl Delay {
         }
     }
     pub fn tail_frames(&self) -> u64 {
-        let fb = self.p[1].target().max(1e-3);
-        // Echoes until -120 dB.
-        let repeats = (-6.0 / fb.log10()).clamp(1.0, 400.0);
-        ((self.p[0].target() * 1.07 * repeats + 0.05) * self.rate) as u64
+        // A downward glide may still be far from its target. Allow it to
+        // approach within 1 ms / 0.001 feedback, then count the remaining
+        // repeats. Charging every repeat at the old settings could keep a
+        // short echo running for minutes after turning the feedback down.
+        let bound = |i: usize| {
+            let p = self.p[i];
+            let delta = (p.value - p.target()).max(0.0);
+            let settle = if delta > 0.001 {
+                PARAMS[i].smoothing * (delta / 0.001).ln()
+            } else {
+                0.0
+            };
+            (p.target() + delta.min(0.001), settle)
+        };
+        let (time, glide) = bound(0);
+        let (feedback, release) = bound(1);
+        // -120 dB, including the spread, up to 1 ms of wobble and the
+        // interpolation margin. Leave the filters 50 ms to decay.
+        let repeats = if feedback <= 1e-6 {
+            1.0
+        } else {
+            (-6.0 / feedback.log10()).ceil()
+        };
+        let period = (time * 1.07 + 0.001) * self.rate + REACH as f64;
+        (period * repeats + (glide.max(release) + 0.05) * self.rate).ceil() as u64
     }
     pub fn reset(&mut self) {
-        for l in self.lines.iter_mut() {
-            l.clear();
+        // Never clear a multi-second stereo buffer in one callback. Reads
+        // older than fresh history return zero; this short zero guard covers
+        // kernels that straddle the boundary between old and fresh samples.
+        for line in &mut self.lines {
+            for _ in 0..2 * REACH {
+                line.push(0.0);
+            }
         }
+        self.history = 0;
+        self.tone = [OnePole::new(self.p[2].value, self.rate); 2];
+        self.low = [OnePole::new(self.p[3].value, self.rate); 2];
         self.feedback = [0.0; 2];
     }
 }

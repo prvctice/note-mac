@@ -1,6 +1,6 @@
-// The approved mock's drum machine (docs/drums/mock/drums-mock.js DATA and SONG) as a real DrumMachine and as the edits
+// A sample drum machine as a real DrumMachine and as the edits
 // that build it: A1, A2 (32 steps, the closed hat on its own 12), A3 (the fill), B1, the 24-bar song, Perc muted, the
-// snare's sound. Stills and tests load it to compare the panel with the approved pictures.
+// snare's sound. Stills and tests load it to drive the panel.
 const VOICES = ['Kick', 'Rim', 'Snare', 'Clap', 'Closed hat', 'Open hat', 'Low tom', 'Mid tom', 'High tom', 'Crash', 'Ride', 'Perc'];
 const s = (at, v, x = {}) => ({at, v, ...x});
 const twice = (hits, extra = []) => [...hits, ...hits.map(h => ({...h, at: h.at + 16, cond: undefined})), ...extra];
@@ -65,7 +65,7 @@ export function mockMachine() {
 export function mockEdits() {
   const edits = [];
   for (const slot of [A1, A2, A3, B1]) edits.push({kind: 'paste', to: slot, pattern: pattern(slot)});
-  // The picture's A3 goes by its name.
+  // A3 goes by its name.
   edits.push({kind: 'setName', pattern: A3, name: 'Fill'});
   edits.push({kind: 'setVoice', voice: 11, change: {mute: true}});
   edits.push({kind: 'setVoice', voice: 2, change: SNARE});

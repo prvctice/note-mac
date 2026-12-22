@@ -1,4 +1,4 @@
-// The transport's requested state (docs/state-machines/README.md pass 3, rows 16 and 17): each press of ●, ▶/■, ↻ or a
+// The transport's requested state (docs/architecture.md, "State and phases"): each press of ●, ▶/■, ↻ or a
 // track does exactly one thing and matches what the screen shows, while the engine has not answered yet. The real
 // desktop page on the fake desktop host (tests/lib/fake-desktop.mjs), muted headless Chrome with its own $TMPDIR
 // profile. No app window, no sound, no mic. The fake holds loop messages (holdLoop) as a busy engine's queue does.

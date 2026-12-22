@@ -3,8 +3,8 @@
 // instrument menu, plays from the keyboard and records like a built-in; the
 // runner changes it on disk while the app runs (it updates live) and adds a
 // broken one (reported with its path, not offered); the song saves the
-// instrument's id. The reopen runs without the instrument: the song keeps
-// its id and the track falls back, without an error.
+// instrument's id. The reopen runs without the instrument: the track plays
+// the stock Piano with its notes kept, and NOTE says so.
 (async () => {
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const native=()=>window.NoteDesktop?.snapshot();
@@ -28,20 +28,22 @@
   };
   const heads=()=>[...document.querySelectorAll('.tracks-head .tracks-instrument')];
   // The instrument word opens the band's small instrument menu (the sound page exists only with the hidden pro flag).
-  const menuItems=()=>[...document.querySelectorAll('#tracks-band .tracks-menu:not([hidden]) .tracks-menu-item')];
+  const menuItems=()=>[...document.querySelectorAll('.kit-pop [role=menu] [role^=menuitem]')];
+  const offered=name=>menuItems().find(b=>b.dataset.label===name);
   const openMenu=async t=>{
     if(!document.body.classList.contains('tracks-open'))document.getElementById('tracks-toggle').click();
     heads()[t].click();
     await until(()=>menuItems().length>0,'instrument menu opens');};
   const closeMenu=async()=>{
     document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-    if(menuItems().length)heads()[0].click();await until(()=>!document.querySelector('#tracks-band .tracks-menu:not([hidden])'),'menu closes',3000).catch(()=>{});};
-  // The Sound panel's instrument list: the stock suite (in the built-ins' place), then the library's.
-  const panelWords=()=>[...document.querySelectorAll('#instrument-buttons button')];
+    if(menuItems().length)heads()[0].click();await until(()=>!menuItems().length,'menu closes',3000).catch(()=>{});};
+  // The Sound panel's instrument rows: the stock suite in its families, then the player's own under Custom.
+  const panelWords=()=>[...document.querySelectorAll('#side-panel #instrument-buttons .kit-row > button.main[data-value]')];
+  const shown=()=>window.__vizi.sidePanel.shows('sound')==='docked';
   const openSound=async()=>{
-    if(!document.getElementById('panel-audio').classList.contains('open'))document.getElementById('audio-toggle').click();
-    await until(()=>document.getElementById('panel-audio').classList.contains('open')&&panelWords().length>0,'the Sound panel');};
-  const closeSound=async()=>{document.getElementById('sound-close').click();await until(()=>!document.getElementById('panel-audio').classList.contains('open'),'the Sound panel closes');};
+    if(!shown())document.getElementById('audio-toggle').click();
+    await until(()=>shown()&&panelWords().length>0,'the Sound panel');};
+  const closeSound=async()=>{if(shown())document.getElementById('audio-toggle').click();await until(()=>!shown(),'the Sound panel closes');};
   try {
     await until(()=>window.__vizi?.inputReady && native()?.audio?.initialized && !native().storage.loading,'native restore and input readiness');
     check(native().hardMuted,'Library QA must be silent');
@@ -51,7 +53,8 @@
       await until(()=>entry('plucked')?.status==='ready','the library instrument loads',20000);
       const listed=await listing();
       const plucked=listed.instruments.find(e=>e.id==='plucked');
-      check(plucked && plucked.family==='sampled' && plucked.playing && plucked.zones===2,'Listed: '+JSON.stringify(plucked));
+      // Listed from its definition: its recordings load when something plays it.
+      check(plucked && plucked.family==='sampled' && plucked.playing && plucked.zones===0 && plucked.bytes===0,'Listed: '+JSON.stringify(plucked));
       check(plucked.words.includes('plucked') && plucked.description.length>0,'It carries its words and description');
       check(listed.root.endsWith('session-data'),'The QA library is the run\'s own folder: '+listed.root);
       result.stages.push({name:'listed',instrument:plucked});
@@ -61,12 +64,14 @@
       // The Sound panel offers it after the suite, chooses it for the track you play and speaks for it.
       await openSound();
       const own=panelWords().find(b=>b.textContent.includes('Plucked test'));
-      check(own && own.classList.contains('is-library') && !own.disabled,'The Sound panel offers the library instrument');
-      check(JSON.stringify(panelWords().slice(0,6).map(b=>b.dataset.value))===JSON.stringify(window.__noteSuite.ids),'The six suite instruments stay first in the Sound panel');
+      check(own?.closest('.is-library') && !own.disabled,'The Sound panel offers the library instrument');
+      const suiteIds=window.__noteSuite.ids;
+      check(JSON.stringify(panelWords().slice(0,suiteIds.length).map(b=>b.dataset.value).sort())===JSON.stringify([...suiteIds].sort()),'The suite stays first in the Sound panel');
       own.click();
       await until(()=>native().audio.instrument==='plucked' && native().audio.loop.instruments[0]==='plucked','the panel chooses it for track 1');
-      await until(()=>document.querySelector('#instrument-buttons button.active')?.textContent.includes('Plucked test'),'the panel marks it');
-      check(document.querySelector('#panel-audio .instrument-editor .space-subtitle').textContent==='Plucked test','The panel names it');
+      await until(()=>panelWords().find(b=>b.getAttribute('aria-pressed')==='true')?.textContent.includes('Plucked test'),'the panel marks it');
+      await until(()=>entry('plucked').zones===2&&entry('plucked').bytes>0,'chosen, its two recordings load');
+      check(document.querySelector('#side-panel .instrument-editor .space-subtitle').textContent==='Plucked test','The panel names it');
       check(document.getElementById('instrument-description').textContent===plucked.description,'The panel gives its own description');
       panelWords().find(b=>b.dataset.value==='note-piano').click();
       await until(()=>native().audio.loop.instruments[0]==='note-piano','back to a suite instrument');
@@ -74,13 +79,13 @@
       result.stages.push({name:'sound-panel'});
       // The track's own instrument menu offers it after the suite.
       await openMenu(0);
-      const item=menuItems().find(b=>b.textContent.includes('Plucked test'));
-      check(item && !item.disabled,'The menu offers the library instrument');
-      // The six stand in the old built-ins' place, as in the Sound panel (the old ones stay playable by id only).
-      const stock=[...document.querySelector('#tracks-band .tracks-menu:not([hidden]) .tracks-menu-grid').querySelectorAll('.tracks-menu-label')].map(l=>l.textContent);
+      const item=offered('Plucked test');
+      check(item && !item.disabled && item.getAttribute('aria-disabled')!=='true','The menu offers the library instrument');
+      // The suite stands in the old built-ins' place, as in the Sound panel (the old ones stay playable by id only).
+      const stock=menuItems().map(b=>b.dataset.label).filter(l=>!['MIDI','Audio'].includes(l)).slice(0,window.__noteSuite.ids.length);
       const suiteNames=window.__noteSuite.ids.map(id=>entry(id)?.name);
       check(JSON.stringify(stock)===JSON.stringify(suiteNames),'The suite stays first in the menu: '+JSON.stringify(stock));
-      check(!menuItems().some(b=>['Grand piano','Glass','Felt','Rhodes'].some(name=>b.querySelector('.tracks-menu-label')?.textContent===name)),'The old built-ins are not offered');
+      check(!['Grand piano','Glass','Felt','Rhodes'].some(offered),'The old built-ins are not offered');
       item.click();
       await until(()=>native().audio.loop.instruments[0]==='plucked','track 1 plays it');
       await until(()=>native().audio.instrument==='plucked','the selection follows the armed track');
@@ -110,8 +115,8 @@
       check(broken.errors[0].path==='$.voice.sources[0].zones[0].root_key','Its error names the JSON path: '+JSON.stringify(broken.errors));
       check(!broken.playing,'It does not play');
       await openMenu(0);
-      const disabled=menuItems().find(b=>b.textContent.includes('broken-one')||b.textContent.includes('Broken'));
-      check(disabled && disabled.disabled,'The menu shows it as not playing');
+      const disabled=menuItems().find(b=>b.dataset.label==='broken-one'||b.dataset.label.includes('Broken'));
+      check(disabled && (disabled.disabled || disabled.getAttribute('aria-disabled')==='true'),'The menu shows it as not playing');
       await closeMenu();
       await openSound();
       const quiet=panelWords().find(b=>b.textContent.includes('broken-one')||b.textContent.includes('Broken'));
@@ -123,12 +128,13 @@
       check(result.expected.instruments[0]==='plucked','The song stores the library id');
     } else {
       check(app.looper.state==='paused','Reopen is paused');
-      // The untouched second track saved an old id (the new song's default); it reopens on the suite.
-      result.actual=capture();result.expected=window.__noteSuite.reopened(window.__noteLibraryExpected);
-      check(JSON.stringify(result.actual)===JSON.stringify(result.expected),'The song reopens with its library id: '+JSON.stringify(result.actual));
       check(!entry('plucked'),'The instrument is gone from the library');
-      // The track keeps the id, names it, and falls back while it is missing.
-      await until(()=>heads()[0].textContent.includes('plucked'),'the header names the missing instrument by its id');
+      const saved=window.__noteSuite.reopened(window.__noteLibraryExpected);
+      result.expected={...saved,instruments:['note-piano',...saved.instruments.slice(1)]};
+      await until(()=>JSON.stringify(result.actual=capture())===JSON.stringify(result.expected),'the song reopens on the Piano, its notes kept');
+      await until(()=>heads()[0].textContent.includes(entry('note-piano').name),'the header names what plays');
+      await until(()=>native().library.notice?.text.includes('plucked'),'it says which instrument is missing');
+      result.stages.push({name:'said',notice:native().library.notice.text});
       app.looper.play();await until(()=>app.looper.state==='playing','playback without the instrument');
       await wait(2200);
       app.looper.stop();await until(()=>app.looper.state==='paused','stop');

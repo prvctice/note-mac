@@ -1,5 +1,6 @@
-/* The Chords panel (2026-12-10; Play → Chords before): how a held chord plays (the performance, its rate, range and pattern,
-   the screen of the order its notes come in), Hold or Latch, and the MIDI keyboard's low octave. Its page is
+/* The Chords panel: how a held chord plays (the performance, its rate, range and pattern,
+   the screen of the order its notes come in), Hold or Latch, the MIDI keyboard's low octave, and the bass under the chords
+   (Off, Root, Fifth or Walking, and which bass). Its page is
    src/ui/chords.ts's (buildChordsPage), on the chords' one model: in the main window the settings kept there, in its own
    window the main window's over the `chords` bridge (src/panel-app.ts remoteChords). The plate beside the keys sets the
    same performance and latch, and its Edit key is this panel's door (src/app.ts).

@@ -546,6 +546,7 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                         origin_frame: 0,
                         start_frame: frame + 64,
                         end_frame: frame + u64::from(RATE) * 8,
+                        fade_in: 0,
                     })
                     .unwrap();
                 tracks
@@ -557,6 +558,7 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                         origin_frame: frame as i64 - 100,
                         start_frame: frame,
                         end_frame: frame + u64::from(RATE) * 4,
+                        fade_in: 0,
                     })
                     .unwrap();
                 // The later tracks play them too.
@@ -570,23 +572,16 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                             origin_frame: frame as i64 - 50 * track as i64,
                             start_frame: frame + 32 * track as u64,
                             end_frame: frame + u64::from(RATE) * 4,
+                            fade_in: 0,
                         })
                         .unwrap();
                 }
             }
             50 | 400 => {
-                // This stack stress test can miss a real-time deadline on
-                // a busy builder. Verify that the safety mute refuses the
-                // tone, then simulate explicitly enabling this in-memory
-                // monitor again to exercise the full tone callback stack.
-                if let Some(notice) = output_control.monitor_notice() {
-                    assert_eq!(notice, "Sound muted after a long audio delay");
-                    assert!(signal.request(&shared, &output_control).is_err());
-                    assert!(!shared.monitor_enabled.load(Ordering::Acquire));
-                    signal.cancel();
-                    output_control.clear_monitor_trip();
-                    shared.monitor_enabled.store(true, Ordering::Release);
-                }
+                // A slow callback may drop a block on a busy builder,
+                // but the monitor must stay available without a reset.
+                assert_eq!(output_control.monitor_notice(), None);
+                assert!(shared.monitor_enabled.load(Ordering::Acquire));
                 signal.request(&shared, &output_control).unwrap();
             }
             _ => {}

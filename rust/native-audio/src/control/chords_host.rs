@@ -225,7 +225,8 @@ impl Host {
             }
         }
         self.publish_chord_face();
-        Ok(())
+        // The bass hears every chord as it is played, let go or changed.
+        self.bass_tick()
     }
     /// A chord's note starts (now, or when its planned moment is due).
     pub(super) fn chord_note_on(

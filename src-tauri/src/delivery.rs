@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub(crate) fn output(value:&note_native_audio::device::OutputStatus)->wire::OutputState {
     wire::OutputState {name:value.info.name.clone(),sample_rate:value.info.sample_rate,
         channels:value.info.channels,sample_format:value.info.sample_format.clone(),
-        device_id:value.selected.clone(),available:value.available,changing:value.changing,error:value.error.clone(),
+        device_id:value.selected.clone(),available:value.available,changing:value.changing,error:value.error.clone(),notice:value.notice.clone(),
         buffer:value.buffer,buffer_frames:value.info.buffer_frames,buffer_requested:value.info.buffer_requested}
 }
 
@@ -68,6 +68,7 @@ fn owner(value: note_core::note_bus::Owner) -> String {
         Owner::Loop(Some(track)) => format!("loop:{track}"),
         Owner::Loop(None) => "loop".into(),
         Owner::Drums => "drums".into(),
+        Owner::Bass => "bass".into(),
     }
 }
 /// A visual event as the page reads it (the events lane, and a film's events: src-tauri/src/export/video.rs).
@@ -378,6 +379,9 @@ fn audio_tracks(t: &note_native_audio::control::audio_tracks::AudioTracksSnapsho
                 loaded: take.loaded,
                 truncated: take.truncated,
                 error: take.error.clone(),
+                imported: take.source.imported,
+                tempo: take.source.tempo,
+                reach: take.source.reach(),
             })
             .collect(),
         recording: t.recording.clone(),
@@ -392,6 +396,23 @@ fn audio_tracks(t: &note_native_audio::control::audio_tracks::AudioTracksSnapsho
                 track: r.track.map(|t| t as u32),
             })
             .collect(),
+        imports: t
+            .imports
+            .iter()
+            .map(|i| wire::AudioImport {
+                id: i.id as u32,
+                track: i.track as u32,
+                at: i.at,
+                name: i.name.clone(),
+                progress: (i.progress * 1000.0).round() / 1000.0,
+                matching: i.matching,
+            })
+            .collect(),
+        tempo_offer: t.tempo_offer.as_ref().map(|o| wire::AudioTempoOffer {
+            files: o.files.clone(),
+            song: o.song,
+            can_use: o.can_use,
+        }),
         loaded_bytes: t.loaded_bytes,
         budget_bytes: t.budget_bytes,
     }
@@ -652,7 +673,7 @@ impl StateDelivery {
 /// cache. The tempo, the count-in and the click each have one field of their
 /// own on the wire (the transport's `tempo` and `loop`, the click's
 /// `countIn`, `volume` and `enabled`), so they are not repeated here: one owner,
-/// published once (docs/state-machines/README.md pass 4).
+/// published once (docs/architecture.md, "State and phases").
 fn wire_preferences(preferences: &note_core::music_settings::MusicSettings) -> Value {
     let mut value = preferences
         .merge(serde_json::json!({}))

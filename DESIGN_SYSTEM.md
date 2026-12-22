@@ -27,31 +27,29 @@ the picture can be adjusted.
 
 | Zone | What it is | Where |
 | --- | --- | --- |
-| Scene glass | The live canvas, the size of the frame's rounded opening (`--note-radius-frame`, 28px): every scene renders into the opening itself (its canvas sized from it, at its own pixel ratio), and a touch is a fraction of it. Sound and the tray never resize it; the Tracks band and Hide keys change its height, and the side panel its left edge (`--scene-l`). | `#light-canvas`, `instrument-frame.css` |
+| Scene glass | The live canvas, the size of the frame's rounded opening (`--note-radius-frame`, 28px): every scene renders into the opening itself (its canvas sized from it, at its own pixel ratio), and a touch is a fraction of it. Sound never resizes it; the Tracks band and Hide keys change its height, and the side panel its left edge (`--scene-l`). | `#light-canvas`, `instrument-frame.css` |
 | Side panel | `#side-panel`, the split view (`src/ui/side-panel.ts`): one panel docked left of the scene, from the top of the frame to the rail, in the solid casing with the frame's corner; the scene keeps the rest, never covered. Docked it has Pop out and Close, and a divider in the gutter (drag, or arrows on it; 320 px panel and 280 px scene at least); popped out it is its own window (`panel.html`) with Put back. A mode, not a layer: opening Sound or a menu leaves it open and Esc never closes it. Its panels are listed under Panels; the Drums cap on the rail and ⌘B open the drums. On a phone it takes the whole frame, the one exception to "never covered". | `side-panel.ts`, `panel-registry.ts`, `panel-doors.ts`, `side-panel.css`, `panels.css`, `src-tauri/src/panels.rs` |
 | Picture | The scene carries no type of its own: no scene name, no Note/BPM. Only `#scene-status` sits at its top left (`#scene-readout`), and a scene's could-not-load notice (`#scene-howto`) at its foot. | `scene-shell.js` |
-| Rail | `#instrument-rail`, above the keys: the Display from the frame's left edge, then the Mixer, Tracks, Drums (desktop), Library and Hide/Show keys as icons on the Display's caps (`display.icon`). The Display's parts are the ways into About, the tray, Sound and Play and the metronome's switch, so those have no words of their own, and its caps are the loop's record, play and loop. ≤960px: the Display takes its own row, the frame's width, over one row of caps; at ≤700px that row runs 5px past the frame each side so the outer faces line up with the Display's edges and seven 44px targets fit at 320. | `design-system.js`, `panel-doors.ts`, `scene-shell.js`, `transport-ui.js`, `instrument-frame.css`, `transport-ui.css` |
+| Rail | `#instrument-rail`, above the keys: the Display from the frame's left edge, then the Mixer, Tracks, Drums (desktop), Library and Hide/Show keys as icons on the Display's caps (`display.icon`). The Display's parts are the ways into About, the Visual panel, Sound and Play and the metronome's switch, so those have no words of their own, and its caps are the loop's record, play and loop. ≤960px: the Display takes its own row, the frame's width, over one row of caps; at ≤700px that row runs 5px past the frame each side so the outer faces line up with the Display's edges and seven 44px targets fit at 320. | `design-system.js`, `panel-doors.ts`, `scene-shell.js`, `transport-ui.js`, `instrument-frame.css`, `transport-ui.css` |
 | Tracks band | `#tracks-band`, between the rail and the keys while Tracks is on: one header per active track, up to six, plus a drum lane. It takes `--tracks-h` from the scene's opening. | `transport-ui.*`, `note-timeline.*`, `note-looper.js` |
-| Keyboard band | The bottom band (`--kb-h`) holds the physical keyboard (`#console`), with the loop's progress bar along its top edge. The scene tray (`#scene-strip`) replaces it while open. | `keyboard.css`, `scene-shell.*`, `transport-ui.*` |
-| Panels | One shell (`src/ui/side-panel.ts`), docked in the side panel and registered in `panel-registry.ts`: Play, Sound, Mixer and Drums (desktop), Library (the desktop's songs), Settings and Help (desktop), and on the website Recordings and Audio & MIDI. Beside them are the record menu (`#record-menu`, opened by the Display's ●) and About (`#about-dialog`), which open above the rail as layers. One panel is open at a time, and the keys stay playable under every panel. | `src/ui/panels/*`, `drums-panel.ts`, `kit.ts`, `release-ui.js` |
+| Keyboard band | The bottom band (`--kb-h`) holds the physical keyboard (`#console`), with the loop's progress bar along its top edge. | `keyboard.css`, `scene-shell.*`, `transport-ui.*` |
+| Panels | One shell (`src/ui/side-panel.ts`), docked in the side panel and registered in `panel-registry.ts`: Play, Sound, Mixer and Drums (desktop), Library (the desktop's songs), Settings and Help (desktop), Chords and Visual, and on the hostless browser page (no native or web host) Recordings and Audio & MIDI. In this document "desktop" also covers the web player, which runs the desktop interface as far as its capabilities allow, and "website" means the hostless page. Beside them are the record menu (`#record-menu`, opened by the Display's ●) and About (`#about-dialog`), which open above the rail as layers. One panel is open at a time, and the keys stay playable under every panel. | `src/ui/panels/*`, `drums-panel.ts`, `kit.ts`, `release-ui.js` |
 
 Safe areas: the casing absorbs notches, the status bar and the home indicator. Position anything that
 touches the frame's top or sides with `--frame-t`, `--frame-l` and `--frame-r` (the `--frame-edge`
 plus `env(safe-area-inset-*)`, all equal to `--frame-edge` on desktop), and the bottom band with
 `--key-space`/`--visual-bottom`, which already include the bottom inset. All of these, with `--kb-h`,
-`--rail-h`, `--tracks-h`, `--display-h` and `--tray-min`, are defined once in `instrument-tokens.css`.
+`--rail-h`, `--tracks-h`, `--display-h`, are defined once in `instrument-tokens.css`.
 
-The bottom of the screen is one stack, bottom to top: the keys (`--key-space`: `--kb-h`, the tray's
-height while it is open, or only the safe area with the keys hidden), the Tracks band
+The bottom of the screen is one stack, bottom to top: the keys (`--key-space`: `--kb-h`, or only the safe area with the keys hidden), the Tracks band
 (`--tracks-space`: `--tracks-h` while `body.tracks-open`, else 0) and the rail (`--rail-h`: 64px; 112px
-at 701–960px; 100px ≤700px, 148px there while two lines of words wrap, `body.rail-wrapped`). `--visual-bottom` is their sum, where the scene's opening ends. Hide keys,
-the tray and Tracks each change one term, and everything bound to the stack (the canvases' clip, the rim,
+at 701–960px; 100px ≤700px, 148px there while two lines of words wrap, `body.rail-wrapped`). `--visual-bottom` is their sum, where the scene's opening ends. Hide keys
+and Tracks each change one term, and everything bound to the stack (the canvases' clip, the rim,
 the rail, the band, panels) moves together over `--note-dur-frame`. Never position against the keys
 alone when the rail or band sits between.
 
-The retired scene settings panel (`#panel-visual`, its door `#visual-toggle` and the hidden scene controls) is gone
-(system pass, Phase 4): a scene and its look are chosen in the tray, and the catalog (`scene-catalog.js`) is the one
-source of every scene setting's range and options.
+A scene and its look are chosen in the Visual panel, and the catalog (`scene-catalog.js`) is the one source of every
+scene setting's range and options.
 
 ## Material and tokens
 
@@ -59,7 +57,7 @@ All values live in `instrument-tokens.css`, color, type, space, motion and layou
 file, not copies of it, and never add a fallback (`var(--note-text, #fff)`): every token is always
 defined, so a fallback can only go stale. There are no alias names.
 
-- **Casing:** `--note-casing` `#0d0d0c`. Panels, popovers and the tray are that solid color, the
+- **Casing:** `--note-casing` `#0d0d0c`. Panels and popovers are that solid color, the
   same as the frame. There is no translucency, backdrop filter or scene tint. The only edge is a
   hairline, `--note-edge` (8% white). There are no drop shadows.
 - **Keys and windows:** `--note-key` `#1c1c1b` is every key face (the rail caps' face), with
@@ -76,8 +74,7 @@ defined, so a fallback can only go stale. There are no alias names.
   ink, Play's figures the `tempo` ink, a mixer strip its track's pair, Drums its pattern ink, Master and
   machine readings white. Labels stay muted paper, never colored. Lit is solid: a block of the ink with its
   pair ink for the letters. `--scene-accent` is set per scene from the catalog `accent`, at runtime by
-  `scene-shell.js`; with `--note-dot` (6px) and `--note-glow` it is only the scene's point of light (the
-  tray, the rail words), and never reaches a panel.
+  `scene-shell.js`; with `--note-dot` (6px) and `--note-glow` it is only the scene's point of light, and never reaches a panel.
 - **Rules:** `--note-rule` (12% paper) for hairlines between sections; `--note-track` for sliders.
 - **Space:** `--note-pad` 24px (20px ≤600px wide), `--note-label-gap` 4px, `--note-row-gap` 12px,
   `--note-target` 44px.
@@ -105,17 +102,12 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (`--note-dur-glide` 280ms, `--note-ease`). A chosen list row keeps the key face and takes the ink on its lamp
   and name. Keys drop 1px and darken in 80ms when pressed; lamps switch without fading. Keyboard focus is a 2px
   on-ink outline, offset 2px. Destructive keys are `--note-danger` text on a normal key.
-- **The scene tray and the rail's words keep the light:** one 6px accent dot with a glow, placed just before the
-  chosen word, which is `--note-text` at weight 500 while the others are faint. It glides (`NoteUI.light`,
-  `note-ui.ts`, `note-ui.css`; in the tray each option group has its own light, with a per-item fade over
-  `--note-dur-fade`, 200ms, where one moving dot is impractical). The open rail word gets the same dot
-  (`::before`). The icons (Mixer, Tracks, Library, keys, and the Display's parts back on the rail) carry no dot:
+- **Open state:** the rail icons (Mixer, Tracks, Library, keys) carry no dot:
   their cap prints lit (the deal's on ink on a face of it; the click in the metronome's ink) while the band or
   panel is open, or while the keys show or the click is on, and quiet otherwise. A part of the Display shows its
   panel open differently: it prints at full strength (below).
 - **Motion:** dialogs and menus fade and rise 8px over `--note-dur` (240ms); a panel's contents fade as the
-  side panel swaps them. The tray slides up over
-  `--note-dur-drawer` (320ms), and the options bar rises beneath the cards. The keyboard band
+  side panel swaps them. The keyboard band
   and rail move together over `--note-dur-frame` (400ms). Under
   `prefers-reduced-motion`, every duration token is 0.
 - **Keyboard:** physical keys. A pressed key is lit a cool white from beneath. Its brightness
@@ -126,7 +118,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
 - **Rail word** (`#instrument-rail > button`): 14px, at least 44×44, with the dot when open or on. A door the
   Display cannot hold comes back as one. A rail door opens its panel in the side panel (`panel-doors.ts`: a press
   toggles it, and the button's `aria-expanded` and lit cap follow).
-- **Rail icon** (`display.icon`, `.has-icon`): the Mixer (three faders), Tracks (lanes holding regions), Library (takes on a shelf) and the
+- **Rail icon** (`display.icon`, `.has-icon`): the Mixer (three faders), Tracks (lanes holding parts), Library (takes on a shelf) and the
   keys (a little keyboard) drawn as the Display's caps (#1c1c1b, radius 6, no bevel, the same dot glyph pipeline
   and pitch as ● ▶ ↻), 44px targets abutting at the caps' 44px pitch. The button keeps its id, owner, ARIA and
   title; its words move into a visually hidden label (`.note-icon-label`).
@@ -135,7 +127,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (`display.natural()`: everything shown, parts 9 dots apart; transport-ui.js sets it as max-width), so it hugs
   its parts and narrows with the rail. It shows information, and each part of it opens the place where that information changes
   . Left to right, with a faint dot column between parts:
-  - **Color deal** (`note-deal.js`, `window.NoteDeal`, shared with the Tracks): as La Duelle deals a poster
+  - **Color deal** (`note-deal.js`, `window.NoteDeal`, shared with the Tracks): as a poster is printed
     pairing, each page load deals the instrument one of eight hand-curated combinations, an ink per role: labels, visual, sound, time, tempo (bpm and
     key), metronome, loop (↻ on) and flip (the mark's sparkle and breath, the metronome's reduced-motion beat).
     Inks are the poster inks that read on the #141414 panel at 4.5:1 or more: sunny, white, skyblue, pink, gold,
@@ -151,8 +143,8 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   | Part | Shows | Opens (the real button laid over it) |
   | --- | --- | --- |
   | `about` | the NOTE mark, white, sampled from `assets/note-logo.svg`'s geometry | About (`#about-toggle`, design-system.js / release-ui.js) |
-  | `scene` | "visual" (label) over the scene name | the tray (`#scene-browse`, scene-shell.js) |
-  | `sound` | "sound" (label) over the instrument's name | Sound (`#audio-toggle`, `panel-doors.ts`) |
+  | `scene` | "visual" (label) over the scene name | the Visual panel (`#scene-browse`, scene-shell.ts) |
+  | `sound` | "sound" (label) over the instrument's name, with the armed track number in multitrack songs when the keys play an instrument | Sound (`#audio-toggle`, `panel-doors.ts`) |
   | `time` | the time code, m:ss.t, the one big figure, in the deal's time ink: the looper's position, or a recording take's elapsed time (on the narrowest phones "time" over it in the small figures) | nothing |
   | `tempo` | "bpm" over the tempo, then "key" (or "note", the sounding note) over its value, in the deal's tempo ink: one group, so the key shows whenever the tempo does | Play at Key & tempo (`#hud`, `panel-doors.ts`; `#play-toggle` stands behind it) |
   | `click` | a dot-matrix metronome (15×17 dots at the small face's pitch: a tapered body, a pendulum from a pivot near the foot with a 3×2 weight). Off: dim (white at label strength) and still, the arm upright. On: lit (body white, arm and weight in the deal's metronome ink), the arm swinging ±25° with the click's own beat clock (`__vizi.clickBeat`), at its extreme on each beat, eased as a pendulum (cos) and re-rasterized on the grid each frame; reduced motion keeps it upright and flips the weight's ink on each beat | toggles the metronome (`#rail-metronome`, design-system.js; main.js writes its aria-pressed, the same setting as Play → Key & tempo → Click) |
@@ -199,7 +191,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     own animation through the animators (`ANIMATORS.hover`, the caps' and icons' frames, `ICON_HOVER`), 480ms in
     and played back on leave, still at both ends so it settles on the static glyph: visual ripples, sound bounces
     like a wave, the time code's digits roll, bpm pulses and the key wobbles, the metronome swings once (even off),
-    ● draws in clockwise, ▶ streams right, ↻ turns once, the Mixer's faders slide, Tracks' regions slide,
+    ● draws in clockwise, ▶ streams right, ↻ turns once, the Mixer's faders slide, Tracks' parts slide,
     Library's takes drop in, the keys press in turn, the Display's parts back on the rail too (sound's wave travels
     a period, the tempo's ♩ ticks twice, the click swings once), and the mark plays a logo sequence. None under
     reduced motion.
@@ -207,7 +199,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     regroup into ♫), shapes (circle, square, triangle), rain (the dots fall column by column and re-stack), pulse
     (four beats at the tempo, each a small swell and a flash to full white over a dimmer rest), sparkle (a run of
     brighter white along the outline). Dots move between grid positions, eased and rounded. The mark stays in its
-    own white throughout (owner: motion, not color). One at random on hover; one every 20–40s at rest (never
+    own white throughout (motion, not color). One at random on hover; one every 20–40s at rest (never
     while recording; timers only between them, no frames); while the music plays the mark rests a little dimmer
     and its center brightens with the level, and now and then it pulses on a downbeat. `display.playLogo(name)`
     plays one.
@@ -234,7 +226,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     mark would leave; so a phone's rail is one row of seven caps. The key never goes while the tempo shows; the
     transport's caps always stay. `el.dataset.fit` names the choice.
 - **Mixer** (`src/ui/panels/mixer-panel.ts`; opened by the rail's Mixer, `#mixer-toggle`): the channel strips in the
-  side panel, on the desktop and the website, docked only. Track 1 and Track 2, Drums (desktop, while the song has
+  side panel, on the desktop and the website, docked only. A strip for each track the song uses, Drums (desktop, while the song has
   drums) and Master (white, "All sound"), a hairline between. Each strip has the same slots: a chip in the strip's ink
   (a track's `NoteDeal.current.tracks` pair; Drums its kit's pattern ink) with the name and the instrument in muted
   12px; compact kit knobs High, Mid and Low (±12 dB) and, on the tracks, Pan; Mute and Solo latches (bound to the
@@ -250,8 +242,8 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (312px at 701–960, 284px on phones), tall enough to letter the notes.
   - Two columns: the track headers, then the lanes to the band's edge. The band has no words of its own: the
     Display's caps are the transport (● ▶ ↻), and the looper's messages go to a visually hidden live region.
-  - Color: the load's deal (`NoteDeal.current.tracks`, note-deal.js): each track is a curated La Duelle pair,
-    a block ink and its letter ink, which ink the notes, the regions, the take badges and the header's swatch
+  - Color: the load's deal (`NoteDeal.current.tracks`, note-deal.js): each track is a curated poster pair,
+    a block ink and its letter ink, which ink the notes, the parts, the take badges and the header's swatch
     (`view.trackInks()`). The cycle bar wears the deal's loop ink, as the Display's ↻ does. `?deal=<id>` pins one.
   - Left, one header per lane (224px; 132px on phones), a tile aligned to it (`NoteTimeline.RULER`/`GAP`). The
     identity on the left: a 10px swatch of the track's block ink and the name (14/500 Helvetica), and under the
@@ -268,14 +260,16 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     **M** mutes (lit skyblue with navy), **S** solos (lit sunny with offblack; the other track's notes dim),
     **Q** shows the track's quantize (**–**, **¼**, **⅛**, **1/16**; the value at full strength when on) and
     opens its Menu, **⋯** opens the track's options Menu: the track's takes (a titled group per take group), Copy ·
-    Paste · Duplicate · Split (with their keys; off when they do not apply), Cycle to selection · Fit whole song ·
-    Keyboard shortcuts…, Undo · Redo, on the desktop Export audio… and Export MIDI…, and last, in danger, Clear
+    Paste · Duplicate · Split · Delete (with their keys; off when they do not apply), Cycle to selection · Fit whole song ·
+    Keyboard shortcuts, Undo · Redo, on the desktop Export audio… and Export MIDI…, and last, in danger, Clear
     Track n and Clear all. Phones show the name over M · S · ⋯; the instrument and Quantize's choices join the ⋯ Menu.
   - Menus: every list is a kit Menu (`openMenu`, `kit.ts`, screen form: matrix rows on a window, the chosen row an
     inverse plate; shortcuts right-aligned; danger items last) dropped from what opened it (a cap, the instrument, a
     take badge; up when it would not fit below) or at the pointer. A right-click on a track header opens the same
     ⋯ list, and on a part its take group's takes alone. Arrows move, Esc returns to the opener, Tab or a press
-    outside closes. A pointer opening leaves focus alone; keys move it in. "Keyboard shortcuts…" opens the Help
+    outside closes. A pointer opening leaves focus alone; keys move it in. An entry ends in "…" only
+    when something more is asked before it acts (a name, a file, a choice, a yes): "Rename…", "Delete kit…", but
+    "Delete song", which acts at once. "Keyboard shortcuts" opens the Help
     panel on the desktop and the band's own sheet of keycaps on the website. An audio track's word opens its input
     sheet (`.tracks-sheet`, a dialog of kit controls: the MIDI · Audio selector, a display, the device picker, Look
     again, the channels picker, Stereo / Left only / Right only, the Monitor latch and the latency trim window).
@@ -287,14 +281,14 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     `note.tracks-follow.v1`). Beside them the toast: a line of 12 muted on the caps' grey that says what a key did
     the eye may miss ("Track 1 cleared · ⌘Z to undo"), holding about 2.5s and fading on its own.
   - Selection, one kind at a time, in the ring ink (sunny, or white when a track's block is sunny): **a track**
-    (click its header: it is armed and its tile and lane are ringed; Delete clears it), **a region** (click its strip
+    (click its header: it is armed and its tile and lane are ringed; Delete clears it), **a part** (click its strip
     or its body: its block is ringed), or **notes** (below). Esc deselects (an open menu's Esc comes first).
   - One command layer: the keys, the menus and the caps run the same commands (`view.run`, `NoteTimeline.Edit`); each
     change is one looper call, one undo step. The keys, while the band is open and focus is not in a field, a menu, a
     panel or the piano (Space and Return also leave a focused control its own): Space play/stop; Return (or Home) to
     the start; C cycle on/off; Delete/Backspace delete the selection; ⌘Z, ⇧⌘Z undo, redo; ⌘A select all notes (of
-    the selected track); ⌘C, ⌘V copy, paste at the playhead (notes on the grid, regions on the bar) onto the selected
-    track; ⌘D duplicate (right after); ⌘E split the region at the playhead (⌘T is the browser's); arrows nudge notes;
+    the selected track); ⌘X, ⌘C, ⌘V cut, copy, paste at the playhead (notes on the grid, parts on the bar) onto the selected
+    track; ⌘D duplicate (right after); ⌘E split the part at the playhead (⌘T is the browser's); arrows nudge notes;
     ⌘= ⌘− ⌘0 zoom. Plain letters other than C stay the computer keyboard's notes (A–', Z X octave).
   - Right of them, the lanes (`NoteTimeline`), active only while the band is open. They draw only what
     records: no free view of the notes you play.
@@ -314,15 +308,15 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
       Piano-roll rows, black-key rows a shade darker. A lane has a row per semitone over its pitches (a
       semitone of air each side, rows ≤15px) while rows stay ≥11px; a wider range keeps only the rows of
       the pitches it uses, in pitch order, so every note keeps a readable height.
-    - Regions: each pass is a rounded block (radius 6) of its track's block ink at 14% (7% muted) with a 14px top
-      strip at 30%, its handle: drag it to move the region (bar steps, beat steps when zoomed in, alt free; into the
+    - Parts: each pass is a rounded block (radius 6) of its track's block ink at 14% (7% muted) with a 14px top
+      strip at 30%, its handle: drag it to move the part (bar steps, beat steps when zoomed in, alt free; into the
       other lane to change track), shown as a ringed block where it would land with an offset label ("+1 bar ·
       Track 2"), the original faint. The strip's right end is the loop handle (a small loop glyph in the ink; e-resize
-      cursor): drag right to repeat the region, whole regions, shown as dashed ghosts with "×3" (`regionLoop`).
+      cursor): drag right to repeat the part, whole parts, shown as dashed ghosts with "×3" (`regionLoop`).
       The pass being recorded grows at the playhead. Takes: looping passes over an
-      overdub become a take group, and a group shows only its active take, so passes never pile up; its region
+      overdub become a take group, and a group shows only its active take, so passes never pile up; its part
       carries a badge in its strip, "2/3" (10/600 letter ink on a block-ink chip, radius 4, held in view at the
-      region's left), that drops the takes (Take 1, Take 2 … the active one dotted:
+      part's left), that drops the takes (Take 1, Take 2 … the active one dotted:
       `looper.chooseTake`). While a looping overdub records, each wrap starts the live pass fresh.
     - Notes: flat blocks of the block ink, one row tall, as long as they last, radius 3.5, a pixel apart on a
       row; the letter (11/600) in the letter ink inside, or in the block ink just after a short note when its row
@@ -332,8 +326,8 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
       (silent).
     - Editing (GarageBand-like; `NoteTimeline.Edit`, the looper makes every change): click a note to select
       it (a 1.5px ring a hair outside, sunny, or white when a track's block is sunny; the bar keeps its inks), shift-click to add or remove, drag on an
-      empty lane or a region's body for a marquee (a faint cream frame; shift adds; a click there selects the
-      region, or nothing). Drag notes to move them: the grabbed one
+      empty lane or a part's body for a marquee (a faint cream frame; shift adds; a click there selects the
+      part, or nothing). Drag notes to move them: the grabbed one
       snaps to the track's grid (its quantize, else a 16th; alt is free), up and down by semitone (a row of
       the lane as it was, a row added where the pitch needs one), its pitch and octave shown beside it. Drag
       a note's right edge to resize (the end snaps). Double-click an empty lane to add a grid-long note on
@@ -343,7 +337,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
       the window losing focus drops it with nothing changed. Playback keeps running. Touch: tap selects,
       drag moves, a drag on an empty lane scrolls, two fingers zoom.
   - It is a mode toggled by **Tracks** (like Hide keys), remembered in `note.tracks-open.v1`. It is not a
-    `NoteUI.layer`: Esc does not close it, and opening a panel or the tray leaves it open. Its menus are
+    `NoteUI.layer`: Esc does not close it, and opening a panel leaves it open. Its menus are
     (non-exclusive) layers, so Esc closes them back to their cap before it reaches a selection.
   - Notes may overlap on a row, as in GarageBand: a note that starts inside another is set off by a hairline of
     the casing at its start. Same-pitch notes that overlap sound as one held note until the last of them ends.
@@ -400,20 +394,13 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   are docked only.
 - **Tempo** (`#bpm-display`): Play's hero reading, a 44/300 window in the `tempo` ink. It can be dragged, typed or
   adjusted with Up/Down. Tap and the Click latch sit beside it.
-- **Scene tray** (`#scene-strip`, `scene-shell.js`):
-  - Row one is a carousel of scene cards in catalog order (`button.scene-card[data-scene-id]`,
-    poster plus name). The current card has an accent ring, and × closes the tray.
-  - Row two is the options bar (`#scene-options`): the word *Look* and its looks, then the
-    subject's label and its options, each group with its own light. Dance Floor shows only its
-    subject. For Ink, which has neither, the bar sinks away.
-  - Choosing a card switches the scene live and leaves the tray open.
-  - Favorites: a ☆ shows on hover or focus, or with a long-press on touch. A favorite is marked,
-    never moved.
-  - Roving tabindex: Left/Right move through cards or words, Down goes from the cards to the
-    words, Up comes back, and Home/End jump to the ends.
-  - A pointer-down outside the tray closes it without swallowing the touch.
-  - Opening the record menu or About closes the tray, and opening the tray closes them. The side panel and the Tracks
-    band are modes, not layers: they stay open under all of them.
+- **Visual panel** (`src/ui/panels/visual-panel.ts`, opened by the Display's visual word):
+  - The list: a row per scene, the newest first, the scene on screen lit. Choosing a row switches the scene live.
+  - The star at a row's end, or the row's Menu, makes a visual a favorite. Favorites is a folder over System, in the
+    order they were added; a visual shows once, and goes back to its place in System when its star is off. With no
+    favorites the list is plain, without folders. The folders are Sound's (`src/ui/list-folder.ts`).
+  - Next and previous go through the scenes as the list shows them.
+  - Beside the list: the scene's Look and its subject, and its picture.
 - **First run:** the first gesture unlocks audio. The first-run guide (`src/ui/first-run-guide.ts`) is a floating kit
   plate: a solid plate in the live deal's ink (`--deal-plate`, its type `--deal-plate-pair`) whose steps advance on what
   was done, with the close key and, under it, the skip key (an arrow). It runs once (`note.guide.v1`); Help → First steps
@@ -428,15 +415,17 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
 `scene-catalog.js` is the only source of scene ids, names, order, posters, copy and looks.
 It is plain data with no DOM, loaded in `<head>` and exposed as `window.NoteScenes`:
 
-`list`, `byId(id)`, `index(id)`, `step(id, ±1)` (wraps), `resolve(idOrAlias)` (aliases
+`list`, `panel` (the same scenes, the newest first), `byId(id)`, `index(id)`, `resolve(idOrAlias)` (aliases
 such as `galaxy`, `nature` and `dance-floor`, plus legacy ids), `posterUrl(id)`,
 `lookFor(id, values)`, `subjectFor(id, values)` and `groups` (descriptive only: Water,
-Film, Worlds, Light; the tray does not show them).
+Film, Worlds, Light; the panel does not show them).
 
 - **Scene:** `{id, name, group, poster, tagline, accent, howTo, looks, subject?, index}`. The
-  `ORDER` array sets `list` order, which is also Visual panel order and the
-  program-change index. The order is Constellation, Aquarium, Living Garden, Pool, Night Passage,
-  Signal, Shimmer, Galaxy, Prism, Dance Floor, Cumulus and Murmuration.
+  `ORDER` array sets `list`: the first visit's scene and the welcome tour's order. `PANEL` sets the
+  Visual panel's order; a new visual goes to the front. `PROGRAMS` keeps MIDI
+  assignments stable when the display order changes. In MIDI order the scenes are Constellation,
+  Aquarium, Living Garden, Pool, Night Passage, Signal, Shimmer, Galaxy, Prism, Dance Floor,
+  Cumulus, Murmuration, Blue Hour, Static and Halation.
 - **Look:** `{id, name, values}`, with 2–4 per scene when present. Every look in a scene sets the same keys, so
   choosing one leaves nothing behind from another. A look never sets a subject key. The first look
   equals `main.js` `DEFAULTS`. A look is applied with
@@ -455,7 +444,7 @@ segmented options, and the keys each renderer reads.
 **Add a scene:**
 1. Build the renderer and register it in `src/core/scenes.ts` and the frame canvas rule.
 2. Add the entry, its looks and any subject to `src/core/scene-catalog.ts`.
-3. Append to `ORDER` and include the poster in `assets/scenes/` and `scripts/build-release.mjs`.
+3. Append to `ORDER` and `PROGRAMS` and include the poster in `assets/scenes/` and `scripts/build-release.mjs`.
 4. Update the counts and order in `tests/scene-catalog.cjs`, and the program-change list in `help.html`.
 
 There is no other place to register a scene.
@@ -467,7 +456,7 @@ There is no other place to register a scene.
 | A W S E D F T G Y H U J K O L P ; ' | Play notes (black keys on W E T Y U O P) |
 | Z / X | Octave down / up |
 | ⌘R | Record / stop (plain letters are always notes) |
-| Esc | Closes the nearest thing: a value being typed or an open disclosure, else the most recently opened panel, popover or tray (`NoteUI.layer`) |
+| Esc | Closes the nearest thing: a value being typed or an open disclosure, else the most recently opened panel or popover (`NoteUI.layer`) |
 | Tab / Shift-Tab | Menus; on the piano, Left/Right choose a key, and Space or Enter plays it |
 | Up / Down on the tempo | ±1 BPM |
 
@@ -476,14 +465,14 @@ There is no other place to register a scene.
 | Note on/off | Play, quantized to the key/scale in In key mode |
 | CC 64 | Sustain |
 | CC 120 / 123 | All notes off |
-| Program change 0–10 | Scene at that index in tray order. Higher numbers are ignored. The film guard applies. |
-| Other CC | Dispatched as a `note-midi-control` event; nothing listens (the rail macros are gone) |
+| Program change 0–14 | Scene at that index in `PROGRAMS`. Higher numbers are ignored. The film guard applies. |
+| Other CC | Dispatched as a `note-midi-control` event; nothing listens |
 
 | URL | Effect |
 | --- | --- |
 | `?scene=<id or alias>` | Open that scene. This skips the first-visit tour. |
 | `?scene=aquarium&look=opal\|original` | Aquarium Day / Night |
-| `?scene=signal&mix=1` | Signal's portfolio footage (URL only; the tray offers no footage choice) |
+| `?scene=signal&mix=1` | Signal's portfolio footage (URL only) |
 | `?mute=1` | Start muted (used by the test pages) |
 | `?audioOnly` | No scene: the frame loop never runs (the interface stays) |
 | `?sharedPool=0` | Skip the shared water pool and the tour |
@@ -492,7 +481,6 @@ There is no other place to register a scene.
 
 - Every rail word and cap is at least 44×44 (`--note-target`). Words use invisible
   padding. The rail never overflows, from 1440 down to 320px. Kit keys in panels are 36px high (compact 28px).
-- The tray's look and subject words extend their hit area under a coarse pointer.
 - Text contrast is ≥4.5:1 on the casing, including unselected (faint) words.
 - Focus is visible: on the rail and in the scene a 1px `--note-text` outline, offset 3px, with a 2px radius; on a
   kit control a 2px on-ink outline, offset 2px. There is no white box.
@@ -505,8 +493,8 @@ There is no other place to register a scene.
   `#hud`'s aria-label (tempo and key) and on the doors' placement (`style`, `.rail-word`) and
   `body.rail-wrapped`; scene-shell.js on the scene door (`#scene-browse`). `#record-status` is the one live region
   for takes. The sound word is named "Sound" with aria-pressed.
-- Selectors, tray cards and option words use roving tabindex and arrow keys. Esc closes the nearest thing: inside
-  a panel its menus and inline edits first, then focus returns to the scene; a layer (the tray, the record menu,
+- Selectors use roving tabindex and arrow keys. Esc closes the nearest thing: inside
+  a panel its menus and inline edits first, then focus returns to the scene; a layer (the record menu,
   About) returns focus to the element that opened it.
 - The keys stay playable under every panel. The scene door's accessible name includes the
   scene, look and subject. `#scene-status` and the scene notice (`#scene-howto`) are polite live regions.
@@ -522,8 +510,8 @@ There is no other place to register a scene.
 | Keyboard band and key lighting | `keyboard.css` |
 | Engine, settings, `DEFAULTS`, `applySceneSettings`, keys, MIDI, URL, recording, take rows | `main.js` |
 | Scene registry, looks, subjects, order | `scene-catalog.js` |
-| Readout, tray, looks and subjects UI, program change, unlock, scene notice, accent | `scene-shell.js`, `scene-shell.css` |
-| Rail construction, the Display's seat (`#rail-display`), the About door and the click (Metronome) door, hidden scene sources, the record menu (anchored to ●; the legacy corner Record removed) | `design-system.js` (`design-system.css`: legacy mechanics only) |
+| Scene readout, the door to the Visual panel, program change, unlock, scene notice, accent | `scene-shell.js`, `scene-shell.css` |
+| Rail construction, the Display's seat (`#rail-display`), the About door and the click (Metronome) door, hidden scene sources, the record menu (anchored to ●) | `design-system.js` (`design-system.css`: legacy mechanics only) |
 | Casing, frame, rail and readout styling, band layout | `instrument-frame.css` |
 | Menu open/close, paging and popover mechanics (paints nothing) | `instrument-menus.css` |
 | The kit: every control, the panel display, Menus | `src/ui/kit.ts`, `styles/kit.css` |
@@ -534,11 +522,11 @@ There is no other place to register a scene.
 | Value entry for readouts (`NoteKnob.valueEntry`) | `note-knob.js` |
 | The looper, the Tracks band, the Display's data and doors, the keys' progress bar | `transport-ui.js`, `transport-ui.css`, `note-looper.js` |
 | The Display's face (dot-matrix) | `note-display.js`, `note-display.css` |
-| The timeline well (ruler, cycle bar, piano-roll lanes, regions, playhead) | `note-timeline.js`, `note-timeline.css` |
+| The timeline well (ruler, cycle bar, piano-roll lanes, parts, playhead) | `note-timeline.js`, `note-timeline.css` |
 | The keyboard band's casing (paper scenes light it like paper), the status line | `instrument-console.css` |
 | The one panel system: layers, Esc, exclusivity, a press outside, `session.panel` | `src/ui/layer.ts` |
 | The Sound panel's controls (instrument, character, key, tempo) | `src/ui/sound-controls.ts` |
-| Shared vocabulary for the tray and rail: the gliding light, arrow-key travel | `note-ui.js`, `note-ui.css` |
+| Shared interface vocabulary: the gliding light, arrow-key travel | `note-ui.js`, `note-ui.css` |
 | Menu keyboard navigation, About, recovery overlay | `release-ui.js`, `release.css` |
 | First-visit tour | `welcome-scenes.js` |
 | First-run guide | `first-run-guide.ts` (its plate ink: `plateInk` in `kit.ts`) |
@@ -560,11 +548,11 @@ a token fallback.
   `{label, shortcut?, checked?, danger?, disabled?, hint?, run()}`, `{title}` or `'-'`, danger last. A menu takes
   lists only; a sheet of controls is a dialog (`.tracks-sheet`).
 - **A hint** goes on the panel's display through the control's `hint` option, not on the panel as a sentence.
-- **The scene tray and rail** still use `window.NoteUI` (`note-ui.ts`; its header documents the API): the gliding
+- **Older surfaces** still use `window.NoteUI` (`note-ui.ts`; its header documents the API): the gliding
   light (`NoteUI.light`), arrow travel (`NoteUI.rove`, `NoteUI.choice`) and layers for what opens over the
   instrument (`NoteUI.layer({el, isOpen, close})`: it closes the others when it opens, and closes on Esc with
   `close(true)`, which must return focus to the control that opened it; do not add another Esc handler).
 
 ## Checks
 
-Run `npm run test:quick` for the palette and scene catalog checks. For the standalone gallery, follow [the toolkit tests](packages/README.md). Use `npm run test:ui-kit` for the in-app controls after building the app interface.
+Run `npm test` for the palette and scene catalog checks. For the standalone gallery, follow [the toolkit tests](packages/README.md). Use `npm run test:ui -- kit` for the in-app controls after building the app interface.

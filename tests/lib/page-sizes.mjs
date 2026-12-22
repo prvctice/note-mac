@@ -1,4 +1,4 @@
-// The real desktop page sizes (usability stage D). The app's main window has no native title bar: the page covers the
+// The real desktop page sizes. The app's main window has no native title bar: the page covers the
 // whole window and draws its own 32 px title strip at the top (src/ui/home/title-strip.ts; the fake host's desktopPath
 // asks for it with ?strip=1, as the app does), so the page is the window and the instrument lays out in the page less
 // the strip. Every headless layout test and picture uses these sizes, named by their window ("1440×900 window").

@@ -1,5 +1,5 @@
 //! Bells (`note-bells`) through the app's engine path, against what a
-//! vibraphone, a celesta and glass bars do (see `docs/rust/STOCK-BELLS.md`).
+//! vibraphone, a celesta and glass bars do (see `docs/instruments/bells.md`).
 use note_instrument_lab::bells::{
     self, damper, motor, partials, shared_phase, strike, t60, with_macros, DEFINITION,
 };

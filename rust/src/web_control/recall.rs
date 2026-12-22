@@ -79,6 +79,10 @@ impl WebControl {
                 review.select(range)?;
                 Ok(json!(review.view))
             }
+            Action::Trim { from, to, .. } => {
+                review.trim(from, to)?;
+                Ok(json!(review.view))
+            }
             Action::Midi { .. } => {
                 let bytes = review
                     .phrase

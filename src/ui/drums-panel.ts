@@ -1,5 +1,5 @@
 /* The drum machine's place in the split view (side-panel.ts): its panel id, its panel and its rail button. Until the drum
-   machine itself is src/ui/drum-machine.ts (docs/drums/PLAN.md package P).
+   machine itself is src/ui/drum-machine.ts.
 
    drumsPanel() is the panel, in either window (docked in the main window, or floating in its own: src/panel-app.ts,
    through src/ui/panel-registry.ts), so it takes everything from the native protocol and the shared stores (side-panel.ts,
@@ -13,8 +13,7 @@
    keys (installKeysRouter), the instrument's name from the readout, the floating window's forwarded keys, and the rules
    tying it to the panel. The keys play the instrument; the drums are opt-in (the panel's "Keys play" switch, or ⌘K),
    and only while the drums show, docked or floating: the value is gated on it (closed, Drums is refused, so ⌘K does
-   nothing). "Keys play" lives only in the drum panel (the rail's copy went with the faceplate, DIRECTION.md, Decisions
-   made). Every launch starts on the instrument: this, the main window's start, writes it to the shared store over
+   nothing). "Keys play" lives only in the drum panel. Every launch starts on the instrument: this, the main window's start, writes it to the shared store over
    whatever the last run left there. Opening the panel (or restoring it at launch), popping it out and putting it back
    change nothing; the drums no longer showing (closed, or its floating window closed) → the instrument, since drums
    you can't see are not played. */
@@ -63,6 +62,7 @@ export function drumsPanel(doc: Document, parts: DrumsPanelParts = {}): SidePane
     },
     unmount() { panel?.unmount(); panel = null; doc.getElementById('side-panel')?.classList.remove('drums-panel'); },
     keys: e => panel?.keys(e) ?? false,
+    edits: {can: name => panel?.edits.can(name) ?? false, run: name => panel?.edits.run(name) ?? false},
   };
 }
 

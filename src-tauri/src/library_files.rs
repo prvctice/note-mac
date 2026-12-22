@@ -1,11 +1,12 @@
-//! Everything else a person makes as a file of its own (docs/files/PLAN.md, stage 3), beside the song files
+//! Everything else a person makes as a file of its own, beside the song files
 //! (`song_file/`) and instrument files (`instrument_file.rs`):
 //!
 //! - **Drum kits** (`.notekit`, `note_file::kinds::kit`): the kit's Menu → Export kit… packs one of the person's kits
 //!   with the samples its pads play; File → Import kit… (and the kit Menu's Import kit…, a Finder double-click, a drop
 //!   on the window) adds one. Its samples join the data folder's store by hash (a sample a song file brought is the
 //!   same sample: reused), then the session adopts the kit (`DrumSampleAction::AdoptKit`): the kept kit with the very
-//!   same sound is the answer, else a new kit, never over another, its name made unique.
+//!   same sound is the answer, else a new kit, never over another, its name made unique. Delete kit… moves its file to the
+//!   macOS Trash.
 //! - **Saved rack chains** (`.notechain`, plain `note.chain/1` JSON, `note_file::kinds::chain`): the Mixer's chain
 //!   chooser gives each of the person's chains a Menu (Rename…, Export as file…, Delete…) and an Import chain… (also
 //!   File → Import chain…, Finder, a drop). After each change the session reads the folder again
@@ -60,8 +61,8 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 }
 /// QA only: the file an unattended import of `kind` takes instead of asking.
 fn qa_import(kind: &str) -> Option<PathBuf> {
-    std::env::var_os(format!("NOTE_DESKTOP_QA_IMPORT_{kind}"))
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    crate::qa::var(&format!("NOTE_DESKTOP_QA_IMPORT_{kind}"))
+        .filter(|_| crate::qa::in_qa_bundle() || crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some())
         .map(PathBuf::from)
 }
 
@@ -135,6 +136,11 @@ pub fn import_kit_samples(path: &Path, data_dir: &Path) -> Result<note_file::kin
         note_file::Error::Newer { .. } => "This kit was made with a newer NOTE. Update NOTE to import it.".into(),
         other => crate::instrument_file::sentence(&other),
     })
+}
+/// Move the person's kit `id` to the Trash (`scratch`: QA and tests); the session then reads the folder again
+/// (`DrumSampleAction::ReadKits`). File work.
+pub fn delete_kit(id: &str, data_dir: &Path, scratch: Option<&Path>) -> Result<String, String> {
+    kits(data_dir).delete(id, |file| note_native_audio::trash::move_to_trash(file, scratch))
 }
 /// Import the kit file at `path`: its samples, then the kit through the session (`AdoptKit`).
 async fn import_kit(path: PathBuf, desktop: &crate::Desktop) -> Result<LibraryFileImported, String> {

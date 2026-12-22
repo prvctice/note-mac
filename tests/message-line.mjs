@@ -1,4 +1,4 @@
-// One line, several owners (src/ui/message-line.ts; docs/state-machines/README.md pattern 8, ts-ui #18): a held line
+// One line, several owners (src/ui/message-line.ts; docs/architecture.md, "State and phases"): a held line
 // lasts while its owner's state does, a passing line covers it for its moment and gives it back, the highest priority
 // shows, and an error no longer stays until someone else writes.
 //

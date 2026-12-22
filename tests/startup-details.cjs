@@ -48,6 +48,27 @@ function app(tags,entries=[]){
  vm.createContext(w);vm.runInContext(fs.readFileSync('src/core/startup.js','utf8'),w);
  return{w,handlers,list,details:()=>nodes.find(n=>n.id==='startup-error-details')?.textContent};
 }
+// NOTE's inline boot tag makes index.html an owned script. WebKit also names that
+// page when it defers a panel resize. Only an actual failure should stop a take.
+{
+ const filename='tauri://localhost/index.html?desktop=1&strip=1';
+ const notice={filename,lineno:0,colno:0,error:null,message:'ResizeObserver loop completed with undelivered notifications.'};
+ const page=()=>{const test=app([['',true]]);test.w.location.href=filename;return test;};
+ t=page();
+ const calls=[];
+ t.w.NoteRecovery.instrument={releaseAllNotes(){calls.push('release');},stopRecording(){calls.push('stop');}};
+ for(const message of [notice.message,'ResizeObserver loop limit exceeded']){
+  t.handlers.error({...notice,message});
+  assert.equal(t.w.NoteRecovery.active,false);assert.equal(t.details(),undefined);assert.deepEqual(calls,[]);
+ }
+ t.handlers.error({...notice,message:'Panel drawing failed'});
+ assert(t.w.NoteRecovery.active);assert.deepEqual(calls,['release','stop']);
+ for(const extra of [{error:new Error(notice.message)},{lineno:7},{colno:1},{message:'ResizeObserver loop failed'}]){
+  t=page();t.handlers.error({...notice,...extra});assert(t.w.NoteRecovery.active,'an exception or unrelated error still opens recovery');
+ }
+}
+console.log('PASS deferred panel resizes preserve held notes and recording while genuine errors still recover');
+
 const TAGS=[['https://prvctice.com/note/src/core/main.js?v=abc',true,'module'],['https://prvctice.com/note/src/core/optional.js?v=abc',false]];
 t=app(TAGS);t.handlers.error({filename:'https://prvctice.com/note/src/core/storage.js?v=abc',message:'Storage boom',lineno:3,colno:1});
 assert(t.w.NoteRecovery.active,'an imported core module that throws opens recovery');assert.match(t.details(),/Storage boom\nAt: \/note\/src\/core\/storage.js:3:1/);

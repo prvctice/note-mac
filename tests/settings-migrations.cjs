@@ -1,5 +1,5 @@
-// The settings loader in settings.ts against the one it replaced. OLD_LOADER below is main.js's loadSettings exactly as
-// it was at b75e419 (before Phase 2b), kept verbatim as the reference; do not edit it. Both read a corpus of stored
+// The settings loader in settings.ts against the one it replaced. OLD_LOADER below is that earlier loadSettings,
+// kept verbatim as the reference; do not edit it. Both read a corpus of stored
 // blobs (nothing stored, garbage, every golden fixture, each shape the migrations imply, the old dev fork's) and every
 // setup snapshot path, and must produce the same object: same keys in the same order, same values (compared as JSON
 // text, which also pins key order, and deepEqual). Also: the numbered migrations' order and idempotence, the
@@ -90,7 +90,7 @@ let stored=null;
 const deps=require('../src/core/app-settings.js').createSettingsModel({catalog:ctx.NoteScenes,storage:ctx.NoteStorage,
   normalizeMixer:m=>NoteAudioEngine.mixer.normalize(m),applyMinimums:s=>NoteInstruments.applyMinimums(s)}).schema();
 assert.equal(JSON.stringify(deps.defaults),JSON.stringify(ctx.DEFAULTS));
-// Ink was taken out (2026-11-14): the old loader kept a world it migrated to 'ink'; the new one, which knows the catalog,
+// Ink is not a scene: the old loader kept a world it migrated to 'ink'; the new one, which knows the catalog,
 // draws a world it no longer has as Galaxy (cloud on its dark ground), as for any unknown world. Only that differs.
 const retired=r=>{if(r&&r.world==='ink'){r.world='cloud';r.ground='dark';}return r;};
 const oldStored=text=>{stored=text;return retired(ctx.oldLoad());};
@@ -130,7 +130,7 @@ const shapes={
   'attack below the voice minimum':{...flags,instrument:'organ',attackMs:0},
   'mixer touched':{...flags,mixer:{track0:{level:-6,pan:.3,low:20},master:{level:'x',high:-4},track9:{level:1}}},
   'mixer null':{...flags,mixer:null},
-  // The local dev fork (docs/testing.md before Phase 1): it saved its own older schema over the app's, flipping the
+  // The local dev fork: it saved its own older schema over the app's, flipping the
   // voice to Felt and writing grounds dark/light/water with its own preset.
   'dev fork, water':{instrument:'lofi',ground:'water',world:'cloud',preset:'glass',colorMode:'cobalt',attackMs:20,releaseMs:500,brightness:7000,reverb:.4},
   'dev fork, light, some flags':{instrument:'lofi',ground:'light',world:'cloud',preset:'dawn',cloudRhodesV1:true,chromaticDefaultV1:true},

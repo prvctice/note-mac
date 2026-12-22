@@ -1,4 +1,4 @@
-// LIVE.md pass 10, A: how should a key that was never recorded get its
+// How should a key that was never recorded get its
 // decay? Scored on the held-out (Eb) keys against their own recordings, in
 // the model domain (no render): each option predicts every readable
 // partial's components; the predicted power trajectory (decay-guard.mjs's

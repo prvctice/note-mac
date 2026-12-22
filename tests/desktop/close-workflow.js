@@ -15,7 +15,7 @@
    await until(()=>window.__vizi?.inputReady && native()?.audio?.initialized && !native().storage.loading,'native startup');
    check(native().hardMuted,'Close QA must be silent');const app=window.__vizi;
    if(result.phase.startsWith('held-record')) {
-     const instrument=result.phase.endsWith('piano')?'piano':result.phase.endsWith('felt')?'lofi':'glass';
+     const instrument=result.phase.endsWith('piano')?'note-piano':result.phase.endsWith('organ')?'note-organ':'glass';
      check(await app.setTrackInstrument(0,instrument),instrument+' ready');app.countIn=0;result.instrument=instrument;
      await window.NoteDesktop.send({type:'countIn',bars:0});app.looper.record();
      await until(()=>app.looper.state==='recording','recording');app.noteOn(60,.7);

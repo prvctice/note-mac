@@ -2,6 +2,9 @@
 // ready twice as often as at 48 kHz. Choose before any gestures, worklet or song clock.
 export function playbackContext(query) {
   const options = {latencyHint: 'interactive'};
+  // An iPhone's silent switch mutes Web Audio unless the page says it plays media, as a video does (Safari 16.4 on;
+  // other browsers have no such setting).
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* sound still follows the switch */ }
   const native = new AudioContext(options);
   const deviceRate = native.sampleRate;
   if (deviceRate <= 48000 || query.get('rate') === 'native') return {context: native, deviceRate};

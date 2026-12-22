@@ -112,7 +112,7 @@ try {
     await page.waitFor("Math.abs(" + y + " - " + v + "/127) < .001", {what:'CC1 reaches Sound Y'});
     await page.waitFor("Math.abs(parseFloat(document.querySelector('.sound-pad-point').style.top) - (1-" + v + "/127)*100) < .01", {what:'modulation visible'});
   }
-  // Start well away from unity. A fast descent past 93 used to lose the
+  // Start well away from unity. A fast descent past 93 must not lose the
   // fader when the 0.1 dB readout rounded its previous position to 0 dB.
   await cc(82, 95); await cc(82, 93); await cc(82, 55);
   const db = v => Math.round((v >= 95.25 ? (v - 95.25) * 6 / 31.75 : -60 * (1 - v / 95.25) ** 2) * 10) / 10;
@@ -211,6 +211,17 @@ try {
   assert.deepEqual((await fake.messages('midiDisplay')).at(-1), {...preview, browsing:false});
   await cc(114,64); await cc(114,62); await cc(115,127); await cc(115,0);
   await page.waitFor("NoteDesktop.snapshot().audio.instrument === " + JSON.stringify(sound), {what:'reverse direction'});
+  // A full turn visits every instrument in the order the list shows them, and comes back.
+  const listed = await page.eval("[...document.querySelectorAll('#instrument-buttons .kit-row > button.main')].map(b => b.dataset.value)");
+  assert.ok(listed.length >= 15 && listed.indexOf('note-piano') === listed.indexOf('note-overtone') + 1, 'the pianos stand together');
+  const turned = [];
+  await sleep(300);
+  for (const _ of listed) {
+    await cc(114, 65); await sleep(30);
+    turned.push(await page.eval(rowValue(candidate)));
+  }
+  const first = listed.indexOf(sound) + 1;
+  assert.deepEqual(turned, [...listed.slice(first), ...listed.slice(0, first)]);
   // Wrap from the first row to the last and make it visible in both layouts.
   await cc(114,62);
   for (const view of [page, floating]) {
@@ -221,6 +232,28 @@ try {
   await cc(115,127); await cc(115,0);
   await page.waitFor("!document.querySelector('" + candidate + "')");
   console.log('ok docked and floating browser, display names, wrap and click');
+  // One Glide assignment turns the Glide of whichever synth is playing.
+  await page.eval("document.querySelector('#instrument-buttons button[data-value=note-star-saw]').click()");
+  await page.waitFor("NoteDesktop.snapshot().audio.instrument === 'note-star-saw'");
+  const glide = id => "Number(document.querySelector('#set-" + id + "').value)";
+  await sleep(300);
+  const glideKnob = await page.box('[data-midi-target=glide] [role=slider]');
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await page.send('Input.dispatchMouseEvent', {type, x:glideKnob.x, y:glideKnob.y, modifiers:1, button:'left', clickCount:1});
+  await page.waitFor(map + ".learning === 'glide'");
+  await cc(27, 64);
+  await page.waitFor(map + ".assignments['0/27']?.target === 'glide'");
+  await cc(27, 127);
+  await page.waitFor(glide('glide') + ' === 1');
+  await page.eval("document.querySelector('#instrument-buttons button[data-value=note-synth]').click()");
+  await page.waitFor("NoteDesktop.snapshot().audio.instrument === 'note-synth'");
+  await sleep(300);
+  await cc(27, 127);
+  await page.waitFor(glide('k2') + ' === 1');
+  await page.eval("document.querySelector('#instrument-buttons button[data-value=" + sound + "]').click()");
+  await page.waitFor("NoteDesktop.snapshot().audio.instrument === " + JSON.stringify(sound));
+  await sleep(300);
+  console.log('ok Glide on every synth from one control');
   const toggle = () => page.eval("__fakeDesktop.emit('midi', {event:{type:'dawButton',number:46,pressed:true}})");
   const initialLoop = await page.eval('__vizi.looper.loop');
   await toggle(); await toggle();

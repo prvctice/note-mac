@@ -1,5 +1,5 @@
 /* Shimmer study page: the scene alone on a black page, played from the computer keyboard (and Web MIDI), with a quiet
-   readout; plus a still mode that renders an approved source frame with the scripts' frozen fields, and a film export.
+   readout; plus a still mode that renders a source frame with the scripts' frozen fields, and a film export.
 
    study.html?play=1                                   live; keys play notes, Shift plays hard, arrows change clip
    study.html?still=c03-1&look=r4&gust=1[&save=name]   one still, saved to artifacts/shimmer/stills/<name>.png

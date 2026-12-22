@@ -15,10 +15,9 @@
      and the note gate (pending()) hold until Pool's canvas reports its first presented frame (data-ready), it could not
      load, or another scene was chosen; any other opening scene lifts the cover's Pool hold at once. */
 import {createSceneHost} from './scenes.js';
-import type {PageScenes, SceneHost} from './scenes.js';
+import type {PageScenes, SceneHost, SceneInstrument} from './scenes.js';
 import type {AppSettings} from './app-settings.js';
 import type {HeldNote, PulseNote, NoteDestination} from './note-bus.js';
-import type {PoolInstrument} from './instrument.js';
 import {NoteSceneRegistry} from './scene-registry.js';
 import {NoteSceneQuality, observePictureQuality} from './scene-quality.js';
 import type {PictureQuality} from './scene-quality.js';
@@ -47,8 +46,8 @@ export interface SceneWiringHost {
   galaxy(): unknown;
   /** Prism and the Dance Floor's walk renderer. */
   page: PageScenes;
-  /** What Pool uses of the instrument. */
-  instrument(): PoolInstrument;
+  /** Pool's controls and the live meter used by Blue Hour, Static and Halation. */
+  instrument(): SceneInstrument;
 }
 
 export interface SceneWiring {

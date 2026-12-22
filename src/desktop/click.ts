@@ -1,6 +1,6 @@
 // Original click controls; timing and click DSP stay in the native owner.
 //
-// One owner per setting (docs/state-machines/README.md pass 4). The native engine owns the tempo (the song's: the
+// One owner per setting (docs/architecture.md, "State and phases"). The native engine owns the tempo (the song's: the
 // transport's one tempo field), the count-in and whether the click is on, and publishes each once. The page keeps no
 // copy of its own: settings.bpm, settings.countIn, settings.metronomeVolume and settings.metronomeOn are the saved cache of what the engine
 // published (written here, and only here, and saved when the engine changes them), and every surface renders from one
@@ -15,6 +15,7 @@ import { DEFAULT_METRONOME_VOLUME } from '../audio/click.js';
 import type { Click, ClickHost } from '../audio/click.js';
 import { snapshot, subscribe, fail, desktopEnsure, desktopSend, canWritePreferences } from './client.js';
 import { createEngineValue } from './engine-value.js';
+import { handGesture } from '../ui/hand.js';
 export function createDesktopClick(host: ClickHost): Click {
     const view = () => snapshot.audio?.click;
     const metronome = { backend: 'rust' as const, start: () => { }, stop: () => { }, quiet: () => { }, at: () => { }, get running() { return view()?.state === 'sounding'; }, free: false, next: 0, get beat() { return view()?.beat || 0; }, pending: 0 };
@@ -26,7 +27,10 @@ export function createDesktopClick(host: ClickHost): Click {
     // the initialize message) the saved settings, and nothing is cached over them.
     const known = (s: typeof snapshot) => !!s.audio?.initialized;
     // ===== Tempo: the transport's tempo (the song's), the one tempo on the wire.
-    const tempo = createEngineValue<number>({read: s => known(s) ? s.audio?.loop?.tempo : undefined, send: bpm => send({type: 'tempo', bpm}), ready});
+    // A request may be sent once the press that made it is over: it goes with the press it was made in (one undo step).
+    let pressed: number | undefined;
+    const tempo = createEngineValue<number>({read: s => known(s) ? s.audio?.loop?.tempo : undefined,
+        send: bpm => send({type: 'tempo', bpm, ...(pressed == null ? {} : {gesture: pressed})}), ready});
     // The one tempo painter: every tempo surface, from one value, whatever changed it (the engine, the panel's drag,
     // tap tempo, typing it, a song's load), as the web path's ShowTempo paints them.
     const paintTempo = (bpm: number) => {
@@ -43,7 +47,7 @@ export function createDesktopClick(host: ClickHost): Click {
     // Before the engine's values are in, the saved settings are what the page shows (and what the engine is given).
     const shownTempo = () => tempo.value() ?? host.settings().bpm;
     const showTempo = () => { paintTempo(shownTempo()); };
-    const requestTempo = (bpm: number) => { tempo.request(host.Transport.clampTempo(bpm)); };
+    const requestTempo = (bpm: number) => { pressed = handGesture(); tempo.request(host.Transport.clampTempo(bpm)); };
     // ===== Count-in: the click's (the engine adds an audio take's floor itself).
     const countIn = createEngineValue<number>({read: s => known(s) ? s.audio?.click.countIn : undefined, send: bars => send({type: 'countIn', bars}), ready});
     const volume = createEngineValue<number>({read: s => known(s) ? s.audio?.click.volume : undefined, send: percent => send({type: 'clickVolume', percent}), ready});

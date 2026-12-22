@@ -1,5 +1,5 @@
-// LIVE.md 13 (the room): what the room does to the owner's song, against the same render
-// with the room removed (so the reference cancels; pass 10's measures).
+// What the room does to a song, against the same render
+// with the room removed (so the reference cancels; song-bands.mjs's measures).
 // usage: node room-song.mjs <song.json> <noroom.wav> <with-room.wav> ...
 // Per chord (onsets 30 ms apart), windows after the onset while its keys are down and before
 // the next chord: 0-30, 30-150, 150-500, 500-1500 ms. Per file, energies summed over chords.

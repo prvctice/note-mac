@@ -1,8 +1,8 @@
-/* Shimmer (made as the Gust study): the owner's own footage, and every note a gust of wind that drags the bright and colourful points of the frame
+/* Shimmer (called Gust in its study): its own footage, and every note a gust of wind that drags the bright and colourful points of the frame
    into glowing dashes of light, like a slow-shutter photograph of wildflowers in wind, over a graded sharp copy of the
-   frame. A GPU port of the approved look-dev scripts (see shaders.ts and looks.ts); the stills are the target.
+   frame. A GPU port of the look-dev scripts (see shaders.ts and looks.ts); the stills are the target.
 
-   footage   Signal's clips, cover-cropped, ~10 s each, soft dissolve, next one preloaded
+   footage   Signal’s clips, cover-cropped, soft dissolve, next one preloaded
    gusts     note-on = a gust: pitch places it left (low) to right (high), velocity sets size, drag and brightness;
              held notes keep blowing, note-off clears it within half a second; chords merge into one sweep
    look      one intensity value (velocity and density of playing, quick up, slow down) morphs rest (r9) -> playing (r4)
@@ -10,6 +10,7 @@
    light     only ever the footage's own points: the emitters are found in each frame, never painted on top
 
    All time comes from frame(dt); film export drives the clips itself (driveMedia: false + actions.seekMedia). */
+import type {ShimmerCamera} from '../../src/input/shimmer-camera.js';
 import type {SceneRegistryLoadHost, SceneRegistryNote, SceneRegistryScene} from '../../src/core/scene-registry.js';
 import {createGLContext, type GLContext} from '../gl/context.js';
 import {createProgram, type Program} from '../gl/program.js';
@@ -20,14 +21,14 @@ import {blendAt, intensityOf, scalars, type Blend, type Look} from './looks.js';
 import * as S from './shaders.js';
 
 /** Curated rotation: detail-rich, colourful; flat bright sky left out. */
-// Tim's picks, 2026-11-21, chosen on the study page with the effect on (study.html?play=1&pick=1).
+// Picked on the study page with the effect on (study.html?play=1&pick=1).
 // Spread so the same place never plays twice in a row (in number order the four beach clips ran back to back for over a
 // minute and the -1/-2 pairs looked like one clip looping).
 export const CLIPS = ['c03-1', 'c19-1', 'c06-1', 'c43-1', 'c33-1', 'c16-1', 'c37-1', 'c01-1', 'c39-1', 'c26-1', 'c45-1', 'c02-1', 'c07-1', 'c23-1', 'c41-1', 'c49-1', 'c06-2', 'c43-2', 'c18-1', 'c37-2', 'c03-2', 'c40-1', 'c08-2', 'c26-2', 'c45-2', 'c01-2', 'c41-3'];
 const CLIP_SECONDS = 18, DISSOLVE = 2.5, JUMP_DISSOLVE = 0.7;
 /** How long (s) a next clip may stay without a picture after it was due before the deck skips it for the one after. */
 const NEXT_WAIT = 5;
-/** The clip deck's phase (docs/state-machines/web-scenes.md, B7): playing (one clip), preloading (the next one opened
+/** The clip deck's phase (docs/architecture.md, "State and phases"): playing (one clip), preloading (the next one opened
     ahead of its dissolve), jumping (the next one asked for by a jump: it dissolves in at once), dissolving (the next one
     coming in). Changed only by stepFootage and the clip action; published in stats.clipPhase. */
 type ClipPhase = 'playing' | 'preloading' | 'jumping' | 'dissolving';
@@ -49,6 +50,8 @@ export interface ShimmerStill {
   taps?: number;
 }
 export interface ShimmerOptions {
+  /** Provided only by the live scene host. Studies and offline draws never open a camera. */
+  camera?: ShimmerCamera;
   preserveDrawingBuffer?: boolean;
   /** Folder URL holding <clip>.mp4 and <clip>.jpg (default: Signal's assets). */
   mediaBase?: string;
@@ -125,14 +128,16 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     return d && isFinite(d) ? Math.max(DISSOLVE + 1, d - 0.15) : CLIP_SECONDS;
   };
   const driveMedia = options.driveMedia !== false && !still;
+  const camera = driveMedia ? options.camera : undefined;
+  let live: Clip | null = null, street: HTMLCanvasElement | null = null;
   const mediaBase = options.mediaBase ?? new URL('../signal/assets/collection/', import.meta.url).href;
 
   let ctx: GLContext | null = null, built = false, broken = false;
   const P: Record<string, Program> = {};
   let screen: Fullscreen;
   let F32: TargetFormat, F16: TargetFormat, F16N: TargetFormat;
-  let src: Target, statsH: Target, statT: Target, texH: Target, tex: Target, an: Target, emit0: Target, emitH: Target, emitB: Target;
-  let gustT: Target, comp: Target, bloomD: Target, bloomH: Target, bloom: Target, samp: Target;
+  let src: Target, statT: Target, tex: Target, an: Target, emit0: Target, emitB: Target;
+  let gustT: Target, comp: Target, bloomH: Target, bloom: Target, samp: Target;
   let lutTex: WebGLTexture, fieldA: WebGLTexture, fieldB: WebGLTexture, stillTex: WebGLTexture | null = null;
   let pbo: WebGLBuffer, fence: WebGLSync | null = null;
   let W = 0, H = 0, scale = 1, renderScale = 1, active = true;
@@ -174,7 +179,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     // In the app the scene host owns a lost context (host.contexts 'replace': a fresh canvas, a fresh scene), so the
     // scene only stops drawing; on a study page it rebuilds itself in place when the browser restores the context.
     const restore = host.contexts === 'replace' ? undefined : () => { broken = false; build(); };
-    ctx = createGLContext(canvas, {preserveDrawingBuffer: options.preserveDrawingBuffer, onLost: () => { built = false; broken = true; }, onRestored: restore});
+    ctx = createGLContext(canvas, {preserveDrawingBuffer: options.preserveDrawingBuffer, onLost: () => { built = false; broken = true; camera?.setActive(false); }, onRestored: restore});
     if (!ctx) throw new Error('Shimmer needs WebGL 2.');
     const c = ctx, gl = c.gl;
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Shimmer needs float render targets (EXT_color_buffer_float).');
@@ -188,11 +193,11 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     P.blur = prog('blur', S.BLUR_FRAGMENT); P.gust = prog('gust', S.GUST_FRAGMENT); P.composite = prog('composite', S.COMPOSITE_FRAGMENT);
     P.bloomDown = prog('bloomDown', S.BLOOM_DOWN_FRAGMENT); P.bloomBlur = prog('bloomBlur', S.BLOOM_BLUR_FRAGMENT); P.final = prog('final', S.FINAL_FRAGMENT);
     screen = createFullscreen(c);
-    src = createTarget(c, 1, 1, F32); statsH = createTarget(c, 1, 1, F32); statT = createTarget(c, 1, 1, F32);
-    tex = createTarget(c, 1, 1, F32); texH = createTarget(c, 1, 1, F32); an = createTarget(c, 1, 1, F32);
-    emit0 = createTarget(c, 1, 1, F16N); emitH = createTarget(c, 1, 1, F16N); emitB = createTarget(c, 1, 1, F16);
+    src = createTarget(c, 1, 1, F32); statT = createTarget(c, 1, 1, F32);
+    tex = createTarget(c, 1, 1, F32); an = createTarget(c, 1, 1, F32);
+    emit0 = createTarget(c, 1, 1, F16N); emitB = createTarget(c, 1, 1, F16);
     gustT = createTarget(c, 1, 1, F16); comp = createTarget(c, 1, 1, F16);
-    bloomD = createTarget(c, 1, 1, F16N); bloomH = createTarget(c, 1, 1, F16N); bloom = createTarget(c, 1, 1, F16);
+    bloomH = createTarget(c, 1, 1, F16N); bloom = createTarget(c, 1, 1, F16);
     samp = createTarget(c, SAMPLE_W, SAMPLE_H, F32);
     lutTex = texture2D(gl.NEAREST);
     const ident = new Float32Array(LUT_N); for (let i = 0; i < LUT_N; i++) ident[i] = i / (LUT_N - 1);
@@ -224,12 +229,16 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   }
 
   /* ---- footage ---- */
-  function openClip(index: number): Clip {
-    const id = clips[((index % clips.length) + clips.length) % clips.length];
+  function sourceTexture(id: string): Clip {
     const clip: Clip = {id, video: null, poster: null, tex: texture2D(ctx!.gl.LINEAR), w: 16, h: 9, shown: false, enteredAt: time, stamp: -1, frames: -1, seen: -1};
     const gl = ctx!.gl;
     gl.bindTexture(gl.TEXTURE_2D, clip.tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([4, 6, 8, 255]));
+    return clip;
+  }
+  function openClip(index: number): Clip {
+    const id = clips[((index % clips.length) + clips.length) % clips.length];
+    const clip = sourceTexture(id);
     const poster = new Image();
     poster.decoding = 'async';
     poster.src = mediaBase + id + '.jpg';
@@ -247,6 +256,47 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
       rvfc.call(v, tick);
     }
     return clip;
+  }
+  // One texture for the live source. Leave the clip deck paused in place, including mid-dissolve.
+  // The controller releases the camera or network stream even if the scene stays warm.
+  function releaseLive(): void {
+    if (!live) return;
+    ctx?.release(live.tex);
+    live = null; street = null;
+  }
+  function liveFrame(): Clip | null {
+    const feed = camera?.feed;
+    if (!feed) { releaseLive(); return null; }
+    if (!live) {
+      clipState.cur?.video?.pause();
+      clipState.next?.video?.pause();
+      live = sourceTexture('camera');
+    }
+    if (!('videoWidth' in feed.video)) {
+      if (street !== feed.video || live.seen !== feed.frames) {
+        const gl = ctx!.gl;
+        gl.bindTexture(gl.TEXTURE_2D, live.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, feed.video);
+        street = feed.video;
+        live.video = null;
+        live.w = street.width; live.h = street.height; live.seen = feed.frames; live.shown = true;
+      }
+      return live;
+    }
+    street = null;
+    if (live.video !== feed.video) {
+      live.video = feed.video;
+      live.seen = live.stamp = -1;
+    }
+    live.frames = feed.frames;
+    try { return refresh(live) ? live : null; }
+    catch (error) {
+      // A provider may change its cross-origin policy while the video still plays.
+      if (camera?.sourceId === 'camera' || !(error instanceof DOMException && error.name === 'SecurityError')) throw error;
+      camera?.stop('This feed can’t be used for visuals. Playing clips.');
+      releaseLive();
+      return null;
+    }
   }
   function closeClip(clip: Clip | null): void {
     if (!clip) return;
@@ -270,7 +320,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   /** Puts the clip's current picture in its texture (its poster until the video has frames); false while there is nothing. */
   function refresh(clip: Clip): boolean {
     const gl = ctx!.gl, v = clip.video;
-    if (v && driveMedia && v.paused && !v.ended && active && v.readyState >= 1) v.play().catch(() => {});  // an ended clip holds its last frame
+    if (clip !== live && v && driveMedia && v.paused && !v.ended && active && v.readyState >= 1) v.play().catch(() => {});  // an ended clip holds its last frame
     if (v && hasNewFrame(clip)) {
       gl.bindTexture(gl.TEXTURE_2D, clip.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v);
@@ -318,7 +368,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
       }
     }
     if (s.next) {
-      const due = s.phase === 'jumping' || elapsed(s.cur) >= holdFor(s.cur) - DISSOLVE;
+      const due = s.phase === 'jumping' || s.phase === 'dissolving' || elapsed(s.cur) >= holdFor(s.cur) - DISSOLVE;
       // Ready once there is a picture (its poster); the video starts with the dissolve and takes over at its first frame.
       const ready = driveMedia ? s.next.shown && !!s.next.video && s.next.video.readyState >= 1 : s.next.shown || videoReady(s.next);
       // A next clip that cannot come in (its video failed to load or decode, or still no picture NEXT_WAIT s after it was
@@ -350,15 +400,20 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     stats.clipPhase = s.phase; stats.skipped = s.skipped;
   }
   /** Film export: where each loaded clip should be (its own clock) after `ahead` more seconds, set it and wait until the
-      picture is there. Aims at the middle of a source frame (+15 ms), so a seek never lands on a frame boundary. */
+      picture is there. Aims at the middle of a source frame (+15 ms), so a seek never lands on a frame boundary.
+      Rejects when a clip's video cannot load (the footage is missing). */
   async function seekMedia(ahead = 0): Promise<void> {
     const list = [clipState.cur, clipState.next].filter((c): c is Clip => !!c && !!c.video);
-    await Promise.all(list.map(c => new Promise<void>(resolve => {
+    await Promise.all(list.map(c => new Promise<void>((resolve, reject) => {
       const v = c.video!;
+      const fail = (): void => reject(new Error('Shimmer could not load its footage (' + c.id + ').'));
+      if (v.error) { fail(); return; }
+      v.addEventListener('error', fail, {once: true});
+      const settle = (): void => { v.removeEventListener('error', fail); resolve(); };
       const go = (): void => {
         const d = v.duration || 10, t = (Math.max(0, time + ahead - c.enteredAt) + 0.015) % Math.max(0.5, d - 0.1);
-        if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) { resolve(); return; }
-        const done = (): void => { v.removeEventListener('seeked', done); resolve(); };
+        if (Math.abs(v.currentTime - t) < 1e-3 && v.readyState >= 2) { settle(); return; }
+        const done = (): void => { v.removeEventListener('seeked', done); settle(); };
         v.addEventListener('seeked', done);
         v.currentTime = t;
       };
@@ -441,8 +496,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   }
 
   /* ---- drawing ---- */
-  function resize(): boolean {
-    const gl = ctx!.gl;
+  function resize(): void {
     let cw: number, ch: number;
     if (still) {
       canvas.style.width = canvas.style.width || still.width + 'px';
@@ -455,15 +509,17 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     const w = still ? cw : Math.max(64, Math.round(Math.min(1280, cw) * renderScale));
     const h = still ? ch : Math.max(36, Math.round(w * ch / cw));
     stats.canvas = cw + 'x' + ch;
-    if (w === W && h === H) return true;
+    resizeTargets(w, h);
+  }
+
+  function resizeTargets(w: number, h: number): void {
+    if (w === W && h === H) return;
     W = w; H = h; scale = W / 1280;
-    for (const t of [src, statsH, statT, texH, tex, an, emit0, emitH, emitB, comp]) t.resize(W, H);
+    for (const t of [src, statT, tex, an, emit0, emitB, comp]) t.resize(W, H);
     gustT.resize(Math.ceil(W / 8), Math.ceil(H / 8));
     const bw = Math.ceil(W / bloomF), bh = Math.ceil(H / bloomF);
-    bloomD.resize(bw, bh); bloomH.resize(bw, bh); bloom.resize(bw, bh);
+    bloomH.resize(bw, bh); bloom.resize(bw, bh);
     stats.working = W + 'x' + H;
-    void gl;
-    return true;
   }
 
   function bindTex(unit: number, t: WebGLTexture): number {
@@ -480,20 +536,22 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   }
   const r = (px: number): number => Math.max(1, Math.round(px * scale));
 
-  function crop(c: {w: number; h: number}): number[] {
-    const k = Math.max(W / c.w, H / c.h), sw = W / k / c.w, sh = H / k / c.h;
+  function crop(c: {w: number; h: number}, scale = 1): number[] {
+    const k = Math.max(W / c.w, H / c.h) / scale, sw = W / k / c.w, sh = H / k / c.h;
     return [(1 - sw) / 2, (1 - sh) / 2, sw, sh];
   }
 
   // The blur kernels, one per call site: the same kernel while its sigma is the same (it was rebuilt six times a frame).
   const kStats = kernelMemo(), kTexture = kernelMemo(), kEmit = kernelMemo(), kPoint = kernelMemo(), kBloom = kernelMemo();
   function analysisPasses(): void {
-    const st = statT;
-    draw(P.stats, statsH, p => { p.set('u_in', src.bind(0)); p.set('u_dir', 0); p.set('u_r7', r(3)); p.set('u_r9', r(4)); const g = kStats(scale); p.set('u_rg', g.length - 1); p.set('u_g', g); });
-    draw(P.stats, st, p => { p.set('u_in', statsH.bind(0)); p.set('u_dir', 1); p.set('u_r7', r(3)); p.set('u_r9', r(4)); const g = kStats(scale); p.set('u_rg', g.length - 1); p.set('u_g', g); });
+    // Each horizontal pass is consumed by its vertical pass before the next one.
+    // Borrow the analysis target until drawAnalysis writes the final result.
+    const horizontal = an;
+    draw(P.stats, horizontal, p => { p.set('u_in', src.bind(0)); p.set('u_dir', 0); p.set('u_r7', r(3)); p.set('u_r9', r(4)); const g = kStats(scale); p.set('u_rg', g.length - 1); p.set('u_g', g); });
+    draw(P.stats, statT, p => { p.set('u_in', horizontal.bind(0)); p.set('u_dir', 1); p.set('u_r7', r(3)); p.set('u_r9', r(4)); const g = kStats(scale); p.set('u_rg', g.length - 1); p.set('u_g', g); });
     const g2 = kTexture(2 * scale);
-    draw(P.texture, texH, p => { p.set('u_in', st.bind(0)); p.set('u_dir', 0); p.set('u_rg', g2.length - 1); p.set('u_g', g2); p.set('u_r15', r(7)); p.set('u_rm', r(4)); });
-    draw(P.texture, tex, p => { p.set('u_in', texH.bind(0)); p.set('u_dir', 1); p.set('u_rg', g2.length - 1); p.set('u_g', g2); p.set('u_r15', r(7)); p.set('u_rm', r(4)); });
+    draw(P.texture, horizontal, p => { p.set('u_in', statT.bind(0)); p.set('u_dir', 0); p.set('u_rg', g2.length - 1); p.set('u_g', g2); p.set('u_r15', r(7)); p.set('u_rm', r(4)); });
+    draw(P.texture, tex, p => { p.set('u_in', horizontal.bind(0)); p.set('u_dir', 1); p.set('u_rg', g2.length - 1); p.set('u_g', g2); p.set('u_r15', r(7)); p.set('u_rm', r(4)); });
     drawAnalysis();
   }
   function drawAnalysis(): void {
@@ -529,7 +587,14 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
 
     // 0. Source.
     let texA: WebGLTexture, texB: WebGLTexture, cropA: number[], cropB: number[], mix = 0, exact = 0;
-    if (still) { texA = texB = stillTex!; cropA = cropB = [0, 0, 1, 1]; exact = W === still.width && H === still.height ? 1 : 0; }
+    const source = camera ? liveFrame() : null;
+    if (source) {
+      texA = texB = source.tex;
+      cropA = cropB = crop(source, camera?.frameScale);
+      if (camera?.mirror) { cropA[0] += cropA[2]; cropA[2] *= -1; }
+      stats.clip = camera!.sourceId; stats.mix = 0;
+    }
+    else if (still) { texA = texB = stillTex!; cropA = cropB = [0, 0, 1, 1]; exact = W === still.width && H === still.height ? 1 : 0; }
     else {
       stepFootage(dt);
       const s = clipState, cur = s.cur!;
@@ -579,6 +644,9 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
         p.set('u_cellShift', [0, 0]);
       });
       const ge = kEmit(sc.sigma * scale), gp = kPoint(1.1 * scale);
+      // The vertical pass reads by texelFetch (no filtering), then the composite
+      // overwrites this buffer. The bloom passes below use the same pattern.
+      const emitH = comp;
       draw(P.blur, emitH, p => { p.set('u_in', emit0.bind(0)); p.set('u_orig', emit0.bind(1)); p.set('u_dir', 0); p.set('u_re', ge.length - 1); p.set('u_rp', gp.length - 1); p.set('u_ge', ge); p.set('u_gp', gp); p.set('u_g1', 1); p.set('u_g0', 0); });
       draw(P.blur, emitB, p => { p.set('u_in', emitH.bind(0)); p.set('u_orig', emit0.bind(1)); p.set('u_dir', 1); p.set('u_re', ge.length - 1); p.set('u_rp', gp.length - 1); p.set('u_ge', ge); p.set('u_gp', gp); p.set('u_g1', sc.g1); p.set('u_g0', sc.g0); });
 
@@ -614,6 +682,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
 
       // 11. Halation.
       const gb = kBloom(14 * scale / bloomF);
+      const bloomD = bloom;
       draw(P.bloomDown, bloomD, p => { p.set('u_in', comp.bind(0)); p.set('u_f', bloomF); });
       draw(P.bloomBlur, bloomH, p => { p.set('u_in', bloomD.bind(0)); p.set('u_dir', 0); p.set('u_r', gb.length - 1); p.set('u_g', gb); });
       draw(P.bloomBlur, bloom, p => { p.set('u_in', bloomH.bind(0)); p.set('u_dir', 1); p.set('u_r', gb.length - 1); p.set('u_g', gb); });
@@ -687,6 +756,13 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     setActive(on: boolean) {
       active = !!on;
       canvas.style.display = active ? 'block' : 'none';
+      camera?.setActive(active && built && !broken);
+      if (!active) {
+        releaseLive();
+        // These are regenerated every frame. Keep the clips, rank table and in-flight readback.
+        if (built && !broken && W) resizeTargets(1, 1);
+      }
+      if (active && camera?.feed) return active;
       // Only what is on screen plays; a waiting next clip stays on its first frame.
       const playing = [clipState.cur, clipState.mix > 0 ? clipState.next : null], resting = clipState.mix > 0 ? null : clipState.next;
       for (const c of playing) if (c?.video) { if (active && driveMedia && !c.video.ended) c.video.play().catch(() => {}); else c.video.pause(); }
@@ -696,6 +772,8 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     },
     setRenderScale(s: number) { renderScale = Math.min(1, Math.max(0.25, s || 1)); },
     dispose() {
+      camera?.setActive(false);
+      releaseLive();
       closeClip(clipState.cur); closeClip(clipState.next); clipState.cur = clipState.next = null;
       if (ctx) { if (fence) ctx.gl.deleteSync(fence); screen?.dispose(); ctx.dispose(); }
       ctx = null; built = false;

@@ -1,4 +1,4 @@
-// LIVE.md pass 6, step 4: how good is the first-order restrike rule?
+// How good is the first-order restrike rule?
 // A key struck at speed v1 from rest rings freely for a gap; the hammer
 // then strikes again at speed v2 into the moving string (it touches at the
 // gap's end). The second strike's own excitation is each mode's complex

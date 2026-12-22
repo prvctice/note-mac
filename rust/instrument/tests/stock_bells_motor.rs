@@ -8,11 +8,10 @@ use note_instrument::compile;
 const BELLS: &str = include_str!("../suite/note-bells.json");
 
 /// The motor turns each bar's tube: the bar's fundamental (the mode the
-/// tube carries) swings, its tuned overtone does not, at every pitch. The
-/// motor used to split the summed sound at 1100 Hz, so a high bar's
-/// fundamental (D6: 1175 Hz) barely swung (0.9 dB peak to peak at the
-/// motor's rate; the voice's fundamental now 5-7 dB) and a low bar's 4x
-/// overtone swung with the fundamentals below the split.
+/// tube carries) swings, its tuned overtone does not, at every pitch. A motor splitting the summed
+/// sound at 1100 Hz fails this: a high bar's fundamental (D6: 1175 Hz) barely swings (0.9 dB peak
+/// to peak at the motor's rate, against 5-7 dB) and a low bar's 4x overtone swings with the
+/// fundamentals below the split.
 #[test]
 fn the_motor_swings_each_bars_fundamental_and_not_its_overtone() {
     let def = compile(BELLS).unwrap();

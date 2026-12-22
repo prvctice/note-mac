@@ -13,7 +13,7 @@
  const data=()=>{const l=native().audio.loop;return {notes:l.notes,regions:l.regions,takes:l.takes,instruments:l.instruments,quantize:l.quantize,tempo:l.tempo,length:l.state.beats};};
  // The seed names Piano and Felt (scripts/test-desktop-edits.mjs): it opens on the suite's Piano, each track at its old
  // sound's pad position (the engine's table, through tests/desktop/suite.js).
- const suite=window.__noteSuite,pads=()=>JSON.stringify(suite.trackControls(native()));
+ const suite=window.__noteSuite,pads=()=>JSON.stringify(suite.trackControls(native()).slice(0,2));
  const opened=['piano','lofi'].map(suite.to),openedPads=JSON.stringify(['piano','lofi'].map(suite.controls));
  try {
   await until(()=>window.__vizi?.timeline && native()?.audio?.initialized && !native().storage.loading,'native timeline ready');
@@ -70,7 +70,7 @@
   }
   const snapshot=app.looper.snapshot(),setup=app.captureSetup();
   check(snapshot&&snapshot.instruments[0]===opened[0]&&snapshot.instruments[1]===opened[1],'Native public snapshot preserves string instrument IDs');
-  check(pads()===openedPads,'Each track keeps its pad position: '+pads());
+  await until(()=>pads()===openedPads,'each track keeps its pad position');
   check(JSON.stringify(setup.loop)===JSON.stringify(snapshot),'Original setup capture includes the complete native loop');
   const stable=JSON.stringify(app.looper.snapshot());snapshot.layers[0].notes[0].midi=1;setup.loop.instruments[0]='changed';
   check(JSON.stringify(app.looper.snapshot())===stable,'Captured documents cannot mutate the live native arrangement');

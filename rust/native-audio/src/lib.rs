@@ -1,4 +1,6 @@
 //! Native device boundary shared by the finite CLI and native window host.
+mod audio_follow;
+pub mod audio_import;
 pub mod audio_input;
 pub mod audio_send;
 pub mod automation;
@@ -9,9 +11,11 @@ pub mod device;
 pub mod drum_sample;
 pub mod library;
 pub mod lifecycle;
+pub mod preview;
 pub mod render;
 pub mod saved_instrument;
 pub mod thread_class;
+pub mod trash;
 #[cfg(test)]
 mod stack_paint;
 pub use note_dsp::meter;

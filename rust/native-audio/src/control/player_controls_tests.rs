@@ -241,7 +241,8 @@ fn every_pad_axis_and_knob_of_the_suite_changes_the_render() {
         assert!(base.iter().any(|v| v.abs() > 1e-3), "{id} sounds");
         let again = render(id, &[]);
         let noise = distance(&base, &again);
-        for name in note_instrument::CONTROL_NAMES {
+        // One note alone never glides: that knob has its own tests.
+        for name in &note_instrument::CONTROL_NAMES[..5] {
             let low = render(id, &[(name, 0.0)]);
             let high = render(id, &[(name, 1.0)]);
             let d = distance(&low, &high);
@@ -332,13 +333,28 @@ fn a_held_note_follows_its_tracks_pad() {
     }
 }
 
-/// Mono and legato on the Analog synth's Glide: at 0 a note played over a
+/// Mono and legato on a synth's Glide: at 0 a note played over a
 /// held one sounds beside it (both keys heard); above 0 it takes the held
 /// voice over (the old key gone, the new one heard), the voice sounding on
 /// while either key is held; and turning Glide up while a chord rings does
 /// not cut it.
 #[test]
 fn glide_makes_the_synth_one_note_at_a_time() {
+    glide_plays_one_note("note-synth", "k2");
+}
+#[test]
+fn glide_makes_star_saw_one_note_at_a_time() {
+    glide_plays_one_note("note-star-saw", "glide");
+}
+#[test]
+fn glide_makes_parlor_poly_one_note_at_a_time() {
+    glide_plays_one_note("note-parlor-poly", "glide");
+}
+#[test]
+fn glide_makes_waves_one_note_at_a_time() {
+    glide_plays_one_note("note-waves", "glide");
+}
+fn glide_plays_one_note(id: &str, knob: &str) {
     let c3 = 130.8128;
     let level = |x: &[f64], f: f64| {
         let (mut re, mut im) = (0.0, 0.0);
@@ -349,12 +365,12 @@ fn glide_makes_the_synth_one_note_at_a_time() {
         }
         20.0 * (re.hypot(im) / x.len() as f64 + 1e-12).log10()
     };
-    let play = |k2: f64| {
-        let mut r = Rig::new(&["note-synth"]);
+    let play = |glide: f64| {
+        let mut r = Rig::new(&[id]);
         r.host
-            .select_instrument(Choice::Custom("note-synth".into()))
+            .select_instrument(Choice::Custom(id.into()))
             .unwrap();
-        r.controls(0, &[("k2", k2), ("pad_y", 1.0)]).unwrap();
+        r.controls(0, &[(knob, glide), ("pad_y", 1.0)]).unwrap();
         r.until(0.4);
         let start = r.host.now();
         r.host.player_on(48, 0.8).unwrap();
@@ -385,29 +401,29 @@ fn glide_makes_the_synth_one_note_at_a_time() {
     );
     assert!(
         m3 < p3 - 15.0,
-        "C3 with both held: mono {m3:.1} dB, poly {p3:.1}"
+        "{id}: C3 with both held: mono {m3:.1} dB, poly {p3:.1}"
     );
-    assert!(m4 > -60.0, "mono plays C4: {m4:.1} dB");
-    assert!(p4 > -60.0, "poly plays C4: {p4:.1} dB");
+    assert!(m4 > -60.0, "{id}: mono plays C4: {m4:.1} dB");
+    assert!(p4 > -60.0, "{id}: poly plays C4: {p4:.1} dB");
     // After the first key up, the mono voice still sounds its new key.
     let after = level(&window(&mono, 1.15), 2.0 * c3);
     assert!(
         after > m4 - 6.0,
-        "after the first key up: {after:.1} dB against {m4:.1}"
+        "{id}: after the first key up: {after:.1} dB against {m4:.1}"
     );
     // Turning Glide up while a chord rings does not cut it.
-    let mut r = Rig::new(&["note-synth"]);
+    let mut r = Rig::new(&[id]);
     r.host
-        .select_instrument(Choice::Custom("note-synth".into()))
+        .select_instrument(Choice::Custom(id.into()))
         .unwrap();
-    r.controls(0, &[("k2", 0.0), ("pad_y", 1.0)]).unwrap();
+    r.controls(0, &[(knob, 0.0), ("pad_y", 1.0)]).unwrap();
     r.until(0.4);
     let start = r.host.now();
     for key in [48u8, 52, 55] {
         r.host.player_on(key, 0.8).unwrap();
     }
     r.until(start + 0.6);
-    r.controls(0, &[("k2", 1.0)]).unwrap();
+    r.controls(0, &[(knob, 1.0)]).unwrap();
     r.until(start + 1.2);
     let chord = r.mono(start, start + 1.2);
     for key in [48u8, 52, 55] {
@@ -420,7 +436,7 @@ fn glide_makes_the_synth_one_note_at_a_time() {
     };
     assert!(
         (rms(0.9) - rms(0.45)).abs() < 3.0,
-        "the chord across the switch: {:.1} then {:.1} dB",
+        "{id}: the chord across the switch: {:.1} then {:.1} dB",
         rms(0.45),
         rms(0.9)
     );
@@ -518,6 +534,145 @@ fn mono_returns_to_the_key_still_held() {
 }
 
 #[test]
+fn empty_tuning_survives_a_header_switch_and_one_more_knob_move() {
+    let mut r = Rig::new(&["note-piano", "note-bells"]);
+    let piano = Choice::Custom("note-piano".into());
+    let bells = Choice::Custom("note-bells".into());
+    r.host.select_instrument(piano.clone()).unwrap();
+    r.controls(0, &[("pad_x", 0.13), ("pad_y", 0.81), ("k1", 0.22)]).unwrap();
+    let mut tuned = r.host.track_player_controls(0).unwrap();
+    r.host.select_instrument(bells.clone()).unwrap();
+    r.controls(0, &[("pad_x", 0.91)]).unwrap();
+    let struck = r.host.track_player_controls(0).unwrap();
+    r.until(0.4);
+
+    // The armed header and the Sound panel must play the same tuning.
+    r.host.set_track_instrument(0, piano.clone()).unwrap();
+    r.host.settle_selection().unwrap();
+    assert_eq!(r.host.selected_choice(), piano);
+    let header = r.host.track_player_controls(0).unwrap();
+    r.controls(0, &[("k2", 0.37)]).unwrap();
+    let positions = r.host.empty_positions().cloned().collect::<Vec<_>>();
+    let saved = positions.iter().find(|c| c.instrument == piano.id()).unwrap();
+    assert_eq!(saved.values.len(), 4, "a single knob replaced the rest of the tuning: {saved:?}");
+    assert_eq!(header, tuned);
+    tuned.iter_mut().find(|c| c.name == "k2").unwrap().value = 0.37;
+    r.host.select_instrument(bells).unwrap();
+    assert_eq!(r.host.track_player_controls(0).unwrap(), struck);
+    assert!(r.host.loop_snapshot().unwrap().document.is_none());
+    r.host.stop("test").unwrap();
+
+    let mut reopened = Rig::new(&["note-piano"]);
+    reopened.host.restore_empty_positions(positions.into_iter(), None);
+    reopened.host.select_instrument(piano).unwrap();
+    assert_eq!(reopened.host.track_player_controls(0).unwrap(), tuned);
+    reopened.host.stop("test").unwrap();
+}
+
+#[test]
+fn empty_tuning_follows_a_new_track_even_with_the_same_instrument() {
+    let mut r = Rig::new(&["note-overtone"]);
+    r.host.select_instrument(Choice::Custom("note-overtone".into())).unwrap();
+    r.controls(0, &[("pad_x", 0.17), ("k3", 0.94)]).unwrap();
+    let first = r.host.track_player_controls(0).unwrap();
+    r.host.loop_command(looper::Command::AddTrack).unwrap();
+    r.host.loop_command(looper::Command::Arm(1.0)).unwrap();
+    r.host.settle_selection().unwrap();
+    assert_eq!(r.host.track_player_controls(1).unwrap(), first);
+    r.controls(1, &[("pad_x", 0.74)]).unwrap();
+    let second = r.host.track_player_controls(1).unwrap();
+    r.until(0.4);
+    assert_ne!(first, second);
+    for (track, own) in [(0, first), (1, second)] {
+        r.host.loop_command(looper::Command::Arm(track as f64)).unwrap();
+        r.host.settle_selection().unwrap();
+        assert_eq!(r.host.track_player_controls(track).unwrap(), own);
+    }
+    assert!(r.host.loop_snapshot().unwrap().document.is_none());
+    r.host.stop("test").unwrap();
+}
+
+#[test]
+fn empty_tuning_reaches_an_unarmed_header_without_moving_the_player() {
+    let mut r = Rig::new(&["note-bells", "note-clav"]);
+    let bells = Choice::Custom("note-bells".into());
+    let clav = Choice::Custom("note-clav".into());
+    r.host.select_instrument(bells.clone()).unwrap();
+    r.controls(0, &[("pad_x", 0.89), ("k1", 0.13)]).unwrap();
+    let tuned = r.host.track_player_controls(0).unwrap();
+    r.host.select_instrument(clav.clone()).unwrap();
+    r.controls(0, &[("pad_x", 0.28)]).unwrap();
+    let own = r.host.track_player_controls(0).unwrap();
+    r.host.loop_command(looper::Command::AddTrack).unwrap();
+    r.host.set_track_instrument(1, bells.clone()).unwrap();
+    r.host.settle_selection().unwrap();
+    assert_eq!(r.host.selected_choice(), clav);
+    assert_eq!(r.host.track_player_controls(0).unwrap(), own);
+    assert_eq!(r.host.track_player_controls(1).unwrap(), tuned);
+    r.host.loop_command(looper::Command::Arm(1.0)).unwrap();
+    r.host.settle_selection().unwrap();
+    assert_eq!(r.host.selected_choice(), bells);
+    assert_eq!(r.host.track_player_controls(1).unwrap(), tuned);
+    r.host.stop("test").unwrap();
+}
+
+#[test]
+fn empty_tuning_never_seeds_an_active_pass_or_a_recorded_song() {
+    use note_core::loop_format::{SongSound, TrackControls};
+    let mut r = Rig::new(&["note-bells", "note-piano"]);
+    let bells = Choice::Custom("note-bells".into());
+    let piano = Choice::Custom("note-piano".into());
+    r.host.select_instrument(bells.clone()).unwrap();
+    r.controls(0, &[("pad_x", 0.88)]).unwrap();
+    r.host.select_instrument(piano.clone()).unwrap();
+    r.controls(0, &[("k1", 0.19)]).unwrap();
+    r.until(0.4);
+    let saved = r.host.empty_positions().cloned().collect::<Vec<_>>();
+
+    r.host.loop_command(looper::Command::Record).unwrap();
+    assert!(r.host.loop_snapshot().unwrap().state.phase.in_pass());
+    r.host.set_track_instrument(0, bells.clone()).unwrap();
+    r.host.settle_selection().unwrap();
+    assert!(r.host.track_player_controls(0).unwrap().iter().all(|c| c.value == c.default));
+    r.controls(0, &[("pad_x", 0.55)]).unwrap();
+    r.host.loop_command(looper::Command::Stop(String::new())).unwrap();
+
+    let mut song = felt_song();
+    song.version = 3;
+    song.instruments = vec![Some("note-piano".into()), Some("note-bells".into())];
+    let mut sound = SongSound::default();
+    sound.tracks.resize(2, Default::default());
+    sound.tracks[0].controls = Some(TrackControls {
+        instrument: piano.id().into(),
+        values: [("pad_x".into(), 0.62)].into_iter().collect(),
+    });
+    song.sound = Some(Box::new(sound));
+    assert!(matches!(
+        r.host.loop_command(looper::Command::Load(song, String::new())).unwrap(),
+        looper::Response::Bool(true)
+    ));
+    let track = |r: &Rig| {
+        r.host.loop_snapshot().unwrap().document.as_ref().as_ref().unwrap()
+            .sound.as_ref().unwrap().tracks[0].controls.clone().unwrap()
+    };
+    assert_eq!(track(&r).values["pad_x"], 0.62);
+    r.until(0.8);
+    assert_eq!(track(&r).values["pad_x"], 0.62);
+    assert_eq!(r.host.sound_snapshot().song.tracks[0].controls.as_ref(), Some(&track(&r)));
+    r.host.select_instrument(piano).unwrap();
+    let own = r.host.track_player_controls(0).unwrap();
+    assert_eq!(own[0].value, 0.62);
+    assert!(own[1..].iter().all(|c| c.value == c.default));
+    r.host.loop_command(looper::Command::Arm(1.0)).unwrap();
+    r.host.settle_selection().unwrap();
+    r.host.set_track_instrument(1, bells).unwrap();
+    assert!(r.host.track_player_controls(1).unwrap().iter().all(|c| c.value == c.default));
+    r.controls(1, &[("pad_y", 0.72)]).unwrap();
+    assert_eq!(r.host.empty_positions().cloned().collect::<Vec<_>>(), saved);
+    r.host.stop("test").unwrap();
+}
+
+#[test]
 fn controls_live_per_track_and_instrument_and_save_with_the_song() {
     let mut r = Rig::new(&["note-bells", "note-clav"]);
     r.host
@@ -525,7 +680,7 @@ fn controls_live_per_track_and_instrument_and_save_with_the_song() {
         .unwrap();
     let shown = r.host.track_player_controls(0).unwrap();
     let names: Vec<&str> = shown.iter().map(|c| c.name.as_str()).collect();
-    assert_eq!(names, note_instrument::CONTROL_NAMES);
+    assert_eq!(names, note_instrument::CONTROL_NAMES[..5]);
     assert_eq!(shown[0].poles.as_ref().unwrap()[0], "struck");
     assert_eq!(shown[0].value, shown[0].default);
     r.controls(0, &[("pad_x", 0.9), ("k3", 0.1)]).unwrap();

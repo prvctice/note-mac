@@ -1,4 +1,4 @@
-// LIVE.md pass 6: the strike position from the comb in the recordings'
+// The strike position from the comb in the recordings'
 // partial levels. A point strike at x0 (share of the speaking length)
 // excites partial n in proportion to sin(n pi x0): partials near n = j / x0
 // fall out, at every velocity. Per key: each readable partial's level at

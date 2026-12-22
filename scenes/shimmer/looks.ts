@@ -1,4 +1,4 @@
-/* The approved Shimmer looks as parameter sets, one per look-dev script, and the morph between them.
+/* The Shimmer looks as parameter sets, one per look-dev script, and the morph between them.
 
    r9  streak_r9.py  rest: darker world, sparse round glowing dabs, round specks, hot cores
    r4  gust_r4.py    playing: dark storm grade, blobs broken apart, traced petal outlines

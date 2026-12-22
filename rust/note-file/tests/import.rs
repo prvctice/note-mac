@@ -466,3 +466,29 @@ fn newer_files_and_songs_are_refused_as_newer() {
     );
     assert!(newer.to_string().contains("newer NOTE"));
 }
+
+#[test]
+fn a_stretched_takes_original_travels_with_the_song_and_keeps_its_link() {
+    let original = wav(48000, 24000, 220.0);
+    let mut a = folder_a();
+    a.put(&Place::Take("take-7".into()), original.clone());
+    a.put(&Place::TakeNotes("take-7".into()), take_notes("take-7"));
+    let mut notes: Value = serde_json::from_slice(&take_notes(TAKE)).unwrap();
+    notes["from"] = json!("take-7");
+    notes["speed"] = json!(1.2);
+    a.put(
+        &Place::TakeNotes(TAKE.into()),
+        serde_json::to_vec(&notes).unwrap(),
+    );
+    let mut bytes = Vec::new();
+    note_file::pack_song(&song(), &a, &about(), &mut bytes).unwrap();
+    let mut b = Memory::default();
+    let mut file = open(&bytes);
+    let plan = plan_import(&file, &b).unwrap();
+    apply_import(&mut file, &plan, &mut b).unwrap();
+    let kept = format!("h{}", &note_file::hash::sha256(&original)[..16]);
+    assert_eq!(b.files[&Place::Take(kept.clone()).key()], original);
+    let notes: Value =
+        serde_json::from_slice(&b.files[&Place::TakeNotes(take_id()).key()]).unwrap();
+    assert_eq!(notes["from"], json!(kept));
+}

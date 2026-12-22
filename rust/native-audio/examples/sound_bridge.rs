@@ -1,5 +1,5 @@
-//! A development bridge to the real sound fields, for the frontend's dev page
-//! and the concept screenshots (scripts/sound-ui-shots.mjs): a native host on
+//! A development bridge to the real sound fields, for the frontend's dev page:
+//! a native host on
 //! a simulated clock (no device opens; nothing plays aloud) answering JSON
 //! lines on stdin with JSON lines on stdout, through the same wire mapping the
 //! desktop app uses (src-tauri/src/sound.rs).

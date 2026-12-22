@@ -1,5 +1,5 @@
 /* The instrument casing and its rail (the Display and the Tracks band: transport-ui.css).
-   Art direction v2 "Light, not chrome": the rail is a line of sentence-case words; the chosen
+   "Light, not chrome": the rail is a line of sentence-case words; the chosen
    one lights up behind a glowing point of the scene's colour. */
 /* Every scene renders into the opening itself: its canvas is the opening's size (the scenes measure it: ResizeObserver or each
    frame, at their own pixel ratio), never a window-sized render cropped by a clip. --scene-l moves its left edge while the
@@ -8,7 +8,7 @@
    larger opening's size (--canvas-l, --canvas-b) so no scene reallocates each frame, and is moved by half the travel so far
    and cropped by that half on each side: its middle stays the opening's middle and its visible part is the opening as it
    is now. At rest --canvas-* are the opening and both terms are 0. */
-body.instrument-frame :is(#light-canvas,#shared-pool-canvas,#paper-canvas,#ink-canvas,#prism-canvas,#sketch-canvas,#signal-canvas,#shimmer-canvas,#cumulus-canvas,#murmuration-canvas,#passage-canvas,#aquarium-canvas,#garden-canvas,#skate-canvas,#constellation-canvas){cursor:crosshair;
+body.instrument-frame :is(#light-canvas,#shared-pool-canvas,#paper-canvas,#ink-canvas,#prism-canvas,#sketch-canvas,#signal-canvas,#shimmer-canvas,#static-canvas,#halation-canvas,#cumulus-canvas,#murmuration-canvas,#blue-hour-canvas,#passage-canvas,#aquarium-canvas,#garden-canvas,#skate-canvas,#constellation-canvas){cursor:crosshair;
   --hold-x:calc((var(--scene-l-now) - var(--canvas-l)) / 2);--hold-y:calc((var(--visual-bottom-now) - var(--canvas-b)) / 2);
   inset:var(--frame-t) var(--frame-r) var(--canvas-b) var(--canvas-l)!important;width:calc(100% - var(--canvas-l) - var(--frame-r))!important;height:calc(100% - var(--canvas-b) - var(--frame-t))!important;
   translate:var(--hold-x) calc(-1 * var(--hold-y));clip-path:inset(var(--hold-y) var(--hold-x) var(--hold-y) var(--hold-x) round var(--note-radius-frame))}
@@ -20,7 +20,7 @@ body.instrument-frame #instrument-rail button:disabled{cursor:default}
 body.instrument-frame #instrument-rail :where(#record-menu) button:disabled{opacity:.3}
 body.instrument-frame #record-menu{top:auto;bottom:calc(100% + 12px);max-height:60vh;overflow:auto}
 
-/* ---------- Rail: the words (art direction v2, "Light, not chrome") ----------
+/* ---------- Rail: the words ("Light, not chrome") ----------
    Sentence-case words at 14px, normal tracking. The active or open word lights up and a
    glowing point of the scene's light hangs before it. One id outranks the class-only
    .field-action/.session-button word styles in field-ui.css and session-ui.css. */
@@ -51,7 +51,7 @@ body.instrument-frame #instrument-rail button.has-icon::before,body.instrument-f
   body.instrument-frame #instrument-rail>#rail-recall,
   body.instrument-frame #instrument-rail:not(:has(>#rail-recall))>#mixer-toggle{margin-left:auto}
 }
-/* A host without the Mixer (the play-only web host, capabilities.ts): the keys take its place at the right. */
+/* A host without the Mixer (capabilities.ts): the keys take its place at the right. */
 html[data-host-lacks~=mixer] body.instrument-frame #instrument-rail>#corner-br>button{margin-left:auto}
 /* The website's Download key (src/app.ts) stands in that place on a host without the Mixer, the keys after it; with the
    Mixer (the website now) it sits among the caps after the Mixer's, before the keys. */

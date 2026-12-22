@@ -23,11 +23,14 @@ use crate::chain::{ImpulseResolver, NoFiles, PrepareError};
 use crate::compile::{CompiledInstrument, ControlValues, Family};
 use note_dsp::blocks::PreparedBurst;
 use note_dsp::chain::Chain;
-use note_dsp::instrument::{BusProfile, COUNT, CUSTOM_BUSES};
+use note_dsp::instrument::{BusProfile, COUNT};
+pub use note_dsp::instrument::CUSTOM_BUSES;
 use note_dsp::{Error as DspError, InstrumentEngine, Route, VoiceId, VoiceParams};
 
-/// Each simultaneously installed plan needs a corresponding custom bus.
-pub const SLOTS: usize = CUSTOM_BUSES;
+/// Plan slots can be reused while their previous audio is draining on
+/// another bus. Do not increase plan residency when adding room for tails.
+pub const SLOTS: usize = note_dsp::instrument::CUSTOM_PLAN_SLOTS;
+const _: () = assert!(SLOTS <= CUSTOM_BUSES);
 /// How long a custom bus stays quiet after its last voice before another
 /// plan may take it (the mixer bus's compressor look-ahead and filter
 /// history). Not the renderer's `note_audio_render::DRAIN_SECONDS` (the
@@ -226,9 +229,8 @@ enum Bus {
     Free,
     /// A slot's current plan starts notes here.
     Bound,
-    /// A replaced or removed plan's notes may still sound here; `since` is
-    /// the frame the bus was first seen quiet.
-    Draining { since: Option<u64> },
+    /// A replaced or removed plan's notes may still sound here.
+    Draining,
 }
 
 #[derive(Debug)]
@@ -247,6 +249,9 @@ pub struct Plans {
     /// An instrument can be selected and then parked without a single strike.
     /// Its empty reverb must not block a later selection for a full decay.
     played: [bool; CUSTOM_BUSES],
+    /// First quiet frame seen after the last note, even while still bound.
+    /// A parked plan need only drain the unexpired part of its chain tail.
+    quiet_since: [Option<u64>; CUSTOM_BUSES],
     current: [Option<Current>; SLOTS],
     pending: [Option<Box<Plan>>; SLOTS],
     buses: [Bus; CUSTOM_BUSES],
@@ -260,6 +265,7 @@ impl Plans {
             tail_cap: (MAX_CHAIN_DRAIN_SECONDS * rate) as u64,
             tails: [0; CUSTOM_BUSES],
             played: [false; CUSTOM_BUSES],
+            quiet_since: [None; CUSTOM_BUSES],
             current: std::array::from_fn(|_| None),
             pending: std::array::from_fn(|_| None),
             buses: [Bus::Free; CUSTOM_BUSES],
@@ -339,7 +345,7 @@ impl Plans {
             out(Outcome::Retire(Retired::Plan(waiting)));
         }
         if let Some(current) = self.current[slot].take() {
-            self.buses[current.bus - COUNT] = Bus::Draining { since: None };
+            self.buses[current.bus - COUNT] = Bus::Draining;
             out(Outcome::Removed {
                 slot,
                 generation: current.plan.generation,
@@ -356,21 +362,25 @@ impl Plans {
         engine: &mut InstrumentEngine<N>,
         out: &mut impl FnMut(Outcome),
     ) {
+        let active = engine.active_buses();
         for index in 0..CUSTOM_BUSES {
-            let Bus::Draining { since } = self.buses[index] else {
-                continue;
-            };
             let bus = COUNT + index;
-            if engine.bus_active(bus) {
-                self.buses[index] = Bus::Draining { since: None };
+            let state = self.buses[index];
+            if state == Bus::Free || (state == Bus::Bound && !self.played[index]) {
                 continue;
             }
-            let since = since.unwrap_or(engine.frame());
+            if active[bus] {
+                self.quiet_since[index] = None;
+                continue;
+            }
+            let since = *self.quiet_since[index].get_or_insert(engine.frame());
+            if state == Bus::Bound {
+                continue;
+            }
             // Always keep the quiet interval for filters and lookahead.
             // Keep the complete chain tail on every bus that started a voice.
             let tail = if self.played[index] { self.tails[index] } else { 0 };
             if engine.frame().saturating_sub(since) < self.drain.max(tail) {
-                self.buses[index] = Bus::Draining { since: Some(since) };
                 continue;
             }
             match engine.rebind_bus(bus, None) {
@@ -381,7 +391,7 @@ impl Plans {
                     self.buses[index] = Bus::Free;
                     out(Outcome::Freed { bus });
                 }
-                Err(_) => self.buses[index] = Bus::Draining { since: None },
+                Err(_) => self.quiet_since[index] = None,
             }
         }
         for slot in 0..SLOTS {
@@ -425,8 +435,9 @@ impl Plans {
         self.buses[index] = Bus::Bound;
         self.tails[index] = plan.chain_tail;
         self.played[index] = false;
+        self.quiet_since[index] = None;
         if let Some(old) = self.current[slot].take() {
-            self.buses[old.bus - COUNT] = Bus::Draining { since: None };
+            self.buses[old.bus - COUNT] = Bus::Draining;
             out(Outcome::Retire(Retired::Plan(old.plan)));
         }
         out(Outcome::Bound {
@@ -500,7 +511,7 @@ impl Plans {
     }
     /// Legato: held voice `id` (slot `slot`'s plan `generation`) takes over
     /// the note `params` (its new key) at `controls`: its oscillators slide
-    /// there and its live fields follow the new key. Allocation-free.
+    /// there and its filter and level follow the new key. Allocation-free.
     #[allow(clippy::too_many_arguments)]
     pub fn legato<const N: usize>(
         &self,
@@ -511,9 +522,22 @@ impl Plans {
         params: &VoiceParams,
         controls: &ControlValues,
     ) -> Result<(), DspError> {
+        let tone = match self
+            .current
+            .get(slot)
+            .and_then(Option::as_ref)
+            .filter(|c| c.plan.generation == generation)
+        {
+            Some(current) => {
+                let rate = engine.sample_rate();
+                current.plan.compiled.legato_tone(rate, params, controls)?
+            }
+            None => None,
+        };
         engine.command(note_dsp::Command::Legato {
             id,
             midi: params.midi,
+            tone,
         })?;
         self.live(engine, id, slot, generation, params, controls)
     }
@@ -539,6 +563,7 @@ impl Plans {
             .filter(|c| c.plan.generation == generation)
             .ok_or(DspError::NotPrepared)?;
         self.played[current.bus - COUNT] = true;
+        self.quiet_since[current.bus - COUNT] = None;
         let route = Route {
             destination,
             bus: current.bus,

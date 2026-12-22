@@ -1,4 +1,4 @@
-// LIVE.md section 27, the owner's "tom" on C3: a body-ring group the
+// A body-ring group the
 // recording does not have, bounded by the recording.
 //
 // The fault. Each key's `body` (the ring: modes not tied to a string

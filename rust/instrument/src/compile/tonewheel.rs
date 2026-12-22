@@ -743,6 +743,7 @@ impl Plan {
                 string: None,
                 bowed: None,
                 synth: None,
+                glide: None,
                 initialize_at_admission: self.initialize_at_admission,
             },
             voice,

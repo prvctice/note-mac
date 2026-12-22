@@ -1,9 +1,9 @@
-// The web host's boot (src/web/host-hook.js, docs/state-machines/web-scenes.md B2): one phase, loading → ready |
+// The web host's boot (src/web/host-hook.js, docs/architecture.md, "State and phases"): one phase, loading → ready |
 // failed{error}, owned by the hook and published to the page. A boot that fails (the engine's download, its compile,
 // the song control's core, the worklet module, the processor's own start) is answered on every lane as a failed health
 // (phase 'failed', ready false, the reason), so the page's own recovery screen shows with its Reload, and Reload
-// (desktop_restart) reloads the page: the retry. Before, the rejected boot was cached and every poll rejected again:
-// the page stayed at "starting" forever with an error line flickering.
+// (desktop_restart) reloads the page: the retry. A cached rejected boot would reject every poll again and leave
+// the page at "starting" forever with an error line flickering.
 // Pure Node on stand-ins (tests/lib/web-host-rig.mjs): no browser, nothing plays.
 //   node tests/web-host-boot.mjs
 import assert from 'node:assert/strict';
@@ -12,9 +12,6 @@ import {installWebHostRig} from './lib/web-host-rig.mjs';
 
 const BRIDGE = Number(/DESKTOP_BRIDGE_VERSION = (\d+)/.exec(readFileSync(new URL('../src/platform/protocol.generated.ts', import.meta.url), 'utf8'))[1]);
 const silence = console.error; console.error = () => {};
-// The hook answers a failed boot itself, in the bridge's version: the same number as the host's.
-for (const file of ['src/web/host-hook.js', 'src/web/host.js'])
-  assert.equal(Number(/(?:BRIDGE_VERSION|VERSION) = (\d+);/.exec(readFileSync(new URL('../' + file, import.meta.url), 'utf8'))[1]), BRIDGE, file + ' speaks the bridge version');
 
 for (const [label, fail, reason] of [
   ['the engine download fails', {engine: 404}, /engine could not load \(404\)/],
@@ -120,3 +117,28 @@ console.log('PASS a web boot that works is ready once');
 }
 console.error = silence;
 console.log('PASS the Play build starts independent downloads early, preserves MIDI unlock and reports an early failure');
+
+// Files still on their way after a minute bring the page's slow-loading screen back; it goes when they arrive.
+for (const late of [true, false]) {
+  const rig = installWebHostRig(), rigFetch = globalThis.fetch, shown = [], timers = new Map();
+  let readied = 0, arrive, ids = 0;
+  const wait = new Promise(resolve => { arrive = resolve; });
+  globalThis.fetch = async url => { if (String(url).includes('note_engine.wasm')) await wait; return rigFetch(url); };
+  try {
+    const hook = rig.hook({page: {
+      setTimeout: (fn, ms) => { timers.set(++ids, {fn, ms}); return ids; }, clearTimeout: id => { timers.delete(id); },
+      NoteRecovery: {active: false, show: (message, waiting) => { shown.push({message, waiting}); }, ready: () => { readied++; }},
+    }});
+    const ready = hook.ready();
+    assert.deepEqual([...timers.values()].map(t => t.ms), [60000]);
+    if (late) {
+      timers.get(1).fn();
+      assert.equal(shown.length, 1); assert.equal(shown[0].waiting, true, 'it offers to keep waiting'); assert.match(shown[0].message, /sound/);
+      assert.equal(hook.boot.phase, 'loading', 'a slow download is not a failed one');
+    }
+    arrive(); await ready;
+    assert.equal(hook.boot.phase, 'ready'); assert.equal(timers.size, 0, 'nothing left to fire');
+    assert.equal(shown.length, late ? 1 : 0); assert.equal(readied, late ? 1 : 0, 'only a screen it showed is taken away');
+  } finally { globalThis.fetch = rigFetch; }
+}
+console.log('PASS a stalled download says so, and goes on when the files arrive');

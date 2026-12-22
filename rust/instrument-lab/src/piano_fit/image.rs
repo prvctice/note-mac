@@ -1,4 +1,4 @@
-//! The spaced pair's image (M4): what each microphone hears of a key.
+//! The spaced pair's image: what each microphone hears of a key.
 //!
 //! **What the recordings say.** Salamander's two microphones are a spaced
 //! pair over the board. Each string partial reaches them through the
@@ -76,8 +76,7 @@ pub const KNOCK_BANDS: usize = 10;
 pub const KNOCK_X_RANGE: (f64, f64) = (0.0, 9.0);
 /// The last key on the bass bridge (B1); C2 starts the treble bridge.
 pub const BASS_BRIDGE_TOP: u8 = 35;
-/// Whether the calibration also turns the right channel's phase (M4 tried
-/// it; see `docs/piano/M4.md`).
+/// Whether the calibration also turns the right channel's phase.
 const PHASE_TO_FIRST_SECOND: bool = false;
 /// The window a fitted partial's image is calibrated over (the balance's).
 pub const IMAGE_SECONDS: f64 = 1.0;

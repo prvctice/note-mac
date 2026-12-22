@@ -128,11 +128,12 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await check('2b. the switch or ⌘K → drums; the letters play pads, never the piano, wherever focus is', async () => {
     await open();
     // The Display's sound names what the keys play: Drums while they play the drums, the instrument again after.
-    const soundWord = () => read(`(document.querySelector('#instrument-rail [aria-label*="Sound "]')?.getAttribute('aria-label').match(/Sound ([^.]+)\\./) || [])[1] || ''`);
+    const soundWord = () => read(`(document.querySelector('#rail-display .note-display')?.getAttribute('aria-label').match(/Sound ([^.]+)\\./) || [])[1] || ''`);
     const instrumentWord = await soundWord();
     await flip(RAIL, 'drums');
     assert.equal(await target(), 'drums', 'the rail\'s Drums');
     assert.equal(await soundWord(), 'Drums', 'the Display says Drums');
+    assert.ok(!await read(`/Track [0-9]/.test(document.querySelector('#rail-display .note-display').getAttribute('aria-label'))`), 'Drums has no instrument track number');
     await flip(RAIL, 'instrument');
     assert.equal(await soundWord(), instrumentWord, 'the Display names the instrument again');
     await blur();

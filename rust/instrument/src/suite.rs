@@ -1,5 +1,5 @@
 //! NOTE's stock suite. All but Phase 77 share the same player controls
-//! (the pad's `pad_x` and `pad_y`, the knobs `k1`, `k2`, `k3`;
+//! (the pad's `pad_x` and `pad_y`, the knobs `k1`, `k2`, `k3`, a synth's `glide`;
 //! see [`crate::CONTROL_NAMES`]).
 //!
 //! The suite ships with the desktop app as a read-only bundled library, as
@@ -12,7 +12,7 @@
 //! Each definition lives at `rust/instrument/suite/<id>.json`.
 
 /// The suite, in the Sound panel's order: id and JSON source.
-pub const SUITE: [(&str, &str); 12] = [
+pub const SUITE: [(&str, &str); 15] = [
     ("note-overtone", include_str!("../suite/note-overtone.json")),
     ("note-piano", include_str!("../suite/note-piano.json")),
     // Phase 77 Touch Study under the stable stock id. Its Sound square
@@ -33,6 +33,9 @@ pub const SUITE: [(&str, &str); 12] = [
         "note-star-saw",
         include_str!("../suite/note-star-saw.json"),
     ),
+    ("note-reed-71", include_str!("../suite/note-reed-71.json")),
+    ("note-pocket-bass", include_str!("../suite/note-pocket-bass.json")),
+    ("note-parlor-poly", include_str!("../suite/note-parlor-poly.json")),
 ];
 
 /// Where suite instrument `id` sits in [`SUITE`], the one order every list
@@ -88,7 +91,7 @@ pub const MIGRATIONS: [Migration; 14] = [
         // The Felt's own tone sits under the middle of Muffled to open; its
         // deep room is the upper half. Version 3 (the resonator piano) put
         // the Felt's cutoff (2.64 kHz at velocity 0.6) at pad_x 0.15; since
-        // pass 10 that is 70 % of the felt strip (no lowpass).
+        // then that is 70 % of the felt strip (no lowpass).
         controls: &[
             ("pad_x", 0.15),
             ("pad_y", 0.55),
@@ -101,7 +104,7 @@ pub const MIGRATIONS: [Migration; 14] = [
         from: "bedroom-felt",
         to: "note-piano",
         // Darker felt (its cutoff, 2.8 kHz at velocity 0.6: pad_x 0.14 on
-        // version 3; 72 % of the strip since pass 10), a small room and more
+        // version 3; 72 % of the strip now), a small room and more
         // cassette.
         controls: &[
             ("pad_x", 0.14),

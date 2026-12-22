@@ -917,7 +917,7 @@ export function create(canvas:HTMLCanvasElement,getSettings:()=>ConstellationSet
   uniforms.uDensity.value=density;
   uniforms.uDoubletWeight2.value=0.30+exposures*0.5;
 
-  // Centre object (Tim / NOTE badge / none), lit only by the orb: palette
+  // Centre object (the figure / NOTE badge / none), lit only by the orb: palette
   // and tint from the live theme, the current pattern, the notes. Drawn
   // first so it writes depth; the additive points then test against it.
   let center=s.constellationCenter||'logo';

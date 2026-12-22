@@ -2,8 +2,7 @@
 //! app's command path: each control at exactly 0 and exactly 1
 //! (`SoundAction::Controls`, as a dragged control sends), every command
 //! accepted by the host and the renderer, and a chord played there sounds,
-//! finite. (The Pedal knob at exactly 1 was once refused; the Bass and the
-//! Analog synth joined the suite on night-3.)
+//! finite.
 use note_native_audio::control::sound::{SoundAction, SoundTarget};
 use note_native_audio::control::{Choice, Host};
 use note_native_audio::note_instrument;

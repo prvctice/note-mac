@@ -1,5 +1,5 @@
-//! M10: the stock Piano's muted side and its room against the website's
-//! piano (`docs/piano/M10.md`). prvctice.com plays the Salamander
+//! The stock Piano's muted side and its room against the website's
+//! piano. prvctice.com plays the Salamander
 //! recordings through Web Audio (its Felt and Grand piano voices, a 2.4 s
 //! convolution room); `tools/site-piano` renders them offline in headless
 //! Chrome from [`score`], and this module measures those renders beside
@@ -88,7 +88,7 @@ fn midi_touch() -> Music {
     }
 }
 
-/// The phrases M10 measures and plays: the ten listening phrases, the
+/// The phrases this study measures and plays: the ten listening phrases, the
 /// slow melody and the MIDI touch, and the staccato C4 probe.
 pub fn phrases() -> Vec<Music> {
     let mut out = piano_app::phrases();
@@ -272,7 +272,7 @@ fn tail(s: &Signal, end: f64) -> (f64, f64) {
     (db(start / music.max(1e-30)), fall)
 }
 
-/// What M10 measures of one render of `music`: loudness and peaks (the
+/// What this study measures of one render of `music`: loudness and peaks (the
 /// sample peak shows clipping), tone (centroid over the whole and, for a
 /// single note, over the attack, the early sound and the body; the tilt),
 /// the attack's rise and the buzz, the tail after the last key up, and for
@@ -363,7 +363,7 @@ pub fn room(dry: &Signal, wet: &Signal, music: &Music) -> Value {
     change(dry, wet, music.end())
 }
 
-/// The M10 report: every phrase and note on `definition` at each of
+/// The felt report: every phrase and note on `definition` at each of
 /// `positions` (pad x, pad y), measured with and without its room, beside
 /// the site's renders under `site` ([`SITE_VOICES`], measured, and heard
 /// against the app's).
@@ -644,7 +644,7 @@ pub fn song_report(
 // ---------------------------------------------------------------------------
 // The listening set
 
-/// The groups of pairs in M10's listening set.
+/// The groups of pairs in the listening set.
 pub const AB_GROUPS: [&str; 2] = ["the website's piano vs new", "the app before vs new"];
 
 /// What a pair plays against the new Piano.
@@ -755,7 +755,7 @@ pub fn pairs() -> Vec<Pair> {
     ]
 }
 
-/// Write M10's listening set (`tools/piano-listen`, preference mode) to
+/// Write the listening set (`tools/piano-listen`, preference mode) to
 /// `out`: [`pairs`], each level-matched to -20 LUFS (both lowered
 /// together if a peak would pass -1 dBTP). Returns the manifest.
 pub fn listening_set(

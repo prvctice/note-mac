@@ -19,7 +19,7 @@ const migrations = [...definitions.matchAll(/Migration\s*\{([\s\S]*?)\n\s{4}\}/g
   to: body.match(/to:\s*"([^"]+)"/)[1],
   controls: Object.fromEntries([...body.slice(body.indexOf('controls')).matchAll(/\("([a-z0-9_]+)",\s*([0-9.]+)\)/g)].map(m => [m[1], Number(m[2])])),
 }));
-// The suite grew past the first six (Bass, Analog synth, Strings, then Phase 77 in dc971172): every entry SUITE
+// The suite grew past the first six (Bass, Analog synth, Strings, Phase 77): every entry SUITE
 // declares is read, ids with digits included.
 assert.equal(ids.length, Number(rust.match(/SUITE: \[\(&str, &str\); (\d+)\]/)[1]), 'every suite id in suite.rs parsed');
 assert.deepEqual(ids.slice(0, 9), ['note-overtone', 'note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass'], 'the first nine, in the Sound panel order');

@@ -1,6 +1,6 @@
 //! The track structure and arrangement use beat units throughout. Embedded
 //! audio uses seconds for its source offset and duration (DAWproject 1.0).
-use super::{any_solo, strip_flags, Media, Setup, Song, Strip, StripMedia};
+use super::{any_solo, strip_flags, Media, Recordings, Setup, Song, Strip, StripMedia};
 use note_core::{
     drum_machine::Mode,
     loop_format::{self, Layer},
@@ -187,16 +187,20 @@ fn drum_clips(out: &mut String, song: &Song) {
     }
 }
 
-fn recorded_clips(out: &mut String, song: &Song, track: usize, media: &BTreeMap<String, Media>) {
+fn recorded_clips(out: &mut String, song: &Song, track: usize, recordings: &Recordings) {
     let layers = &song.document.layers;
     let beats_per_second = song.tempo / 60.;
     let mut part = |index: usize, offset: f64, span: [f64; 2]| {
         let layer = &layers[index];
         let Some(clip) = &layer.audio else { return };
-        let Some(file) = media.get(&clip.id) else {
+        let Some(plan) = &recordings.plans[index] else {
             return;
         };
-        let at = clip.at + offset;
+        let Some(file) = recordings.files.get(&plan.sound) else {
+            return;
+        };
+        let begins = layer.span.map_or(clip.at, |span| span[0]);
+        let at = plan.first_sample(clip.at, begins, song.tempo) + offset;
         let start = span[0].max(at);
         let end = span[1]
             .min(at + file.seconds * beats_per_second)
@@ -232,7 +236,7 @@ pub(super) fn project(
     song: &Song,
     setup: &Setup,
     sounds: &[StripMedia],
-    recordings: &BTreeMap<String, Media>,
+    recordings: &Recordings,
     mix: &Media,
 ) -> String {
     let d = &song.document;

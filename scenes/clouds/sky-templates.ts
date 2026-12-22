@@ -1,7 +1,7 @@
 /* Cumulus live sky: formation templates for the takeover scene (sky-scene.ts).
 
    A template is one formation's whole sky, built once (in a worker, cached) from the show-events library with the
-   approved inside shots' layouts and cameras: cumulus massifs standing round you, within the mackerel rows, rollers breaking over you,
+   inside shots' layouts and cameras: cumulus massifs standing round you, within the mackerel rows, rollers breaking over you,
    flying down a cloud street. Plus two ENGULF decks around the camera (a floor below and a ceiling above, mirrored)
    that close in as the layer matures. Every dot carries everything the shader needs to move it, so instances of a
    template (the layers) share its buffers and only their build state (born, leaves, forced ink) changes.
@@ -21,8 +21,8 @@
         6, 7 engulf  A = (order): the floor rises / the ceiling sinks into place as the layer closes
    Roles: an A-piece is lit A with shade B (the winning formations); a B-piece is lit B with shade C (the next sky's
    clouds: they stay standing when A becomes the ground); an accent piece is lit C with shade D. Accents by part:
-   (round 8) inks are dealt per piece by the scene; dots carry a tone class (see below). No columns or fountains:
-   the library's tower is not used (its shaft and crown spray read as a phallus; the owner rejected it). */
+   Inks are dealt per piece by the scene; dots carry a tone class (see below). No columns or fountains:
+   the library's tower is not used (its outline reads badly in these skies). */
 import {hash32, mulberry32} from '../gl/random.js';
 import {camera, fbm, inkIndex, type Camera, type V3} from './looks-build.js';
 import {cloudStreet, deck, mackerelField, massif, rollerTrain, type ShowEvent} from './show-events.js';
@@ -32,7 +32,7 @@ export const TEMPLATE_VERSION = 'sky-t11';
 export type Formation = 'massifs' | 'mackerel' | 'rollers' | 'street';
 export const FORMATIONS: Formation[] = ['massifs', 'mackerel', 'rollers', 'street'];
 export interface CamSpec { pos: V3; pitch: number; fov: number; yaw: number }
-/** The approved inside shots' viewpoints (inside-page.ts): in or just above the clouds. */
+/** The inside shots' viewpoints (inside-page.ts): in or just above the clouds. */
 export const CAMS: Record<Formation, CamSpec> = {
   massifs: {pos: [0, 30, 0], pitch: 11, fov: 72, yaw: 0},
   mackerel: {pos: [0, -3, 0], pitch: 7, fov: 72, yaw: 0},
@@ -202,7 +202,7 @@ export function buildTemplate(kind: Formation, now: () => number = () => 0): Tem
     const wx = ox + c * x + s * z, wy = oy + y, wz = oz - s * x + c * z;
     P[j * 4] = wx; P[j * 4 + 1] = wy; P[j * 4 + 2] = wz; P[j * 4 + 3] = e.size[i];
     const g = e.group[i];
-    // Shade only in the darker part (bodies read as their lit ink, shade underneath, as in the approved stills).
+    // Shade only in the darker part (bodies read as their lit ink, shade underneath).
     let slot = inkIndex(2, Math.min(1, e.tone[i] + (kind === 'mackerel' ? 0.2 : 0.42)), 0.4, rand());
     if (p.accent?.(e, i)) slot = 2;
     let kindM = 0;

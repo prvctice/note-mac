@@ -503,6 +503,7 @@ impl Plan {
             None => None,
         };
         Ok(TineProfile {
+            reed_memory: inst.interaction == Some(super::Interaction::ReedMemory),
             pickup,
             tonebar,
             damper,

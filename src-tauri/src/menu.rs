@@ -1,6 +1,5 @@
-//! The menu bar (macOS): every command, with its shortcut
-//! (docs/ui-pass/DIRECTION.md, "Menu bar to build" and "Corrections from the
-//! code"). NOTE (About, Settings… ⌘,, Services, Hide, Hide Others, Show All,
+//! The menu bar (macOS): every command, with its shortcut.
+//! NOTE (About, Settings… ⌘,, Services, Hide, Hide Others, Show All,
 //! Quit); File (New song, Open song file… ⌘O, Import MIDI file… (no key), Import instrument file… (no key),
 //! Import kit… (no key), Import chain… (no key), Save song as file… ⇧⌘S, Export audio… ⇧⌘E, Export MIDI… ⌥⇧⌘E, Export universal folder…, Export DAWproject…, Export video… (no
 //! key), Close Window); Edit (Undo ⌘Z, Redo ⇧⌘Z, Cut, Copy, Paste,
@@ -26,21 +25,25 @@
 //! window is in front: [`action`] names it and [`page_call`] writes the call.
 //! The page that has not connected, or has no handler for an action, ignores
 //! it. Three Edit items act on a focused text field first ([`Item::edit`]):
-//! Undo, Redo and Select All run in the window in front, as
-//! `document.execCommand('undo' | 'redo' | 'selectAll')` when its focus is in
-//! a text field, else as that page's `NoteDesktop.menu` ([`edit_call`]): in
-//! the main window that is the song's undo, redo or select all; a floating
-//! panel window's page ignores menu calls today. Cut, Copy and Paste stay the
-//! system's (`cut:`, `copy:`, `paste:` to the first responder: the text field,
-//! or the page's own clipboard events), since a page cannot write or read the
-//! clipboard from script.
+//! Undo, Redo, Delete and Select All run in the window in front, as
+//! `document.execCommand('undo' | 'redo' | 'delete' | 'selectAll')` when its
+//! focus is in a text field, else as that page's `NoteDesktop.menu`
+//! ([`edit_call`]): in the main window that is the song's, or the focused
+//! drum panel's; a floating panel window's page takes the ones that are its
+//! own (the Drums window) and hands the rest to the main window
+//! ([`desktop_menu`]). Duplicate goes to the window in front the same way.
+//! Cut, Copy and Paste stay the system's (`cut:`, `copy:`, `paste:` to the
+//! first responder: the text field, or the page's own clipboard events, which
+//! the page asks for: src/ui/edit-menu.ts), since a page cannot write or read
+//! the clipboard from script.
 //!
 //! An export item asks the main window's page to export
 //! (src/desktop/export.ts): the page names the song and the format and says
 //! how it went, as Library → Songs → Export… does. All are disabled while
 //! the song has nothing to play or records; Click, Loop and Count-in show the
 //! engine's state ([`sync`], each state read), disabled until it is
-//! published.
+//! published. Duplicate, Split and Delete are disabled while the page of the
+//! window in front says they would do nothing ([`desktop_edit_menu`]).
 use std::sync::Mutex;
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu,
@@ -59,6 +62,8 @@ pub const OPEN_SONG_FILE: &str = "note-open-song-file";
 pub const SAVE_SONG_FILE: &str = "note-save-song-file";
 /// A MIDI file as a new song (song_file/midi.rs); no key.
 pub const IMPORT_MIDI_FILE: &str = "note-import-midi-file";
+/// Audio files onto a track of the open song (drop.rs); no key.
+pub const IMPORT_AUDIO_FILE: &str = "note-import-audio-file";
 /// An instrument file into the library (src-tauri/src/instrument_file.rs); no key.
 pub const IMPORT_INSTRUMENT_FILE: &str = "note-import-instrument-file";
 /// A drum kit file and a saved effects chain file into the library
@@ -73,6 +78,9 @@ pub const MIDI_KEYS: &str = "Alt+Shift+CmdOrCtrl+E";
 /// Home: the plate over the scene (src/ui/home/home.ts), as the title
 /// strip's Home key opens it. ⇧⌘H, as Finder's Go → Home.
 pub const HOME_KEYS: &str = "Shift+CmdOrCtrl+H";
+pub const DUPLICATE: &str = "note-duplicate";
+pub const SPLIT: &str = "note-split";
+pub const DELETE: &str = "note-delete";
 pub const CLICK: &str = "note-click";
 pub const LOOP: &str = "note-loop";
 /// Count-in: off, one bar, two bars (the engine's `countIn`, in bars).
@@ -91,15 +99,18 @@ pub struct Item {
     /// The editing command it runs in a focused text field instead
     /// (`document.execCommand`), in the window in front.
     pub edit: Option<&'static str>,
+    /// It goes to the page of the window in front (every editing item does),
+    /// else to the main window's.
+    pub front: bool,
 }
 const fn item(id: &'static str, action: &'static str, label: &'static str, keys: Option<&'static str>) -> Item {
-    Item { id, action, label, keys, check: false, edit: None }
+    Item { id, action, label, keys, check: false, edit: None, front: false }
 }
 const fn check(id: &'static str, action: &'static str, label: &'static str) -> Item {
-    Item { id, action, label, keys: None, check: true, edit: None }
+    Item { check: true, ..item(id, action, label, None) }
 }
-const fn edit(id: &'static str, action: &'static str, label: &'static str, keys: &'static str, command: &'static str) -> Item {
-    Item { id, action, label, keys: Some(keys), check: false, edit: Some(command) }
+const fn front(id: &'static str, action: &'static str, label: &'static str, keys: Option<&'static str>, command: Option<&'static str>) -> Item {
+    Item { edit: command, front: true, ..item(id, action, label, keys) }
 }
 
 /// Every item of NOTE's own, menu by menu. Ids are stable: the page maps the
@@ -112,6 +123,7 @@ pub const ITEMS: &[Item] = &[
     item(OPEN_SONG_FILE, "open-song-file", "Open song file…", Some(OPEN_KEYS)),
     item(SAVE_SONG_FILE, "save-song-file", "Save song as file…", Some(SAVE_KEYS)),
     item(IMPORT_MIDI_FILE, "import-midi-file", "Import MIDI file…", None),
+    item(IMPORT_AUDIO_FILE, "import-audio-file", "Import audio file…", None),
     item(IMPORT_INSTRUMENT_FILE, "import-instrument-file", "Import instrument file…", None),
     item(IMPORT_KIT_FILE, "import-kit-file", "Import kit…", None),
     item(IMPORT_CHAIN_FILE, "import-chain-file", "Import chain…", None),
@@ -123,12 +135,12 @@ pub const ITEMS: &[Item] = &[
     // A film of the open song and its visual (export/video.rs): no key.
     item(EXPORT_VIDEO, "export-video", "Export video…", None),
     // Edit
-    edit("note-undo", "undo", "Undo", "CmdOrCtrl+Z", "undo"),
-    edit("note-redo", "redo", "Redo", "Shift+CmdOrCtrl+Z", "redo"),
-    item("note-duplicate", "duplicate", "Duplicate", Some("CmdOrCtrl+D")),
-    item("note-split", "split", "Split", Some("CmdOrCtrl+E")),
-    item("note-delete", "delete", "Delete", None),
-    edit("note-select-all", "select-all", "Select All", "CmdOrCtrl+A", "selectAll"),
+    front("note-undo", "undo", "Undo", Some("CmdOrCtrl+Z"), Some("undo")),
+    front("note-redo", "redo", "Redo", Some("Shift+CmdOrCtrl+Z"), Some("redo")),
+    front(DUPLICATE, "duplicate", "Duplicate", Some("CmdOrCtrl+D"), None),
+    item(SPLIT, "split", "Split", Some("CmdOrCtrl+E")),
+    front(DELETE, "delete", "Delete", None, Some("delete")),
+    front("note-select-all", "select-all", "Select All", Some("CmdOrCtrl+A"), Some("selectAll")),
     // Transport
     item("note-play-stop", "play-stop", "Play / Stop", None),
     item("note-record", "record", "Record", Some("CmdOrCtrl+R")),
@@ -170,6 +182,36 @@ pub struct Shown {
     pub count_in: Option<u8>,
 }
 
+/// Which of Duplicate, Split and Delete would do something in a window's page
+/// now (src/ui/edit-menu.ts watchEdits). One it leaves out is the main
+/// window's to say.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct Edits {
+    pub duplicate: Option<bool>,
+    pub split: Option<bool>,
+    pub delete: Option<bool>,
+}
+/// What each window's page last said, and which window is in front.
+#[derive(Debug, Default)]
+pub struct Fronts {
+    said: std::collections::HashMap<String, Edits>,
+    front: Option<String>,
+}
+impl Fronts {
+    /// Duplicate, Split, Delete: as the window in front says, else the main
+    /// window; off until one has.
+    pub fn now(&self) -> [bool; 3] {
+        let of = |label: &str| self.said.get(label).copied().unwrap_or_default();
+        let (front, main) = (of(self.front.as_deref().unwrap_or("main")), of("main"));
+        [
+            front.duplicate.or(main.duplicate),
+            front.split.or(main.split),
+            front.delete.or(main.delete),
+        ]
+        .map(|on| on == Some(true))
+    }
+}
+
 /// The items [`sync`] keeps up to date, and what they last showed (None:
 /// not yet, or a check item was chosen and marked itself).
 pub struct Synced<R: Runtime> {
@@ -183,6 +225,9 @@ pub struct Synced<R: Runtime> {
     looping: CheckMenuItem<R>,
     count_in: [CheckMenuItem<R>; 3],
     shown: Mutex<Option<Shown>>,
+    /// Duplicate, Split and Delete, and what they follow.
+    edits: [MenuItem<R>; 3],
+    fronts: Mutex<Fronts>,
 }
 
 /// The menu bar (`tauri::Builder::menu`).
@@ -212,6 +257,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let save = plain(SAVE_SONG_FILE)?;
     for export in [&audio, &midi, &stems, &dawproject, &video, &save] {
         export.set_enabled(false)?;
+    }
+    let edits = [plain(DUPLICATE)?, plain(SPLIT)?, plain(DELETE)?];
+    for edit in &edits {
+        edit.set_enabled(false)?;
     }
     let click = checked(CLICK)?;
     let looping = checked(LOOP)?;
@@ -246,6 +295,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &plain("note-new-song")?,
                     &plain(OPEN_SONG_FILE)?,
                     &plain(IMPORT_MIDI_FILE)?,
+                    &plain(IMPORT_AUDIO_FILE)?,
                     &plain(IMPORT_INSTRUMENT_FILE)?,
                     &plain(IMPORT_KIT_FILE)?,
                     &plain(IMPORT_CHAIN_FILE)?,
@@ -272,9 +322,9 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &PredefinedMenuItem::cut(app, None)?,
                     &PredefinedMenuItem::copy(app, None)?,
                     &PredefinedMenuItem::paste(app, None)?,
-                    &plain("note-duplicate")?,
-                    &plain("note-split")?,
-                    &plain("note-delete")?,
+                    &edits[0],
+                    &edits[1],
+                    &edits[2],
                     &separator()?,
                     &plain("note-select-all")?,
                 ],
@@ -342,7 +392,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     for item in [&click, &looping].into_iter().chain(&count_in) {
         item.set_enabled(false)?;
     }
-    app.manage(Synced { audio, midi, stems, dawproject, video, save, click, looping, count_in, shown: Mutex::new(None) });
+    app.manage(Synced { audio, midi, stems, dawproject, video, save, click, looping, count_in, shown: Mutex::new(None), edits, fronts: Mutex::default() });
     Ok(menu)
 }
 
@@ -369,6 +419,46 @@ pub fn desktop_menu<R: Runtime>(version: u32, action: String, app: AppHandle<R>)
         main.eval(page_call(item.action)).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+/// `desktop_edit_menu {version, edits}`: which edits would do something now
+/// in the page that asks.
+#[tauri::command]
+pub fn desktop_edit_menu<R: Runtime>(version: u32, edits: Edits, window: tauri::WebviewWindow<R>) -> Result<(), String> {
+    if version != note_desktop_protocol::VERSION {
+        return Err("Unsupported NOTE desktop bridge version".into());
+    }
+    let label = window.label().to_owned();
+    follow(window.app_handle(), |fronts| {
+        fronts.said.insert(label, edits);
+    });
+    Ok(())
+}
+/// The window `label` came to the front (`gone`: it closed).
+pub fn window_front<R: Runtime>(app: &AppHandle<R>, label: &str, gone: bool) {
+    follow(app, |fronts| {
+        if !gone {
+            fronts.front = Some(label.to_owned());
+        } else {
+            fronts.said.remove(label);
+            if fronts.front.as_deref() == Some(label) {
+                fronts.front = None;
+            }
+        }
+    });
+}
+/// Duplicate, Split and Delete after a change to what they follow.
+fn follow<R: Runtime>(app: &AppHandle<R>, change: impl FnOnce(&mut Fronts)) {
+    let Some(items) = app.try_state::<Synced<R>>() else {
+        return;
+    };
+    let now = {
+        let mut fronts = items.fronts.lock().unwrap_or_else(|e| e.into_inner());
+        change(&mut fronts);
+        fronts.now()
+    };
+    for (item, on) in items.edits.iter().zip(now) {
+        let _ = item.set_enabled(on);
+    }
 }
 /// The page call for `action`: a no-op until the page has connected.
 pub fn page_call(action: &str) -> String {
@@ -403,22 +493,19 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         }
     }
     let main = || app.get_webview_window("main");
-    match item.edit {
-        Some(command) => {
-            let front = app
-                .webview_windows()
-                .into_values()
-                .find(|w| w.is_focused().unwrap_or(false))
-                .or_else(main);
-            if let Some(window) = front {
-                let _ = window.eval(edit_call(action, command));
-            }
-        }
-        None => {
-            if let Some(window) = main() {
-                let _ = window.eval(page_call(action));
-            }
-        }
+    let window = if item.front {
+        app.webview_windows()
+            .into_values()
+            .find(|w| w.label() != crate::video_out::LABEL && w.is_focused().unwrap_or(false))
+            .or_else(main)
+    } else {
+        main()
+    };
+    if let Some(window) = window {
+        let _ = window.eval(match item.edit {
+            Some(command) => edit_call(action, command),
+            None => page_call(action),
+        });
     }
 }
 
@@ -523,6 +610,7 @@ mod tests {
         assert_eq!(action(OPEN_SONG_FILE), Some("open-song-file"));
         assert_eq!(action(SAVE_SONG_FILE), Some("save-song-file"));
         assert_eq!(action(IMPORT_MIDI_FILE), Some("import-midi-file"));
+        assert_eq!(action(IMPORT_AUDIO_FILE), Some("import-audio-file"));
         assert_eq!(action(IMPORT_INSTRUMENT_FILE), Some("import-instrument-file"));
         assert_eq!(action(IMPORT_KIT_FILE), Some("import-kit-file"));
         assert_eq!(action(IMPORT_CHAIN_FILE), Some("import-chain-file"));
@@ -580,7 +668,12 @@ mod tests {
         assert_eq!(ITEMS.iter().filter(|i| i.check).map(|i| i.id).collect::<Vec<_>>(), [CLICK, LOOP, COUNT_IN[0], COUNT_IN[1], COUNT_IN[2]]);
         assert_eq!(
             ITEMS.iter().filter_map(|i| i.edit.map(|c| (i.action, c))).collect::<Vec<_>>(),
-            [("undo", "undo"), ("redo", "redo"), ("select-all", "selectAll")]
+            [("undo", "undo"), ("redo", "redo"), ("delete", "delete"), ("select-all", "selectAll")]
+        );
+        // Split is the Tracks band's, in the main window.
+        assert_eq!(
+            ITEMS.iter().filter(|i| i.front).map(|i| i.action).collect::<Vec<_>>(),
+            ["undo", "redo", "duplicate", "delete", "select-all"]
         );
     }
 
@@ -626,10 +719,10 @@ mod tests {
         assert!(side.contains("id = k === 'b' ? 'drums' : k === ',' ? 'settings' : null"), "the side panel's ⌘B and ⌘,");
         assert_eq!(find("note-view-drums").unwrap().keys, Some("CmdOrCtrl+B"));
         assert_eq!(find("note-settings").unwrap().keys, Some("CmdOrCtrl+,"));
-        // The drum grid's chords: ⌘Z (undo), ⌘C, ⌘V, ⌘D (duplicate); no ⌘A, ⌘B, ⌘E, ⌘R or ⌘,.
+        // The drum grid's chords: ⌘Z (undo), and the menu's own ⌘X, ⌘C, ⌘V, ⌘D and ⌘A; no ⌘B, ⌘E, ⌘R or ⌘,.
         let drums = include_str!("../../src/ui/drum-machine.ts");
-        assert!(drums.contains("if (k === 'd') return duplicate();"));
-        for key in ["a", "b", "e", "r", ","] {
+        assert!(drums.contains("{x: 'cut', c: 'copy', v: 'paste', d: 'duplicate', a: 'selectAll'}"));
+        for key in ["b", "e", "r", ","] {
             assert!(!drums.contains(&format!("k === '{key}'")), "the drum grid's ⌘{key}");
         }
     }
@@ -643,7 +736,28 @@ mod tests {
         );
         assert!(edit_call("select-all", "selectAll").contains(r#"document.execCommand("selectAll")"#));
         // The page's own text-field test, so a key it leaves to a field reaches the field here.
-        let transport = include_str!("../../src/ui/transport-ui.ts");
-        assert!(transport.contains(&format!("TEXT = '{TEXT_FIELDS}'")), "transport-ui.ts TEXT");
+        let page = include_str!("../../src/ui/edit-menu.ts");
+        assert!(page.contains(&format!("TEXT_FIELDS = '{TEXT_FIELDS}'")), "edit-menu.ts TEXT_FIELDS");
+    }
+
+    /// Duplicate, Split and Delete follow the window in front, and the main
+    /// window for what that one leaves out.
+    #[test]
+    fn the_edits_follow_the_window_in_front() {
+        let edits = |duplicate, split, delete| Edits { duplicate, split, delete };
+        let mut fronts = Fronts::default();
+        assert_eq!(fronts.now(), [false; 3], "off until a page has said");
+        fronts.said.insert("main".into(), edits(Some(true), Some(true), Some(false)));
+        assert_eq!(fronts.now(), [true, true, false]);
+        // The Drums window says its own two; Split stays the main window's.
+        fronts.said.insert("panel-drums".into(), edits(Some(false), None, Some(true)));
+        assert_eq!(fronts.now(), [true, true, false], "not in front yet");
+        fronts.front = Some("panel-drums".into());
+        assert_eq!(fronts.now(), [false, true, true]);
+        // A window with no edits of its own.
+        fronts.front = Some("panel-mixer".into());
+        assert_eq!(fronts.now(), [true, true, false]);
+        let said: Edits = serde_json::from_str(r#"{"duplicate":true,"delete":false}"#).unwrap();
+        assert_eq!(said, edits(Some(true), None, Some(false)));
     }
 }

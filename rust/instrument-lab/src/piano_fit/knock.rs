@@ -1,4 +1,4 @@
-//! The attack (M3): the knock, fitted from what the recordings have over
+//! The attack: the knock, fitted from what the recordings have over
 //! and above the strings.
 //!
 //! **What is measured.** A take's residual (the partials taken out, as the
@@ -69,8 +69,7 @@ pub const W3: (f64, f64) = (2.0, 0.8);
 pub const READ_SHARE: f64 = 0.2;
 /// Bands more than this under the key's strongest are not played.
 pub const RANGE_DB: f64 = 50.0;
-/// The knock's longest decay, s: what rings longer is the body ring's
-/// (M1) or the room's, not the knock's.
+/// The knock's longest decay, s: what rings longer is the body ring's or the room's, not the knock's.
 pub const MAX_T60: f64 = 0.6;
 
 fn x_of(hz: f64) -> f64 {
@@ -968,7 +967,7 @@ pub fn refine(
         for ((k, _), knock) in keys.iter_mut().zip(baked) {
             k.knock = knock;
         }
-        // The image (M4) follows the knock's new modes and bands.
+        // The image follows the knock's new modes and bands.
         after_bake(keys);
     }
     Ok(line)

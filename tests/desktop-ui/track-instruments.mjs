@@ -1,8 +1,8 @@
 // Check consistent instrument names on the real desktop page with the muted fake desktop host.
 // Run at 1440×900 and 960×680 without an app window.
 //   - Load a synthetic two-track session (rust/native-window/src/persistence/fixtures/synthetic-song-mode-*.json)
-//     with preferences naming the old built-in "piano" and two Bells tracks. The old id used to stay on tracks
-//     the song does not use (instrument_selection.rs keep); since the fix the suite's takeover moves those onto the suite
+//     with preferences naming the old built-in "piano" and two Bells tracks. An old id on tracks
+//     the song does not use (instrument_selection.rs keep) must not stay: the suite's takeover moves those onto the suite
 //     too (player_controls.rs adopt_suite) and a track added comes in empty (looper.rs add_track).
 //   - Add tracks up to four: each new track starts on Studio Piano. For every track in the song, the header's word,
 //     the Mixer strip's subtitle and the instrument the engine reports for it (its name in the stock suite) are one

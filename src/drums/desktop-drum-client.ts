@@ -55,8 +55,7 @@ export function createDesktopDrumClient(): DrumClient {
   });
   // The sampler (your own sounds and kits) is the desktop app's: the web host (docs/web/WEB-DRUMS.md) plays the stock kits
   // and leads the sampler's controls to the app's plate instead.
-  const sampler: Pick<DrumClient, 'samples' | 'sample' | 'pickSound' | 'onFileDrag' | 'dropTarget' | 'getApp'> = desktopCapabilities.desktopApp ? {
-    get samples() { return snapshot.drumSamples ?? null; },
+  const sampler: Pick<DrumClient, 'sample' | 'pickSound' | 'onFileDrag' | 'dropTarget' | 'getApp'> = desktopCapabilities.desktopApp ? {
     sample: action => desktopDrumSample(action),
     pickSound: () => pickDrumSound(),
     onFileDrag, dropTarget,
@@ -67,6 +66,8 @@ export function createDesktopDrumClient(): DrumClient {
     get view() { const t = transport(); return t.playing ? snapshot.audio?.loop?.state.drums ?? null : null; },
     get kits(): readonly DrumKit[] { return snapshot.drumKits ?? []; },
     ...sampler,
+    // Read each time, never spread in: a spread copies what a getter says once.
+    get samples() { return desktopCapabilities.desktopApp ? snapshot.drumSamples ?? null : null; },
     get transport() { return transport(); },
     // In the main window the page's ⌘Z is the song's one history; the floating window has no page to reach it.
     undoInPage: !panelWindow,

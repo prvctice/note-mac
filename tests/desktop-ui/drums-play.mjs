@@ -1,4 +1,4 @@
-// Play with drums alone (2026-11-08), on the real desktop page and the fake desktop host (the shared Rust looper from
+// Play with drums alone, on the real desktop page and the fake desktop host (the shared Rust looper from
 // the WASM build): muted headless Chrome, its own $TMPDIR profile, no app window, no sound, no mic.
 //   1. An empty song: ▶ is dim and says "Nothing to play yet: record, or write a beat in Drums"; Space and ▶ send no
 //      Play; the drum panel's Play is dim with the same words, and the empty pattern says how to start.

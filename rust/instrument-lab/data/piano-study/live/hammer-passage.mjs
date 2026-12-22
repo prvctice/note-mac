@@ -1,4 +1,4 @@
-// LIVE.md pass 8, item 3: does restrike physics explain the repeated
+// Does restrike physics explain the repeated
 // passage? The score's passage (piano_live score B): C5 then A3, layers
 // 3 7 11 15 15 11 7 3, 0.25 s apart, each held 0.2 s (the damper lands at
 // the key up, 50 ms before the next strike). Each key's string is carried

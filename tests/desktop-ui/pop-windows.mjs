@@ -1,4 +1,4 @@
-// Panels pop out into windows of their own (DIRECTION.md, the desktop rule; usability stage H), on the real desktop page and
+// Panels pop out into windows of their own, on the real desktop page and
 // the fake host (headless, muted, no app window). Each panel's window is a second page on a peer of the main page's fake
 // (one native side behind both), at the native first size, 720 x 760.
 //   - The Mixer: the head's pop-out key; the window shows the strips and their values, which are the main window's (the
@@ -18,7 +18,7 @@
 //     back docks it.
 //   - Visual: pops out; the window lists the scenes with the main window's lit; a scene chosen in either shows in both;
 //     Put back docks it.
-//   - In their windows each uses its normal (tall) layout.
+//   - Visual opens compact to fit all fifteen scenes, then returns to tall when enlarged. Other panels open tall.
 // Pictures of each popped-out panel in artifacts/usability/final/pop-windows/.
 //   node tests/desktop-ui/pop-windows.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
@@ -44,7 +44,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.ok(id in (await fake.state()).panels.open, id + ': its window asked for');
     const w = await openPanelWindow(launched, id, {}, {}, `!!document.querySelector('#side-panel:not([hidden]) .kit-shell')`);
     await sleep(900);
-    assert.equal(await w.eval(`document.querySelector('#side-panel .kit-shell').classList.contains('short')`), false, id + ': the tall layout in its window');
+    assert.equal(await w.eval(`document.querySelector('#side-panel .kit-shell').classList.contains('short')`), id === 'visual', id + ': only Visual opens compact');
     return w;
   };
   const putBack = async (w, id) => {
@@ -133,6 +133,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   const declared = name => read(`(window.NoteDesktop?.snapshot?.library?.instruments || __fakeDesktop.state().library?.instruments || []).find(e => e.name === ${J(name)})?.controls?.filter(c => /^k\\d$/.test(c.name)).map(c => c.label)`);
   const organKnobs = await declared('Organ');
   assert.ok(organKnobs?.length, 'the fake library declares the Organ\'s knobs');
+  if (await sd.eval(`document.querySelector('#side-panel [data-family=Pianos]').getAttribute('aria-expanded') !== 'true'`)) {
+    await sd.clickOn('#side-panel [data-family=Pianos]'); await sleep(200);
+  }
   await sd.eval(`document.querySelector(${J(wrow('Organ'))}).scrollIntoView({block: 'nearest'}), true`); await sleep(150);
   { const b = await wcenter(sd, wrow('Organ')); await sd.click(b.x, b.y); }
   // At once, before the main window has served the choice back: the window shows the Organ's own knobs under its name.
@@ -235,9 +238,11 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
 
   // ---- Visual: the scenes are the main window's scene shell's (the visual bridge).
   const vi = await popOut('visual');
-  const scenes = await read(`window.NoteScenes.list.map(s => s.id)`);
+  const scenes = await read(`window.NoteScenes.panel.map(s => s.id)`);
   await vi.waitFor(`document.querySelectorAll('#side-panel .vis-row').length === ${scenes.length}`, {what: 'the scenes in the window'});
   assert.deepEqual(await vi.eval(`[...document.querySelectorAll('#side-panel .vis-row')].map(r => r.dataset.sceneId)`), scenes);
+  const wholeList = `(el => el.scrollHeight <= el.clientHeight + 1)(document.querySelector('.vis-list-col .kit-scroller > .scroll'))`;
+  assert.ok(await vi.eval(wholeList), 'all scenes fit the compact window');
   const vlit = () => vi.eval(`document.querySelector('#side-panel .vis-row.lit')?.dataset.sceneId`);
   assert.equal(await vlit(), await read(`__vizi.sceneWorld`), 'the window lights the main window\'s scene');
   await vi.clickOn(`#side-panel .vis-row[data-scene-id=aquarium] > button.main`);
@@ -245,6 +250,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await read(`__vizi.shell.visual.choose('constellation'), true`);
   await vi.waitFor(`document.querySelector('#side-panel .vis-row.lit')?.dataset.sceneId === 'constellation'`, {what: 'the main window\'s scene shows in the window'});
   await shoot(vi, 'visual');
+  await vi.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 860, deviceScaleFactor: 1, mobile: false});
+  await vi.waitFor(`!document.querySelector('#side-panel .kit-shell').classList.contains('short')`, {what: 'Visual returns to tall with room for every row'});
+  assert.ok(await vi.eval(wholeList), 'all scenes fit the tall window');
   await putBack(vi, 'visual');
   ok('Visual: pops out; its scenes are the main window\'s both ways; Put back docks it');
 

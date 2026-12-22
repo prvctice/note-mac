@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md pass 11: every key 21-108 rendered alone at one layer (the bare
+# Every key 21-108 rendered alone at one layer (the bare
 # voice, rest controls, held 4 s, 6.5 s long: the seam's renders), from a
 # patched copy of the tables read through NOTE_GRAND_LAB_TABLES (the tracked
 # file is never touched). Writes <out-dir>/s-<key>.wav for seam.mjs.

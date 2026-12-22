@@ -209,6 +209,13 @@ export async function runArrangeStates({page, fake, visit, log = () => {}}) {
   await settle(); await visit('arrange-grid-coarse');
 }
 
+/** Answer the sheet that asks which part of the song to export: the whole song. */
+export async function acceptWholeSong(page) {
+  await page.waitFor("!!document.querySelector('dialog.export-range[open]')", {what: 'the export range'});
+  await page.clickOn('.export-presets button[value=song]');
+  await page.clickOn('dialog.export-range button.primary');
+}
+
 /** Launch Chrome, boot the desktop page on the fake and run the states; resolves what `visit` returned per state. */
 export async function withDesktopPage(fn, {width = 1440, height = 900, scene = 'cloud', pro = false, mute = false} = {}) {
   const launched = await launch({root: ROOT, width, height}), {page, close} = launched;

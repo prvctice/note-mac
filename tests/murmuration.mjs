@@ -8,6 +8,8 @@ import {inkRGB} from '../scenes/clouds/looks-ink.js';
 import {swallow} from '../scenes/murmuration/swallow.js';
 import * as scene from '../scenes/murmuration/app-scene.js';
 import sceneTable from './lib/scene-table.cjs';
+import {createFilmStage, installFilmStage} from '../src/core/film.js';
+import {filmJob} from '../src/desktop/film.js';
 
 const a = flight(), b = flight(), c = flight();
 const advance = (f, frames, bpm=84) => {
@@ -108,7 +110,7 @@ function element() {
   const canvas = {width: 1, height: 1, clientWidth: 960, clientHeight: 540, style: {}, dataset: {},
     setAttribute(k, v) { this[k] = v; },
     addEventListener(k, v) { listeners.set(k,v); }, removeEventListener(k) { listeners.delete(k); },
-    getContext: kind => kind === 'webgl2' ? gl : null,
+    getContext: (kind, options) => kind === 'webgl2' ? (canvas.kept = !!options.preserveDrawingBuffer, gl) : null,
     frames: 0, allocations: 0, uploads: 0, listeners};
   const gl = {
     ACTIVE_UNIFORMS: 1, LINK_STATUS: 2, FRAMEBUFFER_COMPLETE: 3,
@@ -134,6 +136,7 @@ const canvas = element(), quality = {scale: 1};
 const view = scene.create({canvas, quality, tempo: () => 100, settings: () => ({})});
 view.setActive(true); view.frame(.05);
 assert.equal(canvas.uploads, 1);
+assert.equal(canvas.kept, true, 'the picture is kept between drawings, so Video Out never copies an empty canvas');
 assert.equal(canvas.frames, 2, 'one wet pass and one print per drawing');
 const n = canvas.allocations;
 view.frame(.05);
@@ -141,14 +144,23 @@ assert.equal(canvas.allocations, n, 'no buffer resizing in steady flight');
 quality.scale = .5; view.frame(.05);
 assert.equal(canvas.width, 480);
 assert.ok(canvas.allocations > n);
+const activeObjects = view.stats.gl();
 view.setActive(false); view.frame(.05);
 assert.equal(canvas.frames, 6, 'no drawing while hidden');
+assert.equal(view.stats.gl().textures, activeObjects.textures - 3, 'only the ink needs to persist');
+assert.equal(view.stats.gl().framebuffers, activeObjects.framebuffers - 1, 'drop the depth and colour attachment owner');
+for (let i = 0; i < 5; i++) {
+  view.setActive(true); view.frame(.05);
+  assert.deepEqual(view.stats.gl(), activeObjects, 'repeated scene switches do not grow the ledger');
+  view.setActive(false);
+}
+const draws = canvas.frames;
 view.setActive(true);
 canvas.listeners.get('webglcontextlost')({preventDefault() {}});
 view.frame(.05);
-assert.equal(canvas.frames, 6);
+assert.equal(canvas.frames, draws);
 canvas.listeners.get('webglcontextrestored')(); view.frame(.05);
-assert.equal(canvas.frames, 8);
+assert.equal(canvas.frames, draws + 2);
 view.dispose();
 assert.ok(Object.values(view.stats.gl()).every(n => n === 0), 'the GL ledger is empty on disposal');
 
@@ -182,3 +194,71 @@ settings.ground = 'cloud'; host.sync();
 assert.equal(actual.style.display, 'none');
 host.dispose('murmuration'); direct.dispose();
 console.log('PASS Murmuration flight, ink deals, velocity, chords, note release, five moods, 24 fps exposure, geometry, sizing, recovery, held notes, capture and disposal');
+
+// Simulate a discarded WebGL buffer after every encode. The real scene paints 24 times a second,
+// but the desktop film must deliver every requested timestamp from the persistent 2D output.
+globalThis.window = globalThis;
+globalThis.requestAnimationFrame = fn => fn();
+globalThis.getComputedStyle = () => ({clipPath: 'none', backgroundColor: '#000'});
+globalThis.document = {body: {append() {}}, createElement() {
+  return {style: {}, setAttribute() {}, remove() {}, getContext() {
+    const canvas = this;
+    return {fillRect() { canvas.pixel = this.fillStyle; }, drawImage(source) { canvas.pixel = source.pixel; }};
+  }};
+}};
+globalThis.VideoFrame = class {
+  constructor(canvas, timing) { this.pixel = canvas.pixel; this.timestamp = timing.timestamp; }
+  close() {}
+};
+async function exportSecond(fps, {flash = false, display = false} = {}) {
+  const source = element(), encoded = [], expected = [];
+  source.style.setProperty = () => {};
+  source.getAttribute = () => null;
+  source.removeAttribute = () => {};
+  source.getBoundingClientRect = () => ({left: 0, top: 0, width: 960, height: 540});
+  const view = scene.create({canvas: source, quality: {scale: 1}, tempo: () => 84, settings: () => ({})});
+  view.setActive(true);
+  const entry = {id: 'murmuration', keep: true};
+  const capture = {canvas: source, cadence: display ? 'display' : 'film', frame: () => view.filmFrame()};
+  const loop = {hold() {}, release() {}, frame() {
+    const before = source.uploads;
+    view.frame(1 / fps);
+    if (display) source.pixel = expected.length;
+    else if (source.uploads !== before) source.pixel = view.filmFrame();
+    expected.push(display ? expected.length : view.filmFrame());
+  }};
+  const stage = createFilmStage({
+    frameLoop: () => loop, sceneHost: {drawing: () => entry, active: () => entry, capture: () => capture},
+    settings: () => ({ground: entry.id}), canvasOf: id => id === entry.id ? source : null,
+    presentation: () => ({begin() {}, feed() {}, end() {}}), holdQuality() {}, background: () => '#000',
+  });
+  installFilmStage(stage);
+  globalThis.__noteFilmFlash = flash;
+  globalThis.__TAURI__ = {core: {invoke: async () => {}}};
+  globalThis.VideoEncoder = class extends EventTarget {
+    static async isConfigSupported() { return {supported: true}; }
+    constructor({output}) { super(); this.output = output; }
+    configure() {}
+    encode(frame) {
+      encoded.push(frame);
+      source.pixel = 'discarded';
+      this.output({timestamp: frame.timestamp, byteLength: 1, copyTo() {}}, {decoderConfig: {description: Uint8Array.of(1)}});
+    }
+    async flush() {}
+    close() {}
+  };
+  const events = [{type: 'lightOn', audioTime: 3 / fps}];
+  setImmediate(() => stage.afterFrame());
+  await filmJob({width: 1280, height: 720, fps, frames: fps, token: 1, bitRate: 8e6, events});
+  assert.equal(source.uploads, 24);
+  assert.equal(encoded.length, fps);
+  assert.deepEqual(encoded.map(f => f.timestamp), expected.map((_, i) => Math.round(i * 1e6 / fps)));
+  if (flash) assert.equal(expected[3], expected[2], 'the sync note lands on a held drawing');
+  assert.deepEqual(encoded.map(f => f.pixel), flash ? expected.map((_, i) => i === 3 ? '#fff' : '#000') : expected);
+  view.dispose();
+}
+await exportSecond(30);
+await exportSecond(60);
+await exportSecond(30, {display: true});
+await exportSecond(30, {flash: true});
+console.log('PASS film exports reuse held drawings at 30 and 60 fps, timestamp every frame, and preserve display cadence and note flashes');

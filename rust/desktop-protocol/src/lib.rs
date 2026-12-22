@@ -12,7 +12,7 @@ pub use song_file::{
     CHAIN_FILE_EXTENSION, CHARACTER_FILE_EXTENSION, KIT_FILE_EXTENSION, LibraryFileImported, LibraryFileKind,
 };
 pub use export::{
-    ExportEnded, ExportKind, ExportOutcome, ExportPhase, ExportProgress, ExportReceipt, ExportRenders, ExportRequest, FilmJob, FilmOptions, EXPORT_RATES, EXPORT_STOPPED,
+    ExportEnded, ExportFinish, ExportKind, ExportListen, ExportOutcome, ExportPhase, ExportProgress, ExportReceipt, ExportRenders, ExportRequest, FilmJob, ListenRequest, FilmOptions, EXPORT_RATES, EXPORT_STOPPED,
     FILM_HEIGHTS, FILM_RATES,
 };
 /// 40: `Health.audioPressure` (the engine's cumulative overruns, late notes and input overruns, and the
@@ -30,7 +30,19 @@ pub use export::{
 /// 48: The metronome has a saved, monitor-only volume (percent).
 /// 49: MIDI controller and transport events.
 /// 50: Per-input velocity table and the original strike alongside the played velocity.
-pub const VERSION: u32 = 51;
+/// 52: Recall selections, timed listening and alternate takes.
+/// 53: `OutputState.notice`: an output lost, or back, by itself.
+/// 54: export finishes (`ExportRequest.finish`: as is, warm, loud) and Listen… (`desktop_finish_listen`,
+/// `SongsState.listen`).
+/// 55: updates download by themselves (`desktop_update`: `fetch`, `stop`).
+/// 56: recorded knob movement. `loop` `clearMovement`, `Region.movement`, a drag's `gesture` and `letGo` for the pad
+/// and knobs, the rack action `letGo`, `SoundState.moving`; song version 9. `mixer` takes a drag's `gesture`.
+/// 57: audio files onto tracks (`audioImportCancel`, `AudioState.imports`), and the question about their tempo.
+/// 58: audio parts follow the song's tempo: `audioFollow` (in place of `audioMatch` and `audioOriginalSpeed`),
+/// `AudioClip.tempo`, `AudioTake.reach`.
+/// 59: a bass under the chords (`ChordSettings.bass`, `bassSound`; the visual events' owner `bass`).
+/// 60: `gesture` on `sound` and `tempo`: a drag's moves are one undo step.
+pub const VERSION: u32 = 60;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [
@@ -129,7 +141,8 @@ pub enum Message {
     },
     Release,
     /// Play → Chords and Key mode (version 44): the plate shown, chords in the key, the performance, its rate,
-    /// range and pattern, Hold or Latch, and the MIDI keyboard's low octave. Sent on boot and with every change.
+    /// range and pattern, Hold or Latch, the MIDI keyboard's low octave, and the bass under the chords (version 59).
+    /// Sent on boot and with every change.
     Chords {
         settings: note_core::chords::Settings,
     },
@@ -193,9 +206,17 @@ pub enum Message {
         brightness: f64,
         volume: f64,
         reverb: f64,
+        /// A drag still on the control: its moves are one undo step.
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        gesture: Option<u64>,
     },
     Tempo {
         bpm: f64,
+        /// A drag still on the control: its moves are one undo step.
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        gesture: Option<u64>,
     },
     CountIn {
         bars: u8,
@@ -250,6 +271,10 @@ pub enum Message {
         strip: usize,
         key: String,
         value: f64,
+        /// A drag still on the control: its moves are one undo step.
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        gesture: Option<u64>,
     },
     /// Make a track record notes (`midi`) or sound (`audio`).
     TrackKind {
@@ -294,6 +319,21 @@ pub enum Message {
     /// compensation: positive moves new recordings earlier.
     AudioOffset {
         ms: f64,
+    },
+    /// Cancel a file coming onto a track.
+    AudioImportCancel {
+        id: u32,
+    },
+    /// The audio part at `index` of the song follows the song's tempo at its
+    /// own pitch, or keeps its own speed. For a part whose take's tempo is
+    /// known.
+    AudioFollow {
+        index: u32,
+        on: bool,
+    },
+    /// The answer to `AudioState::tempo_offer`.
+    AudioTempoAnswer {
+        answer: AudioTempoAnswer,
     },
     /// Waveform peaks of one take (reply: `CommandReply::AudioPeaks`).
     AudioPeaks {
@@ -408,7 +448,7 @@ pub enum DrumSampleAction {
     /// kit's (its samples and controls). One undo step.
     LoadKit { id: String },
     RenameKit { id: String, name: String },
-    /// Delete a user kit (songs keep their samples).
+    /// Move a user kit to the Mac's Trash (songs keep their samples).
     DeleteKit { id: String },
 }
 /// A sampler action's answer, once the engine has run it.
@@ -644,7 +684,8 @@ pub struct LibraryInstrument {
     /// (anything else; a definition without `origin` reads as this).
     pub origin: String,
 }
-/// One player control of an instrument: `pad_x`, `pad_y`, `k1`, `k2`, `k3`.
+/// One player control of an instrument: `pad_x`, `pad_y`, `k1`, `k2`, `k3`,
+/// `glide`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -801,6 +842,9 @@ pub struct SongsState {
     /// The Export window (src-tauri/src/panels.rs, a dialog window) is open:
     /// it speaks for the export, so the main window says nothing of it.
     pub export_window: bool,
+    /// Listen… is open in the Export window: the finishes being heard
+    /// before an export (`desktop_finish_listen`).
+    pub listen: Option<export::ExportListen>,
     /// Song files that came from Finder (a double-click, a drop on the Dock
     /// icon or on the window) and wait for the page to open them, one at a
     /// time (`desktop_song_file_open` with `SongFileSource::Waiting`).
@@ -914,6 +958,50 @@ pub struct AudioTake {
     pub truncated: bool,
     /// Why it ended early.
     pub error: Option<String>,
+    /// Brought in from a file.
+    pub imported: bool,
+    /// The tempo its beats are counted at by every part that does not say
+    /// otherwise (`AudioClip::tempo`): the song's when it was recorded, or
+    /// the imported file's own; null when unknown.
+    pub tempo: Option<f64>,
+    /// How slow and how fast it can follow: the song's tempo over the one a
+    /// part counts at. Past either, the part keeps its own speed.
+    pub reach: [f64; 2],
+}
+/// A file coming onto a track, or (`matching`) a part whose audio is being
+/// made for the song's tempo.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AudioImport {
+    pub id: u32,
+    pub track: u32,
+    /// The song beat it starts at.
+    pub at: f64,
+    /// The file's name; empty for a part that was recorded.
+    pub name: String,
+    /// 0 to 1.
+    pub progress: f64,
+    pub matching: bool,
+}
+/// The question about imported files' tempo, present while it may be asked.
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTempoOffer {
+    /// Each file's own tempo, in the order placed.
+    pub files: Vec<f64>,
+    pub song: f64,
+    /// Nothing but these files is in the song: it can take their tempo.
+    pub can_use: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "lowercase")]
+pub enum AudioTempoAnswer {
+    Match,
+    Keep,
+    Use,
 }
 /// A take recovered from a recording the app left behind when it last
 /// closed mid-take.
@@ -941,6 +1029,8 @@ pub struct AudioState {
     pub recording: Option<String>,
     pub notice: Option<String>,
     pub recovered: Vec<AudioRecoveredTake>,
+    pub imports: Vec<AudioImport>,
+    pub tempo_offer: Option<AudioTempoOffer>,
     /// Take audio in memory, and the most it may hold (bytes).
     pub loaded_bytes: u64,
     pub budget_bytes: u64,
@@ -1129,6 +1219,9 @@ pub struct OutputState {
     pub available: bool,
     pub changing: bool,
     pub error: Option<String>,
+    /// What last happened to the output by itself (its device disconnected,
+    /// or came back), to say once. `error` is set while it is still lost.
+    pub notice: Option<String>,
     /// The Buffer step chosen (128, 256, 512 or 1024).
     pub buffer: u32,
     /// The callback size in use, frames (what the device hands NOTE);
@@ -1350,6 +1443,8 @@ pub fn typescript() -> String {
         note_core::chords::Button,
         note_core::chords::Performance,
         note_core::chords::Rate,
+        note_core::chords::bass::Mode,
+        note_core::chords::bass::Sound,
         note_core::chords::Settings,
         note_core::chords::Readout,
         note_core::midi_input::NativeDevice,
@@ -1364,6 +1459,7 @@ pub fn typescript() -> String {
         note_core::loop_format::AudioClip,
         note_core::loop_format::LoopNote,
         note_core::loop_format::WheelPoint,
+        note_core::loop_format::MoveLane,
         note_core::loop_format::FieldSound,
         note_core::loop_format::TrackControls,
         note_core::loop_format::TrackSound,
@@ -1456,6 +1552,9 @@ pub fn typescript() -> String {
         AudioTakeState,
         AudioTake,
         AudioRecoveredTake,
+        AudioImport,
+        AudioTempoOffer,
+        AudioTempoAnswer,
         AudioState,
         sound::SoundField,
         sound::SoundAction,
@@ -1487,6 +1586,9 @@ pub fn typescript() -> String {
         ExportPhase,
         ExportRenders,
         ExportProgress,
+        ExportFinish,
+        ExportListen,
+        ListenRequest,
         ExportOutcome,
         ExportEnded,
         SongsState,

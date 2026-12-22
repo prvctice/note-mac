@@ -2,13 +2,17 @@
 // host: muted headless Chrome, its own $TMPDIR profile, no app window, no sound. The version file comes from a second
 // local server on another port, so every fetch is cross-origin, as the app's is (tauri://localhost to prvctice.com).
 //   - Nothing is fetched by itself under ?test, and nothing at all unless the native side says this is a release build.
-//   - A newer version: one quiet line in the title strip, just before the Home key ("NOTE 0.9.1 is out", Copy, close);
-//     the same day nothing is fetched again and it still shows; Update shows a signed offer before installing.
+//   - A newer version: one quiet line in the title strip, just before the Home key ("NOTE 0.9.1 is out", Update, close);
+//     for four hours nothing is fetched again and it still shows; Update shows a signed offer before installing.
 //   - The same, an older, a broken, a missing, or a CORS-less answer: nothing shows, nothing is said, no error.
 //   - Dismissed: gone, and not back for that version; a newer one shows again.
 //   - Settings → General → Updates ("Check for updates", on by default) turns it off (the notice goes) and back on.
+//   - Either window can start an update. Progress replaces the offer through restart, even with automatic checks off.
+//   - Downloads by itself (the native side fakes the release): nothing in the strip until it is ready, Settings says
+//     how far; one click installs; release notes behind their own key; dismissed until the next launch; "is out" when
+//     the native side will not fetch it; each switch off stops it. The strip never moves what is beside it.
 //   - Every request is a plain GET with no query string and no cookie.
-//   Saves artifacts/release-review/update-notice.png (the strip with the notice) and update-settings.png.
+//   Saves artifacts/release-review/update-*.png (the strip with nothing, ready and out, and Settings, at two sizes).
 //   node tests/desktop-ui/update-notice.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -22,7 +26,7 @@ const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const SHOTS = join(ROOT, 'artifacts/release-review');
 const J = JSON.stringify, ok = t => console.log('ok', t);
 
-const DAY = 864e5, T = Date.UTC(2026, 11, 9, 10);
+const HOUR = 36e5, T = Date.UTC(2026, 11, 9, 10);
 
 // ===== The version files.
 const FILES = {
@@ -55,6 +59,125 @@ const memory = () => read(`JSON.parse(localStorage.getItem('note.update.v1') || 
 const forget = () => read(`localStorage.removeItem('note.update.v1'), true`);
 const said = () => read(`(window.__noteSaid || []).length`);
 
+// ===== Downloads by itself, as a release build with a native side that fetches.
+async function downloadsByItself() {
+  await read(`localStorage.clear(), true`);
+  const fake = await installFakeDesktop(page);
+  await fake.boot({scene: 'cloud', query: 'deal=sunny'});
+  await fake.set({settings: {about: {name: 'NOTE', version: '0.9.0', release: true}}});
+  await sleep(800);
+  const native = target => target.eval(`window.__calls = []; window.__latest = '0.9.1'; window.__asked = null;
+    window.__originalInvoke ??= window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = async (cmd, args) => {
+      if (cmd === 'desktop_update') {
+        const {action, ...rest} = args.request;
+        window.__calls.push([action, rest]);
+        if (action === 'check') return {latest: window.__latest, available: true, bytes: 10000, digest: 'aa', notes: 'Fades on every track.', location: '/Applications/NOTE.app', downloaded: false};
+        if (action === 'progress') return {phase: 'idle'};
+        if (action === 'install') return {scheduled: true};
+        return null;
+      }
+      if (cmd === 'desktop_alert') { window.__asked = args.request; return false; }
+      return window.__originalInvoke(cmd, args);
+    }; true`);
+  const calls = () => read('__calls');
+  const names = async () => (await calls()).map(c => c[0]);
+  const say = (detail, target = page) => target.eval(`window.dispatchEvent(new CustomEvent('note-update-progress', {detail: ${J(detail)}})), true`);
+  const turn = () => read(`__noteUpdate.run().then(() => true)`);
+  const visible = () => read(`['update-now', 'update-notes', 'update-dismiss'].filter(id => document.getElementById(id).offsetWidth > 0)`);
+  const places = () => read(`[...document.getElementById('title-strip').querySelectorAll('button, [role=button]')]
+    .filter(b => b.offsetWidth && !b.closest('#update-notice')).map(b => { const r = b.getBoundingClientRect(); return [b.id || b.textContent.trim(), r.left, r.top, r.width]; })`);
+  const strip = async name => {
+    await read(`document.activeElement?.blur?.(), true`); await page.mouse('mouseMoved', 500, 400); await sleep(300);
+    for (const [width, height] of [[1440, 868], [1024, 640]]) {
+      await page.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 2, mobile: false}); await sleep(400);
+      writeFileSync(join(SHOTS, `update-strip-${name}-${width}.png`), Buffer.from((await page.send('Page.captureScreenshot', {format: 'png', clip: {x: 0, y: 0, width, height: 64, scale: 1}})).data, 'base64'));
+      const fit = await read(`(e => !e || e.hidden || (r => r.left >= 0 && r.right <= innerWidth && r.bottom <= 32)(e.getBoundingClientRect()))(document.getElementById('update-notice'))`);
+      assert.ok(fit, name + ' fits the strip at ' + width);
+    }
+    await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 868, deviceScaleFactor: 2, mobile: false}); await sleep(400);
+  };
+  await native(page);
+  const before = await places();
+  await strip('nothing');
+
+  await turn();
+  assert.deepEqual(await calls(), [['check', {}], ['fetch', {version: '0.9.1', digest: 'aa'}]], 'found, then fetched by itself');
+  assert.equal((await notice()).hidden, true, 'nothing shows for finding it');
+  const win = await openPanelWindow(launched, 'settings', {width: 720, height: 760}, {}, `!!document.querySelector('#side-panel:not([hidden]) .settings-view')`);
+  listen(win);
+  await win.eval(`[...document.querySelectorAll('#side-panel [role=radiogroup][aria-label="Settings pages"] [role=radio]')].find(b => b.textContent.toLowerCase() === 'general').click(), true`);
+  await sleep(500);
+  const state = () => win.eval(`document.getElementById('settings-update-state').textContent`);
+  await say({phase: 'fetching', version: '0.9.1', percent: 42, paused: false});
+  await say({phase: 'fetching', version: '0.9.1', percent: 42, paused: false}, win);
+  assert.equal((await notice()).hidden, true, 'nothing in the strip while it arrives');
+  assert.match(await state(), /^Last checked .+ · Downloading 42%$/, 'Settings says how far');
+  await say({phase: 'fetching', version: '0.9.1', percent: 42, paused: true}, win);
+  assert.match(await state(), /Paused at 42%$/);
+  ok('a new release is fetched with nothing in the strip; Settings shows the progress');
+
+  // The hourly tick: no new request inside four hours, and nothing asked of a running download.
+  await turn();
+  assert.deepEqual(await names(), ['check', 'fetch']);
+
+  const ready = {phase: 'ready', version: '0.9.1', digest: 'aa', notes: 'Fades on every track.'};
+  await say(ready); await say(ready, win);
+  assert.equal((await notice()).words, 'NOTE 0.9.1 is ready');
+  assert.deepEqual(await visible(), ['update-now', 'update-notes', 'update-dismiss']);
+  assert.match(await state(), /NOTE 0\.9\.1 is ready$/);
+  assert.deepEqual(await places(), before, 'the strip\'s other keys did not move');
+  await strip('ready');
+  ok('ready: "NOTE 0.9.1 is ready" with Update, release notes and close');
+
+  await page.clickOn('#update-notes'); await sleep(250);
+  assert.ok(await read(`__asked.detail.includes('Fades on every track.') && __asked.confirm === 'Update & Restart'`), 'the notes before restarting');
+  assert.ok(!(await names()).includes('install'), 'saying no installs nothing');
+  await page.clickOn('#update-now'); await sleep(250);
+  assert.deepEqual((await calls()).at(-1), ['install', {version: '0.9.1', digest: 'aa'}], 'one click installs');
+  assert.equal(await read(`__calls.filter(c => c[0] === 'check').length`), 1, 'without asking again');
+  ok('one click on Update installs; the release notes have their own key');
+
+  await page.clickOn('#update-dismiss'); await sleep(150);
+  assert.equal((await notice()).hidden, true);
+  await say(ready);
+  assert.equal((await notice()).hidden, true, 'stays closed for this launch');
+  assert.equal((await memory()).dismissed, null, 'and is not kept: the next launch shows it');
+  await say({...ready, version: '0.9.2'});
+  assert.equal((await notice()).words, 'NOTE 0.9.2 is ready', 'a newer one shows');
+  ok('a ready update closes until the next launch');
+
+  await say({phase: 'out', version: '0.9.1'});
+  assert.equal((await notice()).words, 'NOTE 0.9.1 is out');
+  assert.deepEqual(await visible(), ['update-now', 'update-dismiss']);
+  await strip('out');
+  await page.clickOn('#update-now'); await sleep(250);
+  assert.equal(await read('__asked.confirm'), 'Update & Restart', 'reviewed before anything is downloaded');
+  assert.equal(await read(`__calls.filter(c => c[0] === 'install').length`), 1);
+  ok('where it may not fetch by itself: "is out", and Update asks first');
+
+  const downloads = () => win.eval(`(b => [b.getAttribute('aria-pressed'), b.disabled])(document.getElementById('settings-update-downloads'))`);
+  assert.deepEqual(await downloads(), ['true', false], 'on by default');
+  for (const [width, height] of [[1440, 868], [1024, 640]]) {
+    await win.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 2, mobile: false}); await sleep(500);
+    writeFileSync(join(SHOTS, `update-settings-${width}.png`), Buffer.from((await win.send('Page.captureScreenshot', {format: 'png'})).data, 'base64'));
+  }
+  await read('__calls.length = 0, true');
+  await win.clickOn('#settings-update-downloads'); await sleep(600);
+  assert.equal(await read(`localStorage.getItem('note.update-downloads.v1')`), '0');
+  assert.deepEqual((await calls()).filter(c => c[0] !== 'progress'), [['stop', {discard: false}]], 'downloads off: stop, keep what arrived');
+  assert.equal((await notice()).words, 'NOTE 0.9.1 is out');
+  await win.clickOn('#settings-update-downloads'); await sleep(600);
+  assert.ok((await names()).includes('fetch'), 'on again: fetches');
+  await read('__calls.length = 0, true');
+  await win.clickOn('#settings-update-checks'); await sleep(600);
+  assert.deepEqual((await calls()).filter(c => c[0] !== 'progress'), [['stop', {discard: true}]], 'checks off: stop and drop');
+  assert.deepEqual(await downloads(), ['false', true], 'off and dimmed');
+  assert.equal((await notice()).hidden, true);
+  ok('each switch off stops the download; downloads are dimmed while checks are off');
+  await win.close();
+}
+
 try {
   // At a Retina Mac's scale, as the app shows it (the screenshots too).
   await page.send('Emulation.setDeviceMetricsOverride', {width: 1440, height: 868, deviceScaleFactor: 2, mobile: false});
@@ -70,8 +193,10 @@ try {
   assert.equal(await memory(), null, 'not a release build: nothing remembered');
   ok('development builds never check (and ?test leaves the timers off: nothing was fetched by itself)');
 
-  // ===== A release build.
+  // ===== A release build. First with downloads off: "is out", and nothing fetched until Update (the automatic
+  // path is downloadsByItself, below).
   await fake.set({settings: {about: {name: 'NOTE', version: '0.9.0', release: true}}});
+  await read(`localStorage.setItem('note.update-downloads.v1', '0'), true`);
   const before = await said();
   await run('newer');
   let n = await notice();
@@ -90,22 +215,28 @@ try {
   await shot('update-notice-window.png');
   ok('a newer version: "NOTE 0.9.1 is out", Update and close in the strip before Home');
 
-  // The same day: not asked again, still shown (from memory), whatever the file says now.
-  await run('older', T + DAY / 2);
-  assert.equal(seen.length, 1, 'the same day: no second request');
-  assert.equal((await notice()).words, 'NOTE 0.9.1 is out', 'the same day: still shown');
-  ok('at most once a day');
+  // Within four hours: not asked again, still shown (from memory), whatever the file says now.
+  await run('older', T + 3 * HOUR);
+  assert.equal(seen.length, 1, 'three hours later: no second request');
+  assert.equal((await notice()).words, 'NOTE 0.9.1 is out', 'three hours later: still shown');
+  await run('newer', T + 4 * HOUR);
+  assert.equal(seen.length, 2, 'four hours later: asked again');
+  ok('every four hours');
 
-  // The mock bridge offers a newer version. Cancel leaves the installation untouched.
-  await read(`window.__testUpdateCalls = []; window.__originalInvoke = window.__TAURI__.core.invoke;
+  // Hold the native install open so the two windows can receive progress before and after the reply.
+  const mockUpdate = (target, latest, approve) => target.eval(`window.__testUpdateCalls = []; window.__originalInvoke = window.__TAURI__.core.invoke;
     window.__TAURI__.core.invoke = async (cmd, args) => {
-      if(cmd === 'desktop_update') {
+      if (cmd === 'desktop_update') {
         window.__testUpdateCalls.push(args.request.action);
-        return {latest: '0.9.1', available:true, bytes:10000, digest:'aa', notes:'Fades on every track.', location:'/Applications/NOTE.app'};
+        if (args.request.action === 'install') return new Promise((resolve, reject) => { window.__testInstall = {resolve, reject}; });
+        return {latest: ${J(latest)}, available:true, bytes:10000, digest:'aa', notes:'Fades on every track.', location:'/Applications/NOTE.app'};
       }
-      if(cmd === 'desktop_alert') {window.__testUpdateQuestion = args.request; return false;}
+      if (cmd === 'desktop_alert') {window.__testUpdateQuestion = args.request; return ${approve};}
       return window.__originalInvoke(cmd,args);
     };true`);
+
+  // Cancel leaves the installation untouched.
+  await mockUpdate(page, '0.9.1', false);
   await page.clickOn('#update-now'); await sleep(250);
   assert.deepEqual(await read('__testUpdateCalls'), ['check']);
   assert.equal(await read('__testUpdateQuestion.confirm'), 'Update & Restart');
@@ -117,9 +248,9 @@ try {
   await page.clickOn('#update-dismiss'); await sleep(150);
   assert.equal((await notice()).hidden, true, 'dismissed: gone');
   assert.equal((await memory()).dismissed, '0.9.1', 'remembered as dismissed');
-  await run('newer', T + DAY);
+  await run('newer', T + 24 * HOUR);
   assert.equal((await notice()).hidden, true, 'a day later, 0.9.1 again: still dismissed');
-  await run('newest', T + 2 * DAY);
+  await run('newest', T + 2 * 24 * HOUR);
   assert.equal((await notice()).words, 'NOTE 0.9.2 is out', 'a newer one than the dismissed: shown');
   ok('dismissed for that version only');
 
@@ -137,24 +268,99 @@ try {
   assert.equal(await read(`localStorage.getItem('note.update-checks.v1')`), '0', 'kept');
   assert.equal((await notice()).hidden, true, 'off: the notice in the main window goes (a storage event)');
   const asked = seen.length;
-  await forget(); await run('newest', T + 5 * DAY);
+  await forget(); await run('newest', T + 5 * 24 * HOUR);
   assert.equal(seen.length, asked, 'off: nothing is fetched');
   assert.equal((await notice()).hidden, true, 'off: nothing shows');
+
+  // Model the native events to each WebView. A manual update is visible even with automatic checks off.
+  const progress = (phase, percent, targets = [page, win]) => Promise.all(targets.map(target => target.eval(
+    `window.dispatchEvent(new CustomEvent('note-update-progress', {detail: ${J({phase, percent})}}))`)));
+  const active = async words => {
+    assert.equal((await notice()).words, words);
+    assert.ok(await read(`document.querySelectorAll('#title-strip #update-notice').length === 1 &&
+      document.querySelector('#update-notice').offsetWidth > 0 &&
+      !document.querySelector('#update-now').offsetWidth && !document.querySelector('#update-dismiss').offsetWidth`),
+      'one visible status replaces both actions during ' + words);
+  };
+  const checkButton = () => win.eval(`(b => [b.disabled, b.textContent.trim()])(document.getElementById('settings-check-now'))`);
+  await mockUpdate(win, '0.9.2', true);
+  await win.clickOn('#settings-check-now');
+  await win.waitFor('!!window.__testInstall');
+  await progress('preparing');
+  await active('Preparing update…');
+  await progress('downloading', 42);
+  await run('newest', T + 5 * 24 * HOUR);
+  await active('Downloading 42%');
+  assert.deepEqual(await checkButton(), [true, 'Downloading 42%']);
+  assert.ok(await read(`(bar => bar?.offsetWidth > 0 && bar.getAttribute('aria-valuenow') === '42')
+    (document.querySelector('#update-notice [role=progressbar], #update-notice[role=progressbar]'))`), 'visible progress bar reflects the download');
+  await shot('update-progress.png', {x: 1020, y: 0, width: 420, height: 64});
+  await win.clickOn('#settings-check-now');
+  assert.deepEqual(await win.eval('__testUpdateCalls'), ['check', 'install'], 'no second install');
+  await progress('idle');
+  await win.eval(`__testInstall.reject(Error('Download interrupted')), true`);
+  await win.waitFor(`!document.getElementById('settings-check-now').disabled && __testUpdateQuestion.detail === 'Download interrupted'`);
+  assert.deepEqual(await checkButton(), [false, 'Check now']);
+  assert.equal((await notice()).hidden, true, 'failed download resets the strip with checks off');
+  ok('Settings update shows progress in both windows, survives a notice refresh, and resets on failure');
+
   await win.clickOn('#settings-update-checks'); await sleep(600);
   assert.equal((await latch()).pressed, 'true', 'back on');
-  await run('newest', T + 5 * DAY);
+  await run('newest', T + 5 * 24 * HOUR);
   assert.equal((await notice()).words, 'NOTE 0.9.2 is out', 'on: it checks and shows again');
   ok('Settings → General → Updates turns it off and on');
+
+  // The download finished while playing: no message, only the strip's own words, until the player is ready.
+  await mockUpdate(page, '0.9.2', true);
+  await page.clickOn('#update-now');
+  await page.waitFor('!!window.__testInstall');
+  await progress('verifying');
+  await read(`window.__testUpdateQuestion = null, window.dispatchEvent(new CustomEvent('note-update-progress', {detail: {phase: 'ready', version: '0.9.2'}})), __testInstall.resolve({scheduled: false}), true`);
+  await page.waitFor(`document.getElementById('update-now').offsetWidth > 0`);
+  await run('newest', T + 5 * 24 * HOUR);
+  assert.equal((await notice()).words, 'NOTE 0.9.2 is ready', 'the download waits in the strip');
+  assert.equal(await read('__testUpdateQuestion'), null, 'nothing interrupts the player');
+  await read('window.__TAURI__.core.invoke = window.__originalInvoke, true');
+  ok('a download that finishes while playing waits for the player');
+
+  // The install reply schedules the save. Keep the strip occupied until native cancellation or restart.
+  await mockUpdate(page, '0.9.2', true);
+  await page.clickOn('#update-now');
+  await page.waitFor('!!window.__testInstall');
+  await progress('downloading', 68);
+  await active('Downloading 68%');
+  assert.deepEqual(await checkButton(), [true, 'Downloading 68%'], 'a title strip update also locks Settings');
+  await progress('verifying');
+  await active('Verifying update…');
+  await progress('saving');
+  await read(`__testInstall.resolve({scheduled: true}), true`);
+  await win.close();
+  await active('Saving…');
+  await progress('backup', undefined, [page]);
+  await active('Backing up…');
+  await progress('restarting', undefined, [page]);
+  await active('Restarting…');
+  assert.deepEqual(await read('__testUpdateCalls'), ['install'], 'a ready update is not asked for again');
+  await read('window.__TAURI__.core.invoke = window.__originalInvoke, true');
+  // A cancelled save: the native side says the update is still ready.
+  await read(`window.dispatchEvent(new CustomEvent('note-update-progress', {detail: {phase: 'ready', version: '0.9.2'}})), true`);
+  await page.waitFor(`document.getElementById('update-now').offsetWidth > 0 && document.getElementById('update-dismiss').offsetWidth > 0`);
+  assert.equal((await notice()).words, 'NOTE 0.9.2 is ready', 'the offer returns when the update is cancelled');
+  await page.clickOn('#update-dismiss'); await sleep(150);
+  assert.equal((await notice()).hidden, true, 'a waiting download can be dismissed too');
+  ok('scheduled update keeps progress beside Home after Settings closes');
 
   // Nothing newer, or any failure: nothing shows, nothing is said, no error.
   for (const name of ['same', 'older', 'broken', 'missing', 'nocors']) {
     await forget(); const s = await said();
-    await run(name, T + 10 * DAY);
+    await run(name, T + 10 * 24 * HOUR);
     assert.equal((await notice()).hidden, true, name + ': nothing shows');
     assert.equal(await said(), s, name + ': nothing is said');
-    assert.equal((await memory()).checkedAt, T + 10 * DAY, name + ': the check counts for the day');
+    assert.equal((await memory()).checkedAt, T + 10 * 24 * HOUR, name + ': the check counts');
   }
   ok('the same, older, broken, missing and CORS-less answers are silent');
+
+  await downloadsByItself();
 
   assert.ok(seen.every(r => r.method === 'GET' && !r.url.includes('?') && r.cookie == null), 'plain GETs, no query, no cookie ' + J(seen));
   ok('every request a plain GET with no query string and no cookie');

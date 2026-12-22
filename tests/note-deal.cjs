@@ -1,6 +1,6 @@
 // The color deal (note-deal.js): eight hand-curated deals, each readable on the Display's panel with its
 // neighbors apart, and six track pairs (one per track a desktop song can use) that read as solid blocks on the band
-// with readable letters, every two apart; the first two exactly as approved.
+// with readable letters, every two apart; the first two pinned exactly.
 const assert=require('node:assert/strict');
 const warnings=[],store=new Map();
 const context={location:{search:''},
@@ -10,7 +10,7 @@ const {createStorage}=require('./lib/core.cjs').storage;context.NoteStorage=crea
 // src/ui/note-deal.ts: each page (here a stand-in with its location and storage) gets its own deal.
 require('./lib/core.cjs');const {createNoteDeal}=require('../src/ui/note-deal.js');
 const load=page=>{const warn=console.warn;console.warn=m=>warnings.push(m);try{return createNoteDeal(page);}finally{console.warn=warn;}};
-// Tracks 1 and 2 of each deal, as approved on 2026-11-09 (they never change).
+// Tracks 1 and 2 of each deal (they never change).
 const APPROVED={sunny:[['sunny','royal'],['skyblue','navy']],sky:[['skyblue','navy'],['pink','royal']],gold:[['gold','offblack'],['skyblue','navy']],
   hot:[['hotpink','offblack'],['sunny','royal']],grass:[['grass','offblack'],['pink','forest']],pink:[['pink','royal'],['sunny','offblack']],
   night:[['gold','offblack'],['pink','royal']],poster:[['hotpink','offblack'],['skyblue','navy']]};
@@ -26,9 +26,9 @@ for(const d of DEALS){
   NEIGHBOURS.forEach((r,i)=>{if(i)assert.notEqual(d[r],d[NEIGHBOURS[i-1]],d.id+': '+r+' shares its neighbor\'s ink');});
   for(const r of ['on','loop','metronome'])assert(contrast(INK[d[r]],D.face(INK[d[r]]))>=3,d.id+': '+r+' reads on its lit face');
   assert.equal(d.tracks.length,6,d.id+': six track pairs');
-  assert.deepEqual(d.tracks.slice(0,2),APPROVED[d.id],d.id+': Tracks 1 and 2 keep their approved pairs');
+  assert.deepEqual(d.tracks.slice(0,2),APPROVED[d.id],d.id+': Tracks 1 and 2 keep their pinned pairs');
   for(const [bg,fg] of d.tracks){
-    assert(PAIRS[bg]&&PAIRS[bg].includes(fg),d.id+': '+bg+'/'+fg+' is a La Duelle pair');
+    assert(PAIRS[bg]&&PAIRS[bg].includes(fg),d.id+': '+bg+'/'+fg+' is a curated pair');
     assert(contrast(INK[fg],INK[bg])>=4.5,d.id+': '+bg+'/'+fg+' letters read at 4.5:1');
     for(const band of BAND)assert(contrast(INK[bg],band)>=3,d.id+': '+bg+' reads as a block on '+band);
     assert.notEqual(bg,'vermilion',d.id+': vermilion is record\'s');
@@ -63,4 +63,4 @@ for(let i=0;i<20;i++){
   const id=fresh.current.id;if(i)assert.ok(last,'the last deal is remembered');assert.notEqual(id,last,'a load never repeats the last deal');assert.equal(fresh.current.id,id,'one deal per load');
 }
 {const fresh=load({location:{search:'?deal=night'},NoteStorage:context.NoteStorage});assert.equal(fresh.current.id,'night','?deal= pins the page\'s deal');}
-console.log('PASS note deal: '+DEALS.length+' curated deals; Display inks readable, labels a quiet 3:1 tint, neighbors apart; six track pairs (the first two as approved) curated, letters 4.5:1, blocks 3:1 on the band, every two apart, echoing the Display; per-load choice never repeats, ?deal pins');
+console.log('PASS note deal: '+DEALS.length+' curated deals; Display inks readable, labels a quiet 3:1 tint, neighbors apart; six track pairs (the first two pinned) curated, letters 4.5:1, blocks 3:1 on the band, every two apart, echoing the Display; per-load choice never repeats, ?deal pins');

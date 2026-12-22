@@ -78,7 +78,7 @@ pub struct Stereo {
     /// (positive: right later), ms, and its value (signed).
     pub lag_ms: f64,
     pub lag_correlation: f64,
-    /// M4: the image by time window ([`IMAGE_WINDOWS`]) and octave band
+    /// The image by time window ([`IMAGE_WINDOWS`]) and octave band
     /// (31.5 Hz-16 kHz): each channel's power and their cross power.
     pub image: Vec<ImageWindow>,
 }
@@ -273,7 +273,7 @@ pub fn analyze_to(sig: &Signal, midi: f64, end: Option<usize>) -> TakeAnalysis {
 }
 
 /// Analyse one take of `midi` read from frame `on` (in place of its own
-/// [`onset`]: a render lined up with its recording, BASS2.md) up to frame
+/// [`onset`]: a render lined up with its recording) up to frame
 /// `end` (default: [`usable_end`]).
 pub fn analyze_at(sig: &Signal, midi: f64, on: usize, end: Option<usize>) -> TakeAnalysis {
     let rate = sig.rate;
@@ -506,7 +506,7 @@ impl TakeAnalysis {
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                // M3: the late decay read above the take's own floor.
+                // The late decay read above the take's own floor.
                 let floor = self
                     .envelopes
                     .get(i)

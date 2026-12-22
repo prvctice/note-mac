@@ -1,4 +1,4 @@
-// The drum panel's review fixes (2026-11-08), on the real desktop page and the fake desktop host: muted headless Chrome,
+// The drum panel's review fixes, on the real desktop page and the fake desktop host: muted headless Chrome,
 // its own $TMPDIR profile, no app window, no sound, no mic. Each check runs on its own and all failures are reported.
 //   1. Paste and duplicate: a 32-step lane with chance, ratchets and a lock per step pastes whole, as one edit
 //      (setLaneSteps), without blocking the page; nothing refused silently.

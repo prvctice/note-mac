@@ -1,6 +1,6 @@
-// LIVE.md pass 11: the even keyboard. Every fitted key's partials become
+// The even keyboard. Every fitted key's partials become
 // what the keyboard's law gives at that key, the way the law keys already
-// have them (the M2 bake, fit.rs: smooth laws in key for tuning,
+// have them (fit.rs's bake: smooth laws in key for tuning,
 // inharmonicity, level, decay and the velocity response; the unison's
 // structure, its beat, borrowed from a measured unison and timed by this
 // key's decay law). At a fitted key k the law is read from its two
@@ -20,7 +20,7 @@
 //     past the shorter neighbour from the longer one;
 //   - the key's excitation, velocity curve, decay velocity slope, voicing
 //     and strip contact: the neighbours' mean.
-// Kept as the key's own: rise and delay (already the law's, pass 1b), the
+// Kept as the key's own: rise and delay (already the law's), the
 // body, the knock and the longitudinal modes (not partials; measured on
 // their own elsewhere). A0 has one neighbour: its law is extrapolated from
 // A#0 and B0.

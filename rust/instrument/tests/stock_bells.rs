@@ -186,8 +186,8 @@ fn bells_note_starts_at_any_macro_setting_do_not_allocate() {
 /// The vibraphone end of the pad (pad_x 0) rings as a vibraphone does with
 /// its pedal down (Iowa MIS vibraphone, sustain, mf, A3-F6:
 /// docs/instruments/bells.md): the fundamental falls 2.4-5.8 dB/s (median
-/// 3.6) and the tuned 4x overtone 4-35 dB/s. The voice's fell 10.6-21.6
-/// dB/s and 30-45 dB/s: notes a third as long as the instrument's.
+/// 3.6) and the tuned 4x overtone 4-35 dB/s. At 10.6-21.6 dB/s and 30-45 dB/s the notes are a
+/// third as long as the instrument's.
 #[test]
 fn the_vibraphone_rings_as_long_as_a_vibraphone() {
     let compiled = compile(BELLS).unwrap();

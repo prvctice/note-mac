@@ -16,6 +16,7 @@
 use note_native_audio::control::sound::{Field, SoundAction, SoundTarget};
 use note_native_audio::control::{Choice, Host, MidiPlayer};
 use note_native_audio::render::{Renderer, SeededEntropy, BLOCK};
+use note_core::config::TRACK_COUNT;
 use note_core::web_control::{Op, Scope, WebControl};
 use note_web_session::{WebSession, CLICK_LOOP, CLICK_METRONOME, SUITE};
 
@@ -160,18 +161,18 @@ impl Desk {
             }
             // What the desktop shell makes of the page's messages
             // (`src-tauri` `translate`: `song_control::click_command`, and
-            // `change_loop_tempo` for an admitted tempo).
+            // `hand_tempo` for an admitted tempo).
             Live::ClickTap => {
                 let command = note_core::song_control::click_command(None, None).unwrap();
-                self.host.click_command(command).unwrap();
+                self.host.hand_click(command).unwrap();
             }
             Live::ClickSet(on) => {
                 let command = note_core::song_control::click_command(Some("set"), Some(on)).unwrap();
-                self.host.click_command(command).unwrap();
+                self.host.hand_click(command).unwrap();
             }
             Live::Tempo(bpm) => {
                 assert!(note_core::song_control::admits_tempo(bpm));
-                self.host.change_loop_tempo(bpm).unwrap();
+                self.host.hand_tempo(bpm, None).unwrap();
             }
         }
     }
@@ -255,7 +256,7 @@ struct Web {
     /// Following the song as `host.js` `follow` does (the song tests): what
     /// each engine track plays and the track the player's keys play.
     follows: bool,
-    engine: [Option<String>; 4],
+    engine: [Option<String>; TRACK_COUNT],
     play: usize,
 }
 impl Web {
@@ -270,7 +271,7 @@ impl Web {
             control,
             refused_controls: 0,
             follows: false,
-            engine: [Some(id.to_owned()), None, None, None],
+            engine: std::array::from_fn(|i| (i == 0).then(|| id.to_owned())),
             play: 0,
         }
     }
@@ -287,13 +288,13 @@ impl Web {
         let selection = self.control.selection().to_owned();
         let instruments = self.control.track_instruments().to_vec();
         let mut armed_now = false;
-        if armed != self.play && armed < 4 {
+        if armed != self.play && armed < TRACK_COUNT {
             self.session.release_all(self.play).unwrap();
             self.play = armed;
             self.session.arm(armed).unwrap();
             armed_now = true;
         }
-        for t in 0..4 {
+        for t in 0..TRACK_COUNT {
             let want = if t == self.play {
                 selection.clone()
             } else {
@@ -378,6 +379,7 @@ impl Web {
                 // its index; one it has not got plays the default).
                 Op::Drums { kit, level, pan } => self.session.set_drums(kit.as_deref(), level, pan).unwrap(),
                 // The Mixer, as `engine-session.js` hands it on.
+                Op::MuteGates { mask, deferred } => self.session.set_mute_gates(mask, deferred).unwrap(),
                 Op::Strip { strip, key, value } => self.session.set_strip(strip, usize::from(key), value).unwrap(),
                 Op::Strips { strips } => {
                     for (i, s) in strips.iter().enumerate() {
@@ -386,6 +388,8 @@ impl Web {
                     self.session.send_strips().unwrap();
                 }
                 Op::Spectrum { strip } => self.session.set_spectrum(strip),
+                // The page's own settings (`host.js` `restoreVoice`).
+                Op::Voice { .. } | Op::SongSound { .. } => {}
             }
         }
     }
@@ -848,6 +852,7 @@ fn desktop_message_at(host: &mut Host, message: &serde_json::Value, mono_ns: Opt
     use note_core::song_control as rules;
     let text = |k: &str| message.get(k).and_then(|v| v.as_str());
     let small = |k: &str| message.get(k).and_then(|v| v.as_u64()).map(|v| v as u8);
+    let gesture = message.get("gesture").and_then(|v| v.as_u64());
     let result: Result<(), String> = match text("type").unwrap() {
         "loop" => {
             let r = rules::loop_command(
@@ -856,30 +861,28 @@ fn desktop_message_at(host: &mut Host, message: &serde_json::Value, mono_ns: Opt
                 message.get("value").and_then(|v| v.as_f64()),
             )
             .map_err(str::to_owned)
-            .and_then(|c| host.struck(mono_ns, |h| h.loop_command(c)).map(|_| ()));
+            .and_then(|c| host.struck(mono_ns, |h| h.hand_loop(c)).map(|_| ()));
             if let Some(ticket) = message.get("ticket").and_then(|t| t.as_u64()) {
                 host.answer_loop(ticket as u32);
             }
             r
         }
         "renameTrack" => host
-            .loop_command(
+            .hand_loop(
                 rules::rename_track(small("track").unwrap(), text("name").map(str::to_owned))
                     .unwrap(),
             )
             .map(|_| ()),
-        "tempo" => host.change_loop_tempo(message["bpm"].as_f64().unwrap()),
+        "tempo" => host.hand_tempo(message["bpm"].as_f64().unwrap(), gesture),
         "countIn" => host.set_count_in(small("bars").unwrap()),
         "clickVolume" => host.set_click_volume(small("percent").unwrap()),
-        "click" => host
-            .click_command(
-                rules::click_command(text("action"), message.get("enabled").and_then(|v| v.as_bool()))
-                    .unwrap(),
-            )
-            .map(|_| ()),
-        "instrument" => host.select_instrument(Choice::Custom(text("id").unwrap().to_owned())),
-        "trackInstrument" => host.set_track_instrument(
-            usize::from(small("track").unwrap()),
+        "click" => host.hand_click(
+            rules::click_command(text("action"), message.get("enabled").and_then(|v| v.as_bool()))
+                .unwrap(),
+        ),
+        "instrument" => host.hand_instrument(None, Choice::Custom(text("id").unwrap().to_owned())),
+        "trackInstrument" => host.hand_instrument(
+            Some(usize::from(small("track").unwrap())),
             Choice::Custom(text("id").unwrap().to_owned()),
         ),
         // The drum machine as `src-tauri` runs it: the shell's admission,
@@ -889,20 +892,20 @@ fn desktop_message_at(host: &mut Host, message: &serde_json::Value, mono_ns: Opt
                 serde_json::from_value(message["edit"].clone()).unwrap();
             rules::admits_drum_edit(&edit)
                 .map_err(str::to_owned)
-                .and_then(|_| host.drum_edit(edit, message.get("gesture").and_then(|g| g.as_u64())))
+                .and_then(|_| host.hand_drum(edit, gesture))
                 .map(|_| ())
         }
         "drumFill" => host.drum_fill(message["on"].as_bool().unwrap()),
         // The Mixer as `src-tauri` runs it: the shell's admission
         // (`song_control::mixer_message`), then the session's
-        // `edit_song_mix(set_mixer)`; the display's strip; metering.
+        // `hand_mixer`; the display's strip; metering.
         "mixer" => rules::mixer_message(
             message["strip"].as_u64().unwrap() as usize,
             text("key").unwrap(),
             message["value"].as_f64().unwrap(),
         )
         .map_err(str::to_owned)
-        .and_then(|(strip, key, value)| host.edit_song_mix(|h| h.set_mixer(strip, key, value))),
+        .and_then(|(strip, key, value)| host.hand_mixer(strip, key, value, gesture)),
         "spectrum" => {
             host.set_spectrum(rules::spectrum_message(message["strip"].as_u64().map(|s| s as usize)));
             Ok(())
@@ -941,9 +944,9 @@ fn the_web_control_shows_the_song_as_the_desktop_delivers_it() {
     // The desktop host starts on its default (the Glass) and was given the
     // Piano when it was built; the web control the same way here (on the
     // page it starts on the first stock instrument, and the page's
-    // `initialize` chooses).
+    // `initialize` chooses, as the last visit left it).
     web.control = WebControl::new(web.session.now(), "glass").unwrap();
-    web.message(json!({"type": "instrument", "id": piano}));
+    web.message(json!({"type": "instrument", "id": piano, "restored": true}));
     for _ in 0..SETTLE_BLOCKS {
         desk.block();
         web.block();
@@ -1145,6 +1148,15 @@ fn play_song(
     script: &[(usize, Step)],
     blocks: usize,
 ) -> (Vec<f32>, Vec<f32>, Web) {
+    observe_song(document, script, blocks, |_, _| {})
+}
+
+fn observe_song(
+    document: note_core::looper::Document,
+    script: &[(usize, Step)],
+    blocks: usize,
+    mut observe: impl FnMut(usize, &Host),
+) -> (Vec<f32>, Vec<f32>, Web) {
     let piano = SUITE[0].0;
     let seeded = SeededEntropy::enter(SEED);
     let mut desk = Desk::new(piano);
@@ -1178,6 +1190,7 @@ fn play_song(
         }
         a.extend(desk.block());
         b.extend(web.block());
+        observe(n, &desk.host);
     }
     (a, b, web)
 }
@@ -1185,6 +1198,65 @@ fn play_song(
 enum Step {
     Page(serde_json::Value),
     Key(Live),
+}
+
+#[test]
+fn six_doubled_parts_leave_the_live_chord_under_the_pedal_until_lifted() {
+    use serde_json::json;
+    use Step::*;
+    // Six five-note parts enter together on top of four sustained live keys.
+    // Under the 32-voice limit exactly two backing voices should release.
+    let layers: Vec<_> = (0..6)
+        .map(|track| {
+            let notes: Vec<_> = [48, 52, 55, 59, 62]
+                .into_iter()
+                .enumerate()
+                .map(|(i, midi)| {
+                    json!({"id": 5 * track + i + 1, "beat": 0.5, "midi": midi,
+                   "duration": 1.0, "velocity": 0.45})
+                })
+                .collect();
+            json!({"track": track, "span": [0, 8], "notes": notes})
+        })
+        .collect();
+    let document = note_core::loop_format::sanitize(
+        &json!({"version": 2, "length": 8, "instruments": ["note-piano", "note-electric-piano",
+            "note-organ", "note-strings", "note-reed-71", "note-parlor-poly"], "layers": layers}),
+        TRACK_COUNT,
+    )
+    .unwrap()
+    .into();
+    let mut script = vec![
+        (0, Page(json!({"type": "tempo", "bpm": 120}))),
+        (
+            2,
+            Page(json!({"type": "loop", "action": "play", "ticket": 1})),
+        ),
+        (5, Key(Live::Pedal(true))),
+    ];
+    for key in [48, 52, 55, 59] {
+        script.push((6, Key(Live::On(key, 80))));
+        script.push((12, Key(Live::Off(key))));
+    }
+    // A retrigger under the pedal must survive the backing parts' note-offs
+    // and the pedal lift. Only its own note-off ends the new key.
+    script.extend([
+        (100, Key(Live::On(59, 91))),
+        (180, Key(Live::Pedal(false))),
+        (200, Key(Live::Off(59))),
+    ]);
+    let mut held = Vec::new();
+    let (desk, web, _) = observe_song(document, &script, 260, |n, host| {
+        if matches!(n, 20 | 80 | 110 | 170 | 190 | 210) {
+            held.push(host.snapshot().held);
+        }
+    });
+    assert_eq!(held, [4, 32, 32, 4, 1, 0]);
+    assert_eq!(
+        compare(&desk, &web).1,
+        None,
+        "dense pedal work differs from the desktop"
+    );
 }
 
 #[test]
@@ -1292,7 +1364,7 @@ fn the_panels_sound_on_a_first_visit_is_kept_across_an_instrument_change_as_on_t
         control,
         refused_controls: 0,
         follows: false,
-        engine: [Some(id.to_owned()), None, None, None],
+        engine: std::array::from_fn(|i| (i == 0).then(|| id.to_owned())),
         play: 0,
     };
     for _ in 0..SETTLE_BLOCKS {
@@ -2044,7 +2116,7 @@ fn a_song_with_drums_mixed_while_it_plays_and_stopped_sounds_and_meters_as_on_th
     assert!(at(110).strips[3].peak > -40.0 && at(300).strips[3].peak == f64::NEG_INFINITY && at(480).strips[3].peak > -40.0,
         "Track 4's fader: {:?} {:?} {:?}", at(110).strips[3], at(300).strips[3], at(480).strips[3]);
     assert_eq!(at(100).spectrum.map(|s| s.strip), Some(1));
-    assert_eq!(at(300).spectrum.map(|s| s.strip), Some(4), "the master");
+    assert_eq!(at(300).spectrum.map(|s| s.strip), Some(TRACK_COUNT as u8), "the master");
     assert_eq!(at(560).spectrum, None);
     assert_eq!(at(700).spectrum.map(|s| s.strip), Some(2));
     assert!(at(300).drums.peak.is_finite(), "the drums' meter");
@@ -2056,6 +2128,47 @@ fn a_song_with_drums_mixed_while_it_plays_and_stopped_sounds_and_meters_as_on_th
 }
 
 #[test]
+fn six_tracks_keep_sounding_in_time_under_mute_and_solo() {
+    use serde_json::json;
+    use Step::Page;
+    let instruments = [
+        "note-piano", "note-organ", "note-electric-piano",
+        "note-reed-71", "note-pocket-bass", "note-parlor-poly",
+    ];
+    let layers = [60, 67, 72, 64, 40, 55].into_iter().enumerate().map(|(track, midi)| {
+        json!({"track": track, "span": [0, 8], "notes": [
+            {"id": track + 1, "beat": 0, "midi": midi, "duration": 6, "velocity": 0.8}
+        ]})
+    }).collect::<Vec<_>>();
+    let document = note_core::loop_format::sanitize_audio(
+        &json!({"version": 6, "length": 8, "tracks": instruments.len(),
+            "instruments": instruments, "layers": layers}),
+        TRACK_COUNT,
+    ).unwrap().into();
+    let script = [
+        (1, Page(json!({"type": "loop", "action": "arm", "track": 5, "ticket": 1}))),
+        (2, Page(json!({"type": "loop", "action": "play", "ticket": 2}))),
+        (100, Page(json!({"type": "loop", "action": "mute", "track": 4, "value": 1, "ticket": 3}))),
+        (160, Page(json!({"type": "loop", "action": "solo", "track": 5, "value": 1, "ticket": 4}))),
+        (240, Page(json!({"type": "loop", "action": "solo", "track": 5, "value": 0, "ticket": 5}))),
+        (260, Page(json!({"type": "loop", "action": "mute", "track": 4, "value": 0, "ticket": 6}))),
+    ];
+    let (desk, web, compared, differs, w, frames) = play_mix(document, &[], &script, 380);
+    assert_eq!(w.play, 5);
+    assert_eq!(w.engine.each_ref().map(|id| id.as_deref().unwrap()), instruments);
+    assert_eq!(compare(&desk, &web).1, None, "first differing device sample");
+    assert!(compared > 100);
+    assert_eq!(differs, None, "first differing meter block");
+    let peak = |block: usize, track: usize| frames[block].unwrap().strips[track].peak;
+    for t in 0..instruments.len() {
+        assert!(peak(90, t).is_finite(), "track {t} started");
+        assert_eq!(peak(220, t).is_finite(), t == 5, "only the sixth track is soloed");
+    }
+    assert_eq!(peak(150, 4), f64::NEG_INFINITY, "the fifth track muted");
+    assert!(peak(350, 4).is_finite(), "the fifth track resumed its held note");
+}
+
+#[test]
 fn strips_follow_their_tracks_as_on_the_desktop() {
     // Each track's strip set apart, then Track 2 removed from the middle
     // (Tracks 3 and 4 move up, their strips with them, a new last track
@@ -2064,7 +2177,8 @@ fn strips_follow_their_tracks_as_on_the_desktop() {
     // every message (`play_mix`), and where each went. The sound is not
     // compared here: removing a track changes the instruments of the places
     // after it, and an instrument change is not yet bit-identical to the
-    // desktop's (docs/web/WEB-HOST.md, Not done; WEB-MIXER.md).
+    // desktop's (docs/web/WEB-MIXER.md).
+
     use serde_json::json;
     use Step::*;
     let mix = |strip: u64, key: &str, value: f64| Page(json!({"type": "mixer", "strip": strip, "key": key, "value": value}));
@@ -2077,7 +2191,7 @@ fn strips_follow_their_tracks_as_on_the_desktop() {
         (0, mix(2, "high", 4.0)),
         (0, mix(3, "level", -4.0)),
         (0, mix(3, "pan", 0.75)),
-        (0, mix(4, "level", -5.0)),
+        (0, mix(TRACK_COUNT as u64, "level", -5.0)),
         (2, lp("play", None, 1)),
         (100, lp("stop", None, 2)),
         (110, lp("removeTrack", Some(1), 3)),
@@ -2088,9 +2202,12 @@ fn strips_follow_their_tracks_as_on_the_desktop() {
     ];
     let level = |w: &Web| w.control.mixer().strips().iter().map(|s| (s.level, s.pan)).collect::<Vec<_>>();
     let (_, _, _, _, w, _) = play_mix(song_document(), &groove("note-kit-basement"), &script, 160);
+    let mut expected = vec![(0.0, Some(0.0)); TRACK_COUNT];
+    expected[..3].copy_from_slice(&[(-1.0, Some(0.0)), (-3.0, Some(0.0)), (-4.0, Some(0.75))]);
+    expected.push((-5.0, None));
     assert_eq!(
         level(&w),
-        vec![(-1.0, Some(0.0)), (-3.0, Some(0.0)), (-4.0, Some(0.75)), (0.0, Some(0.0)), (-5.0, None)],
+        expected,
         "Tracks 3 and 4 moved up with their strips; the new last track at its default; the master stays"
     );
     assert_eq!(w.control.mixer().strips()[1].high, 4.0, "the whole strip moved");
@@ -2110,7 +2227,7 @@ fn mixer_refusals_are_the_desktops() {
         let message = json!({"type": "mixer", "strip": strip, "key": key, "value": value});
         let desktop = note_core::song_control::mixer_message(strip, key, value)
             .map_err(str::to_owned)
-            .and_then(|(s, k, v)| desk.host.edit_song_mix(|h| h.set_mixer(s, k, v)));
+            .and_then(|(s, k, v)| desk.host.hand_mixer(s, k, v, None));
         // `value` NaN is null on the wire (JSON has no NaN): the shell
         // could not parse it; the web control refuses it as not a command.
         let web_answer = web.control.message(&message);

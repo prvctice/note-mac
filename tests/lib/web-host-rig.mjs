@@ -75,10 +75,10 @@ export function installWebHostRig({fail = {}, autoReady = true} = {}) {
   rig.allow = () => { const c = rig.context(), r = c.resumes.shift(); c.become('running'); r.resolve(); };
   rig.refuse = () => { const r = rig.context().resumes.shift(); r.reject(new DOMException('The request is not allowed by the user agent.', 'NotAllowedError')); };
   rig.settle = () => new Promise(r => setTimeout(r, 0));
-  /** The hook as the page runs it (a classic script), its host.js imported by Node. */
-  rig.hook = ({bundled = false} = {}) => {
+  /** The hook as the page runs it (a classic script), its host.js imported by Node. `page`: the page's own globals. */
+  rig.hook = ({bundled = false, page = {}} = {}) => {
     const window = {URL, URLSearchParams, Promise, Error, String, Date, setTimeout, clearTimeout, console, location: globalThis.location,
-      document: {querySelector: () => bundled ? {content: 'web'} : null, currentScript: {src: new URL('src/web/host-hook.js', ROOT).href}}};
+      document: {querySelector: () => bundled ? {content: 'web'} : null, currentScript: {src: new URL('src/web/host-hook.js', ROOT).href}}, ...page};
     window.window = window;
     const context = vm.createContext(window);
     new vm.Script(readFileSync(new URL('src/web/host-hook.js', ROOT), 'utf8'), {filename: 'host-hook.js',

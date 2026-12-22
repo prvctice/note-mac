@@ -1,4 +1,4 @@
-// The frame's budget (docs/ui-pass/DIRECTION.md, The frame's budget; styles/instrument-tokens.css; src/ui/side-panel.ts):
+// The frame's budget (styles/instrument-tokens.css; src/ui/side-panel.ts):
 // on the real desktop page and the fake desktop host, muted headless Chrome, one window size at a time, no app window,
 // no sound. At the real pages (the whole window, the page's own 32 px title strip at its top: tests/lib/page-sizes.mjs) of
 // the 960x680 window (the desktop's minimum), 1280x800, 1440x900 (the default), a zoomed 14-inch MacBook's (1512x949),
@@ -7,7 +7,7 @@
 //     panel the Tracks band keeps its natural height (clamp(276, 36vh, 340)).
 //   - The rail is one 64 px row and its Display shows the "sound" part.
 //   - With a panel docked and the band open (two tracks, the keys shown): the panel's body is at least the size's
-//     floor (194 / 306 / 363 at the 960, 1280 and 1440 windows: what the approved pictures had); the scene is at least
+//     floor (194 / 306 / 363 at the 960, 1280 and 1440 windows); the scene is at least
 //     300 tall from 1280 up; the keys and the lanes give way in that order (keys first, to 64, or 48 on a page under 900
 //     high; lanes no shorter than 64); every control in a track's header has a hit area of 28 x 28 or more and none
 //     overlaps another.
@@ -163,7 +163,7 @@ for (const [width, height, floor, pg] of SIZES) {
     } else assert.ok(d.lanes.max === 0, `${tag} three lanes: room for all three: ${J(d.lanes)}`);
     row.drumsBand = Math.round(d.band.h); row.drumsScroll = Math.round(d.lanes.max);
 
-    // ---- More lanes than the room (DIRECTION.md, The frame's budget and Lanes for one to four tracks): a four-track song
+    // ---- More lanes than the room: a four-track song
     // with its Drums lane. With the panel docked, a page under 900 high keeps the band at the two-track band's height (it
     // never grows past two lanes' worth there); every size shows whole lanes, all alike, none under 64.
     const four = {version: 6, length: 16, tracks: 4, muted: [false, false, false, false], soloed: [false, false, false, false], quantize: [0, 0, 0, 0], instruments: [null, null, null, null],

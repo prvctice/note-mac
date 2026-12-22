@@ -21,7 +21,7 @@ opt-level = 3
 
 [features]
 probe = []
-native-headroom = []
+native-headroom = ["note-dsp/audition-tails"]
 # The resonator piano: the bundled tables and a prepared voice pool (about
 # 4 MB). Native hosts only; the browser renderer does not enable it.
 bundled-piano = ["note-instrument/bundled-piano"]

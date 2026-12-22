@@ -393,10 +393,11 @@ impl Worker {
             "tim"
         };
         self.set_text(&m, "overflowContent", content).await?;
-        // Legacy repair. A scene switch used to write world, ground and walkMode one
-        // at a time, so an interrupted one could leave them disagreeing. The switch
-        // is now one transaction (app_settings `Selection`); these steps stay so
-        // settings saved by older builds still load.
+        // Legacy repair. A scene switch is one transaction (app_settings
+        // `Selection`). Older builds wrote world, ground and walkMode one at a
+        // time, so an interrupted switch could leave them disagreeing; these
+        // steps let such settings load.
+
         let mode = if self.is(&m, "walkMode", "overflow").await? {
             "overflow"
         } else {
@@ -427,7 +428,7 @@ impl Worker {
                 }
             }
         }
-        // Nature (skate) is retired (2026-11-19); its Dance Floor saves moved above.
+        // Nature (skate) is retired; its Dance Floor saves moved above.
         if self.is(&m, "ground", "skate").await? || self.is(&m, "world", "skate").await? {
             self.retire(&m, &d).await?;
         }
@@ -435,9 +436,9 @@ impl Worker {
             let worlds = self.get(m.clone(), text("worlds")).await?;
             self.delete(worlds, "skate").await?;
         }
-        // Ink (and its old name Paper) left the app (2026-11-14): its saves
-        // take the default visual and its remembered settings go (B9, second
-        // audit: this repair lived in main.ts, read from the raw save).
+        // Ink (and its old name Paper) is not in the app: its saves
+        // take the default visual and its remembered settings go.
+
         for id in ["ink", "paper"] {
             if self.is(&m, "ground", id).await? || self.is(&m, "world", id).await? {
                 self.retire(&m, &d).await?;

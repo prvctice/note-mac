@@ -1,6 +1,6 @@
 // Volume lives on the song clock, independent of a strip's mixer fader.
 // Keep a gesture local until release so a drag sends exactly one edit.
-import {openMenu, type KitMenu} from './kit.js';
+import {fmtDb, openMenu, type KitMenu} from './kit.js';
 import {snapshot, desktopRack} from '../desktop/client.js';
 import type {RackStrip} from '../platform/protocol.generated.js';
 import type {TimelineView, TimelineLooper} from './note-timeline.js';
@@ -11,7 +11,7 @@ type Options = {
   names(): {name:string; instrument:string}[]; kit(): string; meter(): number; busy(): boolean; say(message: string): void;
 };
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
-const level = (gain: number) => gain > 0 ? (20 * Math.log10(gain)).toFixed(1) + ' dB' : '−∞ dB';
+const level = (gain: number) => fmtDb(20 * Math.log10(gain)) + ' dB';
 function gainAt(points: Point[], beat: number) {
   const i = points.findIndex(([b]) => b > beat);
   if (i < 0) return points.at(-1)?.[1] ?? 1;
@@ -58,17 +58,17 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     const more = row.querySelector<HTMLButtonElement>('.volume-more')!;
     const canvas = row.querySelector('canvas')!, readout = row.querySelector('output')!;
     identity.onclick = () => { if (activate(strip)) canvas.focus({preventScroll:true}); };
-    more.onclick = event => {
-      if (!activate(strip)) return;
+    const options = (from: HTMLElement | {x: number; y: number}, keyboard: boolean) => {
       const title = name.textContent + ' · Volume';
-      menu = openMenu(more, [
+      menu = openMenu(from, [
         {title}, {label:'Fade in', run:() => preset('in')}, {label:'Duck', run:() => preset('duck')},
         {label:'Fade out', run:() => preset('out')}, '-',
         {label:'Delete point', disabled:selected < 0, run:() => remove(selected)},
         {label:'Clear curve', disabled:!points.length, run:() => void commit([])}
-      ], {keyboard:event.detail === 0, label:title, onClose:() => { menu = null; }});
+      ], {keyboard, label:title, onClose:() => { menu = null; }});
     };
-    bind(canvas, strip);
+    more.onclick = event => { if (activate(strip)) options(more, event.detail === 0); };
+    bind(canvas, strip, options);
     return {row, name, instrument, identity, more, canvas, readout, ctx:canvas.getContext('2d')!,
       ink:'', lastDraw:'', lastPoints:null as Point[] | null};
   }
@@ -322,7 +322,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     next[i] = [beat <= a || beat >= b ? points[i][0] : clamp(beat,0,length()), clamp(gain,0,1)];
     return next;
   }
-  function bind(canvas: HTMLCanvasElement, strip: string) {
+  function bind(canvas: HTMLCanvasElement, strip: string, options: (from: {x: number; y: number}, keyboard: boolean) => void) {
     canvas.onfocus = () => activate(strip);
     function hit(e: MouseEvent, curve = points) {
       const r = canvas.getBoundingClientRect(), {x,y} = geometry(canvas);
@@ -360,7 +360,13 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       if (!drag) canvas.style.cursor = hit(e, key === strip ? points : saved(strip)) < 0 ? 'crosshair' : 'grab';
     };
     canvas.onlostpointercapture = abort;
-    canvas.oncontextmenu = e => { e.preventDefault(); if (activate(strip)) remove(hit(e)); };
+    // The lane's Menu at the pointer: Delete point is for the point under it.
+    canvas.oncontextmenu = e => {
+      e.preventDefault();
+      if (!activate(strip)) return;
+      selected = hit(e);
+      options({x:e.clientX, y:e.clientY}, e.button !== 2);
+    };
   }
   function move(e: PointerEvent) {
     if (!drag || drag.id !== e.pointerId) return;
@@ -391,10 +397,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     } else if (!(e.metaKey || e.ctrlKey) || !['a','x','v','d','c','e'].includes(e.key.toLowerCase()) || (e.shiftKey && e.key.toLowerCase() === 'e')) return false;
     e.preventDefault(); e.stopPropagation(); return true;
   }
-  function deletePoint() {
-    if (!key || menu?.open || drag || pending || !points[selected]) return false;
-    remove(selected);
-    return true;
-  }
-  return {open,close,handle,isOpen:() => !!key,deletePoint};
+  const canDelete = () => !!key && !menu?.open && !drag && !pending && !!points[selected];
+  function deletePoint() { if (canDelete()) remove(selected); }
+  return {open,close,handle,isOpen:() => !!key,canDelete,deletePoint};
 }

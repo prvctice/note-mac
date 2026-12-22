@@ -1,4 +1,4 @@
-/* The Home key (docs/ui-pass/start-screen-mock/NOTES.md, Decisions): a small faced key at the right of the window's title
+/* The Home key: a small faced key at the right of the window's title
    strip. Its face is the NOTE mark itself (mark-view.ts, 14 dots: white at rest, in its two inks while the plate is
    open), then its word, then a lamp that lights in the selection ink while the plate is open (a latch's lamp). 22 high,
    a step down from the kit's compact key, to sit in the 32 px strip (styles/home.css). Clicking the little mark opens

@@ -1,4 +1,4 @@
-// LIVE.md pass 7, item 4: the velocity map as a law in key. Each recorded
+// The velocity map as a law in key. Each recorded
 // take's own strike (hammer-fit.mjs: its impulse in dB for 'old', its log
 // hammer speed for 'stulov') is a nuisance; what the engine needs is how the
 // strike grows with the MIDI velocity at every key. Per key, the takes'

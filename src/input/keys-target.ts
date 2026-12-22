@@ -1,7 +1,7 @@
 /* What the computer keys play: the instrument (the armed track's) or the drum pads. One value, one owner, shown by every
    "Keys play" switch (src/ui/keys-play.ts: in the drum panel's settings, docked or floating).
 
-   One owner, one state (docs/state-machines/README.md): KeysTarget = 'instrument' | 'drums', kept in the shared store
+   One owner, one state (docs/architecture.md, "State and phases"): KeysTarget = 'instrument' | 'drums', kept in the shared store
    (note.keys-target.v1). Each window has its own KeysTargetState over that store: a change made in one window (its
    switch, its ⌘K) is written there and heard by the other as a storage event, so the main window and a floating panel
    window always agree. The keys play the instrument; the drums are opt-in. Nothing else decides it, and focus never

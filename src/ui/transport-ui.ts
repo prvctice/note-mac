@@ -13,8 +13,8 @@
    - The Display (note-display.js) in #rail-display, the left of the rail, held to its natural width:
      the NOTE mark, the scene (the note-scene-shown event, scene-shell.js), the instrument's name, the
      time code (the looper's position), BPM, key and the sounding note (the note-readout event, main.js:
-     {note, bpm, key, sound}), the click (the metronome) and the transport's caps. Each part opens its panel
-     or toggles its setting through a real button with its own owner and ARIA (#about-toggle, #scene-browse,
+     {note, bpm, key, sound}), the click (the metronome) and the transport's caps. Each interactive part opens its panel
+     or toggles its setting through a real button with its own owner and ARIA (#about-toggle on the web, #scene-browse,
      #audio-toggle, #hud, #rail-metronome: design-system.js, main.js writes its aria-pressed): this file only lays
      them, transparent, over the parts the Display reports (display.zones(), the note-display-zones
      event) and tells the Display which part is hovered, pressed or open. A part the Display cannot hold
@@ -85,11 +85,13 @@ import {PRIORITY, createMessageLine, printForms, refusalForms, firstForm, type P
 import {NOTHING_TO_PLAY} from './transport-ask.js';
 import {askTrack, ticketed, settleTrackAsk, removalUndoable, NO_ASK, type TrackAsk} from './track-count.js';
 import {recallSheet} from './recall.js';
+import {followTempo, type PartTempo} from './audio-waveform.js';
 import {bandShortcuts, printKeys} from './shortcuts.js';
 import {keysTarget} from '../input/keys-target.js';
 import {openMenu, contextMenu, dealKit, repaintAll, h as kh, iconKey, keycap, key as kitKey, display as kitDisplay, windowed, field as kitField} from './kit.js';
 import {libraryFilesHere, saveTrackSound} from '../desktop/library-files.js';
 import {desktopCapabilities} from '../desktop/capabilities.js';
+import {TEXT_FIELDS as TEXT, type EditName, type EditTarget} from './edit-menu.js';
 import type {MenuItem, KitMenu, TouchInfo} from './kit.js';
 
 type ReadoutDetail = NoteWindowEvents['note-readout'];
@@ -148,13 +150,14 @@ export interface TransportApi {
   /** A transport command, as its key runs it: 'playStop', 'record', 'toStart', 'undo', 'redo' (undo and redo act on the
       song with the band closed too, as ⌘Z does; never under the sound page). True when it ran. */
   transport(name: 'playStop' | 'record' | 'toStart' | 'undo' | 'redo'): boolean;
-  /** An edit on the band's selection, as its key runs it ('selectAll', 'duplicate', 'split', 'delete'): only while the
-      band shows its lanes; else nothing (false). */
-  edit(name: 'selectAll' | 'duplicate' | 'split' | 'delete'): boolean;
+  /** The Edit menu's commands on the band's selection, as their keys run them: only while the band shows its lanes. */
+  readonly edits: EditTarget;
   /** The band open. */
   isOpen(): boolean;
   /** Open or close the band (its rail word's press). */
   toggle(): void;
+  /** Choose audio files to bring onto tracks (the desktop): onto the selected track, at the playhead. */
+  importAudio(): boolean;
   /** The loop on or off (↻). */
   toggleLoop(): void;
   /** A message outside a panel (the menu bar's, an export's, a capture's): a toast, or an alert when it is a refusal or
@@ -184,7 +187,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // transport is the Display's (● ▶ ↻); the band has no words of its own.
   const band = el('section', 'tracks-band'); band.id = 'tracks-band';
   band.setAttribute('aria-label', 'Tracks'); band.inert = true;
-  // The band's top edge: the player's height (tracks-height.ts; DIRECTION.md, The band's height), given back before the
+  // The band's top edge: the player's height (tracks-height.ts), given back before the
   // band's first style (a kept height shows from the first frame, no travel). Dragged, the lanes and the headers are laid
   // out at once each frame (the timeline, made below), so they stay aligned.
   createTracksHeight({rail, band, relayout: () => { timeline.resize(); showView(); }});
@@ -305,9 +308,9 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   //               checked; with library instruments, the built-ins and the library as two titled columns
   //   takes       a take group's takes, the active one checked (looper.chooseTake); Delete take last
   //   more        (⋯) on phones the instrument and Quantize's choices; the track's takes (a titled group per take group);
-  //               the edit commands with their keys; Keyboard shortcuts…; Undo, Redo; Export (desktop); Clear last.
+  //               the edit commands with their keys; Keyboard shortcuts; Undo, Redo; Export (desktop); Clear last.
   // An audio track's word opens its input sheet instead (a dialog of kit controls: openSheet), and on the website
-  // Keyboard shortcuts… opens the band's own sheet of them (the desktop's open Help at its page). Esc closes either back
+  // Keyboard shortcuts opens the band's own sheet of them (the desktop's open Help at its page). Esc closes either back
   // to what opened it; a press outside or the band closing closes them too.
   let menu: KitMenu | null = null, menuFor: MenuFor | null = null;
   const mac0 = /Mac|iP/.test(navigator.platform), cmdKey = mac0 ? '⌘' : 'Ctrl+';
@@ -362,12 +365,16 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     // Only this track's actions (the song's own are the band's Menu, songItems, and the menu bar's): the edit commands on
     // the selection (the keys' commands: run()) and Clear on this track. What can apply now comes first, Clear last of
     // those; what cannot apply now waits greyed at the end, never at the top.
-    const edit = (label: string, name: string, shortcut?: string): MenuItem => ({label, shortcut, disabled: !timeline.can(name), run: () => runEdit(name)});
-    const acts: MenuItem[] = [edit('Copy', 'copy', cmdKey + 'C'), edit('Paste', 'paste', cmdKey + 'V'), edit('Duplicate', 'duplicate', cmdKey + 'D'), edit('Split', 'split', cmdKey + 'E'),
+    const edit = (label: string, name: string, shortcut?: string, off = !timeline.can(name, t)): MenuItem => ({label, shortcut, disabled: off, run: () => runEdit(name, t)});
+    // Paste on a track of the other kind is offered: it says which kind to choose. Delete is for a part or notes: a
+    // whole track's is Clear.
+    const acts: MenuItem[] = [edit('Copy', 'copy', cmdKey + 'C'), edit('Paste', 'paste', cmdKey + 'V', !timeline.can('paste', t) && (passRuns() || !timeline.refusal('paste', t))),
+      edit('Duplicate', 'duplicate', cmdKey + 'D'), edit('Split', 'split', cmdKey + 'E'),
+      edit('Delete', 'delete', '⌫', timeline.selection().kind === 'track' || !timeline.can('delete', t)),
       edit('Cycle to selection', 'cycleToSelection')];
     const clear: MenuItem = {label: 'Clear ' + word(t), danger: true, disabled: !info.notes && !(audioUi?.isAudio(t) && info.layers), run: () => clearTrack(t)};
     // A song that chooses its tracks (the desktop): Add track on every track's ⋯ (greyed at the most, or while a pass
-    // runs); Remove Track n on the last one's only, never the only one's (DIRECTION.md, Lanes for one to four tracks).
+    // runs); Remove Track n on the last one's only, never the only one's.
     const add: MenuItem | null = VARY ? {label: 'Add track', disabled: !canAddTrack(), run: () => addTrack()} : null;
     // Remove <name> on every track's ⋯ while the song has more than one; the tracks after it move up one place.
     const remove: MenuItem | null = VARY && t < shownCount && shownCount > 1 ? {label: 'Remove ' + word(t), danger: true, disabled: passRuns(), run: () => removeTrack(t)} : null;
@@ -380,15 +387,30 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const now = acts.filter(can), later = acts.filter(i => !can(i));
     const rule = () => { if (items.length && items[items.length - 1] !== '-') items.push('-'); };
     if (rename || saveSound) { rule(); if (rename) items.push(rename);
-      if (volume && opener) items.push({label: 'Volume automation…', run: () => { closeMenu(false); volume?.open('track' + t); }});
+      if (volume && opener) items.push({label: 'Volume automation', run: () => { closeMenu(false); volume?.open('track' + t); }});
       if (saveSound) items.push(saveSound); items.push('-'); }
     items.push(...now);
-    // Selected notes: their velocity (DIRECTION.md, A note's velocity), the keys' steps with their keys and a value typed.
-    if (timeline.selection().kind === 'notes') {
+    // Selected notes: their velocity, the keys' steps with their keys and a value typed.
+    if (timeline.selection().kind === 'notes' && timeline.can('velocity:set', t)) {
       rule();
-      items.push({label: 'Softer', shortcut: '⌥↓', disabled: !timeline.can('velocity:down'), run: () => runEdit('velocity:down')},
-        {label: 'Louder', shortcut: '⌥↑', disabled: !timeline.can('velocity:up'), run: () => runEdit('velocity:up')},
-        {label: 'Velocity…', disabled: !timeline.can('velocity:set'), run: () => { closeMenu(false); openSheet(t, 'velocity', null, true); }});
+      items.push(edit('Softer', 'velocity:down', '⌥↓'), edit('Louder', 'velocity:up', '⌥↑'),
+        {label: 'Velocity…', run: () => { closeMenu(false); openSheet(t, 'velocity', null, true); }});
+    }
+    // A part with recorded knob movement (the desktop).
+    const part = timeline.selection();
+    if (part.kind === 'region' && looper.clearMovement && looper.regions().find(r => r.layer === part.layer && r.track === t)?.movement) {
+      rule();
+      items.push({label: 'Clear movement', disabled: passRuns(), run: () => { looper.clearMovement!(part.layer!); }});
+    }
+    // An audio part whose take's tempo is known: follow the song's (its pitch kept), or keep its own speed.
+    if (audioTracks && part.kind === 'region') {
+      const region = looper.regions().find(r => r.layer === part.layer && r.track === t) as {audio?: {id: string} & PartTempo} | undefined;
+      const take = region?.audio ? audioTracks.take(region.audio.id) : null;
+      const on = !!region?.audio && followTempo(region.audio, take) != null;
+      if (on || take?.tempo) {
+        rule();
+        items.push({label: 'Follow tempo', checked: on, disabled: passRuns(), run: () => audioTracks.follow(part.layer!, !on)});
+      }
     }
     if (add) {
       const create = [add];
@@ -414,8 +436,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       {label: 'Add 8 bars', disabled: trackRecording() || !looper.length || looper.length >= LIMITS.beats,
         run: () => looper.setLength(Math.min(LIMITS.beats, looper.length + 32))},
       {label: 'Fit whole song', shortcut: cmdKey + '0', run: () => command('zoomFit')},
-      {label: 'Keyboard shortcuts…', run: () => { if (openShortcuts) openShortcuts(); else openSheet(last.armed || 0, 'shortcuts', opener, true); }}];
-    if (volume) items.unshift({label: 'Master volume automation…', run: () => { closeMenu(false); volume?.open('master'); }});
+      {label: 'Keyboard shortcuts', run: () => { if (openShortcuts) openShortcuts(); else openSheet(last.armed || 0, 'shortcuts', opener, true); }}];
+    if (volume) items.unshift({label: 'Master volume automation', run: () => { closeMenu(false); volume?.open('master'); }});
     if (desktopCapabilities.tracks) items.unshift(
       {label: 'Recall…', shortcut: recallShortcut, disabled: trackRecording(), run: () => toggleRecall(opener, true)}, '-');
     // The song out of the app (desktop): File → Export's two. Not while it records or has nothing to play.
@@ -431,7 +453,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       if (openSongFile) items.push({label: 'Open song file…', shortcut: mac0 ? '⌘O' : 'Ctrl+O', disabled: trackRecording(), run: openSongFile});
       if (saveSongFile) items.push({label: 'Save song as file…', shortcut: mac0 ? '⇧⌘S' : 'Ctrl+Shift+S', disabled: openSongFile ? trackRecording() : cannot, run: () => saveSongFile()});
     }
-    items.push('-', {label: 'Clear all', danger: true, disabled: !last.layers && last.state !== 'recording', run: () => looper.clear()});
+    if (audioTracks) items.push('-', {label: 'Import audio file…', run: () => { closeMenu(false); importAudio(); }});
+    items.push('-', {label: 'Clear all', danger: true, disabled: !last.layers && !looper.playable && last.state !== 'recording', run: clearAll});
     return items;
   }
   const MENU_NAMES: Record<string, string> = {quantize: 'Quantize', instrument: 'Instrument', takes: 'Takes', more: 'Options', song: 'Song'};
@@ -496,7 +519,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       const r = reading!, same = r.low === r.high ? r.low : NaN;
       const win = windowed({label: 'Velocity', value: () => same, text: v => Number.isFinite(v) ? String(v) : '', unit: r.low === r.high ? 'of 127' : r.low + '–' + r.high,
         reserve: '127', min: 1, max: 127, step: 1, parse: text => { const v = parseFloat(text.trim()); return Number.isFinite(v) ? v : NaN; },
-        input: v => { if (sheet?.kind !== 'velocity') return; runEdit('velocity:set:' + Math.round(v)); }});
+        input: v => { if (sheet?.kind !== 'velocity') return; runEdit('velocity:set:' + Math.round(v), t); }});
       entry = win.el;
       body = kh('div', 'tracks-velocity', win.el);
     } else if (kind === 'save-sound') {
@@ -650,8 +673,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     {title: 'Count-in: bars of the click before recording (0 · 1 · 2)', on: () => countBars() > 0, value: () => String(countBars()), reserve: '0'});
   // Add track (a song that chooses its tracks: the desktop): a kit key at the head of the headers' column, where every
   // track's header stands under it; gone at the most (four), greyed while a pass runs. Its slot stays, so zoom never moves.
-  // A flat coloured key (the owner, 2026-11-12: "a colored button and a little smaller so that the plus minus isn't so
-  // scrunched"): the block ink of the track it would add, its letters in that pair's letter ink (showAddKey), the type a
+  // A flat coloured key, small so zoom's minus and plus are not crowded:
+  // the block ink of the track it would add, its letters in that pair's letter ink (showAddKey), the type a
   // step down and a smaller plus.
   const addKey = VARY ? kitKey('Add track', {compact: true, primary: true, icon: 'plusSmall', run: () => addTrack()}) : null;
   if (addKey) { addKey.classList.add('tracks-add'); addKey.title = 'Add a track to the song (it is armed, ready to record)'; }
@@ -667,7 +690,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const songCap = capButton('Song', 'tracks-song', event => openBandMenu(-1, 'song', songCap, event.detail === 0, null, null, songItems(songCap)), 'Song options', 'more',
     {on: () => isExpanded(songCap), title: 'Song options and Recall'});
   songCap.setAttribute('aria-haspopup', 'menu'); songCap.setAttribute('aria-expanded', 'false');
-  // No line is laid out in the band any more (DIRECTION.md, Alerts and toasts): heldEl stays out of the page.
+  // No line is laid out in the band: heldEl stays out of the page.
   const toolsRight = el('div', 'tracks-tools-right'); toolsRight.append(countIn, snapCap, followCap, songCap);
   function showTools() {
     zoomSlider.value = String(sliderAt(timeline.zoom));
@@ -684,7 +707,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // toast: a brief visible line for what a key did that the eye may miss ("Track 1 cleared · ⌘Z to undo"), fading on
   // its own; quiet (shown, not announced) when it repeats a state the live region speaks.
   const status = el('p', 'tracks-status'); status.setAttribute('role', 'status');
-  // The band's voice (DIRECTION.md, One voice): one line at the head of the right tools, the same component and look as
+  // The band's voice: one line at the head of the right tools, the same component and look as
   // the scene's line (.note-voice). A state that lasts holds it (the count-in counting down, waiting for the first note:
   // holdLine); a moment's message passes over it and gives it back (toast: "Track 1 cleared · ⌘Z to undo", a refusal
   // and what to do). Printed in forms, the longest that fits. It only widens while it holds, so the ruler beside it never
@@ -700,6 +723,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   });
   // News is a toast (notify.ts): over the page, not in the band. quiet: the live region (status) already speaks it.
   function toast(text: string, quiet = false) { if (text) notifyToast(text, {quiet}); }
+  // Said again for each attempt, always in the same toast.
+  const refused = (why: string | null) => { if (why) notifyToast(why, {key: 'edit-refused'}); };
   // The ruler stops short of a held line (it never draws under a state that lasts); a passing line stands over it.
   let holding = false, heldText = '';
   // A state that lasts is no longer printed in the band (the live region speaks it; the rail shows recording).
@@ -776,18 +801,32 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     if (remember) store.set(OPEN_KEY, open ? '1' : '0');
   }
   toggle.addEventListener('click', () => setOpen(!open));
+  // Audio files onto a track: onto the selected track (else the armed one) at the playhead, bar 1 when stopped at the
+  // start. The engine takes the first empty track when that one holds notes.
+  function importAudio(): boolean {
+    if (!audioTracks) return false;
+    setOpen(true);
+    const selected = timeline.selection();
+    audioTracks.chooseFiles({lane: selected.kind && selected.track != null ? selected.track : looper.armed, at: Math.max(0, looper.position || 0)});
+    return true;
+  }
   // ===== The band's commands: one layer the keys, the menus and the caps share. Edit commands go through the
   // timeline (timeline.run: the selection, the looper's API, one undo step each); a deletion says how to undo it.
   const mac = /Mac|iP/.test(navigator.platform);
-  function runEdit(name: string) {
+  // One that does nothing now says why (a pass is running, a copy that belongs on another kind of track).
+  function runEdit(name: string, menuTrack?: number) {
     if (volume?.isOpen()) return false;
-    const r = timeline.run(name);
-    if (r.message) toast(r.message + (name === 'delete' ? ' · ' + (mac ? '⌘Z' : 'Ctrl+Z') + ' to undo' : ''));
+    const r = timeline.run(name, menuTrack);
+    if (r.message) toast(r.message);
+    else if (!r.done) refused(timeline.refusal(name, menuTrack));
     return r.done;
   }
-  // The looper's word for an undo or redo ("Last layer undone.") is shown where the eye is (the voice, render).
-  let echoUntil = 0;
-  const echo = () => { echoUntil = performance.now() + 1500; };
+  // The looper's word for an undo or redo ("Last layer undone.") is shown where the eye is (the voice, render), with
+  // `after` in place of its full stop. Its word from before (`echoPast`, the loop's revision then) is not the answer.
+  let echoUntil = 0, echoPast = 0, echoAfter = '.';
+  const echo = (after = '.') => { echoUntil = performance.now() + 1500; echoPast = looper.revision ?? -1; echoAfter = after; };
+  // Clear all is one more edit: said once the looper has done it, with how to undo it.
+  const clearAll = () => { echo(' · ' + (mac ? '⌘Z' : 'Ctrl+Z') + ' to undo'); looper.clear(); };
   const COMMANDS: Record<string, () => unknown> = {
     playStop: () => $('display-play')?.click(), toStart: () => { if (looper.length) looper.locate(0); },
     // ⌘R is ● (the one record key; a bare R is a note key). A host that cannot record (the web host) has no ●.
@@ -809,14 +848,14 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // are Space, Return, Delete, the arrows, Esc and ⌘ chords. The transport's (TRANSPORT) work with the band closed too;
   // the others act on what the band shows.
   const SHORTCUTS = bandShortcuts(!!exportSong, desktopCapabilities.desktopApp);
-  const CHORDS: Record<string, string> = {r: 'record', z: 'undo', y: 'redo', c: 'copy', v: 'paste', d: 'duplicate', e: 'split', a: 'selectAll', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit'};
+  const CHORDS: Record<string, string> = {r: 'record', z: 'undo', y: 'redo', x: 'cut', c: 'copy', v: 'paste', d: 'duplicate', e: 'split', a: 'selectAll', '=': 'zoomIn', '+': 'zoomIn', '-': 'zoomOut', '0': 'zoomFit'};
   const TRANSPORT = new Set(['record', 'playStop', 'toStart', 'undo', 'redo']);
-  // Not while typing, in a menu, a panel or a dialog (the band's menus, the record menu, the take player, About).
-  const KEEP_KEYS = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role=menu],[role=dialog],dialog,#record-menu,#player-overlay,.sound-page,.tracks-sheet';
+  // Not while typing, in a menu, a panel or a dialog (the band's menus, the record menu, the take player).
+  const KEEP_KEYS = TEXT + ',[role=menu],[role=dialog],dialog,#record-menu,#player-overlay,.sound-page,.tracks-sheet';
   // A side panel (the drums, docked: side-panel.ts) is not the band: from inside it only the transport's keys reach the
   // page (Space, ⌘R, ⌘Z and ⇧⌘Z), in its popovers too (⌘R and ⌘Z there; Space stays the menu's). Delete, the arrows,
   // Return, Home, ⌘A, ⌘E and the clipboard are the panel's, never the band's.
-  const PANEL_KEYS = '#side-panel,[data-note-keys]', TEXT = 'input,textarea,select,[contenteditable]:not([contenteditable="false"])';
+  const PANEL_KEYS = '#side-panel,[data-note-keys]';
   // A panel's Play or Record (transport-ask.ts): docked here, a window event; this window owns the transport, so it runs
   // them. A floating panel window's (its keys and its Play, src/panel-app.ts) come through the shared store.
   window.addEventListener('note-transport-ask', event => {
@@ -829,8 +868,14 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     try { name = (JSON.parse(event.newValue) as {name?: unknown}).name; } catch { return; }
     if (name === 'playStop' || name === 'record') command(name);
   });
+  // A key whose edit does nothing now: why, once for the press, when there is something it would act on.
+  function sayWhy(name: string, event: KeyboardEvent) {
+    const why = open && !soundPage?.isOpen() && !volume?.isOpen() ? timeline.refusal(name) : null;
+    if (!why) return;
+    event.preventDefault(); if (!event.repeat) refused(why);
+  }
   document.addEventListener('keydown', event => {
-    // A host without tracks (the play-only web host) has no band and no transport: none of these keys is its.
+    // A host without tracks has no band and no transport: none of these keys is its.
     if (event.defaultPrevented || !desktopCapabilities.tracks) return;
     const target = event.target as Element | null, k = event.key, lower = k.toLowerCase(), mod = event.metaKey || event.ctrlKey;
     if (volume?.handle(event)) return;
@@ -875,8 +920,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       if (name === 'record' && (event.shiftKey || event.repeat)) return; // a held ⌘R records once
       if (name === 'split' && event.shiftKey) return; // ⇧⌘E is the menu bar's Export audio… (src-tauri/src/menu.rs)
       if (lower === 'z' && event.shiftKey) name = 'redo';
-      if (name === 'copy' && String(window.getSelection?.() || '')) return; // copying page text stays the page's
-      if (name && !COMMANDS[name] && !timeline.can(name)) return; // nothing to do: leave the key to the browser
+      if ((name === 'copy' || name === 'cut') && String(window.getSelection?.() || '')) return; // page text stays the page's
+      if (name && !COMMANDS[name] && !timeline.can(name)) { sayWhy(name, event); return; } // nothing to do: leave the key to the browser
     } else if (k === ' ' && !onControl && !event.repeat) name = 'playStop';
     else if ((k === 'Enter' || k === 'Home') && !onControl) name = 'toStart';
     if (name && TRANSPORT.has(name)) {
@@ -895,8 +940,12 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       // A selected audio track: Delete clears its parts, as it clears a MIDI track's notes.
       const sel = audioUi && !name ? timeline.selection() : null;
       if (sel?.kind === 'track' && audioUi!.isAudio(sel.track) && last.tracks?.[sel.track]?.layers) { event.preventDefault(); clearTrack(sel.track); return; }
+      if (!name) { sayWhy('delete', event); return; }
     }
-    else if (k.startsWith('Arrow') && timeline.can('nudge:' + k)) name = 'nudge:' + k + (event.shiftKey ? ':big' : '');
+    else if (k.startsWith('Arrow')) {
+      if (timeline.can('nudge:' + k)) name = 'nudge:' + k + (event.shiftKey ? ':big' : '');
+      else { sayWhy('nudge:' + k, event); return; }
+    }
     else if (k === 'Escape') {
       if (timeline.cancel()) { event.preventDefault(); return; }
       if (!NoteUI.layers().some(l => l.isOpen()) && timeline.can('deselect')) name = 'deselect'; // an open layer's Esc is nearer
@@ -922,7 +971,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const recordInDaw = 'MIDI Only · Record in your DAW';
   const splitStored = +store.get(SPLIT_KEY)!;
   timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, tempo: () => host.tempo, deal: NoteDeal.current, audio: audioTracks,
-    onError: tell,onMessage:text=>toast(text),
+    onError: tell,onMessage:(text,no)=>no?refused(text):toast(text),
     follow: store.get(FOLLOW_KEY) !== '0', split: splitStored > 0 && splitStored < 1 ? splitStored : .5, snap: store.get(SNAP_KEY) !== '0',
     audition: {on: (t, midi, velocity) => host.auditionOn(t, midi, velocity), off: (t, midi) => host.auditionOff(t, midi)},
     onTakes: ({track, group, rect}) => openBandMenu(track, 'takes', null, false, {x: rect.left, y: rect.bottom + 4}, group),
@@ -931,6 +980,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     onContext: ({track, group, x, y}) => openBandMenu(track, 'more', null, false, {x, y}, null, moreItems(track, null, group)),
     onView: ({follow, split}) => { store.set(FOLLOW_KEY, follow ? '1' : '0'); store.set(SPLIT_KEY, split.toFixed(3)); showView(); },
     onSnap: snap => { store.set(SNAP_KEY, snap ? '1' : '0'); showTools(); },
+    onLoop: () => $('display-loop')?.click(),
     onSelect: sel => heads$.forEach(({head}, t) => head.toggleAttribute('data-selected', sel.kind === 'track' && sel.track === t)),
     // The selected notes' velocity on the Display, in the key's place (live through a velocity drag, each ⌥↑ ⌥↓ step and
     // a typed value): one value, or the range when they differ.
@@ -973,6 +1023,14 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       bandCaps.push([arm, 'arm', {on: () => isPressed(arm)}], [monitor, 'monitor', {on: () => isPressed(monitor)}]);
     });
   }
+  // Audio files dragged from Finder over the lanes: the preview, and the place told to the native side (drop.rs routes
+  // the drop by it). Song and library files open instead; anywhere else a recording still makes an instrument.
+  audioTracks?.onFileDrag(e => {
+    const moving = e.phase === 'enter' || e.phase === 'over', name = e.names.find(n => /\.(wav|wave|aif|aiff|aifc|flac|mp3|m4a|aac|caf)$/i.test(n));
+    const held = moving && name != null && e.x != null && e.y != null && !e.names.some(n => /\.note(song|instrument|kit|chain)$/i.test(n));
+    const target = timeline.dropFiles(held ? {x: e.x!, y: e.y!, alt: e.alt, name: name!, count: e.count} : null);
+    if (moving) audioTracks.dropLane(target);
+  });
   // The headers stand on the lanes: the same split of the height (Track 1 its share, the others the rest evenly).
   // While the lanes scroll (more than the band holds at --lane-min, note-timeline.ts), the headers take the lanes' own
   // heights and scroll with them.
@@ -986,6 +1044,17 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     laneHeads.scrollTop = lanes.offset;
     showTools();
   }
+  // Tab may scroll the clipped header column on its own. Reveal the whole row
+  // in the timeline and keep both columns on that offset, without changing arm.
+  // Respond to actual browser scrolling only. A closed menu intentionally
+  // returns focus with preventScroll, leaving the current view in place.
+  laneHeads.addEventListener('scroll', () => {
+    const lanes = timeline.lanes;
+    if (!lanes.max || lanes.moving || Math.abs(laneHeads.scrollTop - lanes.offset) < 1) return;
+    const head = document.activeElement?.closest<HTMLElement>('.tracks-head');
+    if (head && laneHeads.contains(head)) timeline.revealLane(Number(head.dataset.track));
+    laneHeads.scrollTop = timeline.lanes.offset;
+  });
   // A wheel over the headers scrolls the lanes too.
   laneHeads.addEventListener('wheel', event => {
     if (!(timeline.lanes.max > 0) || event.ctrlKey || event.metaKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
@@ -1046,8 +1115,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // The Display's "sound" names what the computer keys play: the armed track's instrument, or, while the drum panel's
   // "Keys play" says Drums (src/input/keys-target.ts), the drum kit. The Display only: the engine is not told.
   const keysOn = keysTarget();
-  let soundName = '';
-  keysOn.subscribe(target => { display.set({sound: target === 'drums' ? DRUMS_SOUND : soundName}); });
+  let soundName = '', soundTrack = 0;
+  keysOn.subscribe(target => {
+    display.set({sound: target === 'drums' ? DRUMS_SOUND : soundName, soundTrack: target === 'drums' ? 0 : soundTrack});
+  });
   function nameHud() {
     // Without tracks the part is the key alone (its door opens Play's key).
     if (!desktopCapabilities.tracks) hud.setAttribute('aria-label', (readout.key ? 'Key ' + readout.key + '. ' : '') + 'Key and scale');
@@ -1118,7 +1189,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // follows the looper's publish (syncTransport). The website's looper host remembers it (looper-host.ts).
   const capLoop = cap('display-loop', 'Loop', () => { looper.setLoop(!looper.loop); });
   // The sound key (#sound-toggle, the engine's Sound on / off: main.ts runs it, live-audio.ts and desktop/audio.ts keep its
-  // aria-pressed), beside the transport's caps on the rail (2026-11-11: off the scene, "a very easy-to-see thing"). The
+  // aria-pressed), beside the transport's caps on the rail (off the scene, where it is easy to see). The
   // Display draws it as its last cap and, while sound is off, says so in its sound part.
   const soundKey = $('sound-toggle');
   if (soundKey) {
@@ -1240,7 +1311,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
 
   // ● solid while a take records, a ring while it starts; ▶ turns ■ while the tracks run; ↻ lit while the loop is on.
   // The Display's frame (wake) then runs update().
-  // What the caps show and every press decides from (README pass 3): the engine's published phase, or a press it has
+  // What the caps show and every press decides from: the engine's published phase, or a press it has
   // not answered yet, or one of two states only the page has: 'opening' (● waits for the audio input it armed to open,
   // audio-track-ui.ts) and 'requested' (● sent, the engine has not answered: a ring, as a take starting).
   type Shown = TransportPhase | 'opening' | 'requested';
@@ -1417,7 +1488,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const makeIcons = () => {
     const expanded = (id: string) => () => $(id)?.getAttribute('aria-expanded') === 'true';
     display.icon(recall, 'recall', {on: expanded('rail-recall')});
-    display.icon($('mixer-toggle'), 'mixer', {on: expanded('mixer-toggle')});
+    display.icon($('mixer-toggle'), 'mixer', {on: expanded('mixer-toggle'), alert: () => $('mixer-toggle').dataset.unheard != null});
     display.icon($('tracks-toggle'), 'tracks', {on: expanded('tracks-toggle')});
     display.icon($('library-toggle'), 'library', {on: expanded('library-toggle')});
     display.icon($('kb-collapse'), 'keys', {on: () => true});
@@ -1470,8 +1541,12 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const r = settleTrackAsk(trackAsk, {count: shownCount, pending: looper.pending?.() || [], revision: looper.revision ?? 0});
     trackAsk = r.ask;
     const o = r.outcome;
-    if (o.kind === 'added') looper.arm(o.track);
-    else if (o.kind === 'removed') {
+    if (o.kind === 'added') {
+      // The new lane may scroll the old selection out of view. Leave Delete
+      // idle and let keyboard Paste follow the new record target.
+      timeline.select(null);
+      looper.arm(o.track);
+    } else if (o.kind === 'removed') {
       // What was selected named places that moved (a track, its parts): nothing stays selected.
       timeline?.select(null);
       removedAt = o.revision;
@@ -1497,7 +1572,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     if (renaming) renaming.input.blur();
     trackAsk = next; closeMenu(false); looper.removeTrack(t);
   }
-  // ===== Naming a track in place (DIRECTION.md, A track's own name): the name becomes a kit field over it. Return or a
+  // ===== Naming a track in place: the name becomes a kit field over it. Return or a
   // click away keeps it, Esc puts it back; empty, or the track's own default, gives "Track N" back. While it has focus
   // the computer keys type (they play nothing and run no shortcut: an editable target, src/input/keys-target.ts and
   // rust-computer-keys.ts; and its keys go no further than the field).
@@ -1552,6 +1627,17 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const countMoved = showTracks();
     settleTracks();
     const p = phaseOf(s), armed = s.armed || 0;
+    // Identical instruments still have different destinations, even with Tracks closed.
+    const number = shownCount > 1 && armed < shownCount ? armed + 1 : 0;
+    if (number !== soundTrack) {
+      soundTrack = number;
+      display.set({soundTrack: keysOn.target === 'drums' ? 0 : number});
+    }
+    const soundButton = $('audio-toggle');
+    if (soundButton) {
+      const description = number ? 'Adjust the sound on ' + word(armed) : 'Choose an instrument and adjust its sound';
+      if (soundButton.title !== description) soundButton.title = description;
+    }
     if (sheet?.kind === 'recall' && inPass(p)) closeSheet(false);
     band.dataset.state = s.state; toggle.dataset.state = s.state;
     toggle.setAttribute('aria-label', 'Tracks' + (s.state === 'empty' ? '' : ' · ' + s.state));
@@ -1599,7 +1685,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     if (looper) syncTransport();
     display.refreshIcons();
     // An undo or redo from the keys or the menu: the looper's word for it, where the eye is.
-    if (s.message && performance.now() < echoUntil) { echoUntil = 0; line(s.message, false); }
+    if (s.message && performance.now() < echoUntil && looper.revision !== echoPast) { echoUntil = 0; line(s.message.replace(/\.$/, echoAfter), false); }
     voice();
   }
 
@@ -1620,19 +1706,17 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     if (soundPage?.isOpen() && (name === 'undo' || name === 'redo')) return false;
     command(name); return true;
   }
-  function menuEdit(name: 'selectAll' | 'duplicate' | 'split' | 'delete'): boolean {
-    if (!open || soundPage?.isOpen()) return false;
-    // The macOS menu calls this directly, bypassing the keydown handler.
-    if (volume?.isOpen()) return name === 'delete' && volume.deletePoint();
-    if (name === 'delete' && !timeline.can('delete')) {
-      // A selected audio track: Delete clears its parts, as it clears a MIDI track's notes (the ⌫ key's rule).
-      const sel = audioUi ? timeline.selection() : null;
-      if (sel?.kind === 'track' && audioUi!.isAudio(sel.track) && last.tracks?.[sel.track]?.layers) { clearTrack(sel.track); return true; }
-      return false;
-    }
-    if (!timeline.can(name)) return false;
-    command(name); return true;
+  // The menu bar's edits reach the band here, past the keydown handler. What one would do now (null: nothing).
+  function editNow(name: EditName): (() => void) | null {
+    if (!open || soundPage?.isOpen()) return null;
+    if (volume?.isOpen()) return name === 'delete' && volume.canDelete() ? () => volume.deletePoint() : null;
+    if (timeline.can(name)) return () => command(name);
+    if (name === 'paste' && !passRuns() && timeline.refusal(name)) return () => command(name);
+    // A selected audio track: Delete clears its parts, as it clears a MIDI track's notes (the ⌫ key's rule).
+    const sel = audioUi && name === 'delete' ? timeline.selection() : null;
+    return sel?.kind === 'track' && audioUi!.isAudio(sel.track) && last.tracks?.[sel.track]?.layers ? () => clearTrack(sel.track!) : null;
   }
-  return {display, timeline, preparing: () => !!audioUi?.preparing(), setDrumLane, transport: transportCommand, edit: menuEdit, say: voiceSay,
-    isOpen: () => open, toggle: () => setOpen(!open), toggleLoop: () => $('display-loop')?.click()};
+  const edits: EditTarget = {can: name => !!editNow(name), run: name => { const act = editNow(name); act?.(); return !!act; }};
+  return {display, timeline, preparing: () => !!audioUi?.preparing(), setDrumLane, transport: transportCommand, edits, say: voiceSay,
+    isOpen: () => open, toggle: () => setOpen(!open), importAudio, toggleLoop: () => $('display-loop')?.click()};
 }

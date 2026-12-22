@@ -7,8 +7,7 @@
 // 1440 px window; Esc puts focus back on Export. The row's more Menu's Export audio…, Export MIDI… and Export universal folder…
 // export too, and so do the menu bar's File → Export audio…, Export MIDI… and Export universal folder… and the Tracks band's Song
 // Menu. desktop_export is asked for the right song (the open one as the session holds it, another by id without opening it).
-//   The Export window (src/ui/export-window.ts, its own native window: src-tauri/src/panels.rs, a dialog; DIRECTION.md,
-// The Export window), driven as a second page on the fake (openExportWindow): nothing opens and nothing is said while
+//   The Export window (src/ui/export-window.ts, its own native window: src-tauri/src/panels.rs, a dialog), driven as a second page on the fake (openExportWindow): nothing opens and nothing is said while
 // the save sheet is open; the window is asked for (a dialog, its fixed 460 x 264) once it closes; the main window's
 // docked panel and layout are the same before, during and after (the Mixer, the Library, none); the bar and the percent
 // only go forward; Stop ends it stopped and frees the Library's Export keys; finished shows where the file went with Show
@@ -30,7 +29,7 @@ if (shots) mkdirSync(shots, {recursive: true});
 const J = JSON.stringify;
 /** A name as a regular expression matches it literally (the export's line ends in the file's own name). */
 const esc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const WORDS = ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'];
+const WORDS = ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', 'Finish: As is ▶', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'];
 const STEMS_LINE = 'WAV stems, MIDI, mix and import guide for Ableton Live, Logic Pro and Reason.';
 
 await withDesktopPage(async ({page, fake, errors, launched}) => {
@@ -220,7 +219,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   // ===== Universal folder (stems + MIDI): beside the formats, its plain line on it; a folder of stems, "Rendering N of M" while it runs,
   // where the folder went once done (Show in Finder reveals the folder); the audio format used last stays as it was.
   {
-    await fake.set({exportMs: 2500});
+    await fake.set({exportMs: 2500, exportHold: .2});
     let asked = (await dialog()).asked;
     await clickIn(0, EXPORT);
     await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the export Menu'});
@@ -239,6 +238,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.equal(rendering.phase, 'rendering');
     await win.waitFor(`/^export running rendering \\d+%/.test(${graphic} || '')`, {what: 'the display painted rendering'});
     await sleep(300); await winShot('11-export-stems-rendering');
+    await fake.set({exportHold: null});
     await screenIs('finished');
     assert.match((await screen()).hint, new RegExp('^Exported a universal folder for “' + esc(open.name) + '” · 0:11 · Desktop/' + esc(open.name) + ' stems$'));
     assert.deepEqual((await exports()).at(-1), {kind: 'stems', name: open.name}, 'stems asked for by kind, the open song');
@@ -261,7 +261,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await clickIn(0, '[aria-label^="Options for "]');
   await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the more Menu'});
   assert.deepEqual(await read(`[...document.querySelectorAll('.kit-pop [role=menu] [role=menuitem]')].map(i => [i.textContent, i.getAttribute('aria-keyshortcuts')])`),
-    [['Rename', null], ['Duplicate song', null], ['Version history…', null], ['Export audio…', '⇧⌘E'], ['Export MIDI…', '⌥⇧⌘E'], ['Export universal folder…', null], ['Export DAWproject…', null], ['Export video…', null], ['Delete song', null]], 'Rename, the exports (stems and video with no key), Delete');
+    [['Rename…', null], ['Duplicate song', null], ['Version history…', null], ['Export audio…', '⇧⌘E'], ['Finish: As is ▶', null], ['Export MIDI…', '⌥⇧⌘E'], ['Export universal folder…', null], ['Export DAWproject…', null], ['Export video…', null], ['Delete song', null]], 'Rename, the exports (stems and video with no key), Delete');
   let asked = (await dialog()).asked;
   await item('Export audio…'); await acceptSong();
   await opens(++asked, 'Export audio… in the window');
@@ -308,7 +308,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
 
   // ===== Nothing while the save sheet is open; the window when it closes; the bar and the percent only go forward; the
   // main window (the Library docked) the same before, during and after.
-  await fake.set({exportSheetMs: 1200, exportMs: 2500});
+  await fake.set({exportSheetMs: 1200, exportMs: 2500, exportHold: .2});
   let before = await mainLayout();
   await exportRow(0, 'WAV');
   await page.waitFor(`window.NoteDesktop.snapshot().songs?.export?.phase === 'choosing'`, {what: 'the sheet open'});
@@ -320,6 +320,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await win.waitFor(`document.querySelector(${J(SCREEN)})?.dataset.phase === 'rendering'`, {what: 'rendering'});
   assert.deepEqual(await mainLayout(), before, 'the main window does not change during the export (the Library)');
   await shot('05-export-rendering');
+  await fake.set({exportHold: null});
   await screenIs('finished');
   const {states, percents} = await seenStates();
   const numbers = percents.map(p => parseInt(p));
@@ -336,7 +337,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await shot('06-export-finished');
   await closes();
   assert.deepEqual(await mainLayout(), before, 'the main window as it was after the export');
-  await fake.set({exportSheetMs: 0});
+  await fake.set({exportSheetMs: 0, exportHold: .25});
 
   // ===== Stop: stopped, nothing saved, and the Export keys free again.
   await exportRow(0, 'WAV');
@@ -345,6 +346,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await win.waitFor(`document.querySelector(${J(SCREEN)})?.dataset.phase === 'rendering'`, {what: 'rendering before Stop'});
   await win.clickOn('#export-stop');
   await screenIs('stopped');
+  await fake.set({exportHold: null});
   assert.ok((await fake.commands()).some(c => c.name === 'desktop_export_cancel'), 'Stop is desktop_export_cancel, answered by the one native side');
   assert.equal((await screen()).hint, 'Stopped. Nothing was saved.');
   assert.deepEqual((await screen()).keys, ['Done']);
@@ -367,8 +369,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await closes();
 
   // ===== The main window does not change: with the Mixer docked, and with nothing docked.
-  await fake.set({exportMs: 1500});
   for (const docked of ['mixer', null]) {
+    // Keep rendering while the separate window starts up, even on a busy machine.
+    await fake.set({exportMs: 1500, exportHold: .5});
     if (docked) { await read(`__vizi.sidePanel.show('mixer'), true`); await page.waitFor(`__vizi.sidePanel.state.docked?.panel === 'mixer'`); }
     else { await read(`__vizi.sidePanel.close(), true`); await page.waitFor(`!__vizi.sidePanel.state.docked`); }
     await sleep(800);
@@ -378,6 +381,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     await opens(++asked, 'the window with ' + (docked || 'nothing') + ' docked');
     await screenIs('running');
     assert.deepEqual(await mainLayout(), before, 'during the export, ' + (docked || 'nothing') + ' docked as before');
+    await fake.set({exportHold: null});
     await screenIs('finished');
     assert.deepEqual(await mainLayout(), before, 'once it is over, ' + (docked || 'nothing') + ' docked as before');
     await closes();
@@ -388,7 +392,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
 
   // ===== The window closed mid-export (its close button): the export goes on and the main window's voice carries it
   // (the phase and percent, then the result). A second export asked for meanwhile is refused and brings the window back.
-  await fake.set({exportMs: 4000});
+  await fake.set({exportMs: 4000, exportHold: .25});
   await read(`window.NoteDesktop.menu('export-audio'), true`); await acceptSong();
   await opens(++asked);
   await screenIs('running');
@@ -406,6 +410,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.waitFor(`!/^Exporting /.test((window.__noteLast?.() ?? ''))`, {what: 'the voice lets go once the window is back'});
   // Closed again: the voice carries it to the end, and says how it ended.
   await fake.panelWindow('export', 'closed'); await win.close(); win = null;
+  await fake.set({exportHold: null});
   await page.waitFor(`/^Bounced /.test((window.__noteLast?.() ?? ''))`, {what: 'the result in the voice', timeout: 10000});
   assert.equal((await dialog()).asked, asked, 'the window did not come back on its own');
   assert.equal((await mainLayout()).docked, 'mixer', 'the Mixer still docked');
@@ -432,10 +437,12 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.waitFor(`!!document.querySelector('.kit-pop [role=menu][aria-label="Song"]')`);
   count = (await exports()).length;
   before = await mainLayout();
+  await fake.set({exportHold: .5});
   await page.clickOn('.kit-pop [role=menu] [data-label="Export audio…"]');
   await acceptSong();
   await opens(++asked, 'the band’s export in the window');
   await screenIs('running');
+  await fake.set({exportHold: null});
   await screenIs('finished');
   assert.equal((await exports()).length, count + 1);
   assert.deepEqual((await exports()).at(-1), {kind: 'wav', name: open.name}, 'the format used last (WAV, from the row)');
@@ -488,7 +495,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   assert.equal(await openings(), opened, 'no song opened');
 
   // ===== While an export runs, the Library's Export keys wait and say why (the Library docked all along).
-  await fake.set({exportMs: 2500});
+  await fake.set({exportMs: 2500, exportHold: .2});
   await exportRow(0, 'WAV');
   await opens(++asked);
   await screenIs('running');
@@ -497,6 +504,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.eval(`document.querySelectorAll(${J(ROW)})[1].querySelector(${J(EXPORT)}).click(), true`);
   assert.equal(await read(`!!document.querySelector('.kit-pop [role=menu]')`), false, 'no Menu while it runs');
   await hint(`t === 'One export at a time: this one is still going.'`, 'the reason said');
+  await fake.set({exportHold: null});
   await page.waitFor(`!document.querySelector(${J(ROW + ' ' + EXPORT + '[aria-disabled=true]')})`, {what: 'Export back once it is done', timeout: 8000});
   await screenIs('finished');
   await closes();
@@ -517,6 +525,88 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.waitFor(`(window.__noteAlerts || []).some(a => (a.message + ' ' + a.detail).startsWith('Stop recording before exporting.'))`, {what: 'the menu bar’s refusal while recording'});
   assert.equal((await dialog()).asked, asked, 'no window for a refusal');
   await fake.send({type: 'loop', action: 'stop'});
+
+  // ===== Finish: As is until chosen (every request above went without one). Its Menu opens in the export Menu's place,
+  // choosing comes back, and the export carries it, named in the window. Listen… opens the window on the loudest
+  // stretch: three finishes, Play/Stop, Export.
+  const finishMenu = async (label, checked) => {
+    await item(label);
+    await page.waitFor(`!!document.querySelector('.kit-pop [data-label="Listen…"]')`, {what: 'the Finish Menu'});
+    assert.deepEqual(await menu(), {label: 'Finish for ' + (await rows())[0].name, items: ['As is', 'Warm', 'Loud', 'Listen…'], checked: [checked]});
+  };
+  const words = finish => WORDS.map(w => w.startsWith('Finish:') ? 'Finish: ' + finish + ' ▶' : w);
+  count = (await exports()).length;
+  await clickIn(0, EXPORT);
+  await finishMenu('Finish: As is ▶', 'As is');
+  await shot('05-finish-menu');
+  await item('Warm');
+  await page.waitFor(`!!document.querySelector('.kit-pop [data-label="Finish: Warm ▶"]')`, {what: 'back in the export Menu, Warm'});
+  await shot('06-export-menu-warm');
+  await page.key('Escape'); await sleep(200);
+  asked = (await dialog()).asked;
+  await exportRow(0, 'WAV', words('Warm'));
+  await opens(++asked, 'the finished export’s window');
+  await screenIs('finished');
+  assert.equal((await exports()).at(-1).finish, 'warm', 'the export carries the finish');
+  await winShot('07-window-finished-warm');
+  await closes();
+  await waitRows(`rows.length >= 1`, 'the Library');
+
+  const listens = async () => (await fake.commands()).filter(c => c.name === 'desktop_finish_listen').map(c => c.args.request);
+  await fake.set({listenMs: 1200, listenHold: true});
+  await clickIn(0, EXPORT);
+  await finishMenu('Finish: Warm ▶', 'Warm');
+  await item('Listen…');
+  await acceptSong();
+  await opens(++asked, 'Listen’s window');
+  await screenIs('preparing');
+  await winShot('08-listen-preparing');
+  await fake.set({listenHold: false});
+  await screenIs('listen');
+  const opened1 = (await listens()).find(r => r.action === 'open').request;
+  assert.deepEqual([opened1.kind, opened1.finish], ['wav', 'warm'], 'on the format and finish last used');
+  const feels = () => win.eval(`[...document.querySelectorAll('#export-feels [role=radio]')].map(b => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : ''))`);
+  assert.deepEqual(await feels(), ['As is', 'Warm*', 'Loud']);
+  assert.deepEqual((await screen()).keys, ['Play', 'Export']);
+  await winShot('09-listen-ready');
+  await win.clickOn('#export-play');
+  await win.waitFor(`document.querySelector('#export-play').textContent === 'Stop'`, {what: 'Stop while it plays'});
+  await win.clickOn('#export-feels [role=radio]:nth-of-type(3)');
+  await win.waitFor(`document.querySelector('#export-feels [role=radio]:nth-of-type(3)').getAttribute('aria-checked') === 'true'`, {what: 'Loud chosen'});
+  await winShot('10-listen-playing-loud');
+  await win.clickOn('#export-play');
+  await win.waitFor(`document.querySelector('#export-play').textContent === 'Play'`, {what: 'stopped'});
+  assert.deepEqual((await listens()).slice(1), [{action: 'play'}, {action: 'choose', finish: 'loud'}, {action: 'stop'}]);
+  await fake.set({exportMs: 800, exportHold: .5});
+  await win.clickOn('#export-write');
+  await screenIs('running', 'Listen’s Export runs in the same window');
+  await winShot('11-window-running-loud');
+  await fake.set({exportHold: null});
+  await screenIs('finished');
+  assert.deepEqual([(await exports()).at(-1).finish, (await exports()).at(-1).kind], ['loud', 'wav']);
+  await closes();
+  await fake.set({exportMs: 0});
+  await waitRows(`rows.length >= 1`, 'the Library');
+  // Closing the window ends Listen; the choice made there is remembered.
+  await clickIn(0, EXPORT);
+  await finishMenu('Finish: Loud ▶', 'Loud');
+  await item('Listen…');
+  await acceptSong();
+  await opens(++asked);
+  await screenIs('listen');
+  await closes('escape');
+  await page.waitFor(`!window.NoteDesktop.snapshot().songs?.listen`, {what: 'Listen over'});
+  // Back to As is: the request says nothing of a finish again.
+  await clickIn(0, EXPORT);
+  await finishMenu('Finish: Loud ▶', 'Loud');
+  await item('As is');
+  await page.waitFor(`!!document.querySelector('.kit-pop [data-label="Finish: As is ▶"]')`, {what: 'As is again'});
+  await page.key('Escape'); await sleep(200);
+  await exportRow(0, 'WAV');
+  await opens(++asked);
+  await screenIs('finished');
+  assert.equal((await exports()).at(-1).finish, undefined);
+  await closes();
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('desktop export UI: every format and stems from a row, the menu bar and the band, ending in the Export window (its own window, asked for when the sheet closes; the main window unchanged with the Library, the Mixer or nothing docked; the bar and percent forward; Stop; a failure with the bar dark; MIDI finished at once; Done, Return and Escape close it; closed mid-export, the voice carries it; a second export brings it back; Show in Finder); refusals said where asked; cancel says nothing: ok');

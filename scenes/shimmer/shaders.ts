@@ -1,5 +1,4 @@
-/* Shimmer's passes: a GPU port of the approved look-dev scripts (artifacts/scenes/gust-study/approved/gust_r*.py and
-   later-rounds/streak_r9.py), one pass per step of the script.
+/* Shimmer's passes: a GPU port of the look-dev scripts, one pass per step of the script.
 
    Every working target is in image space: texel row 0 is the top of the picture, so gl_FragCoord.xy is the script's
    (x, y) pixel and nothing flips until the last pass draws to the canvas. Filters read with texelFetch and mirror at the

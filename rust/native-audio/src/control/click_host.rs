@@ -30,7 +30,7 @@ pub(super) struct ClickHost {
     controller: click::Controller,
     metro: metronome::Metronome,
     /// The free (or score-grid) metronome's wake-up timer while it runs. It and
-    /// `metro.running()` are one fact (native-audio #20), written together
+    /// `metro.running()` are one fact, written together
     /// by [`ClickHost::metro_ran`] only.
     metro_timer: Option<u32>,
     enabled: bool,
@@ -71,6 +71,9 @@ impl ClickHost {
             beat: self.beat,
             pending: self.leases.active(),
         }
+    }
+    pub(super) fn tap_run(&self) -> u64 {
+        self.controller.tap_run()
     }
     pub(super) fn drained(&self) -> bool {
         self.leases.active() == 0 && self.pending.is_empty() && self.sent == self.acknowledged

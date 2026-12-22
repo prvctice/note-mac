@@ -1,6 +1,6 @@
 //! Video export (`desktop_export` of kind `video`): a film of the open song,
 //! its sound bounced as the audio export bounces it and its picture the
-//! visual on screen played to the song (docs/files/VIDEO.md). NOTE asks
+//! visual on screen played to the song. NOTE asks
 //! where to save it; the export's worker thread bounces the sound into the
 //! file (`note_native_audio::bounce::write_film`), then hands the main
 //! window's page the picture to film (`desktop_film_job`: the size, the frame
@@ -65,6 +65,10 @@ pub struct Films {
     next: Arc<AtomicU32>,
 }
 impl Films {
+    /// A film is being made.
+    pub fn active(&self) -> bool {
+        self.with(|session| session.is_some())
+    }
     fn with<T>(&self, f: impl FnOnce(&mut Option<Session>) -> T) -> T {
         f(&mut self.session.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -164,6 +168,7 @@ pub(super) async fn export(
     song: Song,
     setup: Setup,
     size: FilmSize,
+    finish: bounce::Finish,
     open: bool,
     busy: &Exporting,
     films: &Films,
@@ -211,7 +216,7 @@ pub(super) async fn export(
                 // A bounce must not take cores from the live session
                 // (note_native_audio::thread_class).
                 note_native_audio::thread_class::enter(note_native_audio::thread_class::ThreadClass::Utility);
-            bounce::write_film(song, &setup, size, &target, Some(stop), &mut picture, &mut |stage| match stage {
+            bounce::write_film_finished(song, &setup, size, finish, &target, Some(stop), &mut picture, &mut |stage| match stage {
                 bounce::Stage::Rendering(done) => progress.rendering(done),
                 bounce::Stage::Finishing => progress.phase(wire::ExportPhase::Finishing),
             })

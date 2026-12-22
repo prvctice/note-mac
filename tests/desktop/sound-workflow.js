@@ -1,5 +1,5 @@
-// Sound fields in the packaged app, silently. Attitudes and environments are how instruments are authored (the owner,
-// Claude through note-mcp, a script), not player controls: without the hidden pro flag (NOTE_PRO=1) the app shows
+// Sound fields in the packaged app, silently. Attitudes and environments are how instruments are authored (by hand, by Claude
+// through note-mcp, by a script), not player controls: without the hidden pro flag (NOTE_PRO=1) the app shows
 // none of them. The track's instrument word opens its own menu, and the Sound panel is Instrument alone (no Sampler on
 // desktop, where the sampler cannot work, so no one-tab bar either). The engine
 // keeps them: a song's sound is set through the bridge (as the MCP server or a script would) on a worn cassette, its
@@ -20,6 +20,12 @@
   const describe=track=>act({kind:'describe',track});
   const param=(view,id)=>view.parameters.find(p=>p.id===id);
   const shape=()=>({song:sound().song,tracks:sound().tracks});
+  // The engine exposes all available track slots. The document stores the two tracks in this song.
+  const documentHasSound=()=>{
+    const {document:doc,state}=native().audio.loop,live=sound(),used=state.tracksInUse;
+    return used===2&&live.tracks.slice(used).every(t=>Object.keys(t).length===0)&&
+      JSON.stringify(doc?.sound)===JSON.stringify({environment:live.song,tracks:live.tracks.slice(0,used)});
+  };
   const shown=n=>!!n&&n.getClientRects().length>0;
   // No sound-fields interface anywhere: no page, no field, no knob rack; the word opens a menu; Sound is Instrument alone.
   const noInterface=async()=>{
@@ -27,26 +33,39 @@
     check(!$('#sound-page')&&!document.querySelector('.sound-page,#tracks-band .sound-plane,.sound-rack'),'No sound page without the pro flag');
     if(!document.body.classList.contains('tracks-open'))$('#tracks-toggle').click();
     await until(()=>document.body.classList.contains('tracks-open'),'band open');
-    const word=$('.tracks-head[data-track="0"] .tracks-instrument'),menu=$('#tracks-band .tracks-menu');
-    check(word.getAttribute('aria-haspopup')==='menu','The instrument word opens a menu');
+    const word=$('.tracks-head[data-track="0"] .tracks-instrument');
+    check(shown(word)&&word.getAttribute('aria-haspopup')==='menu','The instrument word opens a menu');
     word.click();
-    await until(()=>!menu.hidden&&word.getAttribute('aria-expanded')==='true','the instrument menu');
-    check(shown(menu.querySelector('.tracks-kind'))&&shown(menu.querySelector('.tracks-menu-grid')),'MIDI · Audio and the instruments');
-    check(!/Attitude|Environment/.test(menu.textContent),'The menu names no field');
-    word.click();await until(()=>menu.hidden,'the menu closes');
-    $('#audio-toggle').click();
-    await until(()=>$('#panel-audio').classList.contains('open'),'the Sound panel');
-    // The sampler needs the browser's microphone and audio graph, which the desktop page lacks: no Sampler card or tab.
-    // A row of one tab offers no choice, so it hides and the title Sound names the panel; Instrument is what shows.
-    const nav=$('#panel-audio .field-header .menu-tabs'),tabs=[...nav.querySelectorAll('[role=tab]')].map(b=>b.textContent.trim());
-    check(JSON.stringify(tabs)===JSON.stringify(['Instrument']),'Sound lists Instrument alone: '+tabs.join(' · '));
-    check($('#panel-audio-page-4').hidden&&!shown($('#panel-audio-page-4')),'No Sampler on desktop');
-    check(nav.hidden&&!shown(nav),'A single tab shows no tab bar');
-    check($('#panel-audio .field-header h2').textContent.trim()==='Sound','The title names the panel');
-    const instrument=$('#panel-audio-page-0');
-    check(instrument.classList.contains('menu-current')&&shown(instrument)&&shown($('#instrument-buttons')),'The Instrument card shows, without a tab bar');
-    check(!/Attitude|Environment/.test($('#panel-audio .space-stage').textContent),'The panel names no field');
-    $('#sound-close').click();await until(()=>!$('#panel-audio').classList.contains('open'),'the panel closes');
+    const trackMenu=()=>$('.kit-pop [role=menu][aria-label="Instrument · Track 1"]');
+    await until(()=>shown(trackMenu())&&word.getAttribute('aria-expanded')==='true','the instrument menu');
+    const menu=trackMenu(),[midi,audio,...instruments]=menu.querySelectorAll('[role=menuitemradio]');
+    check(shown(midi)&&midi.dataset.label==='MIDI'&&midi.getAttribute('aria-checked')==='true'&&
+      shown(audio)&&audio.dataset.label==='Audio'&&audio.getAttribute('aria-checked')==='false','MIDI · Audio');
+    const name=word.textContent.trim();
+    check(menu.classList.contains('two')&&instruments.length>=6&&instruments.some(i=>shown(i)&&
+      i.dataset.label===name&&i.getAttribute('aria-checked')==='true'),'The instruments and the chosen one');
+    check(!/Attitude|Environment/i.test(menu.textContent),'The menu names no field');
+    // Keep the track and its authored sound intact while exercising the real menu action.
+    midi.click();
+    await until(()=>!trackMenu()&&word.getAttribute('aria-expanded')==='false','the menu closes');
+
+    const door=$('#audio-toggle');
+    door.click();
+    await until(()=>window.__vizi.sidePanel.shows('sound')==='docked'&&door.getAttribute('aria-expanded')==='true'&&
+      shown($('#side-panel .sound-view #instrument-buttons')),'the Sound panel');
+    const panel=$('#side-panel'),chosen=panel.querySelector('#instrument-buttons .kit-row.lit > button.main');
+    check(shown(chosen)&&chosen.getAttribute('aria-pressed')==='true'&&chosen.getAttribute('aria-label')===name,
+      'Sound shows the armed track’s instrument');
+    check($('#side-panel-title').textContent.trim()==='Sound','The title names the panel');
+    const dials=[...panel.querySelectorAll('.sound-dials .panel-row:not([hidden]) [role=slider]')].filter(shown);
+    check(shown(panel.querySelector('.instrument-editor'))&&dials.length>=3,
+      'The instrument controls show ('+dials.length+' visible dials)');
+    check(!panel.querySelector('[role=tab],[role=tablist],.menu-tabs'),'Instrument alone needs no tab bar');
+    check(!panel.querySelector('[id^=sampler],.sampler')&&!/\bSampler\b/i.test(panel.textContent),'No Sampler on desktop');
+    check(!/Attitude|Environment/i.test(panel.textContent),'The panel names no field');
+    $('#side-panel-close').click();
+    await until(()=>!window.__vizi.sidePanel.shows('sound')&&door.getAttribute('aria-expanded')==='false'&&
+      !!$('#panel-park #instrument-buttons'),'the panel closes and its controls park');
   };
   const result={success:false,phase:window.__noteSoundPhase,stages:[]};
   try {
@@ -88,7 +107,7 @@
       // The interface still shows none of it.
       await noInterface();
       // The song keeps it.
-      await until(()=>JSON.stringify(native().audio.loop.document?.sound?.tracks)===JSON.stringify(sound().tracks),'the document keeps the sound');
+      await until(documentHasSound,'the document keeps the sound');
       check(native().audio.loop.document.version===3,'A song with sound fields is version 3');
       await window.__TAURI__.core.invoke('desktop_save');
       result.expected={...shape(),hf:param(await describe(0),hf)};
@@ -97,6 +116,8 @@
       // A song that saved sound fields opens and plays them, with no interface.
       result.expected=window.__noteSoundExpected;
       await until(()=>JSON.stringify(shape())===JSON.stringify({song:result.expected.song,tracks:result.expected.tracks}),'restored sound fields',20000);
+      await until(documentHasSound,'the restored document keeps the sound');
+      check(native().audio.loop.document.version===3,'Restored sound fields keep document version 3');
       const view=await describe(0),p=param(view,hf);
       check(p.overridden && Math.abs(p.value-result.expected.hf.value)<1e-6,'The turned knob is restored');
       check(view.fields.some(f=>f.field==='attitude'),'Track 1 plays through its attitude chain');

@@ -115,63 +115,26 @@ pub fn import_from(path: &Path, data_dir: &Path) -> Result<InstrumentFileImporte
 
 /// Move `folder` to the Trash: the macOS Trash, or `scratch` (QA and tests).
 pub fn trash(folder: &Path, scratch: Option<&Path>) -> Result<(), String> {
-    match std::fs::symlink_metadata(folder) {
-        Ok(_) => {}
-        Err(_) => return Err("That instrument's folder is already gone.".into()),
+    if std::fs::symlink_metadata(folder).is_err() {
+        return Err("That instrument's folder is already gone.".into());
     }
-    if let Some(bin) = scratch {
-        std::fs::create_dir_all(bin).map_err(|e| e.to_string())?;
-        let name = folder.file_name().ok_or("That folder has no name.")?;
-        let mut to = bin.join(name);
-        for n in 2.. {
-            if std::fs::symlink_metadata(&to).is_err() {
-                break;
-            }
-            to = bin.join(format!("{} {n}", name.to_string_lossy()));
-        }
-        return std::fs::rename(folder, &to).map_err(|e| format!("The instrument couldn't be moved to the Trash: {e}."));
-    }
-    macos_trash(folder)
+    note_native_audio::trash::move_to_trash(folder, scratch)
+        .map_err(|_| "macOS couldn't move the instrument to the Trash. Nothing was deleted.".into())
 }
 
-#[cfg(target_os = "macos")]
-fn macos_trash(path: &Path) -> Result<(), String> {
-    use objc2::runtime::{AnyObject, Bool};
-    use objc2::{class, msg_send};
-    let text = std::ffi::CString::new(path.to_string_lossy().as_bytes()).map_err(|_| "That folder's name can't be read.")?;
-    objc2::rc::autoreleasepool(|_| unsafe {
-        let string: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: text.as_ptr()];
-        let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: string];
-        let manager: *mut AnyObject = msg_send![class!(NSFileManager), defaultManager];
-        let mut error: *mut AnyObject = std::ptr::null_mut();
-        let moved: Bool = msg_send![
-            manager,
-            trashItemAtURL: url,
-            resultingItemURL: std::ptr::null_mut::<*mut AnyObject>(),
-            error: &mut error
-        ];
-        if moved.as_bool() {
-            Ok(())
-        } else {
-            Err("macOS couldn't move the instrument to the Trash. Nothing was deleted.".into())
-        }
-    })
-}
-#[cfg(not(target_os = "macos"))]
-fn macos_trash(_path: &Path) -> Result<(), String> {
-    Err("Deleting instruments needs macOS's Trash.".into())
-}
-
-/// QA only: a folder that stands in for the Trash.
+/// QA only: a folder that stands in for the Trash, the run's own when none is
+/// named: a QA run never moves anything to the Mac's Trash.
 pub(crate) fn qa_trash() -> Option<PathBuf> {
-    std::env::var_os("NOTE_DESKTOP_QA_TRASH")
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    let run = crate::qa::var("NOTE_DESKTOP_QA_DIR").map(PathBuf::from);
+    crate::qa::var("NOTE_DESKTOP_QA_TRASH")
+        .filter(|_| crate::qa::in_qa_bundle() || run.is_some())
         .map(PathBuf::from)
+        .or_else(|| run.map(|dir| dir.join("trash")))
 }
 /// QA only: the instrument file an unattended import takes instead of asking.
 fn qa_import() -> Option<PathBuf> {
-    std::env::var_os("NOTE_DESKTOP_QA_IMPORT_INSTRUMENT")
-        .filter(|_| crate::in_qa_bundle() || std::env::var_os("NOTE_DESKTOP_QA_DIR").is_some())
+    crate::qa::var("NOTE_DESKTOP_QA_IMPORT_INSTRUMENT")
+        .filter(|_| crate::qa::in_qa_bundle() || crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some())
         .map(PathBuf::from)
 }
 
@@ -315,7 +278,7 @@ pub fn delete_question(name: &str, tracks: &[usize]) -> InstrumentDeleteQuestion
 
 /// The session did not answer the delete's track move in time: the move is
 /// admitted and may still run (a song open can hold it), so the answer never
-/// says that nothing happened (E4, second audit).
+/// says that nothing happened.
 pub const LEAVE_TIMED_OUT: &str =
     "The session did not answer in time. The instrument was not deleted, but tracks that play it may still move to the Piano; try again.";
 /// The Trash refused the folder after `moved` tracks had already gone to
@@ -404,7 +367,7 @@ mod tests {
     }
 
     /// Delete…'s question names the tracks that play it, in plain words.
-    /// E4 (second audit): a delete that fails after the tracks moved, or
+    /// A delete that fails after the tracks moved, or
     /// whose session answer came too late, never says nothing happened.
     #[test]
     fn a_failed_delete_says_what_already_moved() {

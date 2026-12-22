@@ -1,8 +1,8 @@
-// LIVE.md pass 6: what the engine would play. Every take's partial levels
+// What the engine would play. Every take's partial levels
 // predicted from the MIDI velocity alone (no per-take freedom): each
 // model's own velocity map gives the take's impulse or hammer speed; only
 // the per-partial offset and flat level are fitted (on the fitted layers).
-// Models: 'shipped' (pass 4: the tables' per-key slope and contact law),
+// Models: 'shipped' (the tables' per-key slope and contact law),
 // 'old' (the smooth contact law refitted here on 16 layers, its layers'
 // median impulse smoothed), 'phys' (the hammer law, the layers' median
 // speeds smoothed). Reported: rms over every reading of every sampled key,

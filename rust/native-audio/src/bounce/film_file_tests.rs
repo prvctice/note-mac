@@ -166,3 +166,34 @@ fn a_stopped_or_broken_film_leaves_nothing() {
     assert!(!path.exists() && leftovers(&dir).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A finished film's sound is the finished M4A's: the same master into the
+/// same encoder.
+#[test]
+fn a_finished_film_sounds_as_its_audio_export_does() {
+    let dir = super::tests::scratch("film-finish");
+    let (mut song, setup) = super::tests::fixture(&dir, 1);
+    super::tests::with_drums(&mut song);
+    let (film, audio) = (dir.join("Song.mp4"), dir.join("Song.m4a"));
+    let mut picture = Fixture { frames: 0, sent: 0, events: 0, stop_after: None, skip: false };
+    let size = super::FilmSize { width: 64, height: 64, fps: 30 };
+    super::write_film_finished(song.clone(), &setup, size, super::Finish::Loud, &film, None, &mut picture, &mut |_| {}).unwrap();
+    super::write_audio_finished(song, &setup, super::Codec::M4a, super::Finish::Loud, &audio, None, &mut |_| {}).unwrap();
+    let decode = |path: &std::path::Path| {
+        Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(path).args(["-vn", "-f", "f32le", "-"]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
+    };
+    match (decode(&film), decode(&audio)) {
+        (Some(film), Some(audio)) => {
+            assert!(!audio.is_empty() && film.len() == audio.len(), "{} and {} bytes", film.len(), audio.len());
+            let samples = |bytes: &[u8]| -> Vec<f32> { bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect() };
+            // Both encoders are handed the same samples, but macOS's AAC is not
+            // the same to the last bit from one caller to the next: 0.0003 of
+            // full scale apart has been measured. A thousandth (-60 dB) is far
+            // under any other master, level or start.
+            let worst = samples(&film).iter().zip(samples(&audio)).map(|(f, a)| (f - a).abs()).fold(0.0, f32::max);
+            assert!(worst < 0.001, "the film's sound is not the M4A's: samples differ by up to {worst}");
+        }
+        _ => eprintln!("ffmpeg is not installed: the film's sound was not compared"),
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

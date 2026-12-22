@@ -76,6 +76,7 @@ fn audio_track_callbacks_never_allocate_or_free() {
                     origin_frame: 0,
                     start_frame: frame + 100,
                     end_frame: frame + 40000,
+                    fade_in: 0,
                 })
                 .unwrap(),
             5 => tracks
@@ -87,6 +88,7 @@ fn audio_track_callbacks_never_allocate_or_free() {
                     origin_frame: frame as i64 - 1000,
                     start_frame: frame,
                     end_frame: frame + 20000,
+                    fade_in: 0,
                 })
                 .unwrap(),
             90 => tracks.clips.stop(1, frame + 10).unwrap(),

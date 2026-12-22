@@ -1,4 +1,4 @@
-//! Coupled string modes, fitted straight from the recordings (M2).
+//! Coupled string modes, fitted straight from the recordings.
 //!
 //! A partial of a struck unison is not one decaying sinusoid: the two or
 //! three strings, coupled through the bridge, ring as two or three normal

@@ -10,6 +10,7 @@
    it). */
 
 import {bindPointDrag} from './sound-pad.js';
+import {handDown, whenLetGo} from './hand.js';
 
 /* A small structural DOM: what this file uses of HTMLElement (tests run it on tests/lib/fake-dom.cjs). */
 export interface Node$ {
@@ -64,20 +65,24 @@ export interface SoundSquareModel {
   move(x: number, y: number): void;
   /** The armed track plays in its own environment, so the song's room (the Reverb knob) no longer reaches it. */
   ownRoom(): boolean;
-  /** An instrument was chosen here: it plays as it was made (the square's choices for the track go). */
-  release(): void;
   /** The armed track's sound was moved from the instrument as made (it has fields of its own). */
   moved(): boolean;
   /** Back to the instrument's own sound, as it was made (the Reset key, a double-click on the square). */
   reset(): void;
   onChange(fn: () => void): void;
 }
-/** One player control of the chosen instrument (desktop): the pad's `pad_x` and `pad_y`, the knobs `k1`, `k2`, `k3`. */
+/** One player control of the chosen instrument (desktop): the pad's `pad_x` and `pad_y`, the knobs `k1`, `k2`, `k3`, a
+    synth's `glide`. */
 export interface PlayerControlView {
   name: string; label: string; value: number; default: number;
   poles?: [string, string] | null;
   readout?: {from: number; to: number; unit: string; exponential: boolean} | null;
 }
+/** A control's label as its knob prints it, and what a label adds in brackets ("Glide (one note at a time)"), which
+    the display says when the knob is touched. */
+export const knobWords = (label: string): {name: string; note: string} => { const m = /^(.+?) \((.+)\)$/.exec(label); return {name: m?.[1] ?? label, note: m?.[2] ?? ''}; };
+/** Whether a control is the instrument's Glide: the Analog synth's is its second knob, the other synths' their own. */
+export const isGlide = (c: {name: string; label: string}): boolean => c.name === 'glide' || /^Glide\b/.test(c.label);
 /** The pad and three knobs (desktop): the armed track's instrument's own controls. The host owns the values. */
 export interface SoundPadModel {
   /** The controls, or null when the instrument declares none (a capture: the square moves its fields instead). */
@@ -88,8 +93,10 @@ export interface SoundPadModel {
       Sound shows them at once when an instrument is chosen there (controls-bridge.ts). */
   controlsFor?(id: string): PlayerControlView[] | null;
   /** Move some controls (0..1 each); the pad and knobs follow at once, the engine shortly. `forInstrument`: the instrument
-      whose control the gesture began on; a move made on another instrument's control than the one playing now is dropped. */
-  set(values: Record<string, number>, forInstrument?: string): void;
+      whose control the gesture began on; a move made on another instrument's control than the one playing now is dropped.
+      `held`: the hand is still on it ([`letGo`] follows). */
+  set(values: Record<string, number>, forInstrument?: string, held?: boolean): void;
+  letGo?(): void;
   onChange(fn: () => void): void;
 }
 /** A knob's shown value for its 0..1 position. */
@@ -175,7 +182,7 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
   const after: (() => void)[] = [];
 
   // A row of words, one chosen (aria-pressed, .active), rebuilt on every render; focus stays on the word it was on.
-  // A container with kitChoice (the Play panel's kit controls) draws the choice itself: the seam (docs/ui-pass/PLAN.md, stage 5).
+  // A container with kitChoice (the Play panel's kit controls) draws the choice itself.
   function segmented<T>(container: Node$, options: ChoiceOption<T>[], current: T, pick: (value: T) => void, decorate?: (b: Node$, label: string) => void): void {
     if (container.kitChoice) { container.kitChoice(options, current, pick as (value: unknown) => void); return; }
     const active = doc.activeElement as Node$ | null;
@@ -271,7 +278,9 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
   }
   // The Reset key (sound-panel.ts puts it in the panel's head) asks for the instrument's own sound back.
   const squareReset = doc.getElementById('sound-square-reset') as Node$ | null;
+  let checkDrag: (() => void) | undefined;
   function renderSquare(): void {
+    checkDrag?.();
     if (!squareEl) return;
     const p = host.pad?.controls() ? null : square?.position() || null;
     squareEl.hidden = !p;
@@ -286,8 +295,8 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
   }
   if (square && plane && dot) {
     const moveTo = (x: number, y: number) => { held = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))]; placeDot(held); square.move(held[0], held[1]); };
-    bindPointDrag(plane, dot, () => held || square.position(), moveTo, () => {},
-      () => { held = null; renderSquare(); });
+    checkDrag = bindPointDrag(plane, dot, () => held || square.position(), moveTo, () => {},
+      () => { held = null; renderSquare(); }, () => host.trackLevel().channel + ':' + host.settings().instrument);
     plane.addEventListener('keydown', (e: KeyboardEvent) => {
       const step = e.shiftKey ? 0.1 : 0.02, d = ({ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step]} as Record<string, number[]>)[e.key];
       const p = square.position();
@@ -300,15 +309,16 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
     square.onChange(renderSquare);
   }
 
-  // ===== The pad's knobs (desktop): k1, k2, k3 are #set-k1..3 (field-ui.ts gives them their dials). Each names
+  // ===== The pad's knobs (desktop): k1, k2, k3 and glide are #set-k1..3 and #set-glide (field-ui.ts gives them their dials). Each names
   // itself from the instrument (label, readout); a turn moves the armed track's control through the pad model.
   const pad = host.pad || null, padEl = doc.getElementById('sound-pad') as Node$ | null;
   // A knob's gesture belongs to the instrument it began on (pressed then): should the instrument change under it, its
   // moves are dropped and the knob shows the new instrument's value (pad.set's forInstrument).
-  const padKnobs = ['k1', 'k2', 'k3'].map(name => ({name, input: doc.getElementById('set-' + name) as Node$ | null, val: doc.getElementById('set-' + name + '-val') as Node$ | null, began: null as string | null}));
+  const padKnobs = ['k1', 'k2', 'k3', 'glide'].map(name => ({name, input: doc.getElementById('set-' + name) as Node$ | null, val: doc.getElementById('set-' + name + '-val') as Node$ | null, began: null as {channel: string; id: string | null} | null}));
+  const letGo = () => pad?.letGo?.();
   for (const k of padKnobs) {
     const row = k.input?.closest('.panel-row');
-    row?.addEventListener('pointerdown', () => { k.began = pad?.instrument?.() ?? null; });
+    row?.addEventListener('pointerdown', () => { k.began = {channel: host.trackLevel().channel, id: pad?.instrument?.() ?? null}; });
     for (const type of ['pointerup', 'pointercancel']) (doc as unknown as Node$).addEventListener?.(type, () => { k.began = null; });
     k.input?.addEventListener('note-knob-reset', () => {
       if (!pad) return;
@@ -318,11 +328,14 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
     k.input?.addEventListener('input', () => {
       const v = parseFloat(k.input!.value), c = pad?.controls()?.find(c => c.name === k.name), now = pad?.instrument?.() ?? null;
       if (!pad || !c || !Number.isFinite(v)) return;
-      if (k.began != null && now != null && k.began !== now) { k.input!.value = String(c.value); if (k.val) k.val.textContent = readoutText(c); return; }
-      pad.set({[k.name]: v}, (k.began ?? now) || undefined);
+      if (k.began && (k.began.channel !== host.trackLevel().channel || k.began.id !== now)) { k.input!.value = String(c.value); if (k.val) k.val.textContent = readoutText(c); return; }
+      const held = handDown();
+      pad.set({[k.name]: v}, (k.began?.id ?? now) || undefined, held);
+      if (held) whenLetGo(letGo);
       if (k.val) k.val.textContent = readoutText(c, v);
     });
   }
+  let glideAt = 'glide';
   /** Show the chosen instrument's pad and knobs; false when it has none (the old controls show). */
   function renderPad(): boolean {
     const controls = pad?.controls() || null;
@@ -334,11 +347,26 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
       row.hidden = !c;
       if (!c) continue;
       const label = row.querySelector('label');
-      if (label) label.textContent = c.label;
-      if (doc.activeElement !== k.input) k.input.value = String(c.value);
+      const words = knobWords(c.label);
+      if (label) label.textContent = words.name;
+      k.input.dataset.note = words.note;
+      row.dataset.midiTarget = isGlide(c) ? 'glide' : c.name;
+      // A hand on it keeps its own value, unless the control is now another instrument's or track's.
+      const theirs = !!k.began && k.began.channel === host.trackLevel().channel && k.began.id === (pad?.instrument?.() ?? null);
+      if (!theirs) k.input.value = String(c.value);
       k.input.setAttribute('aria-label', c.label);
       if (c.readout) k.input.dataset.readout = JSON.stringify(c.readout); else delete k.input.dataset.readout;
       if (k.val) k.val.textContent = readoutText(c);
+    }
+    // Glide has one place on every synth: last, beside Level.
+    const glide = controls?.find(isGlide)?.name || 'glide';
+    if (glide !== glideAt) {
+      glideAt = glide;
+      const level = (doc.getElementById('set-volume') as unknown as Element | null)?.closest('.panel-row');
+      for (const k of [...padKnobs.filter(k => k.name !== glide), ...padKnobs.filter(k => k.name === glide)]) {
+        const row = k.input?.closest('.panel-row') as unknown as Element | null | undefined;
+        if (row) level?.before(row);
+      }
     }
     return !!controls;
   }
@@ -386,7 +414,7 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
     const all = host.library?.list() || [], library = host.library, suite = all.filter(r => r.bundled), own = all.filter(r => !r.bundled);
     const first: readonly {id: string; name: string}[] = suite.length ? suite : host.instruments.list;
     $('instrument-buttons').classList.toggle('is-suite', suite.length > 0);
-    // One of the player's own named like a stock instrument (his Phase 77, made stock) reads as his copy, so the
+    // One of the player's own named like a stock instrument reads as a copy, so the
     // two rows never look the same.
     const stockNames = new Set(first.map(ins => ins.name));
     const ownLabel = (name: string) => stockNames.has(name) ? name + ' (your copy)' : name;
@@ -394,7 +422,7 @@ export function createSoundControls(host: SoundControlsHost): SoundControls {
       disabled: !!library && !library.playable(ins.id) && ins.id !== settings.instrument, note: (library?.note ? library.note(ins.id) : library?.word(ins.id)) || undefined,
       title: library?.word(ins.id) && library.problem?.(ins.id) ? library.word(ins.id) + ': ' + library.problem(ins.id) : undefined}))];
     segmented($('instrument-buttons'), choices, settings.instrument,
-      v => { window.dispatchEvent(new Event('note-manual-instrument')); if (v !== host.settings().instrument) square?.release(); host.selectInstrument(v); }, (b, label) => {
+      v => { window.dispatchEvent(new Event('note-manual-instrument')); host.selectInstrument(v); }, (b, label) => {
         nameWord(b, label);
         const id = b.dataset.value!;
         if (!library || !own.some(r => r.id === id)) return;

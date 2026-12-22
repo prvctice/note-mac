@@ -15,6 +15,7 @@
 //! seed, so a song's WAV, AIFF and FLAC hold the same samples.
 use super::mp3::{Mp3Addon, Mp3File};
 use super::publish::publish_at;
+use super::finish::{self, Finish, CEILING_DBTP, LOSSY_CEILING_DBTP};
 use super::{publish, Bounce, Dither, Format, Rendered, Result, Setup, Song, WavFile};
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
@@ -76,6 +77,20 @@ pub fn write_audio_stoppable(
     stop: Option<super::Stop>,
     progress: &mut dyn FnMut(Stage),
 ) -> Result<Rendered> {
+    write_audio_finished(song, setup, codec, Finish::AsIs, path, stop, progress)
+}
+
+/// [`write_audio_stoppable`] wearing `finish` (As is: the same file, byte
+/// for byte).
+pub fn write_audio_finished(
+    song: Song,
+    setup: &Setup,
+    codec: Codec,
+    finish: Finish,
+    path: &Path,
+    stop: Option<super::Stop>,
+    progress: &mut dyn FnMut(Stage),
+) -> Result<Rendered> {
     #[cfg(not(target_vendor = "apple"))]
     if codec == Codec::M4a {
         return Err("M4A export needs macOS.".into());
@@ -94,7 +109,9 @@ pub fn write_audio_stoppable(
     };
     // The render, then the stop's last word and the file's finish.
     let mut render = |bounce: Bounce, sink: &mut dyn FnMut(&[[f32; 2]]) -> Result<()>| -> Result<Rendered> {
-        let rendered = bounce.render(sink, &mut |done| progress(Stage::Rendering(done)))?;
+        let rendered = finish::render(bounce, finish, rate, ceiling(codec), stop.clone(), sink, &mut |done| {
+            progress(Stage::Rendering(done))
+        })?;
         stopped()?;
         progress(Stage::Finishing);
         Ok(rendered)
@@ -133,6 +150,30 @@ pub fn write_audio_stoppable(
         }),
         #[cfg(not(target_vendor = "apple"))]
         Codec::M4a => Err("M4A export needs macOS.".into()),
+    }
+}
+
+/// The true-peak ceiling a finish holds into `codec`.
+fn ceiling(codec: Codec) -> f64 {
+    match codec {
+        Codec::M4a | Codec::Mp3 => LOSSY_CEILING_DBTP,
+        Codec::Wav(_) | Codec::Aiff | Codec::Flac => CEILING_DBTP,
+    }
+}
+#[cfg(test)]
+mod ceiling_tests {
+    use super::*;
+
+    /// MP3 (whose add-on tests run without) and M4A are mastered under the
+    /// lossy ceiling; the lossless files under the other.
+    #[test]
+    fn lossy_codecs_are_finished_under_the_lossy_ceiling() {
+        for codec in [Codec::Mp3, Codec::M4a] {
+            assert_eq!(ceiling(codec), LOSSY_CEILING_DBTP);
+        }
+        for codec in [Codec::Wav(Format::Pcm24), Codec::Wav(Format::Float32), Codec::Aiff, Codec::Flac] {
+            assert_eq!(ceiling(codec), CEILING_DBTP);
+        }
     }
 }
 

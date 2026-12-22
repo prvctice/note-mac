@@ -294,7 +294,7 @@ const PARTIAL_QUIET: Duration = Duration::from_secs(3);
 /// seconds, or of a take a recorder is writing now (`live`) are left alone.
 /// One whose finished take of the same name already holds at least as much
 /// is a leftover of a finish that renamed a copy: it is deleted
-/// (native-audio #4), so it neither leaks nor blocks that take id again.
+/// so it neither leaks nor blocks that take id again.
 pub fn recover_partials(dir: &Path, live: &[&str]) -> Vec<TakeReport> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -1032,7 +1032,7 @@ mod tests {
         );
     }
 
-    /// native-audio #4: a take that finishes while the next one's start is
+    /// A take that finishes while the next one's start is
     /// on its way never switches recording off for it: the control thread
     /// and the recorder each write their own fact.
     #[test]

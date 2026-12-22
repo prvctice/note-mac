@@ -157,6 +157,15 @@ pub enum LinkSetting {
     Midi(bool),
 }
 
+/// What is asked of Listen…'s excerpts (note_native_audio::preview).
+#[derive(Clone, Debug)]
+pub enum PreviewAction {
+    Load(note_native_audio::bounce::Excerpts),
+    Play(usize),
+    Stop,
+    Close,
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     Link {
@@ -226,12 +235,15 @@ pub enum Command {
     TestOutputSound {
         reply: SyncSender<Result<(), String>>,
     },
-    SetSound(SoundSettings),
+    /// With the drag it belongs to, if any: one undo step.
+    SetSound(SoundSettings, Option<u64>),
     InitializePreferences(Value),
     SetMixer {
         strip: usize,
         key: note_core::mixer::Key,
         value: f64,
+        /// A drag still on the control: one undo step.
+        gesture: Option<u64>,
     },
     ResetMixer(Option<usize>),
     SetMetering(bool),
@@ -270,8 +282,14 @@ pub enum Command {
     CaptureMusic {
         reply: SyncSender<Result<CapturedMusic, String>>,
     },
+    /// Listen…'s excerpts: load, sound one, stop or let go.
+    Preview {
+        action: PreviewAction,
+        reply: SyncSender<Result<(), String>>,
+    },
     LoadLoop(crate::loop_load::Request),
-    Tempo(f64),
+    /// With the drag it belongs to, if any: one undo step.
+    Tempo(f64, Option<u64>),
     CountIn(u8),
     ClickVolume(u8),
     ClickTap,
@@ -301,6 +319,17 @@ pub enum Command {
     /// Clear a track's input clip latch (`None`: every track's).
     AudioClearClip(Option<usize>),
     AudioArm(bool),
+    /// Bring audio files onto tracks (`Host::import_audio`).
+    AudioImport {
+        paths: Vec<std::path::PathBuf>,
+        lane: Option<usize>,
+        at: f64,
+    },
+    AudioImportCancel(u64),
+    /// A part follows the song's tempo, or keeps its own speed
+    /// (`Host::follow_audio_tempo`).
+    AudioFollow(usize, bool),
+    AudioTempoAnswer(note_native_audio::control::audio_tracks::TempoAnswer),
     AudioDevice(Option<String>),
     AudioRefresh,
     AudioOffset(f64),
@@ -368,6 +397,7 @@ impl Command {
                 | note_core::looper::Command::Undo
                 | note_core::looper::Command::Redo
                 | note_core::looper::Command::Clear
+                | note_core::looper::Command::NewSong
                 | note_core::looper::Command::Arm(_)
                 | note_core::looper::Command::Mute(_, _)
                 | note_core::looper::Command::Solo(_, _)
@@ -444,6 +474,9 @@ fn refuse(command: Command, reason: &str) {
             let _ = reply.try_send(Err(reason.to_owned()));
         }
         Command::CaptureMusic { reply } => {
+            let _ = reply.try_send(Err(reason.to_owned()));
+        }
+        Command::Preview { reply, .. } => {
             let _ = reply.try_send(Err(reason.to_owned()));
         }
         Command::Sound { reply, .. } => {
@@ -550,13 +583,23 @@ fn apply_drum_command(
             return Err("The song changed. Read its drums again before applying the pattern.".into());
         }
     }
-    host.drum_edit(edit, gesture)
+    host.hand_drum(edit, gesture)
+}
+// The song open takes its revision here, before saving the outgoing song.
+// Commit a coalesced move first so the guard, saved song and immediate
+// export all describe the same edit. Refused captures leave a pass alone.
+fn prepare_capture(host: &mut Host) -> Result<(), String> {
+    if !host.stopped() && host.loop_snapshot().is_some_and(|s| !s.state.phase.in_pass()) {
+        host.flush_sound_document()?;
+    }
+    Ok(())
 }
 fn capture_music(
-    host: &Host,
+    host: &mut Host,
     monitor_enabled: bool,
     hard_muted: bool,
 ) -> Result<CapturedMusic, String> {
+    prepare_capture(host)?;
     let audio = host.snapshot();
     if audio.stopped {
         return Err("The native session is closed.".into());
@@ -578,7 +621,8 @@ fn capture_music(
         hard_muted,
     })
 }
-fn capture_receipt(host: &Host) -> Result<CapturedLoop, String> {
+fn capture_receipt(host: &mut Host) -> Result<CapturedLoop, String> {
+    prepare_capture(host)?;
     Ok(CapturedLoop {
         arrangement: capture_loop(host)?,
         settings_revision: host.settings_revision(),
@@ -586,7 +630,7 @@ fn capture_receipt(host: &Host) -> Result<CapturedLoop, String> {
 }
 /// A command the session refuses while the saved song is still being read:
 /// a take or a pass started then would put music in the looper before the
-/// saved song, which the restore must then hold back (README row 3).
+/// saved song, which the restore must then hold back.
 /// How long a closing save waits for the audio take it ended to be written.
 const TAKE_FINISH_WAIT: f64 = 1.5;
 /// The closing saves due now: every one once no take is being written, and
@@ -634,6 +678,19 @@ fn blocks_midi_only_take(
         && !link_audio
         && !phase.in_pass()
 }
+/// Only explicit tempo gestures may change another app's clock: one set or
+/// tapped, a file's own taken, or a step of the history with one in it.
+fn sets_tempo(command: &Command) -> bool {
+    use note_core::looper::Command as Loop;
+    matches!(
+        command,
+        Command::Tempo(..)
+            | Command::ClickTap
+            | Command::ClickAction(_)
+            | Command::AudioTempoAnswer(_)
+            | Command::Loop(Loop::Undo | Loop::Redo)
+    )
+}
 /// Only a successful play request or a fresh strike can lift Stop. Editing
 /// a pattern (including erasing a pad) must leave the device silent.
 fn can_resume_output(command: &Command) -> bool {
@@ -676,6 +733,8 @@ pub struct Status {
     /// What went late or was dropped since the session began (atomic
     /// counters read at each publish; `None` before the session runs).
     pub audio_pressure: Option<note_native_audio::device::AudioPressure>,
+    /// The Listen… excerpt sounding now (0 as is, 1 warm, 2 loud).
+    pub listening: Option<usize>,
 }
 /// A command and when the session received it (`audio_input::mono_ns`):
 /// a played note records at that moment ([`Host::struck`]), however long
@@ -957,6 +1016,14 @@ impl Handle {
             .map_err(|_| "The native session is busy or closed. Try capturing again.".to_owned())?;
         Ok(receiver)
     }
+    pub fn request_preview(&self, action: PreviewAction) -> Result<Receiver<Result<(), String>>, String> {
+        self.require_open()?;
+        let (reply, receiver) = mpsc::sync_channel(1);
+        self.commands
+            .try_send(Command::Preview { action, reply })
+            .map_err(|_| "The native session is busy or closed. Try again.".to_owned())?;
+        Ok(receiver)
+    }
     pub fn request_drum(
         &self,
         edit: note_core::drum_machine::DrumEdit,
@@ -1014,6 +1081,16 @@ impl Handle {
         self.admit(Command::DrumSample { action, reply }, BACKPRESSURE_WAIT)
             .map_err(|_| "The native session is busy or closed. Try again.".to_owned())?;
         Ok(receiver)
+    }
+    pub fn request_audio_import(
+        &self,
+        paths: Vec<std::path::PathBuf>,
+        lane: Option<usize>,
+        at: f64,
+    ) -> Result<(), String> {
+        self.require_open()?;
+        self.admit(Command::AudioImport { paths, lane, at }, BACKPRESSURE_WAIT)
+            .map_err(|_| "The native session is busy or closed. Try again.".to_owned())
     }
     pub fn request_note_action(
         &self,
@@ -1406,12 +1483,20 @@ impl Worker {
             visuals,
         };
         let target = handle.clone();
+        // CoreMIDI delivers setup changes on the run loop of the thread that
+        // creates the first client. Use the app's event loop, since note-control
+        // parks between turns. This opens no ports and leaves MIDI opt-in.
+        let discovery = if cfg!(target_os = "macos") && mode.interactive() {
+            midir::MidiInput::new("NOTE devices").ok()
+        } else {
+            None
+        };
         let thread = thread::Builder::new().name("note-control".into()).spawn(move || {
             // Every live note start is timed from this thread with a short
             // lead: it is preempted less as user-interactive
             // (note_native_audio::thread_class).
             note_native_audio::thread_class::enter(note_native_audio::thread_class::ThreadClass::Interactive);
-            let result = catch_unwind(AssertUnwindSafe(|| run(receiver, visual_sender, &target, score, audible, mode, data_dir, instruments, library, songs, after_close)))
+            let result = catch_unwind(AssertUnwindSafe(|| run(receiver, visual_sender, &target, score, audible, mode, data_dir, instruments, library, songs, after_close, discovery)))
                 .unwrap_or_else(|_| Err("Native control thread panicked; device owner was dropped during unwinding.".into()));
             let mut status = target.status.lock().unwrap_or_else(|e| e.into_inner());
             status.monitor_enabled=false;
@@ -1550,9 +1635,10 @@ fn run(
     mut library: Option<Library>,
     songs: Option<crate::songs::Published>,
     after_close: AfterClose,
+    discovery: Option<midir::MidiInput>,
 ) -> Result<Capture, String> {
     // Commands that arrive before the page's OpenDevice keep their order and
-    // run once the device is open (they used to be dropped without a word).
+    // run once the device is open, not dropped without a word.
     let mut early = wait_for_open(&receiver, &target.lifecycle, Duration::from_secs(30))?;
     let mut store = NativeSessionStore::new().map_err(|e| e.to_string())?;
     let interactive = mode.interactive();
@@ -1627,7 +1713,7 @@ fn run(
     // From here a command or a MIDI packet wakes this thread's wait between
     // turns (below).
     receiver.1.register();
-    let mut midi = crate::midi::Midi::default().waking(receiver.1.clone());
+    let mut midi = crate::midi::Midi::default().waking(receiver.1.clone(), discovery);
     midi.output_gate = Some(target.lifecycle.clone());
     let mut played = false;
     let mut stop_while_playing = 0;
@@ -1857,12 +1943,14 @@ fn run(
                         // file is still a .partial until the recorder
                         // finishes it: the closing save waits for that
                         // (bounded), without blocking this thread, so the
-                        // saved song never names a take not yet on disk
-                        // (native-audio #6).
+                        // saved song never names a take not yet on disk.
                         if device.host.audio_takes_writing() {
                             closing_saves.push((wall + TAKE_FINISH_WAIT, reply));
                             continue;
                         }
+                    } else if let Err(error) = device.host.flush_sound_document() {
+                        let _ = reply.try_send(Err(error));
+                        continue;
                     }
                     for storage in &mut persistence {
                         storage.save(&device.host, wall);
@@ -1877,7 +1965,7 @@ fn run(
                 } else if Persistence::combined_status(&persistence).loading {
                     Err("Your session is still loading. Try capturing again.".into())
                 } else {
-                    capture_receipt(&device.host)
+                    capture_receipt(&mut device.host)
                 };
                 let _ = reply.try_send(result);
                 continue;
@@ -1888,7 +1976,9 @@ fn run(
                 } else if Persistence::combined_status(&persistence).loading {
                     Err("Your session is still loading. Try capturing again.".into())
                 } else {
-                    capture_music(&device.host, device.monitor_enabled(), device.hard_muted())
+                    let monitor = device.monitor_enabled();
+                    let muted = device.hard_muted();
+                    capture_music(&mut device.host, monitor, muted)
                 };
                 let _ = reply.try_send(result);
                 continue;
@@ -1912,9 +2002,7 @@ fn run(
                 continue;
             }
             let mut starts_audio = can_resume_output(&command);
-            // Only explicit tempo gestures may change another app's clock.
-            let tempo_edit = (link.enabled() && matches!(&command,
-                Command::Tempo(_) | Command::ClickTap | Command::ClickAction(_)))
+            let tempo_edit = (link.enabled() && sets_tempo(&command))
                 .then(|| crate::link::tempo(&device.host));
             // take_request has already unwrapped LoopRequest (including a ticketed Stop).
             if matches!(&command, Command::MidiPanic | Command::Stop
@@ -2042,7 +2130,7 @@ fn run(
                     }
                     Ok(())
                 }
-                Command::SetSound(settings) => device.host.edit_song_mix(|h| h.set_sound(settings)),
+                Command::SetSound(settings, gesture) => device.host.hand_voice(settings, gesture),
                 Command::InitializePreferences(value) => {
                     if Persistence::combined_status(&persistence).loading {
                         pending_preferences = Some(value);
@@ -2056,10 +2144,13 @@ fn run(
                         })
                     }
                 }
-                Command::SetMixer { strip, key, value } => {
-                    device.host.edit_song_mix(|h| h.set_mixer(strip, key, value))
-                }
-                Command::ResetMixer(strip) => device.host.edit_song_mix(|h| h.reset_mixer(strip)),
+                Command::SetMixer {
+                    strip,
+                    key,
+                    value,
+                    gesture,
+                } => device.host.hand_mixer(strip, key, value, gesture),
+                Command::ResetMixer(strip) => device.host.hand_reset_mixer(strip),
                 Command::SetMetering(on) => {
                     device.host.set_metering(on);
                     Ok(())
@@ -2072,6 +2163,10 @@ fn run(
                 | Command::AudioInput { .. }
                 | Command::AudioClearClip(_)
                 | Command::AudioArm(_)
+                | Command::AudioImport { .. }
+                | Command::AudioImportCancel(_)
+                | Command::AudioFollow(..)
+                | Command::AudioTempoAnswer(_)
                 | Command::AudioDevice(_)
                 | Command::AudioRefresh
                 | Command::AudioOffset(_)) => {
@@ -2092,7 +2187,22 @@ fn run(
                 }
                 // A refused action is the caller's answer, not a session fault.
                 Command::Sound { action, reply } => {
-                    let _ = reply.try_send(device.host.sound(action));
+                    let _ = reply.try_send(device.host.hand_sound(action));
+                    Ok(())
+                }
+                Command::Preview { action, reply } => {
+                    let _ = reply.try_send(match action {
+                        PreviewAction::Load(excerpts) => device.host.preview_load(excerpts),
+                        PreviewAction::Play(index) => device.host.preview_play(index),
+                        PreviewAction::Stop => {
+                            device.host.preview_stop();
+                            Ok(())
+                        }
+                        PreviewAction::Close => {
+                            device.host.preview_close();
+                            Ok(())
+                        }
+                    });
                     Ok(())
                 }
                 // The player's changes to the mix make the open song's file
@@ -2102,11 +2212,11 @@ fn run(
                     device.host.edit_song_mix(|h| h.set_song_scene(&scene))
                 }
                 Command::SongScene { scene, chosen: false } => device.host.set_song_scene(&scene),
-                Command::SelectInstrument(instrument) => device.host.select_instrument(instrument),
+                Command::SelectInstrument(instrument) => device.host.hand_instrument(None, instrument),
                 Command::TrackInstrument { track, instrument } => {
-                    device.host.set_track_instrument(track, instrument)
+                    device.host.hand_instrument(Some(track), instrument)
                 }
-                Command::ClickAction(command) => device.host.click_command(command).map(|_| ()),
+                Command::ClickAction(command) => device.host.hand_click(command),
                 // Transport commands happen when they reached the session,
                 // like keys: one that ends held notes (a new record target,
                 // the end of a take, a locate) ends them there.
@@ -2115,7 +2225,7 @@ fn run(
                 }
                 Command::Loop(command) | Command::LoopRequest(command, _) => device
                     .host
-                    .struck(Some(at), |host| host.loop_command(command))
+                    .struck(Some(at), |host| host.hand_loop(command))
                     .map(|_| ()),
                 Command::EditLoop(commit) => device.host.edit_loop(commit).map(|_| ()),
                 // A refused drum edit is the caller's answer, not a fault.
@@ -2176,7 +2286,7 @@ fn run(
                     let _ = reply.try_send(crate::export::prepare(&device.host, revision));
                     Ok(())
                 }
-                Command::Tempo(bpm) => device.host.change_loop_tempo(bpm),
+                Command::Tempo(bpm, gesture) => device.host.hand_tempo(bpm, gesture),
                 Command::CountIn(bars) => device.host.set_count_in(bars),
                 Command::ClickVolume(percent) => device.host.set_click_volume(percent),
                 Command::ClickTap => device
@@ -2271,7 +2381,7 @@ fn run(
             drain_since = Some(wall);
         }
         // What it publishes names the instrument the player will hear: the
-        // queued "follow the armed track" runs first (native-window-dsp #15).
+        // queued "follow the armed track" runs first.
         if let Err(e) = device.host.settle_selection() {
             error = Some(e);
             break;
@@ -2354,6 +2464,7 @@ fn run(
                 midi: midi.snapshot(),
                 output: Some(device.output_status()),
                 audio_pressure: Some(device.audio_pressure()),
+                listening: device.host.preview_playing(),
             };
             last_publish = wall;
         }
@@ -2571,6 +2682,10 @@ fn audio_control(host: &mut Host, command: Command) {
             .and_then(|()| gain_db.map_or(Ok(()), |db| host.set_audio_gain(track, db))),
         Command::AudioClearClip(track) => host.clear_audio_clip(track),
         Command::AudioArm(enabled) => host.arm_audio(enabled),
+        Command::AudioImport { paths, lane, at } => host.import_audio(paths, lane, at),
+        Command::AudioImportCancel(id) => host.cancel_import(id),
+        Command::AudioFollow(index, on) => host.follow_audio_tempo(index, on),
+        Command::AudioTempoAnswer(answer) => host.answer_tempo_offer(answer),
         Command::AudioDevice(id) => host.select_audio_input(id),
         Command::AudioRefresh => host.refresh_audio_inputs(),
         Command::AudioOffset(ms) => host.set_audio_offset(ms),
@@ -2601,7 +2716,7 @@ mod tests {
         host.after_device_drop().unwrap();
     }
     /// A refused audio-track control is a notice in the audio state; the
-    /// session goes on (the worker used to stop on any of these errors).
+    /// session goes on.
     #[test]
     fn refused_audio_controls_are_notices_not_session_faults() {
         let (mut renderer, port) = note_native_audio::render::Renderer::new(48000).unwrap();
@@ -2620,6 +2735,54 @@ mod tests {
         assert!(!state.open && !state.armed);
         assert_eq!(host.port.shared.fault.load(Ordering::Acquire), 0);
         host.stop("audio-refusal-test").unwrap();
+        drop(renderer);
+        host.after_device_drop().unwrap();
+    }
+    #[test]
+    fn capture_keeps_a_pending_pad_move_on_the_outgoing_song() {
+        use note_native_audio::control::{sound::{SoundAction, SoundTarget}, LoopLoadGuard};
+        let (mut renderer, port) = note_native_audio::render::Renderer::new(48000).unwrap();
+        let mut host = Host::interactive(port, 48000, None).unwrap();
+        for id in ["note-bells", "note-piano"] {
+            host.put_instrument(id, note_native_audio::note_instrument::suite(id).unwrap()).unwrap();
+        }
+        let song = |id: &str, pad: f64| note_core::loop_format::sanitize_audio(&json!({
+            "version":3, "length":4, "instruments":[id,"glass"],
+            "layers":[{"track":0,"notes":[{"id":1,"midi":60,"velocity":0.7,"beat":0,"duration":1}]}],
+            "sound":{"tracks":[{"controls":{"instrument":id,"values":{"pad_x":pad}}},{}]}
+        }), note_core::config::TRACK_COUNT).unwrap().into();
+        let pad = |capture: &CapturedLoop| {
+            let doc = capture.arrangement.document.as_ref().as_ref().unwrap();
+            let c = doc.sound.as_ref().unwrap().tracks[0].controls.as_ref().unwrap();
+            (c.instrument.clone(), c.values["pad_x"])
+        };
+        let turn = |host: &mut Host, value| host.sound(SoundAction::Controls {
+            target: SoundTarget::Track(0), values: vec![("pad_x".into(), value)],
+        }).unwrap();
+        let guard = |c: &CapturedLoop| LoopLoadGuard {
+            revision: c.arrangement.revision, settings_revision: c.settings_revision,
+        };
+        host.loop_command(note_core::looper::Command::Load(song("note-bells", 0.20), String::new())).unwrap();
+        let mut out = [0.0; 512];
+        renderer.output(&mut out, 2, false);
+        host.pump(host.now()).unwrap();
+        turn(&mut host, 0.55);
+        // Capture and open within the same turn, well inside the drag coalescing delay.
+        let before = capture_receipt(&mut host).unwrap();
+        host.open_song_document(Some(song("note-piano", 0.62)), 120., None, guard(&before)).unwrap();
+        let after = capture_receipt(&mut host).unwrap();
+        assert_eq!(pad(&after), ("note-piano".into(), 0.62));
+        assert_eq!(pad(&before), ("note-bells".into(), 0.55));
+        renderer.output(&mut out, 2, false);
+        host.pump(host.now()).unwrap();
+        turn(&mut host, 0.84);
+        let export = capture_music(&mut host, true, true).unwrap();
+        assert_eq!(pad(&export.arrangement), ("note-piano".into(), 0.84));
+        // A later, genuine edit must still invalidate that guard.
+        turn(&mut host, 0.46);
+        assert!(host.open_song_document(None, 120., None, guard(&export.arrangement)).is_err());
+        assert_eq!(pad(&capture_receipt(&mut host).unwrap()), ("note-piano".into(), 0.46));
+        host.stop("pending-gesture-test").unwrap();
         drop(renderer);
         host.after_device_drop().unwrap();
     }
@@ -2644,7 +2807,7 @@ mod tests {
             .unwrap();
         host.click_command(note_core::click_controller::Command::Set(true))
             .unwrap();
-        let captured = capture_music(&host, false, true).unwrap();
+        let captured = capture_music(&mut host, false, true).unwrap();
         assert!(captured.metronome_on);
         let preferences = captured.preferences.merge(json!({})).unwrap();
         assert_eq!(preferences["metronomeOn"], json!(false));
@@ -2660,7 +2823,7 @@ mod tests {
         host.click_command(note_core::click_controller::Command::Set(false))
             .unwrap();
         assert!(captured.metronome_on);
-        assert!(!capture_music(&host, false, true).unwrap().metronome_on);
+        assert!(!capture_music(&mut host, false, true).unwrap().metronome_on);
         host.set_mixer(0, note_core::mixer::Key::Level, -6.0)
             .unwrap();
         host.loop_command(note_core::looper::Command::Clear)
@@ -2679,14 +2842,14 @@ mod tests {
                 .len(),
             2
         );
-        let playing = capture_music(&host, true, false).unwrap();
+        let playing = capture_music(&mut host, true, false).unwrap();
         assert!(!playing.muted && !playing.hard_muted);
         assert!(
-            capture_music(&host, true, true).unwrap().muted,
+            capture_music(&mut host, true, true).unwrap().muted,
             "The hard-mute lock always wins"
         );
         host.stop("music-capture-test").unwrap();
-        assert!(capture_music(&host, false, true).is_err());
+        assert!(capture_music(&mut host, false, true).is_err());
         drop(renderer);
         host.after_device_drop().unwrap();
     }
@@ -2699,7 +2862,7 @@ mod tests {
         host.loop_command(note_core::looper::Command::Record)
             .unwrap();
         let before = host.snapshot();
-        assert!(capture_music(&host, false, true)
+        assert!(capture_music(&mut host, false, true)
             .unwrap_err()
             .contains("Finish recording"));
         assert_eq!(
@@ -2710,11 +2873,11 @@ mod tests {
         drop(renderer);
         host.after_device_drop().unwrap();
         let (handle, receiver) = Handle::for_test(2);
-        handle.try_send(Command::Tempo(137.0)).unwrap();
+        handle.try_send(Command::Tempo(137.0, None)).unwrap();
         let capture = handle.request_music_capture().unwrap();
         assert!(handle.request_music_capture().is_err());
         assert!(handle.lifecycle.phase().plays(), "a busy queue never ends the session");
-        assert!(matches!(receiver.recv().unwrap(), Command::Tempo(137.0)));
+        assert!(matches!(receiver.recv().unwrap(), Command::Tempo(137.0, None)));
         let Command::CaptureMusic { reply } = receiver.recv().unwrap() else {
             panic!("Expected ordered music capture")
         };
@@ -2736,7 +2899,7 @@ mod tests {
         ))
         .unwrap();
         host.set_loop_tempo(137.0).unwrap();
-        let receipt = capture_receipt(&host).unwrap();
+        let receipt = capture_receipt(&mut host).unwrap();
         host.set_loop_tempo(143.0).unwrap();
         assert_eq!(receipt.arrangement.tempo, 137.0);
         assert!(receipt.settings_revision < host.settings_revision());
@@ -2784,11 +2947,11 @@ mod tests {
     #[test]
     fn capture_admission_is_fifo_bounded_and_does_not_panic_when_busy_or_closing() {
         let (handle, receiver) = Handle::for_test(2);
-        handle.try_send(Command::Tempo(137.0)).unwrap();
+        handle.try_send(Command::Tempo(137.0, None)).unwrap();
         let capture = handle.request_loop_capture().unwrap();
         assert!(handle.request_loop_capture().is_err());
         assert!(handle.lifecycle.phase().plays(), "a busy queue never ends the session");
-        assert!(matches!(receiver.recv().unwrap(), Command::Tempo(137.0)));
+        assert!(matches!(receiver.recv().unwrap(), Command::Tempo(137.0, None)));
         let Command::CaptureLoop { reply } = receiver.recv().unwrap() else {
             panic!("Expected capture after tempo")
         };
@@ -2827,9 +2990,9 @@ mod tests {
         drop(renderer);
         host.after_device_drop().unwrap();
     }
-    /// The owner's page (2026-11-11) saved its instrument as the suite's
+    /// A page may save its instrument as the suite's
     /// `note-piano`; the shared reader admits built-in ids only, so the
-    /// session died at startup whenever the data folder's own settings had
+    /// session would die at startup whenever the data folder's own settings had
     /// not restored ("Saved musical preferences are outside the supported
     /// controls"). A suite id reads as the built-in it opens from, and
     /// preferences still refused are a notice: the defaults stay, nothing
@@ -2920,6 +3083,19 @@ mod tests {
         drop(renderer);
         host.after_device_drop().unwrap();
     }
+    /// What reaches Link: the tempo set by hand, and its Undo and Redo.
+    #[test]
+    fn an_undone_tempo_reaches_link_as_a_typed_one_does() {
+        use note_core::looper::Command as Loop;
+        for command in [
+            Command::Tempo(120.0, None),
+            Command::Loop(Loop::Undo),
+            Command::Loop(Loop::Redo),
+        ] {
+            assert!(sets_tempo(&command));
+        }
+        assert!(!sets_tempo(&Command::Loop(Loop::Play)));
+    }
     #[test]
     fn drum_erasure_and_zero_velocity_cannot_resume_output() {
         let pad = |erase, velocity| Command::DrumHit {
@@ -2986,7 +3162,7 @@ mod tests {
     fn record_and_play_wait_for_the_saved_song() {
         use note_core::looper::Command as Loop;
         assert!(waits_for_the_saved_song(&Command::Loop(Loop::Record)));
-        // native-audio #6: a closing save waits while the take it ended is
+        // A closing save waits while the take it ended is
         // still being written, until it is written or its deadline passes.
         let mut pending = vec![(1.5, 'a'), (2.0, 'b')];
         assert!(due_closing_saves(&mut pending, true, 1.0).is_empty());
@@ -3046,10 +3222,10 @@ mod tests {
         }
         assert!(handle.commands.try_send(Command::Off(61)).is_err());
     }
-    /// A full queue (the control thread busy for a moment) used to set the
-    /// emergency byte and end the whole session for good. Now: note-offs go
-    /// through the release lane, gestures are skipped with a reason, ordinary
-    /// commands wait for room, and the session stays Ready.
+    /// A full queue (the control thread busy for a moment) does not end the
+    /// session: note-offs go through the release lane, gestures are skipped
+    /// with a reason, ordinary commands wait for room, and the session stays
+    /// Ready.
     #[test]
     fn a_full_queue_is_a_busy_moment_not_the_end_of_the_session() {
         let (handle, inbox) = Handle::for_test(1);
@@ -3077,15 +3253,15 @@ mod tests {
             let second = inbox.recv().unwrap();
             (first, second, inbox)
         });
-        handle.try_send(Command::Tempo(120.0)).unwrap();
+        handle.try_send(Command::Tempo(120.0, None)).unwrap();
         let (first, second, _inbox) = reader.join().unwrap();
         assert!(matches!(first, Command::On(60)));
-        assert!(matches!(second, Command::Tempo(120.0)));
+        assert!(matches!(second, Command::Tempo(120.0, None)));
         assert_eq!(handle.lifecycle.phase(), Phase::Ready);
         assert!(handle.try_send(Command::On(67)).is_ok(), "input resumes");
         // With nobody reading, an ordinary command gives up with a reason.
         let started = Instant::now();
-        let busy = handle.try_send(Command::Tempo(121.0)).unwrap_err();
+        let busy = handle.try_send(Command::Tempo(121.0, None)).unwrap_err();
         assert!(busy.contains("busy"), "{busy}");
         assert!(started.elapsed() >= BACKPRESSURE_WAIT);
         assert_eq!(handle.lifecycle.phase(), Phase::Ready);
@@ -3098,21 +3274,21 @@ mod tests {
         assert!(handle.release_requested.load(Ordering::Acquire));
         assert_eq!(handle.lifecycle.phase(), Phase::Ready);
     }
-    /// Commands sent before the page's OpenDevice used to be dropped without
-    /// a word. They now run, in order, once the device is open; past the
-    /// queue's capacity a request is refused with a reason.
+    /// Commands sent before the page's OpenDevice run, in order, once the
+    /// device is open; past the queue's capacity a request is refused with a
+    /// reason.
     #[test]
     fn commands_before_open_device_keep_their_order() {
         let (handle, inbox) = Handle::for_test(COMMAND_CAPACITY + 8);
         handle.send(Command::InitializePreferences(json!({"bpm":90})));
         handle.send(Command::MidiRefresh);
         handle.send(Command::OpenDevice);
-        handle.send(Command::Tempo(90.0));
+        handle.send(Command::Tempo(90.0, None));
         let early = wait_for_open(&inbox, &handle.lifecycle, Duration::from_secs(1)).unwrap();
         assert_eq!(early.len(), 2);
         assert!(matches!(early[0].command, Command::InitializePreferences(_)));
         assert!(matches!(early[1].command, Command::MidiRefresh));
-        assert!(matches!(inbox.try_recv(), Ok(Command::Tempo(_))));
+        assert!(matches!(inbox.try_recv(), Ok(Command::Tempo(..))));
         for _ in 0..COMMAND_CAPACITY {
             handle.send(Command::MidiRefresh);
         }
@@ -3149,8 +3325,8 @@ mod tests {
         refuse(Command::AudioPeaks { id: "a".into(), reply }, "closed");
         assert!(answer.try_recv().unwrap().is_none());
     }
-    /// The join used to give up at 8 s while the stages could take 9.5 s, so
-    /// it could report "unconfirmed" while the thread still held the device.
+    /// The join waits as long as the stages can take: giving up sooner would
+    /// report "unconfirmed" while the thread still holds the device.
     #[test]
     fn the_join_budget_outlasts_every_shutdown_stage() {
         let stages = note_native_audio::control::FINISH_TAKES_SECONDS

@@ -1,4 +1,4 @@
-//! Gain staging survey (night/gain-staging): every stock instrument at its
+//! Gain staging survey: every stock instrument at its
 //! resting controls on the synthetic low-register study,
 //! the Piano also at the study pad, and each drum kit on a dense groove,
 //! through the app's engine path. Prints, per case, the integrated

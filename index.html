@@ -71,29 +71,13 @@
 
 <div id="fatal-overlay" role="alert"></div>
 
-<dialog id="about-dialog" class="kit about-sheet" aria-labelledby="about-title">
-  <div class="about-head">
-    <h2 id="about-title">NOTE</h2>
-    <button id="about-close" class="kit-key icon compact" type="button" aria-label="Close About" title="Close" autofocus></button>
-  </div>
-  <p>NOTE is an instrument with many different scenes to play and experiment with. Play with your keyboard, touch, MIDI, or your own audio, and record a take when you like what you hear.</p>
-  <p>NOTE was built by Tim Moore.<br>If you made something with it, found a bug, or want to work together, I'd love to hear from you.</p>
-  <nav class="about-links" aria-label="Get in touch with Tim">
-    <a class="kit-key compact" href="help.html" target="_blank" rel="noopener" id="about-help">How to play, and privacy</a>
-    <a class="kit-key compact" href="https://timmoore.xyz" target="_blank" rel="noopener">timmoore.xyz</a>
-    <a class="kit-key compact" href="https://linkedin.com/in/lettertojane" target="_blank" rel="noopener">LinkedIn</a>
-    <a class="kit-key compact" href="https://github.com/prvctice" target="_blank" rel="noopener">GitHub</a>
-  </nav>
-</dialog>
-
 <!-- The rail, above the keys: the Display (#rail-display, drawn by transport-ui.js) with the doors laid over its parts
-     (About, the scene door scene-shell.js adds, Sound, Play behind the tempo, the click, the record / play / loop caps
+     (on the web, the NOTE mark, then the scene door scene-shell.js adds, Sound, Play behind the tempo, the click, the record / play / loop caps
      transport-ui.js adds, and the sound key, #sound-toggle, whether the engine makes sound at all), then the Mixer, Tracks (transport-ui.js), the record menu, Library and the keys. Reading and
      tab order follow the picture. -->
 <div id="instrument-rim" aria-hidden="true"></div>
 <nav id="instrument-rail" aria-label="Instrument controls">
-  <button type="button" id="about-toggle" class="rail-brand" aria-label="About NOTE" aria-haspopup="dialog" aria-controls="about-dialog" title="About NOTE"><img src="assets/note-logo.svg" alt="" width="26" height="26"><span>NOTE</span></button>
-  <div id="corner-bl"><button class="corner-btn" id="audio-toggle" aria-label="Sound" title="Sound" aria-controls="side-panel" aria-expanded="false">Sound</button></div>
+  <div id="corner-bl"><button class="corner-btn" id="audio-toggle" aria-label="Sound panel" title="Choose an instrument and adjust its sound" aria-controls="side-panel" aria-expanded="false">Sound</button></div>
   <button class="field-action" type="button" id="play-toggle" aria-controls="side-panel" aria-expanded="false">Play</button>
   <button id="hud" type="button" title="Key and tempo" aria-label="Key and tempo" aria-controls="side-panel" aria-expanded="false"></button>
   <button id="rail-metronome" type="button" aria-pressed="false" title="Toggle the metronome. Click the tempo display to adjust click volume.">Metronome</button>

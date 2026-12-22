@@ -117,7 +117,7 @@ export function createRustSceneRegistryBackend(exports:WebAssembly.Exports):Scen
         const lost=()=>{if(!disposed)run('contextLost',s=>({entry:id,element:encode(canvas,s)}));};
         // The host owns the context of every canvas it makes (the Rust side marks the entry Stale and revives it on a
         // fresh canvas): the one owner of a scene canvas's lost context. `gl` only says whether the entry counts in the
-        // warm set; Pool (gl: false) is a WebGL scene too (docs/state-machines/web-scenes.md, B5).
+        // warm set; Pool (gl: false) is a WebGL scene too (docs/architecture.md, "State and phases").
         if(get(canvas,'addEventListener',scope)){
           const list:Array<[string,EventListener]>=[];canvasListeners.set(canvas,list);
           for(const ref of canvases)if(!ref.deref())canvases.delete(ref);canvases.add(new WeakRef(canvas));

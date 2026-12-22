@@ -9,6 +9,7 @@
 //! and `render_phrase {track}` plays them, `tools/song.rs`).
 use super::{bool_or, document_text, instrument_id, object, Ctx, Output, Tool};
 use crate::error::{ToolError, ToolResult};
+use crate::library::REPLACE;
 use note_instrument::rack;
 use serde_json::{json, Value};
 
@@ -39,11 +40,11 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "put_chain",
             title: "Put a rack chain",
-            description: "Validate a note.chain/1 document ({format, id, name, description?, units: [block with plain numbers, \"on\"?]}) and write it atomically to the library as chains/<id>.json, where the Mixer lists it. At most 8 units within one strip's budget; a unit's values are numbers (no expressions), compressors listen to their own input, reverbs are algorithmic. Shipped ids are reserved.",
+            description: "Validate a note.chain/1 document ({format, id, name, description?, units: [block with plain numbers, \"on\"?]}) and write it atomically to the library as chains/<id>.json, where the Mixer lists it. At most 8 units within one strip's budget; a unit's values are numbers (no expressions), compressors listen to their own input, reverbs are algorithmic. Shipped ids are reserved, and an id the library already has is refused unless overwrite is true.",
             schema: || {
                 object(
                     json!({"chain": {"type": ["object", "string"], "description": "The note.chain/1 document (object or JSON text)."},
-                           "overwrite": {"type": "boolean", "description": "Replace a library chain with the same id (default true)."}}),
+                           "overwrite": {"type": "boolean", "description": "Replace the library chain that has this id; the old one goes to the Mac's Trash (default false)."}}),
                     &["chain"],
                 )
             },
@@ -131,14 +132,20 @@ fn put_chain(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
         return Err(ToolError::arg("chain", format!("'{}' is a shipped chain's id", doc.id)));
     }
     let file = format!("{}.json", doc.id);
-    if dir(ctx).join(&file).exists() && !bool_or(args, "overwrite", true) {
-        return Err(ToolError::arg("overwrite", format!("the library already has '{}'", doc.id)));
+    let taken = dir(ctx).join(&file).exists();
+    if taken && !bool_or(args, "overwrite", false) {
+        return Err(ToolError::arg("overwrite", format!("the library already has the chain '{}': {REPLACE}", doc.id)));
     }
     let mut pretty = serde_json::to_string_pretty(&doc.json()).expect("a chain document");
     pretty.push('\n');
-    let path = ctx.library.write_atomic(&dir(ctx), &file, pretty.as_bytes())?;
+    let path = ctx.library.write_replacing(&dir(ctx), &file, pretty.as_bytes())?;
     Ok(Output::new(
-        format!("Wrote the chain '{}' to {}.", doc.name, path.display()),
-        json!({"id": doc.id, "path": path.display().to_string()}),
+        format!(
+            "Wrote the chain '{}' to {}.{}",
+            doc.name,
+            path.display(),
+            if taken { " The one it replaces is in the Trash." } else { "" }
+        ),
+        json!({"id": doc.id, "path": path.display().to_string(), "replaced": taken}),
     ))
 }

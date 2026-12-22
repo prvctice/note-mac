@@ -70,7 +70,7 @@ pub enum RackAction {
         strip: RackStrip,
         chain: String,
     },
-    /// Save the rack as a chain of the owner's own, named `name`.
+    /// Save the rack as a chain of the player's own, named `name`.
     SaveAs {
         strip: RackStrip,
         name: String,
@@ -79,10 +79,13 @@ pub enum RackAction {
     Clear {
         strip: RackStrip,
     },
-    /// Read the owner's saved chains again (after one was imported,
+    /// Read the player's saved chains again (after one was imported,
     /// renamed or deleted: `src-tauri/src/library_files.rs`). No strip
     /// changes: a strip that loaded a chain holds its own copy of the units.
     ReadChains,
+    /// The drag of the message's `gesture` let go: recorded movement it was
+    /// held over plays again from the next cycle. No strip changes.
+    LetGo,
 }
 impl RackAction {
     /// The strip it edits (`None`: it edits none).
@@ -98,7 +101,7 @@ impl RackAction {
             | Self::Load { strip, .. }
             | Self::SaveAs { strip, .. }
             | Self::Clear { strip } => Some(*strip),
-            Self::ReadChains => None,
+            Self::ReadChains | Self::LetGo => None,
         }
     }
 }
@@ -210,7 +213,7 @@ pub struct RackChainInfo {
     pub id: String,
     pub name: String,
     pub description: String,
-    /// Shipped with NOTE (else the owner's own, in the library).
+    /// Shipped with NOTE (else the player's own, in the library).
     pub builtin: bool,
     pub units: usize,
     pub cost: u32,

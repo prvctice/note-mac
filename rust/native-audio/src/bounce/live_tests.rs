@@ -17,16 +17,15 @@ use note_core::loop_format;
 use note_core::looper::{self, Command};
 use note_core::music_settings::MusicSettings;
 use serde_json::{json, Value};
-use std::fs::{self, File};
-use std::io::BufWriter;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(super) const RATE: u32 = 48000;
 
-/// The owner's preferences file (schema 5, from before the suite: the old
+/// A preferences file (schema 5, from before the suite: the old
 /// "piano" selection and its legacy sound fields).
-pub(super) fn owner_preferences() -> Value {
+pub(super) fn player_preferences() -> Value {
     json!({
         "schemaVersion": 5, "instrument": "piano", "bpm": 114.0, "countIn": 1,
         "accompanimentVolume": 1.5, "metronomeOn": false, "organRegistration": "jazz",
@@ -48,8 +47,7 @@ pub(super) fn owner_preferences() -> Value {
 
 /// Two tracks of the stock Piano an octave and more apart, each at its own
 /// pad and knobs (track 1 a felt piano through some tape in a big room,
-/// track 0 an open lid, no tape, a small room): the shape of the owner's
-/// "Song Nov 7 · 2". `instruments` names each track's instrument. (Tape
+/// track 0 an open lid, no tape, a small room). `instruments` names each track's instrument. (Tape
 /// stays low: its hiss is host noise, which a session and a bounce draw
 /// differently, and these renders are compared sample for sample.)
 pub(super) fn two_piano_song(instruments: [&str; 2]) -> Value {
@@ -364,11 +362,10 @@ pub(super) fn export_setup(live: &Live, dir: &Path) -> Setup {
     }
 }
 
-/// The owner's report: "the piano sounds good in app and very cheap synth
-/// in export". Two tracks on the stock Piano shared its bus, and its chain
-/// (tape, room, glue) played at the armed track's knobs: the session had
-/// the player's track armed, the bounce track 0, so the export put the
-/// whole song through the other track's tape and room. Each track now
+/// An export sounds like the app. With two tracks on the stock Piano sharing
+/// one bus, its chain (tape, room, glue) would play at the armed track's
+/// knobs, and a bounce, which arms track 0, would put the whole song through
+/// another track's tape and room. Each track
 /// plays its own chain, so the export is the session whichever track is
 /// armed.
 #[test]
@@ -380,7 +377,7 @@ fn an_open_song_exports_as_the_session_plays_it() {
 fn an_open_song_exports_as_the_session_plays_it_armed(armed: usize) {
     let dir = scratch("open");
     let song = two_piano_song(["note-piano", "note-piano"]);
-    let mut live = live_session(&dir, &owner_preferences(), &song, armed);
+    let mut live = live_session(&dir, &player_preferences(), &song, armed);
     let view = live.bounce.host.snapshot().looper.unwrap();
     assert_eq!(view.state.armed, armed);
     let exported = Song::from_session(
@@ -438,7 +435,7 @@ fn a_saved_song_exports_as_the_session_would_play_it() {
 fn a_saved_song_exports_as_the_session_would_play_it_armed(armed: usize) {
     let dir = scratch("saved");
     let song = two_piano_song(["note-piano", "note-piano"]);
-    let live = live_session(&dir, &owner_preferences(), &song, armed);
+    let live = live_session(&dir, &player_preferences(), &song, armed);
     let view = live.bounce.host.snapshot().looper.unwrap();
     let exported = Song::from_saved(
         &song,
@@ -474,7 +471,7 @@ fn a_saved_song_exports_as_the_session_would_play_it_armed(armed: usize) {
 }
 
 /// A file whose track names one instrument while its stored pad and knobs
-/// were set on another (the owner's `song-1a1b489f474-1.json`: track 0 the
+/// were set on another (track 0 the
 /// Organ, its controls the Piano's). The instrument list owns what a track
 /// plays; controls belong to the instrument they were set on and wait
 /// unused. The session and the export resolve it alike: the Organ, at its
@@ -483,7 +480,7 @@ fn a_saved_song_exports_as_the_session_would_play_it_armed(armed: usize) {
 fn a_track_whose_controls_name_another_instrument_exports_as_the_session_plays_it() {
     let dir = scratch("mismatch");
     let song = two_piano_song(["note-organ", "note-piano"]);
-    let mut live = live_session(&dir, &owner_preferences(), &song, 1);
+    let mut live = live_session(&dir, &player_preferences(), &song, 1);
     let view = live.bounce.host.snapshot().looper.unwrap();
     let stored = view.document.as_ref().clone().unwrap().sound.unwrap();
     assert_eq!(
@@ -533,7 +530,7 @@ fn a_track_whose_controls_name_another_instrument_exports_as_the_session_plays_i
 
 /// A song on two library pianos (copies of the stock Piano's definition
 /// under their own ids, each with its own hammer, felt and pad and knobs,
-/// as the owner's assistant builds one): the export loads them from the
+/// as an assistant builds one): the export loads them from the
 /// library folder and bounces what the session plays, within the stock
 /// Piano's own tolerances (`an_open_song_exports_as_the_session_plays_it`).
 #[test]
@@ -552,7 +549,7 @@ fn a_song_on_library_pianos_exports_as_the_session_plays_it() {
     let mut song = two_piano_song(["lib-grand-a", "lib-grand-b"]);
     song["sound"]["tracks"][0]["controls"]["instrument"] = json!("lib-grand-a");
     song["sound"]["tracks"][1]["controls"]["instrument"] = json!("lib-grand-b");
-    let mut live = live_session(&dir, &owner_preferences(), &song, 0);
+    let mut live = live_session(&dir, &player_preferences(), &song, 0);
     let view = live.bounce.host.snapshot().looper.unwrap();
     let exported = Song::from_session(
         &view,
@@ -584,75 +581,4 @@ fn a_song_on_library_pianos_exports_as_the_session_plays_it() {
     assert!(song < 0.5, "the song's balance differs from the session's by {song:.2} dB");
     assert!(tail < 3.0, "the tail's balance differs from the session's by {tail:.2} dB");
     fs::remove_dir_all(dir).unwrap();
-}
-
-/// Not a test: renders the owner's songs (copies in `NOTE_EXPORT_FIXTURES`,
-/// `NOTE_EXPORT_SONGS` comma-separated, the session's armed track
-/// `NOTE_EXPORT_ARMED`) into `NOTE_EXPORT_OUT`: as the session plays them
-/// and as the export does.
-#[test]
-#[ignore]
-fn render_owner_songs() {
-    let fixtures = PathBuf::from(std::env::var("NOTE_EXPORT_FIXTURES").unwrap());
-    let out = PathBuf::from(std::env::var("NOTE_EXPORT_OUT").unwrap());
-    let armed: usize = std::env::var("NOTE_EXPORT_ARMED").map_or(1, |a| a.parse().unwrap());
-    let read = |name: &str| -> Value {
-        serde_json::from_slice(&fs::read(fixtures.join(name)).unwrap()).unwrap()
-    };
-    let preferences = read("settings.json");
-    for name in std::env::var("NOTE_EXPORT_SONGS").unwrap().split(',') {
-        let dir = scratch("owner");
-        let song = read(name);
-        let stem = name.trim_end_matches(".json");
-        let mut live = live_session(&dir, &preferences, &song, armed);
-        let view = live.bounce.host.snapshot().looper.unwrap();
-        let settings = live.bounce.host.music_settings();
-        let choice = live.bounce.host.selected_choice();
-        let export = Song::from_session(&view, settings, choice).unwrap();
-        let setup = export_setup(&live, &dir);
-        println!(
-            "{stem}: session resolves {:?}",
-            resolved(&mut live.bounce.host)
-        );
-        let mut renders = Vec::new();
-        let mut song_frames = 0;
-        for (tag, song) in [("export", export)] {
-            let mut bounce = Bounce::prepare(song, &setup).unwrap();
-            println!(
-                "{stem} {tag}: export resolves {:?}",
-                resolved(&mut bounce.host)
-            );
-            let (frames, rendered) = render_all(bounce);
-            song_frames = rendered.song_frames as usize;
-            renders.push((tag, frames));
-        }
-        let Live {
-            bounce, library, ..
-        } = live;
-        renders.push(("session", render_all(bounce).0));
-        drop(library);
-        for (tag, frames) in &renders[..1] {
-            let label = format!("{stem} {tag}");
-            let worst =
-                std::panic::catch_unwind(|| compare(&label, &renders[1].1, frames, song_frames));
-            println!("{label}: worst band vs session {worst:?}");
-        }
-        for (tag, frames) in &renders {
-            let path = out.join(format!("{stem}-{tag}.wav"));
-            let mut w = WavFile::new(
-                BufWriter::new(File::create(&path).unwrap()),
-                Format::Float32,
-                RATE,
-            )
-            .unwrap();
-            w.write(frames).unwrap();
-            w.finish().unwrap();
-            println!(
-                "{stem} {tag}: {} frames -> {}",
-                frames.len(),
-                path.display()
-            );
-        }
-        fs::remove_dir_all(dir).unwrap();
-    }
 }

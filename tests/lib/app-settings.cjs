@@ -1,5 +1,5 @@
 // The instrument's settings as main.ts builds them (src/core/app-settings.ts, emitted beside it; scripts/test.mjs builds
-// first), for tests that used to run a slice of main.js in node:vm. On `context` (a vm context) it puts what that slice
+// first), for tests that run code against main.js's settings in node:vm. On `context` (a vm context) it puts what that slice
 // defined, with the same names, so test code run in the context keeps working:
 //
 //   DEFAULTS, VISUAL_KEYS          the model's defaults and scene keys (the catalog's, under the instrument's)

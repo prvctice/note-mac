@@ -1,5 +1,5 @@
-//! The voice families as the engine itself states them, for `list_blocks`
-//! (engineer feedback 2026-11-15, item 3): which sources each family
+//! The voice families as the engine itself states them, for `list_blocks`:
+//! which sources each family
 //! takes, how many source slots it has, and its chain's blocks and order.
 //! Nothing here is written by hand: the family tables are private to the
 //! compiler, so each family's worked example (a built-in or a stock

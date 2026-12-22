@@ -2,13 +2,13 @@
    a clean v2 loop; tidy() normalizes take groups. The looper and autosave use the same installed implementation.
    The former TypeScript algorithms are frozen under tests/reference, never imported by the application. */
 
-import type {SongSound} from '../platform/protocol.generated.js';
+import type {AudioClip, SongSound} from '../platform/protocol.generated.js';
 
 /** A committed note: its id, where it starts and lasts (beats), pitch and velocity; raw, its played beat on a quantized track. */
 export interface LoopNote { id: number; beat: number; duration: number; midi: number; velocity: number; raw?: number }
 /** A layer (a region): its track and notes; a take of a cycle recording also its group, take number and whether it is active.
     audio: the take an audio part plays (desktop loops, version 3 only: it has no notes and always a span). */
-export interface Layer { track: number; notes: LoopNote[]; group?: number; take?: number; active?: boolean; span?: [number,number]; audio?: {id: string; at: number} }
+export interface Layer { track: number; notes: LoopNote[]; group?: number; take?: number; active?: boolean; span?: [number,number]; audio?: AudioClip }
 /** A span of song beats (the cycle, a region's bars). */
 export interface Cycle { start: number; end: number }
 /** A clean loop: what snapshot() saves and sanitize() returns. The website's own loops are always version 2 (sanitize
@@ -18,7 +18,7 @@ export interface Cycle { start: number; end: number }
     a drum pad playing its own sound; 6, more than two tracks (`tracks`); 7, the Mixer strips' racks (`racks`,
     protocol.generated's SongRacks). */
 export interface LoopData {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8; length: number; cycle?: number[]; layers: Layer[];
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; length: number; cycle?: number[]; layers: Layer[];
   muted: boolean[]; soloed: boolean[]; quantize: number[]; instruments: (string | null)[]; kinds?: ('midi' | 'audio')[];
   sound?: SongSound;
   /** How many tracks the song uses (a desktop song; absent: two, or as many as its parts reach). More than two make

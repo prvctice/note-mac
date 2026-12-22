@@ -1,8 +1,8 @@
 /* The split view: one docked side panel on the left of the frame, the scene on the right, always whole and never covered;
    and any number of panels popped out into windows of their own. The drum machine is its first panel; Settings, Help,
-   Play, Sound, the Mixer and the Library register later (docs/ui-pass/PLAN.md, stage 2 on).
+   Play, Sound, the Mixer and the Library register later.
 
-   One owner, one state (docs/state-machines/README.md): the main window's SidePanelState,
+   One owner, one state (docs/architecture.md, "State and phases"): the main window's SidePanelState,
      {docked: {panel, width} | null, floating: PanelId[]}
    Nothing else says where a panel shows. The DOM, body.side-open, the --side-w length, the doors' aria-expanded
    (panel-doors.ts), the stored choice and the floating windows themselves (opened, focused and closed through
@@ -41,11 +41,10 @@
    edge, and the scene's opening starts at --scene-l = --frame-l + --side-space. Every scene canvas, the rim, the Sound
    panel and the scene's own type follow --scene-l, so the scene keeps the whole of what is left. The panel runs from
    the top of the frame down to the rail. When the frame's room cannot hold SIDE_COVER_ROOM (480 + 360: phones, small
-   tablets, and the desktop window under about 880 wide, a half screen; DIRECTION.md, Desktop and web and The narrow
-   window) a docked panel takes the whole frame (body.side-cover) while it is open, its close key at its head's right,
+   tablets, and the desktop window under about 880 wide, a half screen) a docked panel takes the whole frame (body.side-cover) while it is open, its close key at its head's right,
    and the scene comes back when it closes: the one sanctioned exception to "never covered".
 
-   Width (DIRECTION.md, The frame's budget): by default 46 % of the frame's inner width held to 620–760, the scene keeping
+   Width: by default 46 % of the frame's inner width held to 620–760, the scene keeping
    SIDE_MIN_SCENE (400) and the panel SIDE_MIN_PANEL (480). The divider drags (pointer) or steps (arrow keys, Home and End
    on the focused divider); the width it leaves is remembered as a share of the room (stored, 0–1) and resolved against
    the window within the same minimums. A double-click on it goes back to the default.
@@ -56,12 +55,13 @@
    leaves its keys alone (transport-ui.ts). ⌘B opens and closes the drums; ⌘, opens Settings once a panel of that id is
    registered (until then it does nothing). Never a bare key.
 
-   Panels register {id, title, mount(root, ctx), unmount(), pages?, floats?, display?, closeWord?, focusRoot?, keys?}. A
+   Panels register {id, title, mount(root, ctx), unmount(), pages?, floats?, display?, closeWord?, focusRoot?, keys?, edits?}. A
    panel id is a key of SidePanelIds, which each panel's own module extends (declare module './side-panel.js' { interface
    SidePanelIds { drums: true } }), so a new panel never edits this file. */
 import {NoteStorage} from '../core/storage.js';
 import {shell as kitShell, h} from './kit.js';
 import type {KitShell, PanelDisplay, Words} from './kit.js';
+import type {EditTarget} from './edit-menu.js';
 
 /** Every panel id; each panel module adds its own key. */
 // eslint-disable-next-line @typescript-eslint/no-empty-interface
@@ -105,7 +105,7 @@ export interface SidePanel {
   /** It can pop out into its own window (default true). */
   readonly floats?: boolean;
   /** It lives in a window of its own only (Settings): opening it opens or fronts its window, it never docks and its
-      window has no Put back (DIRECTION.md, the desktop rule). Without native windows (the website) it docks. */
+      window has no Put back. Without native windows (the website) it docks. */
   readonly windowOnly?: boolean;
   /** It has the panel's display at its foot (default true). */
   readonly display?: boolean;
@@ -120,6 +120,8 @@ export interface SidePanel {
   /** Its keys while focus is inside it (its chords, Esc; never the letters the keys play): true when handled (the host
       stops the event there). Both keydown and keyup. */
   keys?(event: KeyboardEvent): boolean;
+  /** The Edit menu's commands on what the panel shows, while it has the focus (edit-menu.ts). */
+  readonly edits?: EditTarget;
 }
 
 /** A floating window's place on screen, in logical px. */
@@ -148,7 +150,7 @@ export function endedList(status: Pick<PanelWindowStatus, 'ended'>): readonly Pa
   return Array.isArray(e) ? e : e ? [e as PanelWindowEnded] : [];
 }
 
-/* The split's width (docs/ui-pass/DIRECTION.md, The frame's budget): the panels' layouts hold from 480 to 760, so the
+/* The split's width: the panels' layouts hold from 480 to 760, so the
    default docked width is 46 % of the room held to 620–760 (past 760 the extra goes to the scene), the scene keeps 400,
    and when the room cannot give 620 + 400 the panel takes the room less 400, down to 480. A width the user dragged (a
    stored share) is kept within the same two minimums. Under 480 + 360 of room (phones, small tablets, the desktop's narrow
@@ -501,6 +503,8 @@ export interface SidePanelHost extends SidePanelModel {
   readonly element: HTMLElement;
   /** Opens a panel from a press: focus moves into it (toggle, too, when it docks one). */
   show(id: PanelId, o?: {page?: string}): boolean;
+  /** The docked panel's own edits while the focus is inside it (null: none, or it has none). */
+  edits(): EditTarget | null;
 }
 
 const storageStore: SidePanelStore = {
@@ -528,7 +532,7 @@ export function createSidePanelHost(o: SidePanelHostOptions): SidePanelHost {
   const pageFollowers = new Set<(page: string) => void>();
   model.onPage((id, page) => { if (mounted?.id === id) { c.sh.syncPages(); for (const fn of [...pageFollowers]) fn(page); } });
   const dressFor = (panel: SidePanel) => dress(c, panel, {page: () => model.page(panel.id), choose: p => { model.setPage(panel.id, p); }, floats: !!windows && panel.floats !== false});
-  // Motion (MOTION.md, The panel sliding in and out): opening, the casing rides the opening's edge in (side-panel.css) and
+  // Motion, the panel sliding in and out: opening, the casing rides the opening's edge in (side-panel.css) and
   // the contents fade in. Leaving (closed, or popped out), the panel is held while it goes: its contents fade out over
   // LEAVE_MS, then body.side-open goes so the opening and the casing travel back together over --note-dur-frame, and only
   // then is it unmounted and hidden. Swapped for another panel, its contents fade out over LEAVE_MS and the other's come
@@ -708,6 +712,7 @@ export function createSidePanelHost(o: SidePanelHostOptions): SidePanelHost {
 
   const host: SidePanelHost = Object.assign(Object.create(model) as SidePanelModel, {
     element: aside,
+    edits: (): EditTarget | null => aside.contains(doc.activeElement) ? mounted?.edits ?? null : null,
     toggle(id: PanelId, opts?: {page?: string}): boolean {
       const at = model.shows(id);
       // Docked: a door naming another page turns it there; the door it shows at (or one naming none) closes it.
@@ -736,6 +741,8 @@ export interface FloatingPanelHost {
   readonly element: HTMLElement;
   readonly panel: string;
   register(panel: SidePanel): () => void;
+  /** The panel's own edits (null: it has none). */
+  edits(): EditTarget | null;
 }
 export function createFloatingPanelHost(o: {document: Document; panel: string; windows: PanelWindows; store?: SidePanelStore}): FloatingPanelHost {
   const doc = o.document, body = doc.body, store = o.store || storageStore;
@@ -771,7 +778,7 @@ export function createFloatingPanelHost(o: {document: Document; panel: string; w
     lastPage = p; c.sh.syncPages(); for (const fn of [...followers]) fn(p);
   });
   return {
-    element: aside, panel: o.panel,
+    element: aside, panel: o.panel, edits: () => mounted?.edits ?? null,
     register(panel) {
       if (panel.id !== o.panel || mounted) return () => {};
       mounted = panel; doc.title = panel.title + ' · NOTE';

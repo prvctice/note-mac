@@ -54,7 +54,7 @@ function host(reference,count=3,followAt=true,splitAt=.5){
  frame(dt,L,play,running,regs=[],dragging=false,reduce=false){drag=dragging?{}:null;reduced=reduce;${advance}lastEasing=Number(easing);return easing;},
  frameHost(dt){${before}${advance}lastEasing=Number(easing);return easing;},
  preview(v){${reference?'split=clamp(v,SPLIT_MIN,SPLIT_MAX);':'model.previewSplit(v);'}},
- activate(){${reference?'lastPlay=null;wasRunning=false;':'model.activate();'}}, // pass 6: a showing band's running transport is a new start
+ activate(){${reference?'lastPlay=null;wasRunning=false;':'model.activate();'}}, // a showing band's running transport is a new start
  snapshot(){return ${snap};},laneBox,xOf,beatOf,dispose(){${reference?'':'model.dispose();'}},
  get zoom(){return ${reference?'zoom':'model.zoom'};}};return api;`;
  api=new Function('backend','LANES','followAt','splitAt','looper','trace','hooks','data',text+'\n//# sourceURL=timeline-extracted-'+serial++)(backend,count,followAt,splitAt,looper,trace,hooks,data);return api;
@@ -163,6 +163,49 @@ for(const fault of [null,'canvas:remove:wheel','observer:disconnect','canvas:rem
  for(let n=0;n<8;n++)await Promise.resolve();
  assert.deepEqual(v.selection().ids,[23],'Native IDs are selected without a paint');assert(v.can('delete'));
  v.destroy();clean();report.lifetimeCases++;
+}
+// A queued menu paste retains its own destination and grid, while keyboard
+// paste follows the selection. The source survives until a receipt replaces it.
+{
+ const f=factory(),calls=[];
+ const rows=[{id:1,track:0,layer:0,beat:1,midi:60,duration:1,velocity:.7}];
+ const clip={kind:'note-regions',version:2,regions:[{track:0,start:0,end:2,notes:[{beat:0,midi:60,duration:1,velocity:.7}]}]};
+ Object.assign(f.options.looper,{state:'paused',length:8,loop:true,position:.66,armed:0,revision:1,notes:()=>rows,
+  regions:()=>[{layer:0,track:0,key:1,start:1,end:3}],regionsCopy(){},regionsPaste(){},
+  editNotes(){},batch(fn){return fn();},quantized:t=>t===0?1:.25,
+  async commitTimeline(action,revision){calls.push(action);return {revision,accepted:true,...(action.kind==='regionCopy'?{clipboard:clip}:{})};}});
+ const v=f.create();v.setActive(true);f.frame();
+ v.select({kind:'notes',ids:[1]});assert(v.run('copy').done);
+ assert(v.run('paste').done);assert(v.run('paste',1).done);
+ for(let n=0;n<10;n++)await Promise.resolve();
+ assert.deepEqual(calls.map(a=>[a.kind,a.track,a.at]),[['place',0,1],['place',1,.75]]);
+ assert.deepEqual(v.selection().ids,[1]);
+ v.select({kind:'region',layer:0});assert(v.run('copy').done);
+ for(let n=0;n<10;n++)await Promise.resolve();
+ assert(v.run('paste',1).done);
+ for(let n=0;n<10;n++)await Promise.resolve();
+ assert.equal(calls.at(-1).kind,'regionPaste');assert.equal(calls.at(-1).track,1);
+ assert.equal(v.selection().layer,0);v.destroy();clean();report.lifetimeCases++;
+}
+// At compact heights, an adjacent note's padding must not win a press
+// inside the painted block. Turning a held note into a pinch stops the preview.
+{
+ const f=factory(),calls=[];
+ const rows=Array.from({length:20},(_,i)=>({id:i+1,track:0,layer:0,beat:i<2?1+i*.02:3+(i%8)/2,midi:60+i,duration:1,velocity:.7}));
+ Object.assign(f.options.looper,{state:'paused',length:8,loop:true,armed:0,revision:1,notes:()=>rows,
+  editNotes(){},batch(fn){return fn();},quantized:()=>0,commitTimeline(){assert.fail('a pinch submitted an edit');}});
+ f.options.audition={on:(t,m)=>calls.push(['on',t,m]),off:(t,m)=>calls.push(['off',t,m])};
+ const v=f.create();v.setActive(true);f.frame();
+ const r=v.noteRect(1),clientX=(r.left+r.right)/2,clientY=(r.top+r.bottom)/2;
+ assert.equal(v.hit(clientX,clientY).note.id,1);
+ const first={pointerType:'touch',pointerId:1,clientX,clientY},second={...first,pointerId:2,clientX:clientX+40};
+ f.dispatch('pointerdown',first);
+ assert.deepEqual(v.selection().ids,[1]);assert.equal(v.auditioning.midi,60);
+ f.dispatch('pointerdown',second);assert.equal(v.auditioning,null);
+ f.dispatch('pointermove',{...second,clientX:clientX+80});
+ f.dispatch('pointerup',second);f.dispatch('pointerup',first);
+ assert.deepEqual(calls,[['on',0,60],['off',0,60]]);
+ assert.equal(v.auditioning,null);v.destroy();clean();report.lifetimeCases++;
 }
 // Pointer release ends the local drag before a native edit receipt arrives.
 // Keep painting that pending preview without dereferencing the cleared drag.

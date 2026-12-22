@@ -220,7 +220,7 @@ impl CommandPort {
         self.queue.push(Packet::Organ(control)).map_err(|_| control)
     }
     /// The sustain pedal went down (`true`) or up: the resonator pianos'
-    /// open strings ring with it (docs/piano/LIVE.md). A full queue hands
+    /// open strings ring with it. A full queue hands
     /// it back.
     pub fn sustain(&mut self, down: bool) -> Result<(), bool> {
         self.queue.push(Packet::Sustain(down)).map_err(|_| down)
@@ -531,14 +531,14 @@ struct CustomNote {
     destination: usize,
 }
 #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
-struct ParallelTracks {
-    workers: track_workers::TrackWorkers,
+struct NativeBlocks {
+    workers: Option<track_workers::TrackWorkers>,
     cache: note_dsp::track_render::TrackBlockCache<VOICES, BLOCK>,
 }
 
 pub struct Renderer {
     #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
-    parallel_tracks: Option<Box<ParallelTracks>>,
+    blocks: Box<NativeBlocks>,
     click: click::ClickRenderer,
     /// The graph and the engine (7 and 33 KiB) on the heap, boxed once as
     /// the renderer is prepared: a renderer moves by value through its
@@ -681,6 +681,14 @@ impl Renderer {
             .prepare_piano_resources()
             .map_err(|e| e.to_string())?;
         let mixer = Box::new(mixer::prepare(rate, frame, builtins, options, mix)?);
+        // A stream without helpers can still batch its dense mixes locally.
+        // Allocate both scratch buffers here, never on a callback or handoff.
+        #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
+        let mixer = {
+            let mut mixer = mixer;
+            mixer.enable_block_mix();
+            mixer
+        };
         shared
             .monitor_latency
             .store(mixer.monitor_latency(), Ordering::Release);
@@ -714,7 +722,10 @@ impl Renderer {
         Ok((
             Self {
                 #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
-                parallel_tracks: None,
+                blocks: Box::new(NativeBlocks {
+                    workers: None,
+                    cache: note_dsp::track_render::TrackBlockCache::new(),
+                }),
                 click,
                 engine,
                 builtins,
@@ -826,8 +837,8 @@ impl Renderer {
     }
     /// A start whose frame has passed (it reached the renderer late: the
     /// host's control thread was held up) plays from this chunk's first
-    /// frame, and is counted. Retiming it is what a late start sounds like
-    /// anyway; failing it used to silence the engine for the session.
+    /// frame, and is counted. Retiming it is what a late start sounds like anyway, and failing it would silence
+    /// the engine for the session.
     /// On-time starts are untouched (no rendered bit changes).
     fn on_time(&self, mut params: GlassParams) -> GlassParams {
         let now = self.engine.current_time();
@@ -1294,7 +1305,7 @@ impl Renderer {
     /// Prepare a native playback session's track workers before opening its stream.
     #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
     pub fn enable_track_workers(&mut self) {
-        if self.parallel_tracks.is_none() {
+        if self.blocks.workers.is_none() {
             let workers = track_workers::TrackWorkers::new(
                 VOICES.saturating_sub(1),
                 self.engine.sample_rate() as u32,
@@ -1306,7 +1317,7 @@ impl Renderer {
     /// The same graph for native exports, with ordinary-priority workers.
     #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
     pub fn enable_offline_workers(&mut self) {
-        if self.parallel_tracks.is_none() {
+        if self.blocks.workers.is_none() {
             self.install_workers(track_workers::TrackWorkers::offline(
                 VOICES.saturating_sub(1),
             ));
@@ -1316,22 +1327,28 @@ impl Renderer {
     #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
     fn install_workers(&mut self, workers: track_workers::TrackWorkers) {
         if workers.helper_count() != 0 {
-            self.mixer.enable_block_mix();
-            self.parallel_tracks = Some(Box::new(ParallelTracks {
-                workers,
-                cache: note_dsp::track_render::TrackBlockCache::new(),
-            }));
+            self.blocks.workers = Some(workers);
         }
     }
 
     #[cfg(all(feature = "native-headroom", target_os = "macos"))]
     pub fn track_workgroup_control(&self) -> Option<TrackWorkgroupControl> {
-        self.parallel_tracks.as_ref().map(|p| p.workers.workgroup_control())
+        self.blocks.workers.as_ref().map(|w| w.workgroup_control())
     }
 
     /// The last rendered monitor gain, including its mute transition, is zero.
     pub fn monitor_silent(&self) -> bool {
         self.mixer.monitor_silent()
+    }
+    /// What the device hears of the monitor: its volume, 0 while muted or
+    /// while the device gate is shut.
+    pub fn monitor_level(&self) -> f32 {
+        let monitor = self.mixer.monitor();
+        if monitor.muted || !self.shared.monitor_enabled.load(Ordering::Acquire) {
+            0.0
+        } else {
+            monitor.volume as f32
+        }
     }
     /// Device callback reads the user monitor gate once. Capture is pre-monitor music.
     pub fn output_to_device<O: Output + ?Sized>(&mut self, output: &mut O, channels: usize) {
@@ -1477,10 +1494,15 @@ impl Renderer {
                 0
             });
             #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
-            let staged_mix = self
-                .parallel_tracks
-                .as_ref()
-                .is_some_and(|p| p.workers.helper_count() > 0)
+            let helpers = self.blocks.workers.as_ref().map_or(0, |w| w.helper_count());
+            // At low voice counts the inline frame path is cheaper. The last
+            // block's occupancy is just a scheduling hint, never an admission
+            // limit. Keep the frame-at-a-time reference independently testable.
+            #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
+            let batch = self.render_ahead
+                && (helpers > 0 || self.shared.active.load(Ordering::Relaxed) >= 8);
+            #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
+            let staged_mix = batch
                 && !self
                     .cold_slots
                     .iter()
@@ -1490,27 +1512,56 @@ impl Renderer {
             #[cfg(not(all(feature = "native-headroom", not(target_arch = "wasm32"))))]
             let staged_mix = false;
             #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
-            let track_cache = self.parallel_tracks.as_mut().and_then(|parallel| {
-                let workers = &mut parallel.workers;
-                if workers.helper_count() == 0 {
-                    return None;
-                }
+            let mut track_cache = if batch {
+                let NativeBlocks { workers, cache } = &mut *self.blocks;
                 let mut assisted = 0;
+                // Without helpers, split into two local lanes. Preparation
+                // itself runs any undispatched jobs synchronously, preserving
+                // the exact source and summation order of the worker path.
                 let groups = self.engine.prepare_track_block_with_limit(
-                    &mut parallel.cache,
+                    cache,
                     frames,
-                    workers.helper_count() + 1,
+                    (helpers + 1).max(2),
                     |jobs| {
-                        assisted = workers.run(jobs, |job| job.render());
+                        if let Some(pool) = workers.as_mut().filter(|_| helpers > 0) {
+                            assisted = pool.run(jobs, |job| job.render());
+                        }
                     },
                 );
-                if groups == 0 {
-                    return None;
+                if groups != 0 && helpers > 0 {
+                    self.shared.parallel_track_blocks.fetch_add(1, Ordering::Relaxed);
+                    self.shared.helper_track_jobs.fetch_add(assisted as u64, Ordering::Relaxed);
                 }
-                self.shared.parallel_track_blocks.fetch_add(1, Ordering::Relaxed);
-                self.shared.helper_track_jobs.fetch_add(assisted as u64, Ordering::Relaxed);
-                Some(&parallel.cache)
-            });
+                (groups != 0).then_some(cache)
+            } else {
+                None
+            };
+            #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
+            if let Some(cache) = track_cache.as_deref_mut().filter(|_| staged_mix) {
+                let staged = self.engine.stage_cached_voices(
+                    cache,
+                    &mut self.mixer,
+                    |id, dest, instrument| {
+                        let Some(&own) = voice_routes.get(dest) else {
+                            return Some(instrument); // Backing.
+                        };
+                        let share = self.slot_shares.get(id.0.checked_sub(1)? as usize)?;
+                        if own && *share == 1.0 && !self.cold_slots[dest] {
+                            Some(note_dsp::instrument::input_bus(dest))
+                        } else if !own && *share == 0.0 {
+                            Some(instrument)
+                        } else {
+                            None // The route still needs its sample-by-sample glide.
+                        }
+                    },
+                );
+                if staged.is_err() {
+                    self.shared.fail(Fault::Rejected);
+                    return;
+                }
+            }
+            #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
+            let track_cache = track_cache.as_deref();
             let mut write_frame =
                 |mixer: &mut note_dsp::mixer::Mixer, frame: usize| -> Result<(), note_dsp::Error> {
                     let taps = mixer.process_with_monitor(
@@ -1629,16 +1680,17 @@ impl Renderer {
             }
             #[cfg(all(feature = "native-headroom", not(target_arch = "wasm32")))]
             if staged_mix {
-                let workers = &mut self.parallel_tracks.as_mut().unwrap().workers;
-                self.mixer.prepare_mix_block(|jobs| {
-                    let helped = workers.run(jobs, |job| job.as_mut().unwrap().render());
-                    self.shared
-                        .helper_mix_jobs
-                        .fetch_add(helped as u64, Ordering::Relaxed);
-                });
-                self.shared
-                    .parallel_mix_blocks
-                    .fetch_add(1, Ordering::Relaxed);
+                if let Some(pool) = self.blocks.workers.as_mut().filter(|_| helpers > 0) {
+                    self.mixer.prepare_mix_block(|jobs| {
+                        let helped = pool.run(jobs, |job| job.as_mut().unwrap().render());
+                        self.shared
+                            .helper_mix_jobs
+                            .fetch_add(helped as u64, Ordering::Relaxed);
+                    });
+                    self.shared.parallel_mix_blocks.fetch_add(1, Ordering::Relaxed);
+                } else {
+                    self.mixer.prepare_mix_block(|_| {});
+                }
                 for frame in 0..frames {
                     if write_frame(&mut self.mixer, frame).is_err() {
                         self.shared.fail(Fault::Rejected);
@@ -1831,8 +1883,7 @@ mod tests {
     /// The control thread did not drain the capture ring for longer than
     /// it holds (a stall of 5.5 s at 48 kHz): the blocks that did not fit
     /// are dropped and counted (they fed only meters and the recent
-    /// window), and the music goes on. It used to fault, silencing the
-    /// engine for good.
+    /// window), and the music goes on. A fault here would silence the engine for good.
     #[test]
     fn a_full_capture_ring_drops_and_counts_blocks_and_the_music_goes_on() {
         let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();
@@ -1855,7 +1906,7 @@ mod tests {
     }
     /// A start that reaches the renderer after its frame (the control
     /// thread was preempted) plays at once, from the chunk it arrived in,
-    /// and is counted. It used to fault, silencing every later chunk.
+    /// and is counted. A fault here would silence every later chunk.
     #[test]
     fn a_late_start_plays_at_once_and_is_counted() {
         let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();

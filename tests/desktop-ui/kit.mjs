@@ -276,6 +276,33 @@ try {
   await drag(kb, 0, -80);
   assert.equal((await state()).knob, .75, 'a drag up 80 px turns it half its range (160 px for all of it)');
   assert.equal(new Set((await read(`__sheet.log`)).slice(before).map(l => l.g)).size, 1, 'one drag, one gesture');
+  // Change precision under the same finger. Re-scaling the *entire* drag on
+  // modifier changes would snap it most of the way back to its origin.
+  async function sweep(point, key, path, escape = true) {
+    const {x,y} = point, values = [], start = (await state())[key];
+    const at = await read('__sheet.log.length');
+    await page.mouse('mouseMoved', x,y); await page.mouse('mousePressed', x,y);
+    for (const [dx,fine] of path) {
+      await page.mouse('mouseMoved', x+dx, y, {held:true,modifiers:fine ? 8 : 0});
+      values.push((await state())[key]);
+    }
+    if (escape) {
+      await page.key('Escape');
+      await page.mouse('mouseMoved', x+20,y, {held:true});
+    }
+    await page.mouse('mouseReleased', x+20,y);
+    const end = (await state())[key];
+    console.log(key, JSON.stringify({start,values,end}));
+    assert.equal(new Set((await read('__sheet.log')).slice(at).map(e=>e.g)).size, 1);
+    return {start,values,end};
+  }
+  const fineKnob = await sweep(kb,'knob',[[-32],[-48,1],[-64],[170],[162]]);
+  assert.deepEqual(fineKnob, {start:.75,values:[.55,.54,.44,1,.95],end:.75});
+  const fineWin = await sweep(wb, 'swing', [[-20],[-36,1],[-40]]);
+  assert.deepEqual(fineWin.values,[5,6,7].map(n=>fineWin.start-n));
+  assert.equal(fineWin.end, fineWin.start);
+  ok('switching ⇧ mid-drag stays continuous, the first reverse movement at the end works, and Esc restores the value');
+
   await drag(kb, 400, 0); assert.equal((await state()).knob, 1, 'it stops at its end');
   await page.mouse('mouseMoved', kb.x, kb.y); await page.mouse('mousePressed', kb.x, kb.y, {clickCount: 1}); await page.mouse('mouseReleased', kb.x, kb.y, {clickCount: 1});
   await page.mouse('mousePressed', kb.x, kb.y, {clickCount: 2}); await page.mouse('mouseReleased', kb.x, kb.y, {clickCount: 2});
@@ -332,8 +359,35 @@ try {
   assert.equal((await state()).level, 0, 'the detent snaps a level near 0 dB onto it');
   await page.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: near.x, y: near.y, deltaX: 0, deltaY: -20});
   await sleep(50); assert.ok((await state()).level > 0, 'the wheel moves it');
+  const cc = await read(`import('/src/desktop/controller-map.js').then(({relativeLevel, relativeTicks}) => {
+    const values = [0, 1, 2, 63, 64, 65, 67, 126, 127].map(relativeTicks);
+    const moves = [0, -.1, -59.9, 5.9].map((db, i) => relativeLevel(db, [-1, 4, -4, 3][i]));
+    return {values, moves};
+  })`);
+  assert.deepEqual(cc.values, [0,1,2,-1,0,1,3,-2,-1]);
+  assert.deepEqual(cc.moves, [-.1,0,-60,6]);
+  await read(`__sheet.state.level = 0, __sheet.parts.fader.sync(), true`);
+  const flick = await read(`(() => {
+    const el = ${fader}, cap = el.querySelector('.cap').getBoundingClientRect();
+    const event = (type, dy) => el.dispatchEvent(new PointerEvent(type, {bubbles:true, pointerId:777,
+      pointerType:'mouse', button:0, buttons:type==='pointerdown'?1:0,
+      clientX:cap.left + cap.width / 2, clientY:cap.top + cap.height / 2 + dy}));
+    event('pointerdown',0); event('pointerup',20);
+    const released = __sheet.state.level;
+    event('pointerdown',20); const beforeCancel = __sheet.state.level;
+    event('pointercancel',40);
+    return {released, beforeCancel, cancelled:__sheet.state.level};
+  })()`);
+  assert.ok(flick.released < 0, 'the final release can carry the entire gesture');
+  assert.equal(flick.cancelled, flick.beforeCancel);
+  ok('MIDI encoder travel across unity, quick flicks and cancelled fader gestures');
   ok('fader: vertical slider; Up/PageDown/Home/End/0; a cap drag; Esc during a drag puts it back; double-click 0 dB; the 0 dB detent; the wheel');
 
+  // Trackpad increments smaller than the 0 dB detent must accumulate.
+  await kf(Q('slider','Track 1 level')); await page.key('0');
+  for (let i=0;i<22;i++) await page.send('Input.dispatchMouseEvent', {type:'mouseWheel',x:near.x,y:near.y,deltaX:0,deltaY:-1});
+  await sleep(110);
+  assert.ok((await state()).level>0, 'slow trackpad movement can cross unity');
   // ---- Picker and Menu: aria-haspopup and aria-expanded, menuitemradio, keys choose, focus returns
   const pick = `__sheet.parts.picker.el`;
   assert.equal(await read(`${pick}.getAttribute('aria-haspopup')`), 'menu');
@@ -485,7 +539,7 @@ try {
   assert.equal(await read(`__sheet.parts.screenPicker.el.querySelectorAll('button, [tabindex]').length`), 0, 'one control, not two');
   ok('screen Menu: words kept as text, the pointed row an on-ink plate with pair dots; the picker\'s screen form');
 
-  // ---- Stage 9b additions: a Menu lets ⌘ chords through; a picker sizes itself; a selector's curated ink and pair; keys
+  // ---- A Menu lets ⌘ chords through; a picker sizes itself; a selector's curated ink and pair; keys
   // as wide as their labels; the scroller's thumbs and whole-line end; selections never gold.
   const extra = await read(`(async () => {
     const K = await import('/src/ui/kit.js'), out = {};

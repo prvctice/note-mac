@@ -7,7 +7,7 @@
 // (tests/web/web-control.mjs).
 const FUNCTIONS = ['note_web_control_version', 'note_web_control_new', 'note_web_control_input', 'note_web_control_call',
   'note_web_control_output_ptr', 'note_web_control_output_len', 'note_web_control_free', 'note_web_control_heard'];
-const VERSION = 4;
+const VERSION = 5;
 
 /** A control over the interface core's `exports`, at renderer time `now` (seconds), the player's instrument `selection`. */
 export function createSongControl(exports, {now = 0, selection}) {
@@ -33,7 +33,7 @@ export function createSongControl(exports, {now = 0, selection}) {
   }
   return {
     /** A page message (`loop`, `renameTrack`, `tempo`, `countIn`, `clickVolume`, `click`, `instrument`, `trackInstrument`, the timeline's
-        `edit`, the drums', the Mixer's `mixer`, `spectrum`, `metering`) at renderer time `at`: {handled, result, error,
+        `edit`, the drums', the Mixer's `mixer`, `spectrum`, `metering`, an instrument's own `voice`) at renderer time `at`: {handled, result, error,
         ops, selection, armed, instruments, tempo, next} (next: when the next timer is due, renderer seconds, or null:
         nothing needs a pump until the next call). */
     message: (message, at) => call(1, at, message),
@@ -52,8 +52,9 @@ export function createSongControl(exports, {now = 0, selection}) {
     openSong: (document, at) => call(8, at, document),
     /** The current arrangement, tempo and mix as a portable song document in `result`. */
     saveSong: at => call(9, at, {savedAt: Date.now()}),
-    /** Keep the host's edits to the song environment, track characters and instrument knobs. */
-    setSongSound: (sound, at) => call(10, at, sound),
+    /** Keep the host's edits to the song environment, track characters and instrument knobs: one undo step (a drag's
+        moves share its `gesture`). */
+    setSongSound: (sound, at, gesture) => call(10, at, {sound, gesture}),
     /** Export MIDI… (docs/web/WEB-EXPORT.md): the song as a Standard MIDI File by the desktop's rules, named from `name`;
         `instruments` and `kits` name the stock instruments and kits by id. The same answer, its result {file, bytes}
         (bytes: the file's bytes as numbers); error: the desktop's words (recording, nothing to play). */

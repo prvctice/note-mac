@@ -1,4 +1,4 @@
-//! The stock Piano as the app plays it, against the recordings (docs/piano/LIVE.md).
+//! The stock Piano as the app plays it, against the recordings.
 //!
 //! `piano_live app <out.wav> [definition.json]` renders the score through the
 //! live-keys path: `Host::interactive`, the suite's `note-piano` (or the
@@ -44,7 +44,7 @@ fn restrike_score() -> (Vec<Event>, Vec<(&'static str, f64, f64)>) {
     (e, p)
 }
 
-/// The key-up score (`SCORE=release`, LIVE.md problem 11): fast laptop-key
+/// The key-up score (`SCORE=release`): fast laptop-key
 /// taps with no pedal, the same with the pedal, staccato then legato chords,
 /// a detached bass line, and synthetic four- and five-note held chords.
 fn release_score() -> (Vec<Event>, Vec<(&'static str, f64, f64)>) {
@@ -106,7 +106,7 @@ pub fn score() -> (Vec<Event>, Vec<(&'static str, f64, f64)>) {
     }
     if std::env::var("SCORE").is_ok_and(|s| s == "taps") {
         // Isolated laptop-key taps (layer 11, about velocity 0.69, held
-        // 0.1 s), C3 C4 C5, 3 s apart (LIVE.md problem 12).
+        // 0.1 s), C3 C4 C5, 3 s apart.
         let mut e: Vec<Event> = [48u8, 60, 72]
             .iter()
             .enumerate()

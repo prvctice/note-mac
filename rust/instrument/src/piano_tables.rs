@@ -1,5 +1,5 @@
 //! The resonator piano's tables (`note.piano-tables/2`, version 1 still
-//! reads; documented in `docs/piano/TABLES.md`): the JSON reader, and the
+//! reads): the JSON reader, and the
 //! tables bundled with the desktop app.
 //!
 //! [`from_json`] reads a table file into validated
@@ -21,7 +21,7 @@ use serde_json::Value;
 
 /// Table sets a definition may name (`"tables"`): the original Piano and Studio Piano.
 pub const TABLE_SETS: [&str; 2] = ["note-grand", "note-overtone"];
-/// The bundled grand: BASS2's plain bake (character off) with M5's dampers, sha1
+/// The bundled grand: the plain bake (character off) with the dampers, sha1
 /// [`NOTE_GRAND_SHA1`]; see `rust/instrument-lab/data/piano-study/bake/PROVENANCE.md`.
 #[cfg(feature = "bundled-piano")]
 pub const NOTE_GRAND: &[u8] = include_bytes!("../tables/note-grand.json");
@@ -287,7 +287,7 @@ pub fn from_json(v: &Value) -> Result<(Tables, Vec<(u8, String)>), String> {
                     slope_db: f(&kn["slope_db"], "knock slope_db")?,
                     modes: list("modes")?,
                     noise: list("noise")?,
-                    // pass 10: the knock's own velocity law (knock-bake.mjs)
+                    // The knock's own velocity law (knock-bake.mjs)
                     law_modes: law(&kn["velocity_law"]["modes"], "modes")?,
                     law_noise: law(&kn["velocity_law"]["noise"], "noise")?,
                 }
@@ -362,7 +362,7 @@ pub fn from_json(v: &Value) -> Result<(Tables, Vec<(u8, String)>), String> {
                 }
             }
         };
-        // The hammer meeting the string, baked (LIVE.md pass 6): per
+        // The hammer meeting the string, baked: per
         // partial, its gain at the 16 velocity nodes.
         let hammer = match k.get("hammer") {
             None | Some(Value::Null) => HammerGrid::default(),

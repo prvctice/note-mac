@@ -8,8 +8,8 @@
 //! hertz gives the beating of mistuned unison strings. Nothing is faked:
 //! the envelope the listener hears is the sum of the modes.
 //!
-//! The tables (`note.piano-tables/2`, see `docs/piano/TABLES.md`; version 1
-//! still reads) say, per key: the partials' frequencies, their level at a
+//! The tables (`note.piano-tables/2`; version 1 still reads) say, per key: the partials'
+//! frequencies, their level at a
 //! reference velocity, the key's excitation (how the strike's spectrum
 //! changes with velocity, continuously: a broadband gain in velocity plus a
 //! brightness that grows with frequency, as a harder strike's shorter
@@ -28,7 +28,7 @@
 //! into its place. Coefficients are computed with `libm`, so a render is
 //! the same bits natively and in WebAssembly.
 //!
-//! **The attack (M3).** A key may carry a [`Knock`]: the hammer's force
+//! **The attack.** A key may carry a [`Knock`]: the hammer's force
 //! pulse (a raised cosine as long as the felt's contact, which a harder
 //! strike shortens) drives a bank of body modes (the soundboard's low modes,
 //! the same frequencies for every key: one board), and shaped noise (bands
@@ -41,7 +41,7 @@
 //! after the strike, when the hammer's wave reaches the bridge, and rise
 //! over a raised cosine; the knock starts at the strike.
 //!
-//! **The key up (M5).** A key may carry a [`Damper`]. When the key comes
+//! **The key up.** A key may carry a [`Damper`]. When the key comes
 //! up the felt reaches the strings after a short delay and lands over a
 //! few milliseconds: every string mode's decay rate grows, linearly
 //! through the landing, by its own felt rate (fitted as a law over the
@@ -54,7 +54,7 @@
 //! key up allocates nothing. Without one, [`Voice::release`] is the plain
 //! damper it was.
 //!
-//! **The image (M4).** A key may carry an [`Image`]: the spaced pair's two
+//! **The image.** A key may carry an [`Image`]: the spaced pair's two
 //! microphones. Each mode of a string partial or the ring reaches each
 //! channel with its own gain and phase (the mode's state is shared:
 //! `L = g_l Im(e^(i phi_l) z)`, the same for the right).
@@ -65,7 +65,7 @@
 //! plays it; a key without an image plays the same mono signal in both
 //! channels, bit for bit what [`Voice::render_add`] writes.
 //!
-//! **The longitudinal motion (BASS.md).** A key may carry a
+//! **The longitudinal motion.** A key may carry a
 //! [`Longitudinal`]. A string's stretch follows the square of its
 //! transverse motion: longitudinal mode `n` is driven by the products of
 //! transverse modes `k` and `k + n` at their sum frequency (and the uniform
@@ -80,7 +80,7 @@
 //! come from, and are no stored sound: the strings' own modes, a square
 //! and a few resonators. Without one, the voice plays exactly as before.
 //!
-//! **The arrival (ATTACK.md).** A key may carry an [`Arrival`]: how its
+//! **The arrival.** A key may carry an [`Arrival`]: how its
 //! strings reach the bridge. A stiff string's high partials travel faster
 //! than its low ones, so each string mode starts at its group delay's share
 //! of the fundamental's delay (high partials first, the fundamental and the
@@ -92,7 +92,7 @@
 //! is culled until all have risen. Without one, the voice plays exactly as
 //! before.
 //!
-//! **In the app (M8).** The engine plays the voice a frame at a time
+//! **In the app.** The engine plays the voice a frame at a time
 //! ([`Voice::next_frame`], bit for bit the block render in blocks of
 //! [`FRAME_CULL`] from the strike), strikes it with a voicing and a seed
 //! ([`Voice::start_with`]: the hammer's hardness, and noise that depends
@@ -153,7 +153,7 @@ pub struct LongitudinalMode {
     pub t60: f32,
 }
 
-/// A key's longitudinal motion (BASS.md): `s = sum w(f) y` over every
+/// A key's longitudinal motion: `s = sum w(f) y` over every
 /// string mode's output `y` (the body ring is not a string), with
 /// `w(f) = sum_m exp(-((f - hz_m / 2) / spread_hz)^2 / 2)`, squared, drives
 /// each resonance through its first difference (which keeps the square's
@@ -286,7 +286,7 @@ pub const MAX_DAMPER_SECONDS: f32 = 0.1;
 const DAMPER_STEP: u32 = 16;
 
 /// A foot pedal's travel taken up before the dampers begin to rise
-/// (LIVE.md problem 12; [I]: its free play, regulated so a resting foot
+/// ([I]: its free play, regulated so a resting foot
 /// does not lift the dampers). The Pedal knob has none: it states the
 /// felts' height ([`felt_grip`]); a pedal's travel becomes a height
 /// through [`pedal_rise`].
@@ -314,8 +314,7 @@ pub fn pedal_rise(travel: f32) -> f32 {
 /// How much of the damper's full grip a string vibrating with amplitude
 /// `amp_mm` (at the damper) feels with the felts raised `lift` (0..1 of
 /// [`PEDAL_RISE_MM`]; the Pedal knob's value, or [`pedal_rise`] of a foot
-/// pedal), against a resting felt's grip on the same string (LIVE.md
-/// problem 12). A string presses the felt only while its excursion reaches past the
+/// pedal), against a resting felt's grip on the same string. A string presses the felt only while its excursion reaches past the
 /// felt's face, and a felt pressed `x` deep grips as `min(x / grip, 1)`.
 /// The dashpot's loss is its grip times the string's velocity squared,
 /// averaged over a cycle: a quiet string under a raised felt is free, a
@@ -366,7 +365,7 @@ pub fn string_mm(midi: u8) -> f32 {
 /// Frames between the raised felt's re-reading of the strings' amplitude.
 const GRIP_FRAMES: u32 = 256;
 
-/// The key's damper (M5, `docs/piano/M5.md`): what happens when the key
+/// The key's damper: what happens when the key
 /// comes up.
 ///
 /// A damped key's felt reaches the strings `delay_seconds` after the key
@@ -424,7 +423,7 @@ impl Damper {
     }
 }
 
-/// How the strings arrive (ATTACK.md): a stiff string's high partials
+/// How the strings arrive: a stiff string's high partials
 /// travel faster than its low ones, so they reach the bridge first.
 ///
 /// With an arrival, the key's `string_delay_seconds` is when the
@@ -473,8 +472,7 @@ impl Arrival {
     }
 }
 
-/// Where one mode (of a partial, the ring or the knock) sits in the image
-/// (M4): `L = 10^(left_db/20) Im(e^(i left_phase) z)`, and the same for the
+/// Where one mode (of a partial, the ring or the knock) sits in the image: `L = 10^(left_db/20) Im(e^(i left_phase) z)`, and the same for the
 /// right, where `z` is the mode's mono state.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Pan {
@@ -514,7 +512,7 @@ impl PartialPan {
     }
 }
 
-/// Where one band of the knock's shaped noise sits in the image (M4).
+/// Where one band of the knock's shaped noise sits in the image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BandPan {
     pub left_db: f32,
@@ -534,7 +532,7 @@ impl Default for BandPan {
     }
 }
 
-/// A key's stereo image (M4): the spaced pair. Every list is empty (that
+/// A key's stereo image: the spaced pair. Every list is empty (that
 /// part plays the same in both channels) or as long as the list it pans.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Image {
@@ -598,7 +596,7 @@ fn coefficients(p: &Pan) -> [f32; 4] {
 /// A mono mode's coefficients.
 const MONO: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 
-/// `p` drawn to the middle for a mode at `hz` (M10): at or under `centre`
+/// `p` drawn to the middle for a mode at `hz`: at or under `centre`
 /// Hz both channels play it at their mean power and mean phase (in phase,
 /// so a mono fold-down keeps all of it); over `2 centre` it is as fitted;
 /// between, it moves linearly in octaves.
@@ -637,7 +635,7 @@ pub struct Mode {
 /// brightness that grows with frequency as the hammer's contact shortens.
 /// Zero is no change (version 1 tables).
 ///
-/// **The hammer's contact (LIVE.md problem 8).** With `contact_s > 0` the
+/// **The hammer's contact.** With `contact_s > 0` the
 /// brightness term is replaced by the hammer itself. The strike's force
 /// pulse has a spectrum `H(f T) = (1 + (2 pi f T)^2)^(-rolloff / 2)` with
 /// a contact time constant `T`; the string's initial partial amplitudes are
@@ -695,7 +693,7 @@ impl Excitation {
 /// node `i` at velocity `(i + 1) / 16`.
 pub const HAMMER_NODES: usize = 16;
 
-/// **The hammer meeting the string (LIVE.md pass 6).** Per string partial,
+/// **The hammer meeting the string.** Per string partial,
 /// how its level changes with the strike, dB re the reference velocity, at
 /// [`HAMMER_NODES`] velocities: baked offline by simulating a felt hammer
 /// (mass, hardening and lossy felt) striking the key's own stiff string at
@@ -706,9 +704,8 @@ pub const HAMMER_NODES: usize = 16;
 /// bass's long soft contact, the treble's hard short one, and how the upper
 /// partials grow against the fundamental. Empty: the [`Excitation`] law.
 /// When present it replaces the excitation for the strings. The knock keeps
-/// what it had (pass 4: its modes and bands move with the excitation's
-/// contact law, if the key has one): its own velocity law is open (LIVE.md
-/// pass 6, step 5).
+/// what it had (its modes and bands move with the excitation's
+/// contact law, if the key has one): its own velocity law is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HammerGrid {
     /// Partial `j`'s gain at node `i` is `gains_db[j * HAMMER_NODES + i]`.
@@ -819,7 +816,7 @@ pub struct Knock {
     pub slope_db: f32,
     pub modes: Vec<KnockMode>,
     pub noise: Vec<KnockMode>,
-    /// The knock's own velocity law (LIVE.md pass 10, `knock-bake.mjs`):
+    /// The knock's own velocity law (`knock-bake.mjs`):
     /// per mode `[s, q]`, its level at velocity `v` the table's plus
     /// `s x + q x^2` dB, `x = v - v_ref`, measured 20-150 ms after the
     /// strike (the knock's ring and its noise's tail). Empty: the broadband
@@ -842,7 +839,7 @@ impl Knock {
     }
 }
 
-/// A string mode's share of its key's rise (LIVE.md, problem 1): in the
+/// A string mode's share of its key's rise: in the
 /// recordings a key's low partials (under about 700 Hz) build over the
 /// whole rise while its upper ones reach half their attack peak in 2-6 ms,
 /// so the hammer's bright first milliseconds lead. One law in frequency:
@@ -915,7 +912,7 @@ pub struct Key {
     /// How long after the strike the strings (and their body ring) start,
     /// seconds (0-0.05): the hammer's wave travels from the strike point to
     /// the bridge before the board hears the string, while the knock is
-    /// heard at once (M3). Zero in earlier tables.
+    /// heard at once. Zero in earlier tables.
     pub string_delay_seconds: f32,
     /// The key's shared velocity curvature: every partial's level gains
     /// `velocity_curve_db * (v - v_ref)^2` dB.
@@ -924,14 +921,14 @@ pub struct Key {
     /// `2^(decay_velocity_oct * (v - v_ref))` (louder strikes die faster).
     pub decay_velocity_oct: f32,
     pub excitation: Excitation,
-    /// The hammer meeting the string, baked (LIVE.md pass 6); empty in
+    /// The hammer meeting the string, baked; empty in
     /// earlier tables.
     pub hammer: HammerGrid,
-    /// The hammer felt's voicing (LIVE.md pass 10): per partial, its change
+    /// The hammer felt's voicing: per partial, its change
     /// in dB per octave of the felt's stiffness at fixed loudness, softer
     /// and harder; empty in earlier tables.
     pub voicing: Vec<[f32; 2]>,
-    /// A felt strip between hammer and strings (LIVE.md pass 10): per
+    /// A felt strip between hammer and strings: per
     /// partial, its change in dB at [`STRIP_NODES`] (thickness 1/4, 1/2,
     /// 3/4, 1 of the full strip, each at velocities 5, 9, 13, 16 of 16),
     /// `strip[j * STRIP_NODES + t * 4 + v]`; empty in earlier tables. Read
@@ -950,15 +947,15 @@ pub struct Key {
     /// The body ring: modes not tied to a string partial (same layout, a
     /// partial's frequency being the mode's), struck with the strings.
     pub body: Vec<Partial>,
-    /// The attack (M3); empty in earlier tables.
+    /// The attack; empty in earlier tables.
     pub knock: Knock,
-    /// The spaced pair's image (M4); empty (mono) in earlier tables.
+    /// The spaced pair's image; empty (mono) in earlier tables.
     pub image: Image,
-    /// The strings' longitudinal motion (BASS.md); empty in earlier tables.
+    /// The strings' longitudinal motion; empty in earlier tables.
     pub longitudinal: Longitudinal,
-    /// How the strings arrive (ATTACK.md); empty in earlier tables.
+    /// How the strings arrive; empty in earlier tables.
     pub arrival: Arrival,
-    /// What the key up does (M5); empty in earlier tables (the plain
+    /// What the key up does; empty in earlier tables (the plain
     /// damper).
     pub damper: Damper,
 }
@@ -980,8 +977,7 @@ pub struct Tables {
 /// strike, whatever the velocity, voicing, seed or sample rate: derived
 /// once, off the audio thread, by [`Tables::new`] with exactly the
 /// expressions [`Voice::start_with`] used, so a strike reads the same bits
-/// it used to compute (the piano budget pass, docs/piano/BUDGET.md: a
-/// strike's setup was 25-50 µs, most of it these transcendentals).
+/// it used to compute (a strike's setup is otherwise 25-50 µs, most of it these transcendentals).
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Derived {
     /// Per mode, in strike order (every partial's modes, then the body
@@ -1456,14 +1452,14 @@ impl LongBank {
     }
 }
 
-/// The hammer's voicing at a strike (M8). `hardness` is in octaves of
+/// The hammer's voicing at a strike. `hardness` is in octaves of
 /// velocity: a hammer `h` harder strikes with the brightness (the
 /// excitation's brightness law) and the contact (the knock's pulse) of a
 /// strike `2^h` times as hard, without its loudness. Keys without an
 /// excitation law tilt their partials by [`HARD_TILT_DB_PER_OCTAVE`] per
 /// octave above the fundamental instead. Zero is the fitted hammer.
 ///
-/// `felt` (0..1, M10) is a strip of felt between the hammer and the
+/// `felt` (0..1) is a strip of felt between the hammer and the
 /// strings, as an upright's practice rail lowers: the knock's contact
 /// lasts as long as a strike [`FELT_CONTACT_OCTAVES`] octaves softer
 /// (its pulse longer, so its spectrum stops lower) and the knock sounds
@@ -1471,7 +1467,7 @@ impl LongBank {
 /// (`hardness`) and the voice chain's; the dampers are untouched. Zero is
 /// no strip.
 ///
-/// On tables with a baked strip ([`Key::strip`], pass 10) `felt` is the
+/// On tables with a baked strip ([`Key::strip`]) `felt` is the
 /// strip's thickness (0..1 of the baked one) and none of the above is
 /// set by hand: each partial takes the simulated strip's change at the
 /// strike's velocity (a hard blow bottoms the strip out), the knock's
@@ -1484,8 +1480,8 @@ pub struct Voicing {
     pub hardness: f32,
     pub felt: f32,
     /// Modes under this (Hz) are imaged in the middle, in phase, at their
-    /// channels' mean power, fading to the fitted image an octave up (M10:
-    /// the recordings' spaced pair puts a key's low partials far out of
+    /// channels' mean power, fading to the fitted image an octave up (the recordings' spaced pair puts a key's low partials far
+    /// out of
     /// phase, which swims on headphones and empties a mono fold-down). 0
     /// is the fitted image.
     pub centre_hz: f32,
@@ -1528,7 +1524,7 @@ pub struct Voice {
     im: [f32; MAX_MODES],
     pr: [f32; MAX_MODES],
     pi: [f32; MAX_MODES],
-    /// The image (M4): with one, `re`/`im` hold each mode's left channel
+    /// The image: with one, `re`/`im` hold each mode's left channel
     /// (`c_l z`) and these its right (`c_r z`): the same pole twice, so
     /// each channel runs the mono loop. Zero without an image.
     re2: [f32; MAX_MODES],
@@ -1547,7 +1543,7 @@ pub struct Voice {
     /// Samples before the strings start.
     wait: u32,
     knock: KnockBank,
-    /// The arrival (ATTACK.md): every mode in `order` by `due` (samples
+    /// The arrival: every mode in `order` by `due` (samples
     /// after the strings start), its state held in `z0` (`re`, `im`,
     /// `re2`, `im2`) and zero in the bank till then. `next` of `pending`
     /// have arrived and those from `rising` on are still rising (over
@@ -1561,13 +1557,13 @@ pub struct Voice {
     next: usize,
     rising: usize,
     rise: u32,
-    /// Each mode's own rise, samples (LIVE.md, problem 1): a key without
+    /// Each mode's own rise, samples: a key without
     /// an arrival rises per mode by [`rise_share`], low modes over the
     /// key's whole rise and high ones faster; an arrival's modes share
     /// `rise`.
     rise_len: [u32; MAX_MODES],
     clock: u32,
-    /// The damper (M5): each mode's pole factor per landing step (its felt
+    /// The damper: each mode's pole factor per landing step (its felt
     /// rate spread over the landing), the key-up thump, and the damper's
     /// state.
     dstep: [f32; MAX_MODES],
@@ -1579,7 +1575,7 @@ pub struct Voice {
     rad_free: [f32; MAX_MODES],
     thump: KnockBank,
     damper: DamperState,
-    /// The bend (M8): each mode's unbent angle per sample and its cosine
+    /// The bend: each mode's unbent angle per sample and its cosine
     /// and sine, its pole's radius (kept through the damper and release,
     /// so a bend never rounds it), and the frequency ratio now.
     w0: [f32; MAX_MODES],
@@ -1595,7 +1591,7 @@ pub struct Voice {
     cull_clock: u32,
 }
 
-/// Where a voice's damper is (M5).
+/// Where a voice's damper is.
 #[derive(Clone, Copy, Debug, Default)]
 struct DamperState {
     /// The key has a damper table (else the plain damper).
@@ -1606,6 +1602,10 @@ struct DamperState {
     released: bool,
     /// The damper is on its way down or landing.
     active: bool,
+    /// Fitted decay time relative to the table, for the felt only.
+    time: f32,
+    /// Effective felt compression when settled against the string.
+    grip_mm: f32,
     /// Samples from the key up to the felt's contact.
     delay: u32,
     /// Landing steps of [`DAMPER_STEP`] samples.
@@ -1669,7 +1669,7 @@ struct KnockBank {
     pulse: u32,
     pulse_len: u32,
     seed: u32,
-    /// The image (M4). Modes: `L = klr Re z + kli Im z`, `R = krr Re z + kri Im z`.
+    /// The image. Modes: `L = klr Re z + kli Im z`, `R = krr Re z + kri Im z`.
     klr: [f32; MAX_KNOCK_MODES],
     kli: [f32; MAX_KNOCK_MODES],
     krr: [f32; MAX_KNOCK_MODES],
@@ -1695,7 +1695,7 @@ struct KnockBank {
     /// Which channel is later: the right (true) or the left.
     lag_right: bool,
     stereo: bool,
-    /// The arrival (ATTACK.md): the board modes take `early` of their
+    /// The arrival: the board modes take `early` of their
     /// drive over the `board_lag` samples before the fundamental arrives
     /// and the rest as the pulse then (the noise bands at the strike);
     /// `bclock` counts samples for it. Zero lag: one pulse at the strike,
@@ -1782,7 +1782,7 @@ impl KnockBank {
         self.hold = 0;
     }
 
-    /// The board modes' force this sample with the arrival (ATTACK.md):
+    /// The board modes' force this sample with the arrival:
     /// `early` of it spread over the lead-in as one raised cosine from the
     /// strike to the fundamental's arrival (the string's stretch, pulled
     /// through to the bridge at once by its fast longitudinal wave, grows
@@ -1834,7 +1834,7 @@ impl KnockBank {
         self.set(knock, image, derived, seconds, broadband, rate, midi, tilt, Some(f64::from(v - v_ref)));
     }
 
-    /// Set the bank for the key-up thump (M5): `knock`'s modes and bands
+    /// Set the bank for the key-up thump: `knock`'s modes and bands
     /// driven by a pulse `seconds` long, `offset_db` against the strike's
     /// knock at the reference velocity, armed until [`Self::fire`].
     #[allow(clippy::too_many_arguments)]
@@ -2112,7 +2112,7 @@ impl KnockBank {
         }
     }
 
-    /// Add the knock's next samples into both channels (M4). Without an
+    /// Add the knock's next samples into both channels. Without an
     /// image, the mono knock in both, bit for bit [`Self::render_add`]'s.
     fn render_add_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
         if !self.stereo {
@@ -2342,6 +2342,14 @@ impl KnockBank {
 }
 
 impl Voice {
+    pub(crate) fn damper_time(&self) -> f64 {
+        if self.damper.damped {
+            f64::from(self.damper.time)
+        } else {
+            1.0
+        }
+    }
+
     pub(crate) fn contact_delay(&self) -> u64 {
         u64::from(self.damper.delay + self.damper.steps * DAMPER_STEP / 2)
     }
@@ -2437,6 +2445,18 @@ impl Voice {
         voicing: Voicing,
         seed: Option<u32>,
     ) -> bool {
+        self.start_with_return(tables, midi, velocity, voicing, seed, 1.0)
+    }
+
+    pub(crate) fn start_with_return(
+        &mut self,
+        tables: &Tables,
+        midi: u8,
+        velocity: f32,
+        voicing: Voicing,
+        seed: Option<u32>,
+        damper_time: f64,
+    ) -> bool {
         self.bend = 1.0;
         self.cull_clock = 0;
         if let Some(seed) = seed {
@@ -2493,7 +2513,7 @@ impl Voice {
         let octaves = libm::log2(f64::from(
             v.max(MIN_VELOCITY) / tables.reference_velocity.max(MIN_VELOCITY),
         ));
-        // The hammer's contact (LIVE.md problem 8): the impulse's gain over
+        // The hammer's contact: the impulse's gain over
         // the reference strike, the contact it makes, and the contact a
         // harder hammer (`hard` octaves of hammer speed) makes without the
         // loudness.
@@ -2524,16 +2544,21 @@ impl Voice {
         let contact_ref = f64::from(e.contact_s);
         let image = &key.image;
         self.stereo = !(image.partials.is_empty() && image.body.is_empty());
-        // The damper (M5): its landing in steps, and each mode's share of
+        // The damper: its landing in steps, and each mode's share of
         // its felt rate per step.
         let dm = &key.damper;
+        // A gentler return takes a little longer to reach the strings
+        // and settle. Keep this travel less variable than the decay, so
+        // detached notes still speak distinctly. No damper above the break.
+        let travel = if dm.damped { libm::sqrt(damper_time) } else { 1.0 };
         let steps = if dm.damped {
-            ((f64::from(dm.landing_seconds) * rate / f64::from(DAMPER_STEP)).round() as u32).max(1)
+            ((f64::from(dm.landing_seconds) * rate * travel / f64::from(DAMPER_STEP)).round() as u32)
+                .max(1)
         } else {
             1
         };
         // The strike's power before and after the image (each channel), for
-        // the strings' displacement under the damper (LIVE.md problem 12).
+        // the strings' displacement under the damper.
         let (mut pow_z, mut pow_l, mut pow_r) = (0.0f64, 0.0f64, 0.0f64);
         // Each mode's place in strike order (`Derived`'s index).
         let mut flat = 0usize;
@@ -2546,7 +2571,7 @@ impl Voice {
             let mut level = f64::from(p.level_db) + f64::from(p.velocity_db) * dv + curve;
             // The excitation is the strings' (the body ring has its own slope).
             if j < key.partials.len() && !key.hammer.is_empty() {
-                // The hammer grid (pass 6): the strike's level from the
+                // The hammer grid: the strike's level from the
                 // velocity, a harder voicing's spectrum from a faster
                 // hammer's at the same fundamental.
                 let g = &key.hammer;
@@ -2609,7 +2634,7 @@ impl Voice {
                         u8::MAX
                     };
                 }
-                // When it arrives, in samples after the strike (ATTACK.md):
+                // When it arrives, in samples after the strike:
                 // a string mode by its group delay, the ring with the
                 // fundamental (the share derived).
                 self.due[i] = if key.arrival.is_empty() {
@@ -2646,9 +2671,12 @@ impl Voice {
                         } else {
                             dm.body[j - key.partials.len()]
                         };
+                        // Scale only the fitted extra loss. Preserve the
+                        // relative losses of all partials and the body.
+                        let loss = f64::from(felt) / damper_time;
                         (
-                            libm::exp(-f64::from(felt) / (rate * f64::from(steps))) as f32,
-                            (-f64::from(felt) / rate) as f32,
+                            libm::exp(-loss / (rate * f64::from(steps))) as f32,
+                            (-loss / rate) as f32,
                         )
                     } else {
                         (1.0, 0.0)
@@ -2701,7 +2729,7 @@ impl Voice {
             // is held till its time, in order of arrival, and then rises
             // on its own (the shared ramp is not used): an arrival's modes
             // over the key's rise, a key without one's each over its own
-            // share of it (LIVE.md, problem 1), all at the string delay.
+            // share of it, all at the string delay.
             if key.arrival.is_empty() {
                 self.due[..self.live].fill(self.wait);
                 self.rise = self.rise_len[..self.live].iter().copied().max().unwrap_or(1);
@@ -2735,8 +2763,7 @@ impl Voice {
         } else {
             0.0
         };
-        // The knock is the same hammer's force: with a contact law
-        // (LIVE.md problem 8, pass 4) its pulse keeps the reference
+        // The knock is the same hammer's force: with a contact law its pulse keeps the reference
         // strike's length (a felt strip still lengthens it) and every mode
         // and band changes with velocity as the hammer's spectrum does at
         // its frequency. (Its own raised cosine shortened by the strings'
@@ -2744,7 +2771,7 @@ impl Voice {
         // 15: A4, 6-12 kHz.)
         // With a baked strip the knock's pulse lengthens as the simulated
         // contact does and the knock falls as the strings' fundamental
-        // does: the same blow (pass 10).
+        // does: the same blow.
         // A baked voicing's contact the same way (a softer felt's is longer).
         let strip_knock = !key.strip.is_empty() && key.strip_contact.len() == STRIP_NODES;
         let voiced = if key.voicing_contact.len() == 2 {
@@ -2814,7 +2841,13 @@ impl Voice {
             self.damper = DamperState {
                 present: true,
                 damped: dm.damped,
-                delay: (f64::from(dm.delay_seconds) * rate).round() as u32,
+                time: damper_time as f32,
+                // Firmer pressure compresses a deeper layer of felt. This
+                // matters most at partial lift, where a quiet string can
+                // pass entirely under the felt. Keep free and fully down
+                // endpoints, the pedal curve and the default depth exact.
+                grip_mm: FELT_GRIP_MM / travel as f32,
+                delay: (f64::from(dm.delay_seconds) * rate * travel).round() as u32,
                 steps,
                 buzz: dm.buzz,
                 grip: 1.0,
@@ -2841,7 +2874,7 @@ impl Voice {
         self.live > 0 || self.knock.is_active()
     }
 
-    /// The key comes up. A key with a damper table (M5) lands its damper
+    /// The key comes up. A key with a damper table lands its damper
     /// and thumps (`t60` is not used); a key without one damps every mode
     /// to at most `t60` seconds (a plain damper), as before. No allocation.
     pub fn release(&mut self, t60: f32) {
@@ -2849,8 +2882,7 @@ impl Voice {
     }
 
     /// [`Self::release`] with the felts raised `lift` (0..1 of their rise:
-    /// the Pedal knob, or [`pedal_rise`] of a foot pedal; M8, LIVE.md
-    /// problem 12). A damper table's felt ([`felt_grip`]): a string grips it only as far
+    /// the Pedal knob, or [`pedal_rise`] of a foot pedal). A damper table's felt ([`felt_grip`]): a string grips it only as far
     /// as it swings into it, so its felt rates, buzz and thump scale by that
     /// grip, read from the strings' amplitude at the key up and again as
     /// they fall (a loud string falls to about the felt's height and rings
@@ -2871,7 +2903,12 @@ impl Voice {
         }
         if self.damper.present {
             if lift > 0.0 && !self.damper.released {
-                let k = felt_grip(lift, self.amplitude() * self.damper.mm);
+                let k = felt_grip_at(
+                    PEDAL_RISE_MM,
+                    self.damper.grip_mm,
+                    lift,
+                    self.amplitude() * self.damper.mm,
+                );
                 if k != 1.0 {
                     let steps = self.damper.steps.max(1) as f32;
                     for i in 0..self.live {
@@ -2918,8 +2955,7 @@ impl Voice {
         self.long.damp(target);
     }
 
-    /// The key goes down again while the strings still sound (a restrike,
-    /// LIVE.md problem 2): the damper lifts off them. Whatever of its
+    /// The key goes down again while the strings still sound (a restrike): the damper lifts off them. Whatever of its
     /// landing it had done is undone from here on: every mode's pole goes
     /// back to its free rate (the motion the felt already took stays
     /// taken), and a later key up lands the damper again. A key without a
@@ -2985,8 +3021,7 @@ impl Voice {
         libm::sqrtf(2.0 * pl.max(pr))
     }
 
-    /// A raised felt's grip follows the strings as they fall (LIVE.md
-    /// problem 12): every [`GRIP_FRAMES`] after the landing, the grip for
+    /// A raised felt's grip follows the strings as they fall: every [`GRIP_FRAMES`] after the landing, the grip for
     /// their amplitude now, and every pole moves to its free rate plus that
     /// share of its felt rate. No allocation.
     fn follow_grip(&mut self) {
@@ -2999,8 +3034,8 @@ impl Voice {
             return;
         }
         d.grip_clock = 0;
-        let (lift, mm, old) = (d.lift, d.mm, d.grip);
-        let k = felt_grip(lift, self.amplitude() * mm);
+        let (lift, mm, old, depth) = (d.lift, d.mm, d.grip, d.grip_mm);
+        let k = felt_grip_at(PEDAL_RISE_MM, depth, lift, self.amplitude() * mm);
         if (k - old).abs() < 0.005 {
             return;
         }
@@ -3008,7 +3043,7 @@ impl Voice {
         self.damper.grip = k;
     }
 
-    /// The key up with a damper table (M5): the thump at the felt's
+    /// The key up with a damper table: the thump at the felt's
     /// contact and, on a damped key, the damper's fall and landing. Once
     /// per strike.
     fn key_up(&mut self) {
@@ -3049,7 +3084,7 @@ impl Voice {
         d.active = true;
     }
 
-    /// The damper's work this sample (M5): wait for the contact, then move
+    /// The damper's work this sample: wait for the contact, then move
     /// every pole one step towards its damped rate every
     /// [`DAMPER_STEP`] samples. Returns the buzz's weight now and the
     /// felt's height (as a share of the strings' amplitude at the key up).
@@ -3132,7 +3167,7 @@ impl Voice {
         self.damper = DamperState::default();
     }
 
-    /// The arrival's work this sample (ATTACK.md), then count it. A mode
+    /// The arrival's work this sample, then count it. A mode
     /// `k` samples into its rise (of `L`) holds `(k + 1) / L` of its free
     /// state, `z0 p^k`: it arrives at `z0 / L` and each sample after is
     /// scaled by `(k + 1) / k`, so it reaches `z0 p^(L - 1)` exactly, as if
@@ -3192,7 +3227,7 @@ impl Voice {
         self.next >= self.pending && self.rising >= self.pending
     }
 
-    /// A restruck string (LIVE.md 16): `older` is an earlier strike of this
+    /// A restruck string: `older` is an earlier strike of this
     /// same key still sounding. A string is one oscillator per mode, so its
     /// motion is folded into this voice's, `scale` times (the two voices'
     /// envelope and volume ratio): each of its modes is added to this
@@ -3227,8 +3262,17 @@ impl Voice {
                     self.pr[k] = older.pr[m];
                     self.pi[k] = older.pi[m];
                     self.w[k] = older.w[m];
-                    self.dstep[k] = older.dstep[m];
-                    self.felt[k] = older.felt[m];
+                    // A restrike can change Pedal. Extra modes carried
+                    // across the fold now share the new strike's damper.
+                    if self.damper.damped && older.damper.damped
+                        && self.damper.time != older.damper.time
+                    {
+                        self.felt[k] = older.felt[m] * (older.damper.time / self.damper.time);
+                        self.dstep[k] = libm::expf(self.felt[k] / self.damper.steps as f32);
+                    } else {
+                        self.dstep[k] = older.dstep[m];
+                        self.felt[k] = older.felt[m];
+                    }
                     self.rad_free[k] = older.rad_free[m];
                     self.re[k] = 0.0;
                     self.im[k] = 0.0;
@@ -3369,8 +3413,7 @@ impl Voice {
     /// The voice's next `left.len()` frames (at most
     /// [`Self::frames_to_cull`]), written into `left` and `right`: bit for
     /// bit as many calls of [`Self::next_frame`], rendered as one block (the
-    /// voice's state stays in cache and the per-frame overhead is paid once;
-    /// the piano budget pass, docs/piano/BUDGET.md). Within a block nothing
+    /// voice's state stays in cache and the per-frame overhead is paid once). Within a block nothing
     /// but a cull changes which parts render, and the block ends at most
     /// where `next_frame` would cull, so it culls exactly then. No
     /// allocation.
@@ -3462,7 +3505,7 @@ impl Voice {
         self.live
     }
 
-    /// What a frame of this voice costs, in mode units (docs/piano/BUDGET.md):
+    /// What a frame of this voice costs, in mode units:
     /// the strings' live modes, the knock's and the key-up thump's board
     /// modes, and each of their noise bands at [`BAND_UNITS`] (a band is a
     /// cascade of three resonators, two for an imaged band, run one at a
@@ -3511,7 +3554,7 @@ impl Voice {
     }
 
     /// Add the voice's next `out.len()` samples (mono) into `out`. A key
-    /// with an image (M4) plays its mid channel, `(L + R) / 2`, the mono
+    /// with an image plays its mid channel, `(L + R) / 2`, the mono
     /// a stereo voice folds down to.
     pub fn render_add(&mut self, out: &mut [f32]) {
         self.knock.render_add(out);
@@ -3525,7 +3568,7 @@ impl Voice {
         }
     }
 
-    /// Add the voice's next samples into both channels (M4): the key's
+    /// Add the voice's next samples into both channels: the key's
     /// image if it has one, else the mono voice in both, bit for bit what
     /// [`Self::render_add`] writes. No allocation.
     pub fn render_add_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
@@ -4012,7 +4055,7 @@ mod tests {
 
     #[test]
     fn the_hammer_contact_brightens_by_frequency_against_its_corner() {
-        // LIVE.md problem 8: a harder strike's impulse is louder by the
+        // A harder strike's impulse is louder by the
         // slope; its contact shortens, so a partial far above the corner
         // gains much more than one far below it.
         let rate = 48000.0;
@@ -4055,7 +4098,7 @@ mod tests {
 
     #[test]
     fn the_hammer_grid_sets_each_partial_by_velocity() {
-        // LIVE.md pass 6: a partial's level follows its baked gains, read
+        // A partial's level follows its baked gains, read
         // between the nodes, and replaces the excitation law.
         let rate = 48000.0;
         let gains: Vec<f32> = (0..HAMMER_NODES).map(|i| 2.0 * i as f32 - 16.0).collect();
@@ -4493,6 +4536,32 @@ mod tests {
             thump_pulse_seconds: 0.0,
         };
         Tables::new(0.5, keys).unwrap()
+    }
+
+    #[test]
+    fn folded_motion_uses_the_last_strikes_damper_after_a_change_of_pedal() {
+        // Two velocities with different free decays force the old mode
+        // to be carried separately. Both are under the same felt now.
+        let mut keys = damped(30.0, 0.0).keys().to_vec();
+        keys[0].decay_velocity_oct = 0.5;
+        let tables = Tables::new(0.5, keys).unwrap();
+        for (first, last) in [(0.55, 2.0), (2.0, 0.55)] {
+            let strike = |v, time| {
+                let mut voice = Voice::new(48000.0).unwrap();
+                assert!(voice.start_with_return(&tables, 69, v, Voicing::NEUTRAL, None, time));
+                voice.render_add(&mut [0.; 512]);
+                voice
+            };
+            let mut old = strike(0.9, first);
+            let mut new = strike(0.5, last);
+            assert_eq!(new.absorb(&mut old, 1.0)[1], 1);
+            assert!((new.felt[0] - new.felt[1]).abs() < 1e-9);
+            assert!((new.dstep[0] - new.dstep[1]).abs() < 1e-7);
+            new.release_lifted(1.4, 0.1);
+            new.render_add(&mut [0.; 2048]);
+            new.relift();
+            assert!((new.dstep[0] - new.dstep[1]).abs() < 1e-7);
+        }
     }
 
     /// Strike at 0.5, render `held` samples, release, render `after` more,

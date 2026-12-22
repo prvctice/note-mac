@@ -56,9 +56,17 @@ function camera(ctx: GLContext) {
   }
   const close = group(0,swallow()), far = group(NEAR,swallow(true));
   const format = {internalFormat:gl.RGBA8,format:gl.RGBA,type:gl.UNSIGNED_BYTE,filter:gl.LINEAR};
-  const now = createTarget(ctx,1,1,format);
   const paper = createPingPong(ctx,1,1,format);
-  const velocity = ctx.createTexture(), depth = ctx.createTexture();
+  // Only the previous wash carries across a scene switch. The full-size
+  // colour, velocity and depth images are cleared at every exposure.
+  let images: {now:ReturnType<typeof createTarget>; velocity:WebGLTexture; depth:WebGLTexture} | null = null;
+  function release() {
+    if (!images) return;
+    images.now.dispose(); // delete the mip chains as well as level zero
+    ctx.release(images.velocity);
+    ctx.release(images.depth);
+    images = null;
+  }
   function storage(texture: WebGLTexture, w: number, h: number, z: boolean) {
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texImage2D(gl.TEXTURE_2D,0,z ? gl.DEPTH_COMPONENT24 : gl.RGBA8,w,h,0,
@@ -70,7 +78,9 @@ function camera(ctx: GLContext) {
   }
   let width = 0, height = 0;
   function resize(w: number,h: number) {
-    if (w === width && h === height) return;
+    if (images && w === width && h === height) return images;
+    images ??= {now:createTarget(ctx,w,h,format),velocity:ctx.createTexture(),depth:ctx.createTexture()};
+    const {now, velocity, depth} = images;
     width=w; height=h;
     storage(velocity,w,h,false); storage(depth,w,h,true);
     paper.resize(Math.ceil(w*.6),Math.ceil(h*.6));
@@ -82,10 +92,11 @@ function camera(ctx: GLContext) {
     now.bind(0);
     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Incomplete Murmuration frame');
+    return images;
   }
 
-  return (flock: ReturnType<typeof flight>, w:number, h:number, dt:number, mood=0) => {
-    resize(w,h);
+  function draw(flock: ReturnType<typeof flight>, w:number, h:number, dt:number, mood=0) {
+    const {now, velocity, depth} = resize(w,h);
     const coat=palette(flock.played,mood);
     for (const program of [mesh, print]) {
       program.use();
@@ -102,7 +113,10 @@ function camera(ctx: GLContext) {
     mesh.use(); mesh.set('aspect',w/h);
     const nearCount=pack(flock.live,0,NEAR), farCount=pack(flock.live,NEAR,COUNT);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);
-    gl.bufferSubData(gl.ARRAY_BUFFER,0,visible);
+    // The two meshes have fixed offsets. Stop the upload at the last
+    // visible instance while keeping both groups in the same transfer.
+    const end = farCount ? NEAR + farCount : nearCount;
+    if (end) gl.bufferSubData(gl.ARRAY_BUFFER,0,visible,0,end * STRIDE);
     close(nearCount); far(farCount);
     gl.disable(gl.DEPTH_TEST);
     now.bind(0); gl.generateMipmap(gl.TEXTURE_2D);
@@ -121,19 +135,22 @@ function camera(ctx: GLContext) {
     print.set('time',flock.time); print.set('energy',flock.energy);
     gl.activeTexture(gl.TEXTURE0+4); gl.bindTexture(gl.TEXTURE_2D,depth); print.set('sceneDepth',4);
     screen.draw();
-  };
+  }
+  return {draw, release};
 }
 
 export function create(host: SceneRegistryLoadHost): SceneRegistryScene {
   const {canvas} = host, flock = flight();
-  let ctx: GLContext, draw: ReturnType<typeof camera>;
+  let ctx: GLContext, view: ReturnType<typeof camera>;
   let active = false, disposed = false;
   function build() {
     ctx?.dispose();
-    const next = createGLContext(canvas,{onRestored:host.contexts === 'replace' ? undefined : build});
+    // The picture is kept: this scene draws 24 times a second, and a copy between drawings (Video Out) would
+    // otherwise read an empty canvas.
+    const next = createGLContext(canvas,{preserveDrawingBuffer:true,onRestored:host.contexts === 'replace' ? undefined : build});
     if (!next) throw new Error('Murmuration needs WebGL 2.');
     ctx = next;
-    try { draw = camera(ctx); } catch (error) { ctx.dispose(); throw error; }
+    try { view = camera(ctx); } catch (error) { ctx.dispose(); throw error; }
   }
   build();
   // Use the same timing as the study. Follow input at 60 Hz and expose
@@ -143,7 +160,7 @@ export function create(host: SceneRegistryLoadHost): SceneRegistryScene {
     setActive(on) {
       active = on && !disposed;
       canvas.style.display = active ? 'block' : 'none';
-      if (!active) flock.clear();
+      if (!active) { flock.clear(); view.release(); }
     },
     noteOn(n) { if (active) flock.noteOn(n); },
     noteOff: flock.noteOff, move: flock.move,
@@ -164,7 +181,7 @@ export function create(host: SceneRegistryLoadHost): SceneRegistryScene {
           // After a dropped refresh, print just the last drawing due.
           if (next <= target) continue;
         } else if (!resized || tick !== target) continue;
-        draw(flock, width, height, (tick - printed)/60, moodIndex(host.settings()));
+        view.draw(flock, width, height, (tick - printed)/60, moodIndex(host.settings()));
         printed = tick;
         resized = false;
       }

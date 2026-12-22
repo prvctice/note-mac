@@ -4,7 +4,7 @@ Small, focused pull requests are welcome. Describe the problem, what changed and
 
 Keep private music, project files, raw crash logs, personal file paths and credentials out of the repository. GitHub is for code review. Please avoid opening a pull request just to submit a feature idea or a support request.
 
-Run `npm run check` and `npm run test:quick` before submitting. See [the build guide](docs/release/BUILD.md) for additional checks. Mention your macOS version, processor and anything you could not test.
+Run `npm run check` and `npm test` before submitting. See [the build guide](docs/release/BUILD.md) for additional checks. Mention your macOS version, processor and anything you could not test.
 
 NOTE is maintained by one person. A small patch with clear steps is easier to review. Please read the licensing terms before contributing.
 

@@ -30,6 +30,19 @@ assert.deepEqual(plain(ctx.VISUAL_KEYS).slice().sort(),golden.visualKeys.slice()
 for(const f of golden.fixtures)assert.deepEqual(plain(ctx.loadSettings(f.saved)),expected(f),'fixture "'+f.name+'"');
 // Loading is stable: a loaded save loads to itself.
 for(const f of golden.fixtures)assert.deepEqual(plain(ctx.loadSettings(f.loaded)),{metronomeVolume:opening.metronomeVolume,...f.loaded},'reloading "'+f.name+'"');
+// Both names used by the ocean previews reopen on the same scene.
+for (const id of ['blue-hour', 'open-water']) {
+  const loaded = plain(ctx.loadSettings({world:id, ground:id, blueHourSky:'night',
+    cloudRhodesV1:true, poolOpeningV1:true,
+    worlds:{'blue-hour':{ground:'blue-hour',blueHourSky:'sun'}, 'open-water':{ground:'open-water'}, pool:{pet:'ball'}}}));
+  assert.equal(loaded.world,'blue-hour');
+  assert.equal(loaded.ground,'blue-hour');
+  assert.equal(loaded.blueHourSky,undefined);
+  assert.equal(loaded.worlds['blue-hour']?.blueHourSky,undefined);
+  assert.equal(loaded.worlds['open-water'],undefined);
+  assert.equal(loaded.worlds.pool.pet,'ball');
+  assert.deepEqual(plain(ctx.loadSettings(loaded)),loaded,'stable after migrating '+id);
+}
 // Zero is an intentional mute. Invalid persisted levels fall back to the quiet default.
 for (const level of [0,1,25,39,100,-1,101,NaN,1.5,'100',null]) {
   const loaded = ctx.loadSettings({metronomeVolume:level,metronomeOn:true});

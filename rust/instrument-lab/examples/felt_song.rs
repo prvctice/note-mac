@@ -1,7 +1,6 @@
 //! The synthetic low-register study (`piano_felt::song`, the `piano_felt`
 //! test's music) through the app's engine path at its fixed controls, stage
-//! by stage (`piano_app::stages`), written as WAVs for measuring
-//! (docs/piano/LIVE.md, pass 10). Nothing is played.
+//! by stage (`piano_app::stages`), written as WAVs for measuring. Nothing is played.
 //!
 //! ```text
 //! cargo run --release --manifest-path rust/instrument-lab/Cargo.toml --example felt_song -- <out-dir> [definition.json] [name=value ...]

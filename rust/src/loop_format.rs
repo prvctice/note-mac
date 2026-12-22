@@ -8,7 +8,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_BEATS: f64 = 4096.0;
 /// The newest song format this build reads and writes (volume automation: version 8).
-pub const LATEST_VERSION: u8 = 8;
+pub const LATEST_VERSION: u8 = 9;
+/// The version of a song that holds recorded movement, or an audio part that
+/// says which tempo it counts at. Songs with neither are stored as they were
+/// before (at most 8).
+pub const MOVES_VERSION: u8 = 9;
 pub const MAX_NOTES: usize = 65_536;
 pub const GRID: [f64; 4] = [0.0, 1.0, 0.5, 0.25];
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
@@ -79,6 +83,28 @@ impl TrackKind {
 pub struct AudioClip {
     pub id: String,
     pub at: f64,
+    /// The tempo the take's beats are counted at, so the part follows the
+    /// song's tempo. Absent: the take's own, when that is known (what is
+    /// recorded follows). 0: none, the part keeps its own speed at any
+    /// tempo. A song that says needs version 9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub tempo: Option<f64>,
+}
+impl AudioClip {
+    /// The whole of take `id` from song beat `at`, following the song when
+    /// the take's own tempo is known.
+    pub fn new(id: impl Into<String>, at: f64) -> Self {
+        Self {
+            id: id.into(),
+            at,
+            tempo: None,
+        }
+    }
+}
+/// A tempo a part can be counted at, or 0 for none.
+pub fn valid_audio_tempo(tempo: f64) -> bool {
+    tempo.is_finite() && (0.0..=1000.0).contains(&tempo)
 }
 /// A stable take identifier: 1–64 ASCII letters, digits, `-` or `_`.
 pub fn valid_audio_id(id: &str) -> bool {
@@ -126,10 +152,15 @@ pub fn valid_character_id(id: &str) -> bool {
 }
 /// A chain parameter id (`field.block.name`, `field.block.bands.N.name`).
 pub fn valid_parameter_id(id: &str) -> bool {
-    (3..=160).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+    (3..=160).contains(&id.len()) && parameter_characters(id)
+}
+/// A rack unit's parameter id: its name alone (`q`, `rate`, `bands.N.name`).
+pub fn valid_unit_parameter_id(id: &str) -> bool {
+    (1..=48).contains(&id.len()) && parameter_characters(id)
+}
+fn parameter_characters(id: &str) -> bool {
+    id.bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
 }
 impl FieldSound {
     pub fn valid(&self) -> bool {
@@ -169,7 +200,7 @@ impl TrackSound {
     }
 }
 /// Where a track's instrument's player controls sit (`pad_x`, `pad_y`,
-/// `k1`, `k2`, `k3`, each 0..1), for the instrument they were set on: a
+/// `k1`, `k2`, `k3`, `glide`, each 0..1), for the instrument they were set on: a
 /// track that changes instrument starts the new one at its resting
 /// position, and the old values return with the old instrument.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -206,7 +237,7 @@ pub struct RetiredControl {
     pub since: f64,
 }
 /// The stock Electric piano's `k2` was Tremolo speed until the Pedal took
-/// its place (3a313344, 2026-11-12 00:17:28 -05:00; the tremolo is fixed at
+/// its place (2026-11-12 00:17:28 -05:00; the tremolo is fixed at
 /// 3.8 Hz since). A song's save time is the only thing that tells the two
 /// apart (its controls carry no revision), and no build with the Pedal
 /// existed before that moment, so a song saved since is never touched.
@@ -334,7 +365,7 @@ impl RackUnit {
             && self
                 .values
                 .iter()
-                .all(|(k, v)| (1..=48).contains(&k.len()) && valid_parameter_id(k) && v.is_finite())
+                .all(|(k, v)| valid_unit_parameter_id(k) && v.is_finite())
     }
 }
 /// A strip's rack: its units in order, and the saved chain it was loaded
@@ -526,7 +557,9 @@ pub fn with_racks(version: u8, racks: Option<&SongRacks>) -> u8 {
         version
     }
 }
-/// The stored format version a document needs: 6 when it uses more than
+/// The stored format version a document needs: 9 when a part moves over time
+/// or an audio part says which tempo it counts at (older builds refuse the
+/// song rather than play that part at another speed), 6 when it uses more than
 /// [`LEGACY_TRACKS`] tracks (older builds then refuse the song rather than
 /// open it without its later tracks; a 6 still carries any drum samples),
 /// 5 with drums that play user samples, 4 with drums (older builds then
@@ -542,6 +575,10 @@ pub fn version_for(
 ) -> u8 {
     // (`tracks` is never fewer than the parts reach on the desktop; the
     // website's reader passes LEGACY_TRACKS and never writes a 6.)
+    let counted = |l: &Layer| l.audio.as_ref().is_some_and(|a| a.tempo.is_some());
+    if layers.iter().any(|l| !l.moves.is_empty() || counted(l)) {
+        return MOVES_VERSION;
+    }
     if tracks > LEGACY_TRACKS {
         return 6;
     }
@@ -610,12 +647,72 @@ pub struct WheelPoint {
 }
 pub const MAX_WHEEL_POINTS: usize = 65536;
 
+/// Recorded movement of one control on the part's beat clock. `to` is a
+/// sound control ([`MOVE_CONTROLS`], values 0 to 1) or a
+/// parameter of a unit in the track's rack (`fx:<unit>.<param>`, the
+/// parameter's own value). Points are `[beat, value]`, joined by straight
+/// lines; the last one holds to the end of the part.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+pub struct MoveLane {
+    pub to: String,
+    pub points: Vec<[f64; 2]>,
+}
+/// Most controls one part moves, and most points in all of them.
+pub const MAX_MOVE_LANES: usize = 64;
+pub const MAX_MOVE_POINTS: usize = 65536;
+/// The sound controls movement can be recorded on.
+pub const MOVE_CONTROLS: [&str; 6] = ["pad_x", "pad_y", "k1", "k2", "k3", "glide"];
+
+/// The rack unit and parameter a movement target names, if it names one.
+pub fn rack_target(to: &str) -> Option<(&str, &str)> {
+    to.strip_prefix("fx:")?.split_once('.')
+}
+/// Whether `value` is one movement target `to` can hold.
+pub fn valid_move(to: &str, value: f64) -> bool {
+    if MOVE_CONTROLS.contains(&to) {
+        return (0.0..=1.0).contains(&value);
+    }
+    value.is_finite()
+        && rack_target(to)
+            .is_some_and(|(unit, param)| valid_unit_id(unit) && valid_unit_parameter_id(param))
+}
+/// A part's movement as a file or clipboard may hold it, its beats no
+/// earlier than `earliest`.
+pub fn valid_moves(lanes: &[MoveLane], earliest: f64) -> bool {
+    lanes.len() <= MAX_MOVE_LANES
+        && lanes.iter().map(|l| l.points.len()).sum::<usize>() <= MAX_MOVE_POINTS
+        && lanes.iter().enumerate().all(|(i, lane)| {
+            !lane.points.is_empty()
+                && lanes[..i].iter().all(|other| other.to != lane.to)
+                && lane.points.iter().all(|&[beat, value]| {
+                    (earliest..=MAX_BEATS).contains(&beat) && valid_move(&lane.to, value)
+                })
+                && lane.points.windows(2).all(|p| p[1][0] >= p[0][0])
+        })
+}
+impl MoveLane {
+    /// The value at `beat`: none before the first point.
+    pub fn at(&self, beat: f64) -> Option<f64> {
+        let next = self.points.partition_point(|p| p[0] <= beat + 1e-9);
+        let [a, x] = self.points[next.checked_sub(1)?];
+        let Some(&[b, y]) = self.points.get(next) else {
+            return Some(x);
+        };
+        Some(x + (y - x) * ((beat - a) / (b - a)).clamp(0.0, 1.0))
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Layer {
     pub track: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wheels: Vec<WheelPoint>,
+    /// Recorded knob movement (format version 9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<MoveLane>>", optional))]
+    pub moves: Vec<MoveLane>,
     pub notes: Vec<LoopNote>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
@@ -659,6 +756,7 @@ impl PartialEq for Layer {
         self.track == other.track
             && self.notes == other.notes
             && self.wheels == other.wheels
+            && self.moves == other.moves
             && self.group == other.group
             && self.take == other.take
             && self.active == other.active
@@ -686,10 +784,29 @@ impl Layer {
             beat: (p.beat + delta).clamp(earliest, MAX_BEATS), ..*p
         }).collect()
     }
-    pub fn wheel_at(&self, beat: f64) -> Option<WheelPoint> {
+    pub fn shifted_moves(&self, delta: f64, keep_prefix: bool) -> Vec<MoveLane> {
+        let earliest = if keep_prefix { -MAX_BEATS } else { 0.0 };
+        let mut lanes = self.moves.clone();
+        for point in lanes.iter_mut().flat_map(|l| &mut l.points) {
+            point[0] = (point[0] + delta).clamp(earliest, MAX_BEATS);
+        }
+        lanes
+    }
+    /// The beat of the part's own material that sounds at song beat `beat`
+    /// (none outside the part and its live loop).
+    pub fn local_beat(&self, beat: f64) -> Option<f64> {
         let [start, end] = self.span?;
-        if beat < start || beat >= self.loop_end.unwrap_or(end) { return None; }
-        let at = if beat < end { beat } else { start + (beat - start) % (end - start) };
+        if beat < start || beat >= self.loop_end.unwrap_or(end) {
+            return None;
+        }
+        Some(if beat < end {
+            beat
+        } else {
+            start + (beat - start) % (end - start)
+        })
+    }
+    pub fn wheel_at(&self, beat: f64) -> Option<WheelPoint> {
+        let at = self.local_beat(beat)?;
         let next = self.wheels.partition_point(|p| p.beat <= at + 1e-9);
         next.checked_sub(1).map(|i| self.wheels[i])
     }
@@ -985,7 +1102,7 @@ pub fn span_delta(span: [f64; 2], delta: f64) -> f64 {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(rename = "LoopDocument"))]
 pub struct LoopData {
-    #[cfg_attr(feature = "typescript", ts(type = "2 | 3 | 4 | 5 | 6 | 7 | 8"))]
+    #[cfg_attr(feature = "typescript", ts(type = "2 | 3 | 4 | 5 | 6 | 7 | 8 | 9"))]
     pub version: u8,
     pub length: f64,
     pub layers: Vec<Layer>,
@@ -1238,9 +1355,14 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
                     if !kinds[track as usize].is_audio() || !notes.is_empty() {
                         return None;
                     }
+                    let tempo = match value.get("tempo") {
+                        None | Some(Value::Null) => None,
+                        Some(tempo) => Some(number(tempo).filter(|t| valid_audio_tempo(*t))?),
+                    };
                     Some(AudioClip {
                         id: id.to_owned(),
                         at,
+                        tempo,
                     })
                 }
             }
@@ -1373,9 +1495,23 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
                 points
             }
         };
+        let moves = match source_layer.get("moves") {
+            None => Vec::new(),
+            Some(data) => {
+                if audio.is_some() || span.is_none() {
+                    return None;
+                }
+                let lanes: Vec<MoveLane> = serde_json::from_value(data.clone()).ok()?;
+                if !valid_moves(&lanes, earliest) {
+                    return None;
+                }
+                lanes
+            }
+        };
         let mut layer = Layer {
             track,
             wheels,
+            moves,
             notes: clean,
             group,
             take,
@@ -1778,6 +1914,30 @@ mod tests {
         }
     }
     #[test]
+    fn movement_is_read_as_written_and_a_song_that_has_it_says_nine() {
+        let song = |moves: Value| json!({"version": 9, "length": 4, "layers": [{"track": 0, "span": [0.0, 4.0], "notes": [note()], "moves": moves}]});
+        let good = json!([{"to": "k1", "points": [[0.0, 0.2], [1.0, 0.2], [1.0, 0.9]]},
+            {"to": "fx:eq.bands.0.gain_db", "points": [[0.5, -6.0]]}]);
+        let clean = sanitize_audio(&song(good.clone()), 2).unwrap();
+        assert_eq!(clean.version, MOVES_VERSION);
+        assert_eq!(
+            serde_json::to_value(&clean).unwrap()["layers"][0]["moves"],
+            good
+        );
+        // Without movement it stays the version it needs.
+        assert!(sanitize_audio(&song(json!([])), 2).unwrap().version < MOVES_VERSION);
+        for bad in [
+            json!([{"to": "volume", "points": [[0.0, 0.5]]}]),
+            json!([{"to": "k1", "points": [[0.0, 1.5]]}]),
+            json!([{"to": "k1", "points": [[2.0, 0.5], [1.0, 0.5]]}]),
+            json!([{"to": "k1", "points": []}]),
+            json!([{"to": "k1", "points": [[0.0, 0.1]]}, {"to": "k1", "points": [[0.0, 0.2]]}]),
+        ] {
+            // Refused whole: opening it would lose the movement.
+            assert!(sanitize_audio(&song(bad.clone()), 2).is_none(), "{bad}");
+        }
+    }
+    #[test]
     fn sound_fields_round_trip_in_version_three_and_never_refuse_a_song() {
         let sound = json!({
             "environment": {"character": "seventies-plate", "axes": [0.4, 0.6]},
@@ -1844,14 +2004,24 @@ mod tests {
         assert_eq!(clean.kinds, [TrackKind::Midi, TrackKind::Audio]);
         assert_eq!(
             clean.layers[1].audio,
-            Some(AudioClip {
-                id: "take-12".into(),
-                at: -2.0
-            })
+            Some(AudioClip::new("take-12", -2.0))
         );
         let stored = serde_json::to_value(&clean).unwrap();
         assert_eq!(stored["kinds"], json!(["midi", "audio"]));
         assert_eq!(sanitize_audio(&stored, 2), Some(clean));
+        assert!(stored["layers"][1]["audio"].get("tempo").is_none());
+        // A part that says which tempo it counts at (0: its own speed)
+        // needs the version that has it, and keeps it.
+        for tempo in [0.0, 92.5] {
+            let mut counted = value.clone();
+            counted["layers"][1]["audio"]["tempo"] = json!(tempo);
+            let clean = sanitize_audio(&counted, 2).unwrap();
+            assert_eq!(clean.version, MOVES_VERSION);
+            assert_eq!(clean.layers[1].audio.as_ref().unwrap().tempo, Some(tempo));
+            assert_eq!(sanitize_audio(&serde_json::to_value(&clean).unwrap(), 2), Some(clean));
+            counted["layers"][1]["audio"]["tempo"] = json!(-1);
+            assert!(sanitize_audio(&counted, 2).is_none());
+        }
         // A v2 document stays v2, byte for byte: no kinds, no audio fields.
         let old = json!({"version":2,"length":4,"layers":[{"track":0,"notes":[note()]}]});
         let clean = sanitize_audio(&old, 2).unwrap();
@@ -1892,9 +2062,10 @@ mod tests {
             assert!(sanitize_audio(&value, 2).is_none(), "{value}");
         }
         // Versions 4 and 5 are the drums', 6 more than two tracks', 7 the
-        // strips' racks, 8 volume automation; the next is still foreign.
+        // strips' racks, 8 volume automation, 9 recorded movement; the next
+        // is still foreign.
         assert!(sanitize_audio(
-            &json!({"version":9,"length":4,"layers":[{"track":0,"notes":[note()]}]}),
+            &json!({"version":10,"length":4,"layers":[{"track":0,"notes":[note()]}]}),
             2
         )
         .is_none());

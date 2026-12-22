@@ -58,8 +58,7 @@ function rig({root = 0, width = 1000, octaveBase = 48, scale = 'chromatic', scal
   assert.equal(r.held.get(64).keyEl, r.view.keys.get(64)); assert.ok(r.view.keys.get(64).classList.contains('pressed'), 'a rebuilt keyboard lights the keys still sounding');
   assert.equal(r.view.keys.get(64).getAttribute('aria-pressed'), 'true');
 }
-// ---- Each key is a button named by the pitch it shows, the lowest the one tab stop; lit keys are pressed (Phase 4: was
-// release-ui.js watching the keys).
+// ---- Each key is a button named by the pitch it shows, the lowest the one tab stop; lit keys are pressed.
 {
   const r = rig(); r.view.build();
   const keys = [...r.view.keys.entries()].sort((a, b) => a[0] - b[0]);

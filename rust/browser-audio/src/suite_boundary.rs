@@ -481,6 +481,13 @@ pub unsafe extern "C" fn note_suite_sound(
             .is_err(),
     )
 }
+/// Effective mute/solo gates, one bit per track then drums. 0, or 1 refused.
+/// # Safety
+/// A live handle.
+#[no_mangle]
+pub unsafe extern "C" fn note_suite_mute_gates(h: *mut SuiteHandle, mask: u32, deferred: u32) -> u32 {
+    u32::from(deferred > 1 || (*h).engine.set_mute_gates(mask, deferred == 1).is_err())
+}
 /// One Mixer strip control (`key`: level 0, pan 1, low 2, mid 3, high 4;
 /// `value` dB, or pan −1…1), as the song control kept it. 0, or 1 refused.
 /// # Safety
@@ -526,8 +533,8 @@ pub unsafe extern "C" fn note_suite_spectrum(h: *mut SuiteHandle, strip: i32) ->
 pub unsafe extern "C" fn note_suite_volume(h: *mut SuiteHandle, volume: f64) -> u32 {
     u32::from((*h).engine.set_volume(volume).is_err())
 }
-/// Overload relief (the browser's): stop up to `count` voices in the
-/// owner's order (the song's tails on other tracks, then on the armed
+/// Overload relief (the browser's): stop up to `count` voices in this order (the song's tails on
+/// other tracks, then on the armed
 /// track, then the song's notes held on other tracks, then the player's own
 /// tails; never a key the player or the pedal holds). How many stopped, or
 /// -1.

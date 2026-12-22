@@ -268,11 +268,11 @@ mod tests {
             .unwrap_err()
             .contains("muted"));
         assert!(!shared.monitor_enabled.load(Ordering::Acquire));
-        gate.monitor_trip(true);
+        gate.monitor_trip();
         assert!(signal
             .request(&shared, &gate)
             .unwrap_err()
-            .contains("delay"));
+            .contains("clipped"));
         assert!(gate.monitor_notice().is_some());
         out.fill(0.0);
         tone.mix(&mut out, 2);

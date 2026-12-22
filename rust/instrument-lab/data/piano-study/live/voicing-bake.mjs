@@ -1,7 +1,7 @@
-// LIVE.md pass 10, item 3: the Hammer knob as voicing, baked.
+// The Hammer knob as voicing, baked.
 // A voiced hammer's felt is stiffer or softer. For every key: Stulov's
-// measured hammer (without its rate term, which the recordings reject,
-// pass 7) on the key's own string (the tables' partials, the unison prior,
+// measured hammer (without its rate term, which the recordings reject) on the key's own string
+// (the tables' partials, the unison prior,
 // x0's law), struck at the laptop's layer (11, its fitted speed); the felt's
 // static stiffness Q0 a quarter and four times (the Hammer knob's ends),
 // the speed each time found so the fundamental's amplitude is unchanged

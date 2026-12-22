@@ -7,7 +7,7 @@
 //! linear-phase filter puts the impulse) and the onset (the first sample
 //! above 1e-3, which the output guard's filter ringing pulls a little early).
 //!
-//! Baseline before alignment (rec/mixer step 1, peak / onset in frames after
+//! Baseline without alignment (peak / onset in frames after
 //! `AT`; the click is +0 / +0 at every rate):
 //!
 //! | rate  | instrument bus | input bus    | input bus + vocal chain |
@@ -315,8 +315,8 @@ fn session_hash(mut m: Mixer, rate: f64) -> u64 {
 }
 
 /// The flag off is the website's graph: the same session hashes as it did
-/// before alignment existed (pinned from rec/mixer step 1, 7cd7bd00). The
-/// 96 kHz pin moved once, on purpose: the room reverb's early-reflection
+/// before alignment existed. The 96 kHz pin moved once, on purpose: the room reverb's
+/// early-reflection
 /// cross-feed became 3/48000 s (6 frames at 96 kHz, it was 3), so the room
 /// sounds at 96 kHz as it does at 44.1 and 48 (rust/instrument rack_rates).
 #[test]

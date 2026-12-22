@@ -192,7 +192,7 @@
     {
       "name": "put_instrument",
       "title": "Put an instrument",
-      "description": "Write an instrument into the library as instruments/<id>/definition.json, where the running app picks it up and swaps it in live. The definition is validated first (errors name the JSON path), then written atomically: sample WAVs first, each through a temporary file and a rename, then definition.json last, so the app never sees a half-written file. Samples are WAVs the definition names (file zones, impulse paths), copied from a local path or given as base64. Built-in ids are reserved. A folder's attitude.json / environment.json replace those fields when the app loads it; drop_folder_characters removes them so the definition's own fields play.",
+      "description": "Write an instrument into the library as instruments/<id>/definition.json, where the running app picks it up and swaps it in live. The definition is validated first (errors name the JSON path), then written atomically: sample WAVs first, each through a temporary file and a rename, then definition.json last, so the app never sees a half-written file. Samples are WAVs the definition names (file zones, impulse paths), copied from a local path or given as base64. Built-in ids are reserved, and an id the library already has is refused unless overwrite is true. A folder's attitude.json / environment.json replace those fields when the app loads it; drop_folder_characters removes them so the definition's own fields play.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -251,6 +251,10 @@
             },
             "description": "Remove the folder's attitude.json / environment.json so this definition's own fields play."
           },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."
+          },
           "prune_samples": {
             "type": "boolean",
             "description": "Remove files under samples/ the definition no longer names (default false)."
@@ -305,7 +309,7 @@
     {
       "name": "patch_instrument",
       "title": "Patch an instrument",
-      "description": "Change a library instrument without resending it: a JSON Patch (RFC 6902, an array of {op, path, value}: add, remove, replace, move, copy, test; paths like /attitude/chain/1/hiss_db) or a merge patch (RFC 7396, an object merged into the definition; null removes a key). The result is checked as put_instrument checks it and only then written, atomically, so the running app never sees a broken definition; a refused patch changes nothing and names the JSON path. validate_only checks without writing.",
+      "description": "Change a library instrument without resending it: a JSON Patch (RFC 6902, an array of {op, path, value}: add, remove, replace, move, copy, test; paths like /attitude/chain/1/hiss_db) or a merge patch (RFC 7396, an object merged into the definition; null removes a key). The result is checked as put_instrument checks it and only then written, atomically, so the running app never sees a broken definition; a refused patch changes nothing and names the JSON path. Before the first change to an instrument, a copy of it goes to the Mac's Trash. validate_only checks without writing.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -344,7 +348,7 @@
     {
       "name": "remove_instrument",
       "title": "Remove an instrument",
-      "description": "Remove a library instrument: its folder moves, in one rename, into the library's hidden trash (instruments/.note-mcp-trash, the newest 20 kept), so the app drops it at once and it can still be recovered by hand. Built-ins cannot be removed.",
+      "description": "Remove a library instrument: its folder moves to the Mac's Trash, so the app drops it at once and the person can still put it back. Built-ins cannot be removed.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -570,7 +574,7 @@
     {
       "name": "put_character",
       "title": "Put a character",
-      "description": "Validate a note.character/1 document and write it atomically to the library as characters/<id>.json. The app offers characters only on a track's sound page, which only the desktop app launched with the hidden pro flag shows; for something the person can pick in the Sound panel, apply it to an instrument with save_as instead. A character needs a field (attitude or environment), a name, a short description, a few words and a chain whose expressions read only x, y and sr. Shipped ids are reserved. A standalone character cannot name impulse files (it has no folder to read them from): give the response inline, or apply it to an instrument whose folder holds the file.",
+      "description": "Validate a note.character/1 document and write it atomically to the library as characters/<id>.json. The app offers characters only on a track's sound page, which only the desktop app launched with the hidden pro flag shows; for something the person can pick in the Sound panel, apply it to an instrument with save_as instead. A character needs a field (attitude or environment), a name, a short description, a few words and a chain whose expressions read only x, y and sr. Shipped ids are reserved, and an id the library already has is refused unless overwrite is true. A standalone character cannot name impulse files (it has no folder to read them from): give the response inline, or apply it to an instrument whose folder holds the file.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -584,7 +588,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "Replace a library character with the same id (default true)."
+            "description": "Replace the library character that has this id; the old one goes to the Mac's Trash (default false)."
           }
         },
         "required": [
@@ -640,7 +644,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "With save_as: replace an existing library instrument (default false)."
+            "description": "With save_as: replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."
           },
           "write": {
             "type": "boolean",
@@ -1458,7 +1462,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "Replace a library instrument with this id (default false)."
+            "description": "Replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."
           },
           "recording": {
             "type": "string",
@@ -1557,7 +1561,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "Replace existing library characters, or the save_as instrument (default false)."
+            "description": "Replace the library characters that have these ids, or the save_as instrument; the old ones go to the Mac's Trash (default false)."
           },
           "recording": {
             "type": "string",
@@ -1660,7 +1664,7 @@
     {
       "name": "put_chain",
       "title": "Put a rack chain",
-      "description": "Validate a note.chain/1 document ({format, id, name, description?, units: [block with plain numbers, \"on\"?]}) and write it atomically to the library as chains/<id>.json, where the Mixer lists it. At most 8 units within one strip's budget; a unit's values are numbers (no expressions), compressors listen to their own input, reverbs are algorithmic. Shipped ids are reserved.",
+      "description": "Validate a note.chain/1 document ({format, id, name, description?, units: [block with plain numbers, \"on\"?]}) and write it atomically to the library as chains/<id>.json, where the Mixer lists it. At most 8 units within one strip's budget; a unit's values are numbers (no expressions), compressors listen to their own input, reverbs are algorithmic. Shipped ids are reserved, and an id the library already has is refused unless overwrite is true.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1674,7 +1678,7 @@
           },
           "overwrite": {
             "type": "boolean",
-            "description": "Replace a library chain with the same id (default true)."
+            "description": "Replace the library chain that has this id; the old one goes to the Mac's Trash (default false)."
           }
         },
         "required": [
@@ -1965,7 +1969,7 @@
     {
       "name": "get_song_arrangement",
       "title": "Read the open song's arrangement",
-      "description": "Read the running song's tempo, tracks, regions, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and regions are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
+      "description": "Read the running song's tempo, tracks, parts, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and parts (`regions`) are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1979,7 +1983,7 @@
           "offset": {
             "type": "integer",
             "minimum": 0,
-            "description": "Skip this many notes and regions after filtering (default 0)."
+            "description": "Skip this many notes and parts after filtering (default 0)."
           },
           "limit": {
             "type": "integer",
@@ -2001,7 +2005,7 @@
     {
       "name": "edit_song_arrangement",
       "title": "Edit the open song's arrangement",
-      "description": "Apply one native timeline edit to the song and revision you inspected. Place or edit MIDI notes, choose a take, or move, duplicate, split, loop or trim a region. Automate a track, drums or master with volume keyframes, fade_in, fade_out, duck or clear_volume. The saved edit appears in Tracks and uses ordinary Undo. Read back after editing.",
+      "description": "Apply one native timeline edit to the song and revision you inspected. Place or edit MIDI notes, choose a take, or move, duplicate, split, loop or trim a part. Automate a track, drums or master with volume keyframes, fade_in, fade_out, duck or clear_volume. The saved edit appears in Tracks and uses ordinary Undo. Read back after editing.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2025,7 +2029,7 @@
           },
           "action": {
             "type": "object",
-            "description": "Beats count from zero. For place, note beats are relative to at. For edit, return the note id and fields to change. Region layer and take ids come from the current arrangement.",
+            "description": "Beats count from zero. For place, note beats are relative to at. For edit, return the note id and fields to change. A part's layer and take ids come from the current arrangement.",
             "oneOf": [
               {
                 "type": "object",
@@ -2651,7 +2655,7 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 65535,
-                  "description": "Copy the stored MIDI notes of this zero-based layer, or supply notes instead."
+                  "description": "Copy the stored MIDI notes of this zero-based layer with its knob movement and wheel moves, or supply notes instead. A layer in a take group brings the group's other takes, with this one playing."
                 },
                 "source_beat": {
                   "type": "number",

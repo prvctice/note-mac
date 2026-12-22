@@ -291,6 +291,16 @@ export function create(canvas:HTMLCanvasElement,getSettings:()=>PassageSettings)
  }
  canvas.dataset.ready='true';canvas.dataset.revision='night-passage-performance-3';
  return{ready:Promise.resolve(),frame,noteOn,noteOff,move(note:number,x:number){if(held.has(note)){aim=(clamp(x)-.5)*1.5;impulse=Math.min(1.,impulse+.015);}},
-  setActive(value:boolean){if(value===active)return false;active=value;canvas.style.display=value?'block':'none';reset();if(value)resize();else{renderer.setSize(1,1,false);plate.width=plate.height=1;width=height=0;}return value;},
+  setActive(value:boolean){
+   if(value===active)return false;
+   active=value;canvas.style.display=value?'block':'none';reset();
+   if(value)resize();
+   else{
+    // Shrink the optical passes along with the hidden plate. resize() repaints it on return.
+    renderer.setSize(1,1,false);optics.resize(1,1,texture);
+    plate.width=plate.height=1;width=height=0;
+   }
+   return value;
+  },
   dispose(){reset();active=false;optics.dispose();texture.dispose();renderer.dispose();}};
 }

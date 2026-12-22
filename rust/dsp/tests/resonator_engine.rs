@@ -1,4 +1,4 @@
-//! The resonator piano as an engine family (M8): a note is struck in the
+//! The resonator piano as an engine family: a note is struck in the
 //! pool voice of its slot, plays under the controller's envelope, lands its
 //! damper at the key up (no fade), ends when its modes have died, fades on
 //! a stop, is refused on an unprepared engine, and starts and renders on a
@@ -18,6 +18,7 @@ pub fn profile(velocity: f64) -> ResonatorProfile {
         release: 20.0,
         velocity,
         balance_chords: false,
+        damper_time: 1.0,
         damper: 0.15,
         lift: 0.0,
         hardness: 0.0,
@@ -324,11 +325,10 @@ fn notes_start_and_render_on_a_coreaudio_sized_stack() {
 /// damper lifted part way), one bent, one stolen; both channels,
 /// interleaved, hashed. Pinned in release builds, where the voice's goldens
 /// are pinned.
-// Re-pinned in LIVE.md problem 12: the second note's key up at lift 0.4 is
-// now the raised felt's grip (`felt_grip`), not the felt rates times 0.6.
-// Re-pinned (LIVE.md 14, night/integration): poles held inside their radius
+// The second note's key up at lift 0.4 is the raised felt's grip (`felt_grip`).
+// Pinned with poles held inside their radius
 // at the strike (`resonator_piano::inside`), on the merged voice.
-// Re-pinned (LIVE.md 16): the test tables' powers by plain multiplication
+// Pinned with the test tables' powers by plain multiplication
 // (`golden::power`, not `powi`), so this pin now holds in debug and release
 // alike and is checked in both.
 const ENGINE_PINNED: [(u32, u64); 2] = [(48000, 0xf103097ef1cb3431), (44100, 0xbb10fffce7d0406e)];
@@ -338,7 +338,7 @@ fn engine_render(rate: f64) -> Vec<f32> {
 }
 
 /// [`engine_render`] with the first two notes through a felt strip and
-/// their low end centred (M10).
+/// their low end centred.
 fn engine_render_voiced(rate: f64, felt: f64, centre: f64) -> Vec<f32> {
     let tables = with_damper(&image_tables());
     let mut e = Box::new(InstrumentEngine::<4>::new(rate).unwrap());
@@ -432,7 +432,7 @@ fn the_engine_familys_render_is_pinned() {
     }
 }
 
-/// The felt strip's and the centred low end's own golden (M10): the
+/// The felt strip's and the centred low end's own golden: the
 /// family's golden render with its first two notes through a strip at 0.8
 /// and centred under 150 Hz. The family's golden above is untouched.
 const ENGINE_FELT_PINNED: [(u32, u64); 2] =
@@ -466,7 +466,51 @@ fn the_engine_familys_felt_and_centred_render_is_pinned() {
     }
 }
 
-/// The open strings (docs/piano/LIVE.md): a note with `sympathy` makes the
+#[test]
+fn open_strings_keep_their_bus_after_the_last_key_disconnects() {
+    let tables = with_damper(&image_tables());
+    let mut e = engine::<4>();
+    let bus = note_dsp::instrument::COUNT;
+    e.set_sustain(true);
+    e.start_resonator(
+        VoiceId(1),
+        params(60.0, 0.0),
+        ResonatorProfile {
+            sympathy: 0.3,
+            ..profile(0.7)
+        },
+        &tables,
+        Route {
+            destination: 0,
+            bus,
+        },
+    )
+    .unwrap();
+    render(&mut e, 4800);
+    e.render_command(VoiceId(1), RenderCommand::Disconnect)
+        .unwrap();
+    assert_eq!(e.active_voices(), 0);
+    // Beyond the mixer's quiet interval, a piano can still be sending
+    // audio. Reusing its bus now would send that audio into a new patch.
+    render(&mut e, 6000);
+    assert!(peak(&render(&mut e, 512)) > 0.0);
+    assert!(e.active_buses()[bus]);
+    assert!(matches!(
+        e.rebind_bus(bus, None),
+        Err((Error::PreparationAfterStart, _))
+    ));
+    e.set_sustain(false);
+    for _ in 0..100 {
+        if !e.bus_active(bus) {
+            break;
+        }
+        render(&mut e, 4800);
+    }
+    assert!(!e.active_buses()[bus]);
+    e.rebind_bus(bus, None).unwrap();
+}
+
+/// The open strings: a note with `sympathy` makes the
 /// strings whose dampers are off ring with it. With the pedal down a
 /// staccato note leaves the bank ringing (re the same render at sympathy
 /// 0); with the pedal up (and keys with dampers) far less does.
@@ -524,8 +568,7 @@ fn the_open_strings_ring_with_the_pedal_and_not_without() {
             .sum();
         10.0 * (e / (b - a) as f64 + 1e-30).log10()
     };
-    // With the pedal down the note's own damper stays off its strings too
-    // (LIVE.md problem 12): the key up lands nothing until the pedal lifts.
+    // With the pedal down the note's own damper stays off its strings too: the key up lands nothing until the pedal lifts.
     let (none_up, none_down) = (render(0.0, false), render(0.0, true));
     assert!(
         level(&none_down, 0.5, 1.5) > level(&none_up, 0.5, 1.5) + 20.0,
@@ -546,7 +589,7 @@ fn the_open_strings_ring_with_the_pedal_and_not_without() {
     assert!(h_free > h_damped + 10.0, "pedal {h_free:.1} dB, no pedal {h_damped:.1} dB");
 }
 
-/// A restrike (docs/piano/LIVE.md problem 2): a key struck again while its
+/// A restrike: a key struck again while its
 /// string still sounds is the same string. The first strike's motion,
 /// part damped by its key up, rings on at its free rate under the second
 /// strike (the key going down lifts the damper), and the second key up
@@ -677,6 +720,10 @@ fn parallel_restrikes_keep_each_bridge_fold_damper_and_sample_in_order() {
                             VoiceId((if pass == 0 { 1 } else { 15 }) + (track * 3 + key) as u32);
                         let mut voice = profile(0.74);
                         voice.sympathy = 0.8;
+                        // Move Pedal while one track repeats its keys.
+                        if track == 1 {
+                            voice.damper_time = if pass == 0 { 0.55 } else { 2.0 };
+                        }
                         e.start_resonator(
                             id,
                             params(midi, now),

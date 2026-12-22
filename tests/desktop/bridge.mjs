@@ -123,6 +123,26 @@ assert.equal(seen.at(-1),'second:on:facade','Refused MIDI cannot relabel later f
 bus.on({source:'canvas',midi:85,velocity:.8});await settle();
 reply.events=[edge('reset')];await step();
 assert.equal(bus.voiceAt(85),undefined,'An overflow reset abandons unacknowledged visual input');
+// A monophonic instrument links several pitches to one engine voice. Keep
+// each key's input handle across resync and release only the named owner.
+{
+ const chord=[60,64,67], code=28;
+ const start=()=>chord.flatMap(midi=>[edge('voiceOn',{midi,voice:code}),edge('lightOn',{midi,voice:code})]);
+ reply.events=start();await step();
+ const handles=chord.map(midi=>bus.voiceAt(midi));
+ assert.equal(new Set(handles).size,3,'a handle per pitch, even for one oscillator');
+ reply.events=[edge('reset'),...start()];await step();
+ chord.forEach((midi,i)=>assert.equal(bus.voiceAt(midi),handles[i],'resync retains the handle for this pitch'));
+ const off=midi=>[edge('voiceOff',{midi,voice:code}),edge('lightOff',{midi,voice:code})];
+ reply.events=off(64);await step();
+ assert.equal(bus.held.has(64),false);
+ assert.equal(bus.voiceAt(60),handles[0]);assert.equal(bus.voiceAt(67),handles[2]);
+ reply.events=[edge('voiceOn',{midi:60,voice:code,owner:'loop:1'}),edge('voiceOff',{midi:60,voice:code})];await step();
+ assert.equal(bus.voiceAt(60),undefined);
+ assert.ok(bus.held.get(60).voices.has('loop:1'),'another owner keeps its pitch');
+ reply.events=[edge('voiceOff',{midi:60,voice:code,owner:'loop:1'}),edge('lightOff',{midi:60}),...off(67)];await step();
+ assert.equal(bus.held.size,0,'the final release frees the entire shared chord');
+}
 const {createDesktopLooperHost}=await import('../../src/desktop/tracks.js');
 const trackHost=createDesktopLooperHost({tracks:2,followArmedTrack(){},store:{setSession(){}}});
 reply.events=[];reply.audio.loop.document={version:2,length:4,layers:[{track:0,notes:[{id:1,beat:0,duration:1,midi:60,velocity:.7}]}],muted:[false,false],soloed:[false,false],quantize:[0,0],instruments:['piano','lofi']};

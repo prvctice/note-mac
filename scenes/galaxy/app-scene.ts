@@ -91,6 +91,9 @@ export interface RestorableGalaxyOptions extends GalaxyOptions {
   unrecoverable(): void;
   /** How long a lost context may take to come back (ms, default 5000). */
   giveUpMs?: number;
+  /** Another healthy scene is carrying ordinary playback. Let this surface
+      restore in the background until the renderer needs it again. */
+  deferTimeout?(): boolean;
   /** Builds one Galaxy (default createGalaxy; tests hand in a stand-in). */
   make?(o: GalaxyOptions): Galaxy;
   setTimeout?(fn: () => void, ms: number): unknown;
@@ -106,7 +109,8 @@ export interface RestorableGalaxy extends Galaxy {
 /** Galaxy on the playing surface, surviving a lost WebGL context: while the context is lost it draws nothing (the loop
     and everything else carry on); when the browser restores it, Galaxy is built again on it (every program and field;
     the water starts fresh). If the context does not come back within giveUpMs, or Galaxy cannot be built on it, the
-    recovery screen is the last resort. The scene, note light and methods it hands out stay the same objects, so the
+    recovery screen is the last resort. When an inactive surface may wait, its next frame restarts the deadline.
+    The scene, note light and methods it hands out stay the same objects, so the
     scene host and the note bus keep them across a rebuild. A superseded Galaxy's held-note timers stop splatting
     (its showing() turns false). */
 export function createRestorableGalaxy(o: RestorableGalaxyOptions): RestorableGalaxy {
@@ -126,12 +130,19 @@ export function createRestorableGalaxy(o: RestorableGalaxyOptions): RestorableGa
     failed = true;
     o.unrecoverable();
   }
+  function armDeadline(): void {
+    if (timer !== null || failed) return;
+    timer = later(() => {
+      timer = null;
+      if (lost && !o.deferTimeout?.()) giveUp();
+    }, giveUpMs);
+  }
   canvas.addEventListener('webglcontextlost', event => {
     // Without preventDefault the browser never restores the context.
     event.preventDefault();
     lost = true;
-    if (timer !== null) cancel(timer);
-    timer = later(() => { timer = null; if (lost) giveUp(); }, giveUpMs);
+    if (timer !== null) { cancel(timer); timer = null; }
+    armDeadline();
   });
   canvas.addEventListener('webglcontextrestored', () => {
     if (!lost || failed) return;
@@ -139,7 +150,12 @@ export function createRestorableGalaxy(o: RestorableGalaxyOptions): RestorableGa
     try { inner = build(); lost = false; } catch (_) { giveUp(); }
   });
   const scene: GalaxyScene = {
-    frame(seconds) { if (!lost) inner.scene.frame(seconds); },
+    // The host also draws this surface as a fallback. Arm on a real frame
+    // request, even if the selected scene has a different name.
+    frame(seconds) {
+      if (lost) armDeadline();
+      else inner.scene.frame(seconds);
+    },
     noteOn(note) { inner.scene.noteOn(note); },
     noteOff(id) { inner.scene.noteOff(id); },
     setActive(on) { inner.scene.setActive(on); },

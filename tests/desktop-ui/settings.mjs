@@ -1,4 +1,4 @@
-// One owner per setting (docs/state-machines/README.md pass 4): a setting changed anywhere shows the same value
+// One owner per setting (docs/architecture.md, "State and phases"): a setting changed anywhere shows the same value
 // everywhere, at once, and stays after a reload. The real desktop page on the fake desktop host
 // (tests/lib/fake-desktop.mjs), muted headless Chrome with its own $TMPDIR profile. No app window, no sound, no mic.
 //   - Tempo (README row 13, ts-ui #1): changed by the engine (a song, tap tempo, MCP), by a drag on the Tempo panel's
@@ -183,7 +183,7 @@ await withDesktopPage(async ({page, fake, launched}) => {
   assert.ok(edit.revision > 0, 'with the revision read after the resync');
   ok('A missed delta marked the state stale; an edit asked for meanwhile went once it was fresh');
 
-  // ---- The one timeline lane (pass 6) with the stale marker (pass 4): two direct edits asked while stale both wait,
+  // ---- The one timeline lane with the stale marker: two direct edits asked while stale both wait,
   // then go in order, the second reading the revision the first made.
   await page.waitFor(`__vizi.looper.revision >= ${edit.revision} && window.NoteDesktop.snapshot().sync === 'ok'`, {what: 'the first edit shown'});
   await fake.clearCommands(); await fake.set({desync: 8});

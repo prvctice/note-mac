@@ -6,7 +6,7 @@ use super::{
     req_str, Ctx, Output, Tool,
 };
 use crate::error::{ToolError, ToolResult};
-use crate::library::{self, field_file, Library, Resolved, DEFINITION};
+use crate::library::{self, field_file, Library, Resolved, DEFINITION, REPLACE};
 use note_instrument::library::Candidate;
 use note_instrument::{apply_character, compile, compile_character, ApplyMode, Field};
 use serde_json::{json, Value};
@@ -38,11 +38,11 @@ pub fn tools() -> Vec<Tool> {
         Tool {
             name: "put_character",
             title: "Put a character",
-            description: "Validate a note.character/1 document and write it atomically to the library as characters/<id>.json. The app offers characters only on a track's sound page, which only the desktop app launched with the hidden pro flag shows; for something the person can pick in the Sound panel, apply it to an instrument with save_as instead. A character needs a field (attitude or environment), a name, a short description, a few words and a chain whose expressions read only x, y and sr. Shipped ids are reserved. A standalone character cannot name impulse files (it has no folder to read them from): give the response inline, or apply it to an instrument whose folder holds the file.",
+            description: "Validate a note.character/1 document and write it atomically to the library as characters/<id>.json. The app offers characters only on a track's sound page, which only the desktop app launched with the hidden pro flag shows; for something the person can pick in the Sound panel, apply it to an instrument with save_as instead. A character needs a field (attitude or environment), a name, a short description, a few words and a chain whose expressions read only x, y and sr. Shipped ids are reserved, and an id the library already has is refused unless overwrite is true. A standalone character cannot name impulse files (it has no folder to read them from): give the response inline, or apply it to an instrument whose folder holds the file.",
             schema: || {
                 object(
                     json!({"character": {"type": ["object", "string"], "description": "The note.character/1 document (object or JSON text)."},
-                           "overwrite": {"type": "boolean", "description": "Replace a library character with the same id (default true)."}}),
+                           "overwrite": {"type": "boolean", "description": "Replace the library character that has this id; the old one goes to the Mac's Trash (default false)."}}),
                     &["character"],
                 )
             },
@@ -64,7 +64,7 @@ pub fn tools() -> Vec<Tool> {
                         "mode": {"enum": ["replace", "append"]},
                         "save_as": instrument_id("Write the result as a new library instrument with this id (required for a built-in). A library instrument's files are copied."),
                         "name": {"type": "string", "minLength": 1, "maxLength": 48, "description": "With save_as: the new instrument's name (default: the original's)."},
-                        "overwrite": {"type": "boolean", "description": "With save_as: replace an existing library instrument (default false)."},
+                        "overwrite": {"type": "boolean", "description": "With save_as: replace the library instrument that has this id; the old one goes to the Mac's Trash (default false)."},
                         "write": {"type": "boolean", "description": "Write the result (default true); false previews it."}
                     }),
                     &["instrument", "character"],
@@ -146,10 +146,10 @@ pub(super) fn write_character(
         return Err(ToolError::at(
             argument,
             "$.id",
-            format!("the library already has a character '{}'", c.id),
+            format!("the library already has the character '{}': {REPLACE}", c.id),
         ));
     }
-    ctx.library.write_atomic(
+    ctx.library.write_replacing(
         &ctx.library.characters,
         &format!("{}.json", c.id),
         text.as_bytes(),
@@ -160,7 +160,7 @@ pub(super) fn write_character(
 fn put_character(ctx: &mut Ctx, args: &Value) -> ToolResult<Output> {
     let text = document_text(ctx, &args["character"], "character")?;
     let (id, field, path) =
-        write_character(ctx, &text, "character", bool_or(args, "overwrite", true))?;
+        write_character(ctx, &text, "character", bool_or(args, "overwrite", false))?;
     let name = note_instrument::compile_character(&text)
         .ok()
         .and_then(|c| c.info().name.clone())
@@ -238,7 +238,7 @@ pub(super) fn apply_to(
             if folder.join(DEFINITION).exists() && !overwrite {
                 return Err(ToolError::arg(
                     "save_as",
-                    format!("the library already has '{new_id}' (overwrite replaces it)"),
+                    format!("the library already has '{new_id}': {REPLACE}"),
                 ));
             }
             result["id"] = json!(new_id);
@@ -269,6 +269,7 @@ pub(super) fn apply_to(
                 note_instrument::library::Limits::DEFAULT,
             )
             .map_err(|r| library::refusal(&r))?;
+            ctx.library.keep_instrument(new_id)?;
             let copied = match from {
                 Some(from) => ctx.library.copy_files(
                     from,
@@ -318,6 +319,7 @@ pub(super) fn apply_to(
                 },
                 extra,
             )?;
+            ctx.library.keep_instrument_once(instrument)?;
             for (file, bytes) in extra {
                 ctx.library.write_atomic(folder, file, bytes)?;
             }

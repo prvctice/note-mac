@@ -1,4 +1,4 @@
-// LIVE.md pass 9, item 2: the guard. Every sampled key, the voice alone at
+// The guard. Every sampled key, the voice alone at
 // the reference layer (9, velocity 9/16, which the 4-layer bake never had:
 // it interpolated it from layers 7 and 11 through the old excitation law)
 // against the key's own recording at layer 9: each partial's level re its

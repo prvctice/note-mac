@@ -1,4 +1,4 @@
-// The picture governor's own layer (src/core/scene-quality.ts, docs/web/WEB-SPEED.md "Picture cost pass, 2026-11-22"):
+// The picture governor's own layer (src/core/scene-quality.ts, docs/web/WEB-SPEED.md "The picture governor"):
 // long frames, audio pressure and the take step the picture down within a second or two; it does not flap; with
 // neither it never moves (full quality is unchanged); and it publishes its level, scale and reason.
 const assert=require('node:assert/strict');

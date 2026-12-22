@@ -1,23 +1,21 @@
 # Building and checking NOTE for macOS
 
-Start with the [source setup](../../README.md#build-from-source) on Intel or Apple silicon. Use a clean checkout and keep the build and staging folders on APFS. The optional Signal and Shimmer clips live outside Git. For a full build run `npm run fetch:media` and verify with `node scripts/fetch-signal-media.mjs --check`.
+Start with the [source setup](../../README.md#build-from-source) on Intel or Apple silicon. Use a clean checkout and keep the build and staging folders on APFS. The optional Signal, Shimmer and Blue Hour clips live outside Git. For a full build run `npm run fetch:media` and verify with `node scripts/fetch-signal-media.mjs --check`.
 
-When bumping the Mac version in `src-tauri/Cargo.toml`, prepend its version, a short title and up to 650 characters of notes to [releases.js](../../src/ui/home/releases.js). Home → What’s new shows the history offline. The updater uses the newest entry.
+When bumping the Mac version in `src-tauri/Cargo.toml`, prepend its version to [releases.js](../../src/ui/home/releases.js) with what was added and what was fixed, one plain line each and up to 650 characters in all. No titles or selling. Home → What’s new shows the history offline. The updater uses the newest entry.
 
 ## Check the source
 
 ```sh
 npm run check
-npm run check:protocol
 node tests/preview-server.mjs
-npm run test:quick
+npm test
 cargo test --locked --manifest-path rust/dsp/Cargo.toml --lib
 cargo test --locked --manifest-path rust/instrument/Cargo.toml --test stock_piano
 cargo test --locked --manifest-path rust/native-audio/Cargo.toml --lib
 cargo test --locked --manifest-path rust/desktop-protocol/Cargo.toml
 cargo test --locked --manifest-path rust/note-mcp/Cargo.toml
 cargo test --locked --manifest-path src-tauri/Cargo.toml
-node scripts/third-party-notices.mjs --check
 ```
 
 Run the audio and film tests with access to macOS codecs. Investigate render changes by listening and comparing affected instruments before updating individual entries in the baseline. Keep the other fingerprints unchanged.
@@ -86,6 +84,31 @@ node scripts/verify-desktop-release.mjs /path/to/official-release
 
 This checks the manifest signature and verifies the ZIP hash, length and version. It expects an official
 release for the same version as the checkout. Use an isolated Library when testing local builds.
+
+## Publish an official release
+
+NOTE downloads a new release by itself and, where it can, only what changed: the small archive holds the app without
+the video files the previous public release already had. Make it from the final app, after it has been signed for
+release, notarized, stapled and zipped, and before `version.json` is signed. Keep the previous release's zip to hand.
+
+```sh
+node scripts/small-update.mjs /path/to/official-release /path/to/previous/NOTE-mac-universal.zip
+```
+
+If a scene's clips changed, upload them to the media host at the paths in `scenes/signal/media-manifest.json` before the
+source is published, so `npm run fetch:media` finds them.
+
+Then sign `version.json` and check the folder with `verify-desktop-release.mjs`. Upload in this order, so the
+manifest never names a file that is not there:
+
+1. `download/NOTE-mac-universal-small.zip` (when the script made one)
+2. `download/NOTE-mac-universal.zip` and its `.sha256`
+3. `install.sh`
+4. `version.json.sig` and `version.json`
+
+Invalidate all of those paths, the new small archive's included, then run
+`node scripts/verify-desktop-release.mjs --live`. The full zip keeps its name: NOTE 0.9.30 and the installer use it.
+Without the small archive everything still works, with full downloads.
 
 ## Recover a Library
 

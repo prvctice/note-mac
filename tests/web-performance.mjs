@@ -3,6 +3,19 @@ import {performanceMonitor, playbackContext} from '../src/web/performance.js';
 import {installWebHostRig} from './lib/web-host-rig.mjs';
 import {DESKTOP_BRIDGE_VERSION as version} from '../src/platform/protocol.generated.js';
 
+// On an iPhone the page plays as media before any sound opens, so the silent switch does not mute it.
+{
+  const session = {type: 'auto'}, had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {audioSession: session}});
+  let opened = '';
+  globalThis.AudioContext = class { sampleRate = 48000; constructor() { opened = session.type; } };
+  playbackContext(new URLSearchParams());
+  assert.equal(opened, 'playback');
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {get audioSession() { throw Error('refused'); }}});
+  assert.ok(playbackContext(new URLSearchParams()).context, 'a refusal does not stop the sound');
+  if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
+}
+
 // One active clock, including browsers that refuse or ignore sampleRate.
 for (const [device, mode, expected] of [[44100,'',44100],[48000,'',48000],[96000,'',48000],
     [192000,'',48000],[96000,'native',96000],[96000,'refuse',96000],[96000,'ignore',96000]]) {

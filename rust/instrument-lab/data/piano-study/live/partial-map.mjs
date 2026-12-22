@@ -1,4 +1,4 @@
-// LIVE.md pass 8, item 1: every sampled key's partials, the voice alone at
+// Every sampled key's partials, the voice alone at
 // one layer against the key's own recording (harm.mjs's estimator on both,
 // 20-150 ms; each re its own fundamental; only partials the recording reads
 // 10 dB over the energy between). Per key: the mean difference over

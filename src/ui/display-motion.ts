@@ -58,13 +58,19 @@ const layerOf = (g: Glyph, ink: string, alpha: number | number[], quiet = false)
 const bump = (x: number) => x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x);
 export const ease = (x: number) => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
 export const hovering = (p: number) => p > 0 && p < 1;
-// Press-in: for PRESS_IN ms after a cap changes, its dots fill in from the centre (a step, not a fade).
+/** Whether a fill from the centre of a w × h grid has reached a dot at p, 0–1 (a step, not a fade). `far`: its
+    farthest dot's distance (the grid's corner by default). */
+export function fillAt(w: number, h: number, p: number, far = Math.hypot((w - 1) / 2, (h - 1) / 2) + .5): (c: number, r: number) => boolean {
+  const cx = (w - 1) / 2, cy = (h - 1) / 2, reach = p * far + .5;
+  return (c, r) => Math.hypot(c - cx, r - cy) <= reach;
+}
+// Press-in: for PRESS_IN ms after a cap changes, its dots fill in from the centre.
 function pressIn(layers: Layer[], t: number, since: number, w: number, h: number, still: boolean): Layer[] {
   const p = (t - since) / PRESS_IN; if (still || !(p >= 0 && p < 1)) return layers;
-  const cx = (w - 1) / 2, cy = (h - 1) / 2, far = Math.hypot(cx, cy) + .5;
+  const reached = fillAt(w, h, p);
   return layers.map(l => {
     const alpha: number[] = [];
-    for (let i = 0; i < l.dots.length; i += 2) alpha.push(Math.hypot(l.dots[i] - cx, l.dots[i + 1] - cy) <= p * far + .5 ? (Array.isArray(l.alpha) ? l.alpha[i / 2] : l.alpha) : 0);
+    for (let i = 0; i < l.dots.length; i += 2) alpha.push(reached(l.dots[i], l.dots[i + 1]) ? (Array.isArray(l.alpha) ? l.alpha[i / 2] : l.alpha) : 0);
     return Object.assign({}, l, {alpha});
   });
 }
@@ -95,7 +101,7 @@ export const at = (dc: number, dr: number) => { MOVE[0] = dc; MOVE[1] = dr; retu
 // A value's figures as dots from (x, y), cached by text and place.
 const valueCache = new Map<string, number[]>();
 // The caps whose value is a superscript: the count-in, whose key stands in the band's right column at the width of
-// Snap, Follow and the song's ⋯ (DIRECTION.md, The right-hand keys).
+// Snap, Follow and the song's ⋯.
 const VALUE_SUP = new Set(['countIn']);
 // Precompose the two lines once per mode, using the same type as the instrument name.
 const monitorLabels = new Map<string, Bitmap>();
@@ -398,7 +404,7 @@ export const ANIMATORS: Animators = {
     moving: (t, s) => clickLive(s) || (!s.still && (t - s.since < PRESS_IN || hovering(s.p))),
     frame(t, s, level, g) {
       const p = !s.still && hovering(s.p) ? s.p : 0, dim = p && ICON_DIM[s.name], base = s.on ? 1 : REST, role = ICON_INK[s.name] || 'on';
-      const ink = s.on ? s.inks[role] : INK.white;
+      const ink = s.alert ? ATTENTION : s.on ? s.inks[role] : INK.white;
       if (s.name === 'click') {
         // A swing in time (or its hover's), the weight its own layer so it can flip ink on the beat under reduced motion.
         const live = clickLive(s), c = clickIcon(live && !s.still ? clickAngle(s) : p ? METRO.swing * Math.sin(2 * Math.PI * p) : 0);
@@ -406,9 +412,11 @@ export const ANIMATORS: Animators = {
         const layers = [{dots: c.body, ink, alpha: base, quiet: !s.on}, {dots: c.weight, ink: flip ? s.inks.flip : ink, alpha: base, quiet: !s.on}];
         return {w: c.w, h: c.h, face: s.on ? Deal.face(ink) : null, layers: pressIn(layers, t, s.since, c.w, c.h, s.still)};
       }
-      let alpha: number | number[] = base;
-      if (dim) { alpha = buffer(ICON_A, g.dots.length / 2, base); for (let i = 0; i < g.dots.length; i += 2) alpha[i / 2] = base * dim(g.dots[i], g.dots[i + 1], p); }
-      const dots = p ? ICON_HOVER[s.name](g, p) : g.dots, layers: Layer[] = [{dots, ink, alpha, quiet: !s.on}];
+      // In the attention ink the glyph prints whole; open, the face keeps its own ink, else it is the attention's too.
+      const full = s.alert ? 1 : base, face = s.on ? Deal.face(s.inks[role]) : s.alert ? Deal.face(ATTENTION) : null;
+      let alpha: number | number[] = full;
+      if (dim) { alpha = buffer(ICON_A, g.dots.length / 2, full); for (let i = 0; i < g.dots.length; i += 2) alpha[i / 2] = full * dim(g.dots[i], g.dots[i + 1], p); }
+      const dots = p ? ICON_HOVER[s.name](g, p) : g.dots, layers: Layer[] = [{dots, ink, alpha, quiet: !s.on && !s.alert}];
       let w = g.w;
       if (s.value) {
         // Beside the glyph, centred on it (quantize's grid); or a superscript, a column after it at its top (the
@@ -418,13 +426,17 @@ export const ANIMATORS: Animators = {
         w = g.w + gap + Math.max(measure(VALUE, s.reserve || ''), measure(VALUE, s.value.text));
         layers.push({dots: v, ink, alpha: lit ? 1 : REST, quiet: !lit});
       }
-      return {w, h: g.h, face: s.on ? Deal.face(ink) : null, layers: pressIn(layers, t, s.since, w, g.h, s.still)};
+      return {w, h: g.h, face, layers: pressIn(layers, t, s.since, w, g.h, s.still)};
     }
   }
 };
 
 // ===== Printing an animator's frame: one way, shared by the face and the rail icons.
-export const dotR = (p: number) => p * .42;
+// At two physical pixels the whole dot falls on antialiased edges. Fill the
+// cell a little more so a resting key stays legible on standard-density screens.
+// At one (the mark on a 1x screen) a dot is its pixel: an arc under half a
+// pixel rounds away to nothing, so it prints at a dot's share of the cell.
+export const dotR = (p: number) => p === 2 || p === 1 ? p / 2 : p * .42;
 // The layers at (ox, oy), pitch p, at the part's strength k: a quiet layer lifts with k as labels do; a lit
 // one prints at full ink, dimmed only by a press. Dots that share an alpha share one path.
 export function paint(ctx: CanvasRenderingContext2D, layers: Layer[], ox: number, oy: number, p: number, k: number) {
@@ -443,7 +455,8 @@ function sprite(ink: string, p: number): HTMLCanvasElement | OffscreenCanvas | n
     if (typeof document === 'undefined') return null;
     const c = document.createElement('canvas'); c.width = c.height = p;
     const x = c.getContext('2d'); if (!x) return null;
-    x.fillStyle = ink; x.beginPath(); x.arc(p / 2, p / 2, dotR(p), 0, Math.PI * 2); x.fill();
+    x.fillStyle = ink;
+    if (p === 1) { x.globalAlpha = Math.PI / 4; x.fillRect(0, 0, 1, 1); } else { x.beginPath(); x.arc(p / 2, p / 2, dotR(p), 0, Math.PI * 2); x.fill(); }
     if (sprites.size > 256) sprites.clear();
     sprites.set(key, s = c);
   }

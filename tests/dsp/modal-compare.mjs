@@ -13,7 +13,7 @@ const root=resolve(process.env.NOTE_REPO_ROOT||process.cwd());
 const {launch}=await import(pathToFileURL(join(root,'tests/lib/browser.mjs')));
 const {dspExecutable}=await import(pathToFileURL(join(root,'scripts/rust-target.mjs')));
 const binary=process.env.NOTE_DSP_BINARY||dspExecutable;
-assert.ok(existsSync(binary),'Build and verify native DSP with npm run test:dsp');
+assert.ok(existsSync(binary),'Build and verify native DSP with node scripts/test-dsp.mjs');
 const keep=process.env.NOTE_DSP_MODAL_ARTIFACTS||process.env.NOTE_DSP_ARTIFACTS,dir=keep?resolve(keep):mkdtempSync(join(tmpdir(),'note-modal-dsp-'));
 const wasmURL=process.env.NOTE_MODAL_WASM_URL;
 const wasmPath=process.env.NOTE_DSP_WASM;

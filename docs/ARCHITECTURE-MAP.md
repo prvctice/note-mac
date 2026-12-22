@@ -9,11 +9,11 @@ The desktop app separates the interface, [NOTE Audio](../AUDIO_SUITE.md) and sto
 | Area | Code | Check |
 | --- | --- | --- |
 | Shared controls and themes | [UI kit](../src/ui/kit.ts), [palettes](../src/ui/palette.ts) | [Toolkit examples](../packages/README.md) |
-| Playback, tracks and drums | [Core](../rust/src/), [audio rendering](../rust/audio-render/) | `npm run test:quick` |
+| Playback, tracks and drums | [Core](../rust/src/), [audio rendering](../rust/audio-render/) | `npm test` |
 | Device setup and recording | [Native audio](../rust/native-audio/) | [Device checks](device-acceptance.md) |
 | Song exchange | [File format](../rust/note-file/) and [web session](../src/web/song-file-session.js) | [Interchange tests](../tests/web/web-control.mjs) |
 | DAW plug-in | [JUCE host adapter](../plugins/instrument/), [Rust processor](../rust/note-plugin/) | [Build and probe](../plugins/instrument/README.md) |
 
-## Delivery stages
+## More
 
-The [implementation ledger](rust/IMPLEMENTATION.md) records earlier migration stages. For the current structure, see the [architecture guide](architecture.md) and [system boundaries](SYSTEMS.md). For packaging and testing, see [Building NOTE](release/BUILD.md).
+For the structure, see the [architecture guide](architecture.md) and [system boundaries](SYSTEMS.md). For packaging and testing, see [Building NOTE](release/BUILD.md).

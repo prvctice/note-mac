@@ -1,4 +1,4 @@
-// The panels' cost (2026-11-10: "they make the app lag … the graphics start to flicker"): on the real desktop page and
+// The panels' cost (they must not make the app lag or the graphics flicker): on the real desktop page and
 // the fake desktop host, muted headless Chrome with the CPU throttled 4× (a stand-in for WKWebView being slower than
 // Chrome), each docked panel in turn, three times, on the real pages (tests/lib/page-sizes.mjs: the whole window, its own
 // title strip at the top): the 1440x900 window with the Tracks band closed, then with the band open (two tracks and the
@@ -120,7 +120,7 @@ try {
       if (hasKnob && id !== 'drums') await phase(id, 'knob', () => drag(knobSel, (k) => [0, -60 * Math.sin(k * Math.PI * 3)]));
       if (id === 'sound') await phase(id, 'pad', () => drag('#sound-pad', (k, r) => [r.w * .35 * Math.sin(k * Math.PI * 4), r.h * .35 * Math.cos(k * Math.PI * 3)]));
       if (id === 'drums') await drums();
-      // The Mixer's live display (DIRECTION.md, The Mixer's live levels) with music playing: the shown strip's spectrum
+      // The Mixer's live display with music playing: the shown strip's spectrum
       // and level moving (the fake's signal turning from bass to bright every 250 ms, so lamps rise and fall every
       // frame): it keeps the drums' bar, prints at most once a frame and the shell measures nothing.
       if (id === 'mixer') {
@@ -131,7 +131,11 @@ try {
       }
       // The Visual panel docked while the scene switches (three scenes loaded before the rounds, in turn every 400 ms):
       // the scene beside it follows and the panel keeps up, with no stall.
-      if (id === 'visual') await phase(id, 'switch', async () => { const t0 = Date.now(); for (let i = 0; Date.now() - t0 < PHASE_MS; i++) { await read(`__vizi.shell.visual.choose(${J(SWITCH)}[${i} % 3]), true`); await sleep(400); } });
+      if (id === 'visual') {
+        await phase(id, 'switch', async () => { const t0 = Date.now(); for (let i = 0; Date.now() - t0 < PHASE_MS; i++) { await read(`__vizi.shell.visual.choose(${J(SWITCH)}[${i} % 3]), true`); await sleep(400); } });
+        // The later panels are measured beside one same scene: another's drawing would be counted as theirs.
+        await read(`__vizi.shell.visual.choose(${J(SWITCH[0])}), true`); await page.waitFor(`__vizi.sceneWorld === ${J(SWITCH[0])}`, {what: SWITCH[0]}); await sleep(600);
+      }
     }
     await read(`__vizi.sidePanel.close?.(), true`).catch(() => {}); await sleep(600);
   }
@@ -159,6 +163,9 @@ try {
     await page.send('Emulation.setCPUThrottlingRate', {rate: 1});
     await fake.set({exportMs: 8000, exportSheetMs: 0});
     await read(`window.NoteDesktop.menu('export-audio'), true`);
+    await page.waitFor("!!document.querySelector('dialog.export-range[open]')", {what: 'export range'});
+    await page.clickOn('.export-presets button[value=song]');
+    await page.clickOn('dialog.export-range button.primary');
     await page.waitFor(`!!__fakeDesktop.state().dialogs.export?.open`, {what: 'the Export window asked for', timeout: 10000});
     const win = await fake.exportWindow(launched);
     on = win;

@@ -1,4 +1,4 @@
-// LIVE.md pass 11: each sampled key's LEVEL against its recording (the guards
+// Each sampled key's LEVEL against its recording (the guards
 // judge levels only within a key). Per key: the partials' band energy over
 // 0.03-0.1 s, both channels (decay-fit.mjs takeBands at the recording's
 // partials; the frame-length factor cancels between render and recording),

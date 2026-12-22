@@ -1,0 +1,300 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-parlor-poly",
+  "version": 1,
+  "name": "Parlor Poly",
+  "author": "NOTE",
+  "gm_program": 63,
+  "tags": [
+    "analog",
+    "synth",
+    "poly",
+    "brass",
+    "warm",
+    "seventies"
+  ],
+  "license": "GPL-3.0-or-later",
+  "description": "Four oscillators keep turning between notes. Play short, brassy chords or move toward Swell for a slow, shifting sustain.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Round to brassy",
+      "poles": [
+        "round",
+        "brassy"
+      ],
+      "default": 0.55
+    },
+    {
+      "name": "pad_y",
+      "label": "Tight to swell",
+      "poles": [
+        "tight",
+        "swell"
+      ],
+      "default": 0.48
+    },
+    {
+      "name": "k1",
+      "label": "Motion",
+      "default": 0.53,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Resonance",
+      "default": 0.32,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Drive",
+      "default": 0.32,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "glide",
+      "label": "Glide (one note at a time)",
+      "default": 0,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "voice": {
+    "interaction": "free_running",
+    "velocity": {
+      "min": 0.02,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "modal",
+        "drift": {
+          "cents": "0.15 + 0.98 * k1",
+          "rate": "0.14 + 0.26 * key_hash"
+        },
+        "modes": [
+          {
+            "waveform": "triangle",
+            "ratio": 1,
+            "detune": "0.95 * (key_hash - 0.5)",
+            "level": "0.55 - 0.105 * v",
+            "phase": 0.04
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 1,
+            "detune": "0.95 * (key_hash - 0.5) + (4.25 + 2.5 * key_hash) * k1 * pow(190 / max(75, hz), 0.55)",
+            "level": "0.072 + 0.22 * v * v + 0.12 * pad_x",
+            "phase": 0.04
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 2,
+            "detune": "0.95 * (key_hash - 0.5) - (28 + 535 * k1 * k1) * (0.74 + 0.53 * key_hash) / max(75, hz)",
+            "level": "(0.11 + 0.15 * v + 0.10 * pad_x) * (1.04 - 0.24 * pitch_t)",
+            "phase": 0.08,
+            "attack": "(0.012 + 0.34 * pad_y * pad_y) * (1.4 - 1.04 * v) * (1.2 - 0.4 * key_hash)"
+          },
+          {
+            "waveform": "sawtooth",
+            "ratio": 2,
+            "detune": "0.95 * (key_hash - 0.5) + (28 + 535 * k1 * k1) * (0.74 + 0.53 * key_hash) / max(75, hz)",
+            "level": "-0.86 * (0.11 + 0.15 * v + 0.10 * pad_x) * (1.04 - 0.24 * pitch_t)",
+            "phase": "0.25 + 0.15 * key_hash",
+            "attack": "(0.012 + 0.34 * pad_y * pad_y) * (1.4 - 1.04 * v) * (1.2 - 0.4 * key_hash)"
+          }
+        ]
+      }
+    ],
+    "chain": [
+      {
+        "type": "ladder",
+        "glide": "0.4 * glide * glide",
+        "mono": "clamp(glide * 1000, 0, 1)",
+        "cutoff": "clamp((1.52 * hz + 90 * pow(27, pad_x) * pow(hz / 220, 0.51)) * (0.95 + 0.1 * key_hash), 30, 17800)",
+        "env_octaves": "(0.35 + 2.95 * pow(v, 1.74)) * (1.13 - 0.28 * pad_x)",
+        "resonance": "0.46 + 2.6 * k2",
+        "drive": "(0.62 + 0.47 * v) * pow(6, k3)",
+        "output": "2.18 * pow(4.2, 0.22 * k3) * (1.29 + 1.35 * k2 - 0.6 * k2 * k2)",
+        "filter_env": {
+          "attack": "(0.003 + 0.245 * pow(pad_y, 2.65)) * (1.15 - 0.74 * v) * (1.2 - 0.4 * key_hash)",
+          "decay": "(0.22 + 0.99 * pad_y) * (1.18 - 0.36 * key_hash)",
+          "sustain": "0.16 + 0.32 * pad_y",
+          "release": "max(0.05, release)"
+        },
+        "amp_env": {
+          "attack": "(0.0025 + 0.085 * pow(pad_y, 3) + 0.014 * (1 - v) * (1 - v)) * (1.2 - 0.4 * key_hash)",
+          "decay": "0.37 + 0.55 * pad_y",
+          "sustain": "0.31 + 0.59 * pow(pad_y, 0.68)",
+          "release": "max(0.03, release)"
+        },
+        "live": [
+          "cutoff",
+          "env_octaves",
+          "resonance",
+          "drive",
+          "output"
+        ]
+      },
+      {
+        "type": "lowpass",
+        "q": 0.707,
+        "cutoff": "clamp(16000 * b, 400, 0.45 * sr)"
+      },
+      {
+        "type": "pan",
+        "position": "clamp((key - 57) / 120, -0.135, 0.2)"
+      }
+    ],
+    "envelope": {
+      "curve": "linear",
+      "level": "0.44 * (0.16 + 0.90 * v) * (1.11 - 0.17 * pad_x)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.001
+    },
+    "release": {
+      "seconds": "max(0.03, release) * 1.6 + 0.02",
+      "inverse": "(heard - 0.02) / 1.6"
+    },
+    "defaults": {
+      "attack_ms": 1,
+      "release_ms": 305,
+      "brightness": 16000,
+      "reverb": 0.12
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.8
+    },
+    {
+      "type": "compressor",
+      "preset": "suite"
+    },
+    {
+      "type": "trim",
+      "balance_db": 0
+    }
+  ],
+  "attitude": {
+    "name": "House desk",
+    "description": "A warm transformer channel and a touch of tape. The top eases back as the level rises.",
+    "words": [
+      "warm",
+      "tape",
+      "console"
+    ],
+    "axes": {
+      "x": 0.38,
+      "y": 0.39
+    },
+    "chain": [
+      {
+        "type": "eq",
+        "id": "desk",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 32
+          },
+          {
+            "shape": "low_shelf",
+            "frequency": 140,
+            "gain_db": -0.9
+          },
+          {
+            "shape": "peak",
+            "frequency": 350,
+            "q": 0.72,
+            "gain_db": 1.05
+          },
+          {
+            "shape": "high_shelf",
+            "frequency": 7000,
+            "gain_db": "-0.4 - 2 * x"
+          }
+        ]
+      },
+      {
+        "type": "saturation",
+        "id": "console",
+        "curve": "transformer",
+        "oversampling": 2,
+        "drive_db": "4 + 5 * y + 13 * k3"
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": "0.012 + 0.055 * x",
+        "wow_rate": 0.44,
+        "flutter": 0.012,
+        "drift": 0.28,
+        "bump_db": 1.0,
+        "bump_hz": 82,
+        "hf_loss": "lerp(18000, 12000, x)",
+        "hiss_db": -120,
+        "age": 0,
+        "saturation_db": "-3 - 6 * y"
+      },
+      {
+        "type": "gain",
+        "id": "trim",
+        "gain_db": -3.45
+      }
+    ]
+  },
+  "environment": {
+    "name": "Wooden room",
+    "description": "A little space around the keys. Early reflections stay close and the low end stays in the center.",
+    "words": [
+      "wood",
+      "room",
+      "close"
+    ],
+    "axes": {
+      "x": 0.32,
+      "y": 0.42
+    },
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": "0.24 + 0.18 * y",
+        "decay": "0.45 + 1.25 * y",
+        "predelay": "0.021 - 0.016 * x",
+        "early": 0.44,
+        "diffusion": 0.8,
+        "damping": 0.56,
+        "damping_hz": 4800,
+        "low_cut": 120,
+        "high_cut": 8200,
+        "mono_below": 165,
+        "mix": "0.035 + 0.22 * x"
+      }
+    ]
+  }
+}

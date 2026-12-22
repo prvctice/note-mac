@@ -36,9 +36,11 @@ export function createGlassOptics(renderer:T.WebGLRenderer,camera:T.Camera,sourc
   const pane=new T.Mesh(new T.BufferGeometry(),material);pane.position.set(-.07,0,4.8);pane.rotation.set(0,-.055,.003);scene.add(pane);
   const room=new T.Scene();room.background=new T.Color(.003,.004,.005);
   function lamp(w:number,h:number,x:number,y:number,z:number,color:T.Color){const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({color,side:T.DoubleSide}));mesh.position.set(x,y,z);room.add(mesh);return mesh;}
-  lamp(2.8,6,-5,2,9,new T.Color(.7,1.1,1.3));
-  lamp(5,.18,1,6,8,new T.Color(2.4,2.1,1.3));
-  lamp(.18,4,6,0,7,new T.Color(.10,.26,.27));
+  const lamps=[
+    lamp(2.8,6,-5,2,9,new T.Color(.7,1.1,1.3)),
+    lamp(5,.18,1,6,8,new T.Color(2.4,2.1,1.3)),
+    lamp(.18,4,6,0,7,new T.Color(.10,.26,.27))
+  ];
   const pmrem=new T.PMREMGenerator(renderer);let environment=pmrem.fromScene(room,.025);scene.environment=environment.texture;
   let aspect=1;
   function geometry(width:number,height:number){
@@ -55,6 +57,18 @@ export function createGlassOptics(renderer:T.WebGLRenderer,camera:T.Camera,sourc
   }
   return {
     texture:output.texture,
+    dispose(){
+      scene.environment=null;
+      environment.dispose();
+      pmrem.dispose();
+      output.dispose();
+      for(const mesh of [background,pane,...lamps]){
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+      scene.clear();
+      room.clear();
+    },
     loadEnvironment(texture:T.Texture){texture.mapping=T.EquirectangularReflectionMapping;const next=pmrem.fromEquirectangular(texture);environment.dispose();environment=next;scene.environment=next.texture;scene.environmentRotation.y=1.84;},
     resize(w:number,h:number){output.setSize(w,h);paneUniforms.paneResolution.value.set(w,h);aspect=w/h;pane.geometry.dispose();pane.geometry=geometry(7.35*aspect,7.4);},
     render(settings:AquariumSettings,time=0){

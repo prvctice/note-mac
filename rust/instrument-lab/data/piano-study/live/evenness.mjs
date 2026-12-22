@@ -1,4 +1,4 @@
-// LIVE.md pass 8, item 1: evenness key to key. Every sampled key at a soft,
+// Evenness key to key. Every sampled key at a soft,
 // the laptop's (velocity 0.7: layer 11) and a loud layer, rendered one note
 // at a time through the live path (piano_live `note`) at three points (the
 // voice alone, after the attitude chain at rest, after the room:

@@ -1,7 +1,6 @@
 // Getting round a long song in the Tracks band, headless: the real desktop page on the fake desktop host
 // (tests/lib/fake-desktop.mjs), in muted headless Chrome with its own $TMPDIR profile. No app window, no sound, no mic.
-// Trusted pointer and key events only. The owner's report: "When I'm trying to drag something, the timeline doesn't drag
-// with it ... And the most zoomed-out it goes only shows me about 15 bars. I never get to see the full song."
+// Trusted pointer and key events only. The timeline scrolls with a drag, and zooms out far enough to show the full song.
 //   1. A clip dragged to the lanes' right edge and held there scrolls the view; let go, it lands where the pointer is in
 //      the song (bars later than the pointer's travel alone), on the grid. The same at the left edge, back towards bar 1.
 //   2. Esc during an edge scroll stops it and leaves the clip where it was.

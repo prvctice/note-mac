@@ -1,23 +1,27 @@
 // Release builder follows runtime references (dynamic import, new URL, literal fetch/texture paths) and verify fails on a missing one.
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import assert from 'node:assert/strict';import {spawnSync} from 'node:child_process';import {fileURLToPath} from 'node:url';
-import {followReferences,followReleaseReferences,scanReferences,transformSource,stampVersions,precacheList,stampWorker,releaseOutput,cleanStagedFiles} from '../scripts/build-release.mjs';
+import {followReferences,followReleaseReferences,scanReferences,transformSource,stampVersions,precacheList,stampWorker,releaseOutput,fileClass,measurePlay,cleanStagedFiles} from '../scripts/build-release.mjs';
 import {runtimeReferenceProblems, checkReleaseContent} from '../scripts/verify-release.mjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const oldBank = JSON.parse(fs.readFileSync(path.join(repo, 'docs/piano/reference-bank/manifest.json'), 'utf8'));
 const retiredMusic = ['demos/bach-prelude-c.json', ...oldBank.samples.map(({file}) => 'assets/audio/piano/' + file)];
+const excluded = [...retiredMusic, 'scenes/shimmer/vintage/clip.mp4', 'scenes/shimmer/vintage/clip.jpg', 'src/input/shimmer-vintage.js'];
+for (const file of excluded) {
+ assert.throws(() => checkReleaseContent([file]), /Retired content/);
+}
 for (const file of retiredMusic) {
  assert(!fs.existsSync(path.join(repo, file)), 'Source release contains retired content: ' + file);
- assert.throws(() => checkReleaseContent([file]), /Retired content/);
 }
 checkReleaseContent(['rust/audio-assets/tests/fixtures/stereo24-4097.flac']);
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'note-release-refs-'));
 const write=(base,file,text)=>{const p=path.join(base,file);fs.mkdirSync(path.dirname(p),{recursive:true});fs.writeFileSync(p,text);};
 try{
  const reused = path.join(tmp, 'existing-release');
- for (const file of [...retiredMusic, 'assets/audio/current.flac']) write(reused, file, 'fixture');
+ for (const file of [...excluded, 'assets/audio/current.flac']) write(reused, file, 'fixture');
  cleanStagedFiles(reused);
- for (const file of retiredMusic) assert(!fs.existsSync(path.join(reused, file)), 'Stale release copy: ' + file);
+ for (const file of excluded) assert(!fs.existsSync(path.join(reused, file)), 'Stale release copy: ' + file);
  assert(fs.existsSync(path.join(reused, 'assets/audio/current.flac')));
  const src=path.join(tmp,'src');
  const fixture={
@@ -148,6 +152,32 @@ try{
  const playInputs = new Map(Object.entries({...playFiles, [engine]: binary, [codec]: binary, [hostData]: '{}'}).map(([file, data]) => [file, Buffer.from(data)]));
  const play = releaseOutput(playInputs);
  assert.equal(releaseOutput(new Map([...playInputs].reverse())).id, play.id, 'source traversal order leaves the release ID stable');
+ // Match the original serial manifest exactly, including class insertion order and path prefixes.
+ const sample = new Map([...play.output, ['clip.mp4', Buffer.from([0, 255, 0])], ['clip.mp4+cover.jpg', Buffer.from([255, 1])]].reverse());
+ const expected = {entries: [], total: {files: sample.size, bytes: 0, brotli: 0}, classes: {}};
+ for (const [file, data] of [...sample].sort()) {
+  const bytes = data.length;
+  const params = {[zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bytes};
+  const brotli = zlib.brotliCompressSync(data, {params}).length;
+  expected.entries.push({path: file, bytes, brotli, sha256: crypto.createHash('sha256').update(data).digest('hex')});
+  const stats = expected.classes[fileClass(file)] ??= {files: 0, bytes: 0, brotli: 0};
+  stats.files++; stats.bytes += bytes; stats.brotli += brotli;
+  expected.total.bytes += bytes; expected.total.brotli += brotli;
+ }
+ assert.equal(JSON.stringify(await measurePlay(sample)), JSON.stringify(expected));
+ let active = 0, peak = 0, calls = 0;
+ const shuffled = await measurePlay(sample, async data => {
+  peak = Math.max(peak, ++active);
+  if (++calls === 1) await new Promise(resolve => setImmediate(resolve));
+  else await Promise.resolve();
+  active--;
+  return data.length;
+ });
+ assert.equal(peak, 4);
+ assert.equal(calls, sample.size);
+ assert.deepEqual(shuffled.entries.map(e => e.path), expected.entries.map(e => e.path));
+ assert.deepEqual(Object.keys(shuffled.classes), Object.keys(expected.classes));
+ await assert.rejects(measurePlay(sample, async () => { throw Error('compression failed'); }), /compression failed/);
  const largeEngine = new Map(play.output);
  largeEngine.set(engine, Buffer.alloc(10 * 1048576));
  assert(precacheList(largeEngine).includes(engine), 'a production-sized Play engine is installed for offline use');

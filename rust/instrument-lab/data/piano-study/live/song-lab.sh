@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md pass 11: the owner's November 11 song (his.wav at his controls,
+# A saved song (his.wav at its own controls,
 # rest.wav at rest) through the app's engine path, from a patched copy of
 # the tables read through NOTE_GRAND_LAB_TABLES (the tracked file is never
 # touched; song-patched.sh copied it in and out), then twang and weight
@@ -14,7 +14,7 @@ mkdir -p "$2"
 NOTE_GRAND_LAB_TABLES="$1" ONLY_HIS_AND_REST=1 $LAB_TARGET/release/examples/song_render "$W/artifacts/piano-live/p10/song/song.json" "$2" 2>&1 | grep -i error || true
 S="$W/artifacts/piano-live/p10/song"
 node song-bands.mjs chords "$S/song.json" "$S/ref-composite.wav" "$2/his.wav" "$2/rest.wav" > "$2/chords.txt"
-# twang and weight exactly as LIVE.md defines them (section "Twang: the one definition")
+# twang and weight as song-bands.mjs defines them
 node -e '
 const L=require("fs").readFileSync(process.argv[1],"utf8").split("\n"); let who=null; const out=[];
 const m=x=>x.reduce((a,b)=>a+b,0)/x.length;

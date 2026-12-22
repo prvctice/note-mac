@@ -219,19 +219,18 @@ fn loudness(audio: &Audio) -> Result<f64, String> {
     )
 }
 
-fn true_peak(audio: &Audio) -> f64 {
-    // The meter interpolates 32 samples per phase. Overlap chunk boundaries
-    // so all peaks are included without a second full-length f64 recording.
-    let mut peak: f64 = -200.;
-    for start in (0..audio.left.len()).step_by(192_000) {
-        let lo = start.saturating_sub(32);
-        let hi = (start + 192_000 + 32).min(audio.left.len());
-        peak = peak.max(analysis::true_peak_db(
-            &audio.left[lo..hi],
-            &audio.right[lo..hi],
-        ));
+/// The rendered song as the shared mastering step reads it.
+struct Held<'a>(&'a Audio);
+impl bounce::Take for Held<'_> {
+    fn read(&mut self, block: &mut dyn FnMut(&[[f32; 2]]) -> Result<(), String>) -> Result<(), String> {
+        let mut frames = Vec::with_capacity(8192);
+        for (l, r) in self.0.left.chunks(8192).zip(self.0.right.chunks(8192)) {
+            frames.clear();
+            frames.extend(l.iter().zip(r).map(|(&l, &r)| [l, r]));
+            block(&frames)?;
+        }
+        Ok(())
     }
-    peak
 }
 
 // Apply identical gain to both channels before metering. The half-cosine
@@ -347,35 +346,10 @@ pub(crate) fn render(job: &Value, progress: impl Fn(&str)) -> Result<Value, Stri
         rendered.frames
     };
     let [fade_in, fade_out] = apply_fades(&mut audio, job)?;
-    let before = loudness(&audio)?;
-    let original_peak = true_peak(&audio);
-    let mut gain = target - before;
-    let master = |gain: f64| -> Result<Audio, String> {
-        let mut out = audio.clone();
-        let mut post = json!({"makeup_db":gain});
-        if original_peak + gain > ceiling - 0.04 {
-            post["limiter"] = json!({"ceiling_db":ceiling-0.04,"release":0.1});
-        }
-        crate::post::apply(&mut out, &post)?;
-        Ok(out)
-    };
-    let mut mastered = master(gain)?;
     // One correction for the loudness lost to limiting. Avoid repeatedly
     // driving the limiter into an impossible target on a sparse mix.
-    let error = target - loudness(&mastered)?;
-    if error > 0.2 {
-        gain += error.min(3.);
-        drop(mastered);
-        mastered = master(gain)?;
-    }
-    drop(audio);
-    let excess = (true_peak(&mastered) - (ceiling - 0.02)).max(0.);
-    if excess > 0. {
-        let trim = 10f32.powf(-excess as f32 / 20.);
-        for x in mastered.left.iter_mut().chain(&mut mastered.right) {
-            *x *= trim;
-        }
-    }
+    let plan = bounce::plan_master(&mut Held(&audio), f64::from(RATE), target, ceiling, 1, 3.)?;
+    let (before, original_peak, gain, excess) = (plan.before_lufs, plan.before_dbtp, plan.gain_db, plan.trim_db);
     progress("encoding and verifying the finished 24-bit WAV");
     let file = File::options()
         .write(true)
@@ -383,18 +357,15 @@ pub(crate) fn render(job: &Value, progress: impl Fn(&str)) -> Result<Value, Stri
         .open(output)
         .map_err(|e| e.to_string())?;
     let mut writer = WavFile::new(file, Format::Pcm24, RATE)?;
-    for (l, r) in mastered.left.chunks(8192).zip(mastered.right.chunks(8192)) {
-        let frames: Vec<_> = l.iter().zip(r).map(|(&l, &r)| [l, r]).collect();
-        writer.write(&frames)?;
-    }
+    bounce::apply_master(&mut Held(&audio), f64::from(RATE), &plan, &mut |frames| writer.write(frames))?;
+    drop(audio);
     writer.finish()?.sync_all().map_err(|e| e.to_string())?;
-    drop(mastered);
     let finished = wav::read(output).map_err(|e| e.to_string())?;
     if finished.rate != RATE || finished.left.len() as u64 != frames {
         return Err("The encoded master has unexpected timing.".into());
     }
     let final_lufs = loudness(&finished)?;
-    let peak = true_peak(&finished);
+    let peak = analysis::true_peak_db(&finished.left, &finished.right);
     if peak > ceiling {
         return Err(format!(
             "The encoded true peak ({peak:.3} dBTP) exceeds the requested ceiling."

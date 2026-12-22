@@ -18,7 +18,7 @@
 //!   environment), `dry` (no attitude, no environment), `bare` (dry, and
 //!   the bus compressor kept out of action: bus input 20 dB down, so
 //!   levels read 20 dB low);
-//!   variants keep the instrument's id so seeds match (piano LIVE.md's trap);
+//!   variants keep the instrument's id so seeds match;
 //! - `key` may be a chord `60+64+67` or a staggered stack `60,64,67`
 //!   (80 ms apart, all held: voice stealing); a `def=<path>` value replaces the
 //!   definition with a file (same id rules).

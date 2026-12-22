@@ -35,7 +35,11 @@ const run = (file,args,input) => {
   assert.equal(p.status,0,file + ' ' + p.stderr + p.stdout);
   return p.stdout;
 };
-const testSource=source.replace(pinned,testKey);
+// The mock app is signed ad hoc. Only this substitution lets the installer take it.
+const signer=/^SIGNER='.*'$/m;
+const minimum=source.match(/^MIN_MACOS=(.+)$/m)[1];
+assert.match(source,signer);
+const testSource=source.replace(pinned,testKey).replace(signer,`SIGNER='identifier "${id}"'`);
 const script=universalInstaller(testSource).replace('personal=$NOTE_INSTALL_DIR','personal=$HOME/Applications');
 const install=(ok,expected,body=script,options={})=>{
   const p = spawnSync('/bin/sh',[],{env:{...env,...options},cwd:root,input:body,encoding:'utf8'});
@@ -55,7 +59,7 @@ function makeApp(folder,version,identifier=id,marker=version,thin) {
   }
   fs.writeFileSync(path.join(contents,'Resources/release.json'),JSON.stringify({version:marker}));
   const values = {CFBundleIdentifier:identifier, CFBundlePackageType:'APPL', CFBundleExecutable:'note-desktop',
-    CFBundleShortVersionString:version, CFBundleVersion:version, LSMinimumSystemVersion:'11.0'};
+    CFBundleShortVersionString:version, CFBundleVersion:version, LSMinimumSystemVersion:minimum};
   fs.writeFileSync(path.join(contents,'Info.plist'),'<?xml version="1.0"?><plist version="1.0"><dict>'+
     Object.entries(values).map(([key,value])=>'<key>'+key+'</key><string>'+value+'</string>').join('')+'</dict></plist>');
   run('codesign',['-s','-','-f','--identifier',identifier,folder]);
@@ -74,7 +78,7 @@ function release({version='0.9.14',identifier=id,marker=version,tamper=false,thi
   run('ditto',['-c','-k','--keepParent',incoming,archive]);
   const bytes=fs.statSync(archive).size, sha256=createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
   fs.writeFileSync(archive+'.sha256',sha256+'  '+zip+'\n');
-  const body={name:'NOTE',version,minimumMacOS:'11.0',file:zip,bytes,sha256,architecture:armOnly?'arm64':'universal',notes:'Test release'};
+  const body={name:'NOTE',version,minimumMacOS:minimum,file:zip,bytes,sha256,architecture:armOnly?'arm64':'universal',notes:'Test release'};
   putFeed(body);
   return body;
 }
@@ -109,7 +113,7 @@ int main(int argc, char **argv) {
   fs.writeFileSync(path.join(verifyDir,'src-tauri/Cargo.toml'),'version = "0.9.14"\n');
   fs.writeFileSync(path.join(verifyDir,'scripts/install.sh'),testSource);
   fs.writeFileSync(path.join(verifyDir,'scripts/update-public.pem'),testKey+'\n');
-  for(const name of ['universal-mac.mjs','verify-desktop-release.mjs'])
+  for(const name of ['universal-mac.mjs','verify-desktop-release.mjs','small-update.mjs'])
     fs.copyFileSync(path.join(repo,'scripts',name),path.join(verifyDir,'scripts',name));
   function verify(ok,body,universal) {
     const published = path.join(verifyDir,'dist',universal?'release-universal':'release');
@@ -181,6 +185,9 @@ int main(int argc, char **argv) {
   console.log('PASS signed release metadata, archive, bundle identity, release marker and code signature');
   release();
   install(false,/could not start/,script,{FAIL_BRIDGE:'1'});
+  const measured=/free=\$\(df .*\)$/m;
+  assert.match(script,measured);
+  install(false,/needs \d+\.\d GB of free space, and there is 0\.0 GB/,script.replace(measured,'free=10'));
   const renamed=path.join(apps,'NOTE 2.app');
   makeApp(renamed,'0.9.12');
   install(false,/one copy named NOTE/);
@@ -192,6 +199,8 @@ int main(int argc, char **argv) {
   makeApp(target,'0.9.13','com.example.unrelated');
   install(false,/cannot identify/);
   fs.rmSync(target,{recursive:true});
+  install(false,/code signature check/,script.replace(signer,()=>source.match(signer)[0]));
+  assert(!fs.existsSync(target),'an app signed by anyone else is refused');
   install(true,/Installed NOTE 0.9.14/);
   install(true,/already installed/);
   assert.equal(versionOf(target),'0.9.14');

@@ -87,8 +87,8 @@ fn set(unit: &str, param: &str, value: f64) -> RackAction {
 }
 
 /// D2: a momentarily full command queue is "try again", not "refused".
-/// The rack used to be stored as refused and never retried while the song
-/// held it (and counted as settled, so a bounce rendered without it).
+/// A rack stored as refused would never be retried while the song holds it
+/// (and would count as settled, so a bounce would render without it).
 #[test]
 fn a_rack_sent_while_the_queue_is_full_plays_once_there_is_room() {
     let mut r = Rig::new();
@@ -103,7 +103,7 @@ fn a_rack_sent_while_the_queue_is_full_plays_once_there_is_room() {
     assert!(r.host.racks.running[0].is_some(), "it plays once the queue has room");
     assert!(r.host.racks_settled());
     // A values-only change while the queue is full is sent later, not lost
-    // (D3: the running record moved before the send).
+    // (the running record must not move before the send).
     while r.host.port.commands.sustain(false).is_ok() {}
     r.rack(set("saturation", "output_db", -12.0));
     r.until(0.7);
@@ -216,6 +216,56 @@ fn rack_edits_under_playback_make_no_click() {
     r.close();
 }
 
+/// The stock instruments bring their own chain to a track with effects. As
+/// the last effect goes, or another instrument comes, that chain leaves
+/// too, and what still sounds in it goes out through the effects.
+#[test]
+fn the_last_effect_or_the_instrument_goes_without_a_click() {
+    let step = |r: &Rig, from, to| {
+        r.mono(from, to).windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max)
+    };
+    let play = |id: &str, kind: &str, change: &dyn Fn(&mut Rig)| {
+        let mut r = Rig::new();
+        for id in [id, "note-bells"] {
+            r.host.put_instrument(id, note_instrument::suite(id).unwrap()).unwrap();
+        }
+        r.host.select_instrument(Choice::Custom(id.into())).unwrap();
+        r.rack(add(kind));
+        r.until(0.2);
+        for midi in [48, 55, 60, 64] {
+            r.host.player_on(midi, 0.7).unwrap();
+        }
+        r.until(1.2);
+        change(&mut r);
+        r.until(1.4);
+        let kinks = r.kink(1.2, 1.4) / r.kink(0.9, 1.2);
+        let steps = step(&r, 1.2, 1.4) / step(&r, 0.9, 1.2);
+        eprintln!("{id}, {kind}: {kinks:.2} {steps:.2}");
+        r.close();
+        (kinks, steps)
+    };
+    for id in ["note-organ", "note-overtone", "note-electric-piano"] {
+        for kind in ["saturation", "limiter", "tape", "plate"] {
+            let (gone, _) = play(id, kind, &|r| {
+                r.rack(RackAction::Clear { strip: T0 });
+            });
+            assert!(gone < 5.0, "{id}: taking {kind} off stepped, {gone:.1} times its usual");
+        }
+        let (back, _) = play(id, "saturation", &|r| {
+            r.rack(RackAction::Clear { strip: T0 });
+            r.until(1.21);
+            r.rack(add("plate"));
+        });
+        assert!(back < 5.0, "{id}: an effect in place of another stepped, {back:.1}");
+    }
+    // (The two instruments' own levels still change at once, so the step is
+    // read here, not the finer kink.)
+    let (_, other) = play("note-electric-piano", "saturation", &|r| {
+        r.host.set_track_instrument(0, Choice::Custom("note-bells".into())).unwrap();
+    });
+    assert!(other < 3.0, "another instrument under an effect stepped, {other:.1}");
+}
+
 #[test]
 fn a_track_with_a_rack_plays_through_its_own_slot() {
     let mut r = Rig::new();
@@ -267,7 +317,7 @@ fn a_strip_refuses_past_its_limits_in_plain_words() {
         }
     }
     let e = refused.expect("the session ceiling refuses one");
-    assert!(e.contains("every rack together"), "{e}");
+    assert_eq!(e, "That is more effects than this song can run at once. Remove one first.");
     let state = r.host.rack_state();
     assert!(state.session_cost <= state.session_budget);
     r.close();
@@ -306,6 +356,78 @@ fn a_rack_saves_as_a_chain_loads_by_name_and_remembers_it() {
     assert_eq!(wow(master), 0.5);
     r.close();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every effect in the Add menu: added to a strip, stored with the song,
+/// opened again in another session and heard there.
+#[test]
+fn every_effect_in_the_menu_is_added_saved_reopened_and_heard() {
+    use note_core::loop_format::sanitize_audio;
+    let song = serde_json::json!({"version": 2, "length": 8, "tracks": 1, "instruments": ["organ"],
+        "layers": [{"track": 0, "notes": [
+            {"id": 1, "midi": 48, "velocity": 0.8, "beat": 0, "duration": 4},
+            {"id": 2, "midi": 55, "velocity": 0.8, "beat": 0, "duration": 4},
+            {"id": 3, "midi": 64, "velocity": 0.8, "beat": 0, "duration": 4}]}]});
+    let open = |song: &serde_json::Value| {
+        let mut r = Rig::new();
+        let guard = LoopLoadGuard {
+            revision: r.host.snapshot().looper.unwrap().revision,
+            settings_revision: r.host.settings_revision(),
+        };
+        let document = sanitize_audio(song, note_core::config::TRACK_COUNT).unwrap();
+        r.host.replace_loop_document(document.into(), 120.0, guard).unwrap();
+        r.until(0.1);
+        r
+    };
+    // Panned, and one side read: a width control has something to widen.
+    let play = |song: &serde_json::Value| {
+        let mut r = open(song);
+        r.host.set_mixer(0, note_core::mixer::Key::Pan, 0.5).unwrap();
+        r.host.loop_command(Command::Play).unwrap();
+        r.until(1.2);
+        let frames = r.host.capture.frames();
+        let left: Vec<f64> = frames[(0.1 * f64::from(RATE)) as usize..].iter().map(|f| f64::from(f[0])).collect();
+        r.close();
+        left
+    };
+    let rms = |x: &mut dyn Iterator<Item = f64>| {
+        let (n, sum) = x.fold((0, 0.0), |(n, sum), v| (n + 1, sum + v * v));
+        (sum / f64::from(n)).sqrt()
+    };
+    for kind in note_instrument::rack::MENU.iter().flat_map(|(_, kinds)| *kinds) {
+        let mut r = open(&song);
+        let state = r.rack(add(kind));
+        let unit = state.strip(T0).unwrap().units.first();
+        let unit = unit.unwrap_or_else(|| panic!("{kind} was not added"));
+        assert_eq!(unit.unit_type, *kind);
+        let params = unit.params.clone();
+        r.until(0.2);
+        let shown = r.host.rack_state();
+        let document = r.host.snapshot().looper.unwrap().document.as_ref().clone().unwrap();
+        let stored = serde_json::to_value(&document).unwrap();
+        r.close();
+
+        let again = open(&stored);
+        assert_eq!(again.host.rack_state().strip(T0).unwrap().units, shown.strip(T0).unwrap().units, "{kind}");
+        again.close();
+        let mut bypassed = stored.clone();
+        bypassed["racks"]["tracks"][0]["units"][0]["on"] = false.into();
+        let off = play(&bypassed);
+        // As added, or (one that starts neutral, or waits for a louder
+        // sound) with one of its front controls at an end.
+        let ends = params.iter().take(4).flat_map(|p| [(&p.key, p.min), (&p.key, p.max)]);
+        let heard = std::iter::once(None).chain(ends.map(Some)).find_map(|moved| {
+            let mut song = stored.clone();
+            if let Some((key, value)) = moved {
+                song["racks"]["tracks"][0]["units"][0]["values"][key] = value.into();
+            }
+            let on = play(&song);
+            let change = rms(&mut on.iter().zip(&off).map(|(a, b)| a - b)) / rms(&mut off.iter().copied());
+            (change > 0.05).then_some((moved, change))
+        });
+        eprintln!("{kind}: {heard:?}");
+        assert!(heard.is_some(), "{kind} is not heard");
+    }
 }
 
 #[test]
@@ -350,11 +472,20 @@ fn a_renamed_or_deleted_chain_changes_no_song() {
     let state = r.rack(RackAction::ReadChains);
     assert_eq!(listed(&state), [("late-night".to_owned(), "Small hours".to_owned())]);
     assert_eq!(state.strip(T0).unwrap(), &held, "the strip is untouched");
-    // Saving the rack under the new name replaces that chain, not a second one.
+    // Saving another rack under a name that is taken, yours or a shipped
+    // chain's, numbers it: the chain that has the name stays as it is.
+    let first = std::fs::read(dir.join("late-night.json")).unwrap();
     r.rack(RackAction::Load { strip: RackStrip::Master, chain: "seventies-plate".into() });
-    r.rack(RackAction::SaveAs { strip: RackStrip::Master, name: "Small hours".into() });
+    for (name, kept) in [("Small hours", "Small hours 2"), ("Small hours", "Small hours 3"), ("Late night", "Late night"), ("Worn cassette", "Worn cassette 2")] {
+        let state = r.rack(RackAction::SaveAs { strip: RackStrip::Master, name: name.into() });
+        assert_eq!(state.strip(RackStrip::Master).unwrap().name.as_deref(), Some(kept));
+    }
     let state = r.rack(RackAction::ReadChains);
-    assert_eq!(listed(&state).len(), 1, "{:?}", listed(&state));
+    assert_eq!(listed(&state).len(), 5, "{:?}", listed(&state));
+    assert_eq!(std::fs::read(dir.join("late-night.json")).unwrap(), first, "never written over");
+    for (id, _) in listed(&state).iter().filter(|(id, _)| id != "late-night") {
+        std::fs::remove_file(dir.join(format!("{id}.json"))).unwrap();
+    }
     r.until(2.0);
     let level = r.level(1.5, 2.0);
     // Deleted (moved out of the folder, as to the Trash): gone from the

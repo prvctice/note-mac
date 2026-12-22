@@ -195,6 +195,13 @@ impl DelayLine {
     pub fn tap(&self, delay: usize) -> f32 {
         self.data[(self.write + self.mask - delay.min(self.mask)) & self.mask]
     }
+    /// Chronological history ending at tap `newest`. A window that straddles
+    /// the circular buffer wraps through the ordinary tap path instead.
+    #[inline]
+    pub(super) fn window<const N: usize>(&self, newest: usize) -> Option<&[f32; N]> {
+        let first = self.write.wrapping_sub(newest + N) & self.mask;
+        self.data.get(first..first + N)?.try_into().ok()
+    }
     /// Fractional read, `delay` >= 1 frames back from the last push.
     #[inline]
     pub fn read(&self, delay: f64) -> f32 {

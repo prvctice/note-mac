@@ -43,7 +43,7 @@
      knobForRange(input, o) -> {el, sync}                                     a knob over a native range it keeps
                                                                               (hidden, with its id and value)
      fader({label, read, input, meter, ink, parse, height, disabled}) -> {el, sync, tick}   a level: a vertical
-                                                                              slider with the mixer's pointer, wheel,
+                                                                              slider with the mixer's pointer, wheel (once chosen),
                                                                               keys and 0 dB detent; tick() redraws the
                                                                               meter (the owner runs it)
      field({label, placeholder, value, input, search, disabled}) -> {el, input, sync}   text and search
@@ -77,16 +77,17 @@
                                                                               ratio changed: done by itself; the deal
                                                                               changed: dealKit does it)
 
-   Screens (DIRECTION.md, "Screens", approved): what is printed on the faceplate is Helvetica (labels, key legends, the
+   Screens: what is printed on the faceplate is Helvetica (labels, key legends, the
    title); what the machine says is dot matrix on a screen, in the deal's inks by the Display's rules: the panel's
    display, the Menu, a picker's value, readings and readouts. How a value shows is kept apart from how a control
    behaves: a control prints its value through a ValueView (text, a matrix window, a readout), so each has both forms
    (the mixer's compact knob values stay printed by default). Text never shrinks below the rail Display's small-face
    pitch and never wraps; what does not fit ends in the face's ellipsis; a character a face lacks is the small face's or
    a blank cell (display-glyphs.ts glyphIn). Reduced motion: the plate does not glide (the glide token is 0 there). */
-import {paint, paintField, STRENGTH, UNLIT, DIVIDER} from './display-motion.js';
+import {paint, paintField, fillAt, PRESS_IN, STRENGTH, UNLIT, DIVIDER} from './display-motion.js';
 import {FACE_S, FACE_B, FACE_L, KIT_ICON} from './display-glyphs.js';
 import {textDots, textWidth, fitText, shifted as moved} from './matrix-text.js';
+import {atRest} from './list-glide.js';
 import type {KitIconName} from './display-glyphs.js';
 import type {Face} from './note-display.js';
 import {NoteDeal} from './note-deal.js';
@@ -94,7 +95,7 @@ import type {ResolvedDeal, Role} from './note-deal.js';
 import type {Layers, Layer} from './layer.js';
 
 export type {KitIconName};
-/** Words for a panel's display, in the lengths it may choose from (DIRECTION.md, Short panels): one form, or several
+/** Words for a panel's display, in the lengths it may choose from: one form, or several
     longest first. The display shows the longest form that fits its line and drops the words when none does: words are
     shortened by their writer, never cut, wrapped or shrunk. result(…) marks something the app just did (an export, a
     delete): it outranks the rest readout, whose parts give way to it. */
@@ -130,7 +131,7 @@ export function pairOf(ink: string, least = 4.5): string {
   return INK[hit || (contrast(INK.offblack, ink) >= contrast(INK.white, ink) ? 'offblack' : 'white')];
 }
 /** Put a deal on a kit root: every role's ink and its pair, as --deal-<role> and --deal-<role>-pair. */
-/** Selections never light in gold in the panels (the owner rejected amber there, DIRECTION.md, Colour): where a deal's
+/** Selections never light in gold in the panels (no amber there): where a deal's
     on ink is gold (the gold and night deals), selections, focus rings and the primary key take the first of its loop,
     flip and time inks that is not gold. The one switch: false lights them in the deal's own on ink again. Only `on`
     changes: pattern, track and tempo inks, and the rail's own caps, are untouched. */
@@ -142,7 +143,7 @@ export function selectionInk(deal: ResolvedDeal = NoteDeal.current): string {
   for (const r of ['loop', 'flip', 'time'] as Role[]) { const ink = deal.ink(r); if (ink.toLowerCase() !== gold) return ink; }
   return on;
 }
-/** Type printed straight on an ink plate (DIRECTION.md, The guide) reads at 7:1 or more; the plate itself reads on the
+/** Type printed straight on an ink plate reads at 7:1 or more; the plate itself reads on the
     #141414 panel at 4.5:1 or more, so it stands out on a dark scene and is never dark. */
 export const PLATE_TYPE = 7, PLATE_ON_PANEL = 4.5;
 const plateHolds = (ink: string) => NoteDeal.contrast(ink, NoteDeal.PANEL) >= PLATE_ON_PANEL && NoteDeal.contrast(pairOf(ink, PLATE_TYPE), ink) >= PLATE_TYPE;
@@ -263,21 +264,46 @@ export function figures(o: {hero?: boolean; big?: boolean; reserve: string; ink(
 export const ICON_ALPHA = {rest: .75, hover: 1, press: .45, off: .16, lit: 1};
 /** A bare icon in dots (a folder's chevron; a faced key's face at pitch 3): `state` is the element whose states it shows. */
 export function icon(name: KitIconName, state: HTMLElement, pitch = 2): HTMLSpanElement { const e = h('span', 'kit-icon'); e.setAttribute('aria-hidden', 'true'); e.append(iconView(e, name, pitch, state).canvas); return e; }
-function iconView(host: HTMLElement, name: KitIconName, pitch = 2, state: HTMLElement = host): {canvas: HTMLCanvasElement; repaint(): void} {
-  const g = KIT_ICON[name];
+/** `filled`: the icon's other face, which it takes while lit. Its dots light in the host's ink from the centre outward
+    (the caps' press-in), and go out the same way back, a little quicker; turned back halfway, from where they are. */
+function iconView(host: HTMLElement, name: KitIconName, pitch = 2, state: HTMLElement = host, filled?: KitIconName): {canvas: HTMLCanvasElement; repaint(): void} {
+  const g = KIT_ICON[name], full = filled && KIT_ICON[filled];
+  const far = full && Math.max(...full.dots.map((_, i, d) => i % 2 ? 0 : Math.hypot(d[i] - (g.w - 1) / 2, d[i + 1] - (g.h - 1) / 2)));
+  const fill = full && filling(() => { (grid.canvas as KitCanvas).kitRepaint?.(); });
   const grid = dotGrid(g.w, g.h, pitch, (ctx, p) => {
     // `state`: the element whose states it shows (a picker's chevron key shows its picker's).
     const off = state.matches(':disabled, [aria-disabled="true"]'), lit = state.classList.contains('lit') || state.classList.contains('primary');
-    const pressed = state.matches(':active'), hover = state.matches(':hover');
+    const pressed = state.matches(':active'), hover = state.matches(':hover'), strength = pressed ? STRENGTH.press : 1;
+    const rest = off ? ICON_ALPHA.off : pressed ? ICON_ALPHA.press : hover ? ICON_ALPHA.hover : ICON_ALPHA.rest;
+    if (full && fill) {
+      const at = fill(lit), reached = fillAt(g.w, g.h, at, far), empty = !lit && !at;
+      const part = (dots: readonly number[], inside: boolean) => dots.filter((_, i) => (!empty && reached(dots[i & ~1], dots[i | 1])) === inside);
+      paint(ctx, [{dots: part(g.dots, false), ink: NoteDeal.INK.white, alpha: rest, quiet: false}, {dots: part(full.dots, true), ink: inkOf(host), alpha: ICON_ALPHA.lit, quiet: false}], 0, 0, p, strength);
+      return;
+    }
     // At rest the Display's white; lit (or a primary key) the key's own letter colour: its ink's pair.
     const ink = lit ? getComputedStyle(host).color : NoteDeal.INK.white;
-    const alpha = off ? ICON_ALPHA.off : lit ? ICON_ALPHA.lit : pressed ? ICON_ALPHA.press : hover ? ICON_ALPHA.hover : ICON_ALPHA.rest;
-    paint(ctx, [{dots: g.dots, ink, alpha, quiet: false}], 0, 0, p, pressed ? STRENGTH.press : 1);
+    paint(ctx, [{dots: g.dots, ink, alpha: off ? ICON_ALPHA.off : lit ? ICON_ALPHA.lit : rest, quiet: false}], 0, 0, p, strength);
   });
   // The pointer's states and every attribute that changes how it prints reprint it.
   for (const ev of ['pointerenter', 'pointerleave', 'pointerdown', 'pointerup', 'pointercancel']) state.addEventListener(ev, grid.repaint);
   if (typeof MutationObserver === 'function') new MutationObserver(() => grid.repaint()).observe(state, {attributes: true, attributeFilter: ['class', 'disabled', 'aria-disabled', 'aria-pressed', 'aria-expanded', 'style']});
   return grid;
+}
+/** How far a filled icon has filled, 0 to 1, read each time it prints: it plays when `lit` is not what it last printed,
+    asking to be printed again (`again`) each frame until it is there, and stands otherwise. */
+function filling(again: () => void): (lit: boolean) => number {
+  let was: boolean | null = null, from = 0, since = 0, asked = 0;
+  return lit => {
+    const t = performance.now(), over = (up: boolean) => up ? PRESS_IN : PRESS_IN * .7;
+    const at = (up: boolean) => Math.min(1, Math.max(0, from + (up ? 1 : -1) * (t - since) / over(up)));
+    if (was === null || matchMedia('(prefers-reduced-motion: reduce)').matches) { from = lit ? 1 : 0; since = t; }
+    else if (was !== lit) { from = at(was); since = t; }
+    was = lit;
+    const now = at(lit);
+    if (now !== (lit ? 1 : 0) && !asked) asked = requestAnimationFrame(() => { asked = 0; again(); });
+    return now;
+  };
 }
 
 // ===== Small DOM helpers
@@ -301,32 +327,45 @@ const defaultParse = (text: string) => { const n = Number(String(text).trim().re
 /** A keydown the kit took: no default, and not the instrument's (the keys play notes elsewhere). */
 const took = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
 /** Follow a drag on the window while it is held (and capture the pointer too), so it ends wherever it is released. */
-function holdPointer(el: Element, e: PointerEvent, move: (e: PointerEvent) => void, end: (e: PointerEvent | null) => void): () => void {
+function holdPointer(el: Element, e: PointerEvent, move: (e: PointerEvent) => void, end: (e: PointerEvent | null) => void, revert?: () => void): () => void {
   const view = el.ownerDocument.defaultView || window, id = e.pointerId;
-  let x = e.clientX, y = e.clientY;
+  let x = e.clientX, y = e.clientY, finished = false;
+  const blur = () => finish(null);
+  const key = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !revert || !el.isConnected || el.ownerDocument.activeElement !== el) return;
+    took(event); finish(null); revert();
+  };
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
-    if (!(ev.buttons & 1) && ev.pointerType === 'mouse') { finish(ev); return; }
+    if (!el.isConnected || (!(ev.buttons & 1) && ev.pointerType === 'mouse')) { finish(ev); return; }
     // A stationary pointer can emit a move after reflow. Don't snap a stored
     // value to the dial's step until the user actually moves.
     if (ev.clientX === x && ev.clientY === y) return;
     x = ev.clientX; y = ev.clientY; move(ev);
   };
   const finish = (ev: PointerEvent | null) => {
-    if (ev && ev.pointerId !== id) return;
+    if (finished || (ev && ev.pointerId !== id)) return;
+    finished = true;
+    view.removeEventListener('blur', blur);
+    if (revert) view.removeEventListener('keydown', key, true);
     view.removeEventListener('pointermove', onMove, true); view.removeEventListener('pointerup', finish, true); view.removeEventListener('pointercancel', finish, true);
     el.removeEventListener('lostpointercapture', lost);
     try { if (el.hasPointerCapture(id)) el.releasePointerCapture(id); } catch (_) { /* gone */ }
+    // On a fast flick the last distance can arrive only on pointerup.
+    // Never interpret cancellation, blur or capture loss as another move.
+    if (ev?.type === 'pointerup' && el.isConnected && (ev.clientX !== x || ev.clientY !== y)) move(ev);
     end(ev);
   };
   const lost = (ev: Event) => { if ((ev as PointerEvent).buttons === 0) finish(ev as PointerEvent); };
   try { el.setPointerCapture(id); } catch (_) { /* the window listeners still follow it */ }
   view.addEventListener('pointermove', onMove, true); view.addEventListener('pointerup', finish, true); view.addEventListener('pointercancel', finish, true);
   el.addEventListener('lostpointercapture', lost);
+  view.addEventListener('blur', blur);
+  if (revert) view.addEventListener('keydown', key, true);
   return () => finish(null);
 }
 
-// ===== Screens (DIRECTION.md, "Screens", approved): what the machine says is dot matrix on a #141414 screen, printed by
+// ===== Screens: what the machine says is dot matrix on a #141414 screen, printed by
 // the Display's painter in the deal's inks by the Display's rules: labels in the micro face as a tint of the labels ink
 // (NoteDeal.labelTint: the least that reads 3:1), values at full ink in the small face, one large value in the big
 // figures, parts parted by a faint dot column (DIVIDER), the unlit grid at UNLIT. The pitch is the rail Display's small
@@ -366,7 +405,7 @@ export interface PanelDisplay {
   hint(text: Words): void;
   /** The words it shows now (its status text for assistive tech). */
   readonly text: string;
-  /** A graphic above the readout line (the foot pass), drawn whenever the screen has the height for it: on a resize,
+  /** A graphic above the readout line, drawn whenever the screen has the height for it: on a resize,
       a deal or pixel-ratio change, and redraw(). null: none, and the display keeps its one-line form. */
   graphic(draw: GraphicDraw | null): void;
   /** The panel asks for its graphic again (something it draws changed). */
@@ -595,7 +634,7 @@ function screenRule(r: HTMLElement, cols: () => {w: number}) {
 }
 
 // ===== Key
-export interface KeyOptions { icon?: KitIconName; compact?: boolean; primary?: boolean; danger?: boolean; title?: string; disabled?: boolean; run?(): void; hint?: Hint }
+export interface KeyOptions { icon?: KitIconName; /** What the icon fills to while the key is lit (a star). */ filled?: KitIconName; compact?: boolean; primary?: boolean; danger?: boolean; title?: string; disabled?: boolean; run?(): void; hint?: Hint }
 /** A key: an action. A label of '' with an icon makes an icon key, named by `title`. */
 export function key(label: string, o: KeyOptions = {}): HTMLButtonElement {
   const b = h('button', 'kit-key'); b.type = 'button'; b.dataset.kit = label ? 'key' : 'icon-key';
@@ -604,7 +643,7 @@ export function key(label: string, o: KeyOptions = {}): HTMLButtonElement {
   if (o.danger) b.classList.add('danger');
   if (o.icon) {
     if (!label) { b.classList.add('icon'); b.setAttribute('aria-label', o.title || o.icon); }
-    b.append(iconView(b, o.icon).canvas);
+    b.append(iconView(b, o.icon, 2, b, o.filled).canvas);
   }
   if (o.title) b.title = o.title;
   if (label) b.append(span('kit-label', label));
@@ -701,21 +740,20 @@ export interface SelectorOptions<T> {
   fill?: boolean;
   /** Keys of one width (the widest label's), the group at its own width: page selectors, Free | In key. */
   even?: boolean;
-  /** 'auto': one row while every key fits at the widest key's width, else two rows, else one column; 'wrap': two rows;
-      true: one column. */
-  stack?: 'auto' | 'wrap' | true;
+  /** Two keys a row at every width, all of one size, so groups of any length and any words look alike. */
+  pairs?: boolean;
   disabled?(): boolean;
   hint?: Hint;
 }
 const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
-/** The least room a selector key keeps at each side of its words (DIRECTION.md, The kit: a selector's words in forms). */
+/** The least room a selector key keeps at each side of its words (a selector's words in forms). */
 export const SELECTOR_AIR = 8;
 /** An option's words at a level of shortening (0: its label; past its last form, its last). */
 const formAt = <T,>(op: Option<T>, level: number): string => level <= 0 || !op.forms?.length ? op.label : op.forms[Math.min(level, op.forms.length) - 1];
 /** Choose one: keys in a group (a radiogroup), the lit plate gliding to the chosen key. A key with its own ink shows
     its label in it, and lights in it. */
 export function selector<T>(o: SelectorOptions<T>): {el: HTMLDivElement; sync(): void; setOptions(options: Option<T>[]): void} {
-  const g = h('div', 'kit-sel' + (o.fill ? ' fill' : '') + (o.even ? ' even' : '')); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', o.label); g.dataset.kit = 'selector';
+  const g = h('div', 'kit-sel' + (o.fill ? ' fill' : '') + (o.even ? ' even' : '') + (o.pairs ? ' pairs' : '')); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', o.label); g.dataset.kit = 'selector';
   const plate = h('i', 'plate'); plate.hidden = true;
   let radios: {b: HTMLButtonElement; o: Option<T>}[] = [], at = -1, level = 0;
   function build(options: Option<T>[]) {
@@ -751,8 +789,6 @@ export function selector<T>(o: SelectorOptions<T>): {el: HTMLDivElement; sync():
     placePlate(plate, at >= 0 ? radios[at].b : null, glide && was !== at);
     if (was !== at) me.changed();
   }
-  // One row while every key fits at the widest key's width (equal widths); else two rows, the first holding the larger
-  // half, each row's keys equal and filling it; else one column.
   /** The longest forms, all options at one level, whose words fit their keys on one line with SELECTOR_AIR at each side
       (measured: the keys as laid out, the words on one line). None fits: the shortest. */
   const roomy = () => radios.every(({b}) => { const w = (b.querySelector('.kit-label') as HTMLElement).offsetWidth; return !b.offsetWidth || w + 2 * SELECTOR_AIR <= b.clientWidth; });
@@ -782,7 +818,7 @@ export function selector<T>(o: SelectorOptions<T>): {el: HTMLDivElement; sync():
     });
   }
   function fit() {
-    if (!o.stack && o.fill) {
+    if (o.fill) {
       // A row that even the shortest forms do not fit with their air takes two rows (and the longest forms that fit there).
       g.classList.remove('wrap'); g.style.gridTemplateColumns = '';
       for (const {b} of radios) { b.style.gridColumn = ''; b.style.gridRow = ''; b.style.borderRadius = ''; }
@@ -791,23 +827,27 @@ export function selector<T>(o: SelectorOptions<T>): {el: HTMLDivElement; sync():
       return;
     }
     shorten();
-    if (o.stack) {
-      g.classList.remove('stack', 'wrap'); g.style.gridTemplateColumns = '';
-      for (const {b} of radios) { b.style.gridColumn = ''; b.style.gridRow = ''; b.style.borderRadius = ''; }
-      const room = g.parentElement?.clientWidth || 0, n = radios.length;
-      const own = radios.map(({b}) => (b.firstElementChild as HTMLElement).offsetWidth + 28);
-      const fits = (list: number[]) => (Math.max(...list) + 2) * list.length - 2 <= room;
-      if (o.stack === true || o.stack === 'wrap' || (room && !fits(own))) {
-        const a = Math.ceil(n / 2), bn = n - a;
-        if (o.stack === 'wrap' || (o.stack !== true && n > 2 && fits(own.slice(0, a)) && fits(own.slice(a)))) wrapRows();
-        else g.classList.add('stack');
-      }
-    }
     placePlate(plate, at >= 0 ? radios[at].b : null, false);
   }
-  roving(g, () => radios, pick);
+  // Up and down stay in their column; where it has one key only, they move as left and right do.
+  roving(g, () => radios, pick, o.pairs ? (key, at, n) => {
+    if (key !== 'ArrowDown' && key !== 'ArrowUp') return null;
+    const column = Array.from({length: n}, (_, i) => i).filter(i => i % 2 === at % 2);
+    const to = column[(column.indexOf(at) + (key === 'ArrowDown' ? 1 : -1) + column.length) % column.length];
+    return to === at ? null : to;
+  } : undefined);
   build(o.options); sync();
-  if (typeof ResizeObserver === 'function') { const ro = new ResizeObserver(() => fit()); ro.observe(g); requestAnimationFrame(() => { if (g.parentElement) ro.observe(g.parentElement); fit(); }); }
+  if (typeof ResizeObserver === 'function') {
+    // Wrapping changes the height of both the selector and its parent. Apply
+    // it once per frame, outside the resize notification that requested it.
+    let frame = 0;
+    const scheduleFit = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (g.isConnected) fit(); });
+    };
+    const ro = new ResizeObserver(scheduleFit);
+    ro.observe(g);
+    requestAnimationFrame(() => { if (g.parentElement) ro.observe(g.parentElement); fit(); });
+  }
   return {el: g, sync: () => sync(true), setOptions(options) {
     // The same values: each key takes its option in place (focus and the plate stay); else the keys are built again.
     if (options.length === radios.length && options.every((op, i) => op.value === radios[i].o.value)) { options.forEach((op, i) => dress(radios[i], op)); sync(true); return; }
@@ -937,12 +977,19 @@ export function windowed(o: WindowOptions): {el: HTMLElement; sync(): void} {
     w.addEventListener('dblclick', type);
     // A drag: right or up raises it, a step every 4 px (16 with ⇧), one gesture.
     w.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || off() || typing) return;
+      if (e.button !== 0 || off() || typing || w.classList.contains('dragging')) return;
       e.preventDefault(); w.focus({preventScroll: true});
-      const start = o.value(), x = e.clientX, y = e.clientY, g = gesture();
+      const start = o.value(), g = gesture();
+      let at = e.clientX - e.clientY, steps = 0;
       w.classList.add('dragging'); me.hold(true);
-      holdPointer(w, e, ev => { const px = (ev.clientX - x) - (ev.clientY - y); set(start + Math.trunc(px / (ev.shiftKey ? 16 : 4)) * o.step, g); },
-        () => { w.classList.remove('dragging'); me.hold(false); });
+      holdPointer(w, e, ev => {
+        const next = ev.clientX - ev.clientY;
+        // Keep the fractional step even when precision changes, but discard
+        // overtravel at either limit so reversing direction works immediately.
+        steps = clamp(steps + (next - at) / (ev.shiftKey ? 16 : 4), (o.min - start) / o.step, (o.max - start) / o.step);
+        at = next;
+        set(start + Math.trunc(steps) * o.step, g);
+      }, () => { w.classList.remove('dragging'); me.hold(false); }, () => set(start, g));
     });
     if (o.steps) {
       const small = !!o.compact && !o.hero;
@@ -1105,12 +1152,24 @@ export function knob(o: KnobOptions): {el: HTMLDivElement; sync(): void; rename(
   }
   const set = (v: number, g: number) => { v = clamp(step ? snap(v, o.min, step) : v, o.min, o.max); if (v !== now) { now = v; o.input(v, g); } sync(); };
   k.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || off() || (e.target as Element).closest('.kit-entry')) return;
+    if (e.button !== 0 || off() || k.classList.contains('turning') || (e.target as Element).closest('.kit-entry')) return;
     e.preventDefault(); k.focus({preventScroll: true});
-    const x = e.clientX, y = e.clientY, start = now, g = gesture(), target = o.target?.();
+    const start = now, g = gesture(), target = o.target?.();
+    let at = e.clientX - e.clientY, raw = start;
     k.classList.add('turning'); me.hold(true);
-    // valueFromDrag (note-knob.ts): right and up turn it up, the whole range in 160 px (1600 with ⇧), from the start.
-    holdPointer(k, e, ev => target === o.target?.() && set(start + ((ev.clientX - x) - (ev.clientY - y)) * (o.max - o.min) / (ev.shiftKey ? 1600 : 160), g), () => { k.classList.remove('turning'); me.hold(false); });
+    // Only the *next* distance uses the new precision. Retain unsnapped travel
+    // between events and rebase at the stops, including on bipolar knobs.
+    const valid = () => !off() && target === o.target?.();
+    const stop = holdPointer(k, e, ev => {
+      if (!valid()) { stop(); return; }
+      const next = ev.clientX - ev.clientY;
+      raw = clamp(raw + (next - at) * (o.max - o.min) / (ev.shiftKey ? 1600 : 160), o.min, o.max);
+      at = next;
+      set(raw, g);
+    }, () => { k.classList.remove('turning'); me.hold(false); }, () => {
+      // A loaded patch may start off the grid. Restore its exact value.
+      if (valid() && now !== start) { o.input(start, g); sync(); }
+    });
   });
   k.addEventListener('dblclick', e => { if (off() || (e.target as Element).closest('.kit-entry')) return; if (o.reset) { o.reset(gesture()); sync(); } });
   let entry: HTMLInputElement | null = null;
@@ -1173,6 +1232,11 @@ const posOf = (db: number) => !(db > FLOOR) ? 0 : db >= 0 ? UNITY + Math.min(TOP
 const fromPos = (raw: number) => { const p = clamp(raw, 0, 1000); return Math.abs(p - UNITY) <= DETENT ? 0 : dbOf(p); };
 const roundDb = (db: number) => Math.round(clamp(db, FLOOR, TOP) * 10) / 10;
 export const FADER = {TOP, FLOOR, UNITY, DETENT, dbOf, posOf};
+/** A level wherever one is printed (the Mixer, a drum voice, the volume lane), without its unit: a sign, one decimal;
+    off reads −∞. */
+export const fmtDb = (db: number): string => !(db > FLOOR) ? '−∞' : (db > 0.04 ? '+' : db < -0.04 ? '−' : '') + Math.abs(db).toFixed(1);
+/** A pan wherever one is printed: C, or L or R and a percentage. */
+export const fmtPan = (v: number): string => Math.abs(v) < .005 ? 'C' : (v < 0 ? 'L ' : 'R ') + Math.round(Math.abs(v) * 100);
 export interface FaderOptions {
   label: string;
   /** The level now (dB, FLOOR or below is off) and its figures (without the unit). */
@@ -1191,7 +1255,7 @@ export interface FaderOptions {
 /** A level: a flat track, a key-faced cap with an ink stripe, a meter beside it, the level in a window under it. One
     slider over the column: press the cap to drag it from where it was grabbed, the track to jump there first; then it
     follows the pointer (⇧ a tenth as fast); Esc during a drag puts it back; a double-click is 0 dB; the wheel moves
-    it; Up/Down half a dB, PageUp/PageDown 3, Home +6, End off, 0 to 0 dB; Enter types one (with parse). */
+    it only once it is chosen (pressed, tabbed to or keyed, and still focused: a passing scroll scrolls the panel); Up/Down half a dB, PageUp/PageDown 3, Home +6, End off, 0 to 0 dB; Enter types one (with parse). */
 export function fader(o: FaderOptions): {el: HTMLDivElement; sync(): void; tick(): void} {
   const f = h('div', 'kit-fader' + (o.height ? '' : ' fills')); f.dataset.kit = 'fader';
   if (o.ink) inked(f, o.ink);
@@ -1243,27 +1307,45 @@ export function fader(o: FaderOptions): {el: HTMLDivElement; sync(): void; tick(
   }
   const commit = (next: number, g: number) => { next = roundDb(Number.isFinite(next) ? next : next > 0 ? TOP : FLOOR); if (next === db) return; db = next; o.input(next, g); sync(); };
   let drag: {raw: number; y: number; start: number; g: number; stop(): void} | null = null;
+  let wheel: {raw: number; value: number; time: number; g: number} | null = null;
+  // The player chose this fader. Focus given by NOTE (a panel opening) does not count.
+  let chosen = false;
+  track.addEventListener('blur', () => { if (document.activeElement !== track) chosen = false; });
+  track.addEventListener('keyup', e => { if (e.key === 'Tab') chosen = true; });
   track.addEventListener('pointerdown', e => {
     if (off() || (e.pointerType === 'mouse' && e.button !== 0) || drag) return;
+    wheel = null;
     const lr = lane.getBoundingClientRect(), span = lr.height - CAP;
     if (span <= 0) return;
     const knob = cap.getBoundingClientRect();
     const grabbed = cap.contains(e.target as Node) || Math.abs(e.clientY - (knob.top + knob.height / 2)) <= CAP / 2 + 4;
-    e.preventDefault(); track.focus({preventScroll: true});
+    e.preventDefault(); track.focus({preventScroll: true}); chosen = true;
     const g = gesture();
     const d = drag = {raw: posOf(db), y: e.clientY, start: db, g, stop: () => {}};
-    if (!grabbed) { d.raw = (lr.bottom - CAP / 2 - e.clientY) / span * 1000; commit(fromPos(d.raw), g); }
+    if (!grabbed) { d.raw = clamp((lr.bottom - CAP / 2 - e.clientY) / span * 1000, 0, 1000); commit(fromPos(d.raw), g); }
     f.classList.add('dragging'); me.hold(true);
     d.stop = holdPointer(track, e, ev => {
       if (ev.clientY === d.y) return;
-      d.raw = clamp(d.raw - (ev.clientY - d.y) / span * 1000 * (ev.shiftKey ? .1 : 1), -40, 1040);
+      d.raw = clamp(d.raw - (ev.clientY - d.y) / span * 1000 * (ev.shiftKey ? .1 : 1), 0, 1000);
       d.y = ev.clientY; commit(fromPos(d.raw), g);
     }, () => { drag = null; f.classList.remove('dragging'); me.hold(false); });
   });
   track.addEventListener('dblclick', () => { if (!off()) commit(0, gesture()); });
-  track.addEventListener('wheel', e => { if (off() || !e.deltaY) return; e.preventDefault(); commit(fromPos(posOf(db) - e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.shiftKey ? .1 : .8)), gesture()); }, {passive: false});
+  // Preserve sub-step trackpad motion across a scroll gesture. Starting from
+  // the rounded readout on every event traps a slow wheel in the 0 dB detent.
+  track.addEventListener('wheel', e => {
+    if (off() || !e.deltaY || drag || e.ctrlKey || !chosen || document.activeElement !== track) return;
+    e.preventDefault();
+    const time = performance.now();
+    if (!wheel || time - wheel.time > 220 || wheel.value !== db) wheel = {raw:posOf(db), value:db, time, g:gesture()};
+    wheel.raw = clamp(wheel.raw - e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.shiftKey ? .1 : .8), 0, 1000);
+    wheel.time = time;
+    commit(fromPos(wheel.raw), wheel.g);
+    wheel.value = db;
+  }, {passive: false});
   track.addEventListener('keydown', e => {
     if (off() || e.metaKey || e.ctrlKey || e.altKey) return;
+    wheel = null;
     const steps: Record<string, number> = {ArrowUp: .5, ArrowRight: .5, ArrowDown: -.5, ArrowLeft: -.5, PageUp: 3, PageDown: -3};
     let next: number | null = null;
     if (e.key in steps) next = db + steps[e.key];
@@ -1271,7 +1353,7 @@ export function fader(o: FaderOptions): {el: HTMLDivElement; sync(): void; tick(
     else if (e.key === 'Escape' && drag) { const d = drag; commit(d.start, d.g); d.stop(); took(e); return; }
     else if (e.key === 'Enter' && o.parse) { took(e); type(); return; }
     else return;
-    took(e); commit(next, gesture());
+    took(e); chosen = true; commit(next, gesture());
   });
   const type = () => {
     const field = h('input', 'kit-entry'); field.type = 'text'; field.setAttribute('aria-label', o.label + ' value'); field.value = o.read().text;
@@ -1285,7 +1367,7 @@ export function fader(o: FaderOptions): {el: HTMLDivElement; sync(): void; tick(
       field.remove(); win.classList.remove('editing');
       if (Number.isFinite(v) && v >= FLOOR && v <= TOP) commit(v, gesture());
       else sync();
-      if (refocus) track.focus({preventScroll: true});
+      if (refocus) { track.focus({preventScroll: true}); chosen = true; }
     };
     field.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); close(true); } else if (e.key === 'Escape') { e.preventDefault(); close(false); } });
     field.addEventListener('blur', () => close(true, false));
@@ -1402,7 +1484,7 @@ export function section(title: string, ...kids: Kid[]): HTMLElement {
 }
 /** A control with its label (12 / 400 muted) above it. */
 export function labelled(label: string, control: HTMLElement): HTMLDivElement { return h('div', 'kit-ctl', label ? span('lab', label) : null, control); }
-/** A Setting (DIRECTION.md, The kit): one line of Settings, its label and one line of help (words, or an element such as
+/** A Setting: one line of Settings, its label and one line of help (words, or an element such as
     a folder's path) at the left, exactly one control at the right (styles/kit.css .kit-setting). */
 export function setting(label: string, control: HTMLElement, help?: string | HTMLElement | null): HTMLDivElement {
   const txt = h('div', 'txt', span('lab', label));
@@ -1613,27 +1695,35 @@ export interface KitScroller {
 /** A scrolling view (an absolutely placed box) that has more than it shows ends under the last whole line (`lines`:
     a selector) instead of cutting one, giving up at most `most` px for it. */
 function endOnWholeLine(body: HTMLElement, lines: string, most: number, reserve = 0, end?: number): void {
+  atRest(body, () => { endUnder(body, lines, most, reserve, end); });
+}
+function endUnder(body: HTMLElement, lines: string, most: number, reserve: number, end?: number): void {
+  const st = body.scrollTop;
   body.style.bottom = '0px';
   let H = body.clientHeight;
   let next = '0px';
+  // Opened to its whole height, a list near its end is scrolled back by the browser: it is measured, and left, as it was.
+  const back = end == null ? Math.max(0, st - body.scrollTop) : 0, last = back ? H - (body.scrollHeight - st) : 0;
   if (Math.min(body.scrollHeight, end ?? Infinity) > H + 1 || (end != null && body.scrollTop > 1 && body.scrollHeight > H + 1)) {
     // The scroll cue's room is kept under the view first (it says there is more; it covers nothing).
     H -= reserve; next = reserve + 'px';
     const top = body.getBoundingClientRect().top;
-    const boxes = [...body.querySelectorAll<HTMLElement>(lines)].map(e => e.getBoundingClientRect()).filter(r => r.height > 0).map(r => ({t: r.top - top, b: r.bottom - top}));
+    const boxes = [...body.querySelectorAll<HTMLElement>(lines)].map(e => e.getBoundingClientRect()).filter(r => r.height > 0).map(r => ({t: r.top - top - back, b: r.bottom - top - back}));
     // A line the view's foot cuts, even a sliver of it, or leaves without 3 px of air under it: the view ends under the
     // last whole line before it, with up to 3 px of air, never reaching the cut line's top.
     const cut = boxes.filter(x => x.t < H && x.b > H - 3);
-    if (cut.length) {
+    if (last >= reserve && last <= reserve + most) next = last + 'px';   // at its very end: nothing is cut
+    else if (cut.length) {
       const edge = Math.min(...cut.map(x => x.t)), end = Math.max(0, ...boxes.filter(x => x.b <= edge).map(x => x.b)), air = Math.min(3, Math.max(0, edge - end));
       if (end > 0 && H - end - air <= most) next = reserve + Math.max(0, Math.ceil(H - end - air)) + 'px';
     }
   }
   body.style.bottom = next;
+  if (back) body.scrollTop = st;
 }
 /** The lines a panel's view may not end through: whole controls, a section's or a control's label. */
 const SHELL_LINES = '.kit-key, .kit-win-group, .kit-win, .kit-oct, .kit-sel, .kit-knob, .kit-row, .kit-field, .kit-picker, .kit-reading, .kit-section > .sh, .kit-ctl > .lab';
-/** "Nothing is ever clipped without saying so" (DIRECTION.md, The shell; Short panels): a box that scrolls shows it at a
+/** "Nothing is ever clipped without saying so" (Short panels): a box that scrolls shows it at a
     glance. Its thumb sits on a track the length of the view (both flat); while there is more below, the view's foot is
     a hairline with a small key-faced tab on it, a dot chevron and "More" (a press shows the next view's worth); once
     scrolled, its head is a hairline too. The tab's room (MORE_H) is kept under the view, so it covers nothing. */
@@ -1656,7 +1746,8 @@ export function scroller(o: ScrollerOptions = {}): KitScroller {
   el.dataset.kit = 'scroller'; tv.hidden = th.hidden = true;
   const cue = scrollCue(body);
   el.append(body, cue.track, tv, th, cue.el);
-  const thumbs = () => {
+  const thumbs = () => { atRest(body, readThumbs); };
+  const readThumbs = () => {
     const {scrollTop: st, scrollHeight: sh, clientHeight: ch, scrollLeft: sl, scrollWidth: sw, clientWidth: cw} = body;
     tv.hidden = sh <= ch + 1; th.hidden = sw <= cw + 1;
     if (!tv.hidden) { const len = Math.max(24, ch * ch / sh); tv.style.height = len + 'px'; tv.style.top = (st / (sh - ch)) * (ch - len) + 'px'; cue.track.style.height = ch + 'px'; }
@@ -1699,8 +1790,7 @@ export interface KitShell {
   thumbs(): void;
 }
 /** The panel casing: the head (56: title, the page selector, then at the right the panel's keys, Put back, pop out and
-    close), a body that scrolls with a flat 2 px thumb at its edge, and the panel's display at its foot (DIRECTION.md,
-    "Screens"; the foot pass). A narrow head puts the pages on their own line. Every kit control inside reports itself (kit-touch,
+    close), a body that scrolls with a flat 2 px thumb at its edge, and the panel's display at its foot. A narrow head puts the pages on their own line. Every kit control inside reports itself (kit-touch,
     kit-release) and the display names it while it is touched; setStatus(text) is the display's hint. With display:
     false the foot (36: the status line) stands in its place. */
 export function shell(o: ShellOptions): KitShell {
@@ -1739,11 +1829,11 @@ export function shell(o: ShellOptions): KitShell {
   const foot = shown ? null : h('div', 'foot');
   if (foot) { foot.setAttribute('role', 'status'); foot.textContent = fullWords(o.status); root.append(head, body, foot); }
   else { root.classList.add('with-display'); root.append(head, body, h('div', 'display-row', panelDisplay!.el)); }
-  // The foot pass: the display at the panel's foot. One line high, unless the panel gave it a graphic: then it takes the
+  // The display at the panel's foot. One line high, unless the panel gave it a graphic: then it takes the
   // height the controls leave, up to FOOT.cap, on the 4 px grid. The controls scroll above it, their view ending on a
   // whole line (as the kit's scroller's does).
   let laid = 0;
-  // ===== Short (DIRECTION.md, Short panels): the height counterpart of narrow. The shell is short while its body, with
+  // ===== Short: the height counterpart of narrow. The shell is short while its body, with
   // the display at its one-line height and the tall display row, is lower than its page needs in its tall form: what a
   // page declares (data-tall on a page element, px: a page that fills the body, as the Mixer and Sound) or, for a
   // page of sections, the height its content took when last laid out tall (measured once, kept: no flapping, no
@@ -1766,7 +1856,7 @@ export function shell(o: ShellOptions): KitShell {
     // Tall now: does its content fit the tall body? (scrollHeight is the content's height once it overflows.)
     if (scroll.scrollHeight > tallBody + 1) { tallNeed = scroll.scrollHeight; setShort(true); }
   };
-  // ===== The shell's measurements are paid only when what they read changed (DIRECTION.md, The shell: cheap by design).
+  // ===== The shell's measurements are paid only when what they read changed (cheap by design).
   // The short decision, the air, the display's height, the head's room and the content's end read layout, some of them
   // more than once; they run on the next frame after one of their inputs changed, and never otherwise: the panel's size
   // (a ResizeObserver on the root), the size of a page in the body (one on each of the body's children), a page added,
@@ -1776,7 +1866,8 @@ export function shell(o: ShellOptions): KitShell {
   // meter) nothing is an input but that box's own size, so a playhead lighting cells, a drag restyling steps or a list's rows changing cost the shell
   // nothing. In between, a frame does at most the thumbs.
   let dirty = true;
-  const layout = () => {
+  const layout = () => { atRest(scroll, layOut); };
+  const layOut = () => {
     laid = 0;
     if (!dirty) { thumbs(); return; }
     dirty = false;
@@ -1789,7 +1880,7 @@ export function shell(o: ShellOptions): KitShell {
     // always: while the want cannot be had whole the display stays one line.
     const naturalNow = (): number => { let n = 0; for (const k of scroll.children) if (k instanceof HTMLElement && k.offsetParent) n = Math.max(n, k.offsetTop + (Number(k.dataset.natural) || k.offsetHeight)); return n; };
     const wantNow = (): number => { let n = 0; for (const k of scroll.children) if (k instanceof HTMLElement && k.offsetParent && k.dataset.want) n = Math.max(n, k.offsetTop + Number(k.dataset.want)); return n; };
-    // Short with room to spare (DIRECTION.md, Short panels): the spare height goes first to the rows, their gaps and
+    // Short with room to spare: the spare height goes first to the rows, their gaps and
     // the list rows growing toward their tall sizes (--air, 0 to 1: styles/kit.css) and stopping there; only then to the
     // display's graphic.
     let air = 0;
@@ -1823,7 +1914,7 @@ export function shell(o: ShellOptions): KitShell {
     endOnWholeLine(scroll, SHELL_LINES, 72, MORE_H, realEnd);
     thumbs();
   };
-  // The Setting form (DIRECTION.md, The kit: Setting): a control never runs past its row. While the words and the control
+  // The Setting form (Setting): a control never runs past its row. While the words and the control
   // do not fit side by side, the Setting stacks (the control under its words, the row's width, its keys wrapping when
   // even that is too narrow). Measured side by side first, each time the measurements run.
   const fitSettings = () => {
@@ -1839,6 +1930,8 @@ export function shell(o: ShellOptions): KitShell {
   /** One of the measurements' inputs changed: measure on the next frame. */
   const remeasure = () => { dirty = true; relay(); };
   root.addEventListener('kit-graphic', remeasure);
+  // A page about to move its lines (list-glide.ts) needs the room they will have now, not on the next frame.
+  root.addEventListener('kit-settle', () => { dirty = true; layout(); });
   // The controls report themselves; the display names the one touched (a control under the display's own row: none).
   // A touched control that goes (its page turned, hidden, removed) can no longer say it was let go: the display lets
   // it go itself.
@@ -1853,14 +1946,15 @@ export function shell(o: ShellOptions): KitShell {
     if (typeof MutationObserver === 'function') new MutationObserver(() => { if (touched && !looking) looking = requestAnimationFrame(() => { looking = 0; if (touched && gone(touched)) letGo(); }); })
       .observe(scroll, {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'style', 'class']});
   }
-  const thumbs = () => {
+  const thumbs = () => { atRest(scroll, readThumbs); };
+  const readThumbs = () => {
     const {scrollTop: st, scrollHeight: sh, clientHeight: ch, scrollLeft: sl, scrollWidth: sw, clientWidth: cw} = scroll;
     tv.hidden = sh <= ch + 1 || (realEnd <= ch + 1 && st <= 1); th.hidden = sw <= cw + 1;
     if (!tv.hidden) { const len = Math.max(24, ch * ch / sh); tv.style.height = len + 'px'; tv.style.top = (st / (sh - ch)) * (ch - len) + 'px'; cue.track.style.height = ch + 'px'; }
     if (!th.hidden) { const len = Math.max(24, cw * cw / sw); th.style.width = len + 'px'; th.style.left = (sl / (sw - cw)) * (cw - len) + 'px'; }
     cue.sync();
   };
-  // ===== The head's room (DIRECTION.md, Short panels: the head): title, pages, the panel's keys, Put back, pop out and
+  // ===== The head's room (the head): title, pages, the panel's keys, Put back, pop out and
   // close share one line while they fit at their own widths. When they do not, they give way in one order: the
   // panel's keys that declare data-head-move (lowest first) move to the body's first row (the element marked
   // data-head-slot that the panel keeps there; without one they stay); Put back becomes its icon key; the pages drop

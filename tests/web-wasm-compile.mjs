@@ -1,4 +1,4 @@
-// Start-up compiles (src/core/wasm-module.ts, docs/web/WEB-SPEED.md section 8): a WebAssembly file is compiled while it
+// Start-up compiles (src/core/wasm-module.ts, docs/web/WEB-SPEED.md, "Latency and recovery details"): a WebAssembly file is compiled while it
 // downloads (WebAssembly.compileStreaming, which also lets the browser reuse its compiled code on the next visit) when
 // the server says application/wasm, else from its bytes as before; and once per page: the app's interface core
 // (src/rust-app.ts) and the web host's song control (src/web/host.js) share one compile of note_core.wasm, and the

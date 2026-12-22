@@ -1,5 +1,4 @@
-// LIVE.md pass 11: twang and weight exactly as LIVE.md defines them (section
-// "Twang: the one definition") from song-bands.mjs chords output.
+// Twang and weight read from song-bands.mjs chords output.
 // usage: node song-bands.mjs chords ... > out.txt; node song-tw.mjs out.txt
 import fs from 'node:fs';
 const L = fs.readFileSync(process.argv[2], 'utf8').split('\n'); let who = null; const out = [];

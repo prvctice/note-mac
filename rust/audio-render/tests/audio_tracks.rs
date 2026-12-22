@@ -28,13 +28,30 @@ fn input_buses_follow_the_instrument_and_custom_buses() {
     assert_eq!(input_bus(INPUT_BUSES - 1), BUSES - 1);
 }
 
+// The host's parity tests also enable the web suite. Verify the native
+// layout here with just native-headroom, without that feature unification.
+#[cfg(feature = "native-headroom")]
+#[test]
+fn the_stock_suite_and_two_kit_generations_fit_below_the_audio_inputs() {
+    assert_eq!(note_instrument::live::SLOTS, 12);
+    assert!(input_bus(0) >= COUNT + note_instrument::SUITE.len() + 2);
+    assert!(input_bus(INPUT_BUSES - 1) < u32::BITS as usize);
+}
+
 #[test]
 fn a_routed_audio_track_reaches_its_meter_and_the_mix_and_an_unrouted_one_is_ignored() {
+    check_route(0);
+}
+
+#[test]
+fn the_last_audio_input_reaches_the_mix_without_crossing_into_rack_bits() {
+    check_route(INPUT_BUSES - 1);
+}
+
+fn check_route(track: usize) {
     let (mut renderer, mut port) = Renderer::new(48000, |n| Ok(vec![0.5; n])).unwrap();
     port.shared.meters_requested.store(true, Ordering::Release);
-    port.commands
-        .mixer(MixerControl::Input { track: 0 })
-        .unwrap();
+    port.commands.mixer(MixerControl::Input { track }).unwrap();
     let signal = take(256);
     let mut heard = false;
     let mut meter = f64::NEG_INFINITY;
@@ -52,23 +69,23 @@ fn a_routed_audio_track_reaches_its_meter_and_the_mix_and_an_unrouted_one_is_ign
         while let Ok(pcm) = port.capture.pop() {
             heard |= pcm.left[..pcm.len].iter().any(|s| *s != 0.0);
             if let Some(m) = pcm.meters {
-                meter = meter.max(m.strips[0].peak);
+                meter = meter.max(m.strips[track].peak);
                 other = other.max(m.strips[1].peak);
             }
         }
     }
     assert!(heard, "the take reaches the recording tap");
-    assert!(meter > -40.0, "track 1 meter reads the take: {meter}");
+    assert!(meter > -40.0, "track {track} meter reads the take: {meter}");
     assert!(other < -100.0, "an unrouted track hears nothing: {other}");
     let mut routed = false;
     while let Ok(ack) = port.acknowledgments.pop() {
         if let Ack::Mixer {
-            control: MixerControl::Input { track: 0 },
+            control: MixerControl::Input { track: t },
             status,
             ..
         } = ack
         {
-            routed = status == Applied::Ok;
+            routed = t == track && status == Applied::Ok;
         }
     }
     assert!(routed);

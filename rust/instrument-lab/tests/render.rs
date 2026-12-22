@@ -143,7 +143,14 @@ fn a_render_compared_with_itself_differs_nowhere() {
             assert_eq!(p["ratio_difference"], 0.0);
             assert_eq!(p["level_difference_db"], 0.0);
         }
-        assert_eq!(note["decay"]["t60_ms"], note["decay"]["t60_ms"]);
+    }
+    let (rendered_notes, reference_notes) = (
+        &comparison.render.report.analysis.notes,
+        &comparison.reference.notes,
+    );
+    assert_eq!(rendered_notes.len(), reference_notes.len());
+    for ((_, a), (_, b)) in rendered_notes.iter().zip(reference_notes) {
+        assert_eq!(a.decay.t60_ms, b.decay.t60_ms);
     }
     // A different definition differs: Glass against the Vibraphone clip.
     let other = compare_to_reference(

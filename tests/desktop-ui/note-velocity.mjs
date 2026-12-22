@@ -1,5 +1,4 @@
-// A note's velocity, seen and changed in the timeline (the owner, 2026-11-13: "there's no way to fix the attack on some of
-// these … there's no real way to fix that if I want to edit that note later in post"; DIRECTION.md, A note's velocity).
+// A note's velocity, seen and changed in the timeline, so a note's attack can be fixed after it is played.
 // Headless, on the real desktop page and the fake desktop host (muted, no app window):
 //   - Drawing: every note carries a level along its foot in its letter ink, as long as the block times its velocity: a
 //     note at 127 has the letter ink at its right end's foot, one at 20 the block ink there (pixels read from the canvas),

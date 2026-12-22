@@ -1,4 +1,4 @@
-//! The desktop's absolute output level (gain staging, 2026-11-12): the
+//! The desktop's absolute output level: the
 //! stock instruments, the kits, the worst cases and a four-track arrangement
 //! with Drums, bounced through the desktop renderer (mixer, room, master at
 //! 0 dB, make-up, output limiter), measured as BS.1770 gated integrated
@@ -438,9 +438,7 @@ fn the_gain_staging_survey() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// The desktop's absolute level, pinned for the first time (gain staging,
-/// 2026-11-12; before it: -18.1 LUFS, true peak -6.7 dBTP, the soft-clip
-/// guard idle). The synthetic study on the stock Piano at rest,
+/// The desktop's absolute level, pinned. The synthetic study on the stock Piano at rest,
 /// master 0 dB, through the desktop renderer: [`TARGET_LUFS`] within 1 LU,
 /// its true peak at or under -1 dBTP, the output limiter idle (ordinary
 /// playing is never limited). Then the hardest single-instrument case
@@ -635,8 +633,8 @@ fn windows_db(frames: &[[f32; 2]], from: usize, seconds: f64) -> Vec<f64> {
         .collect()
 }
 
-/// An export starts at full level (2026-11-18: reported as its first
-/// ~0.4 s 2-4 dB quieter than the same passage later). A four-note chord at
+/// An export starts at full level: its first ~0.4 s is no quieter than the
+/// same passage later. A four-note chord at
 /// 0.7 at bar 1 against the same chord at bar 5, each alone in its own
 /// render (so no earlier note's room or release is in either), through the
 /// mix export (`render`, which the film's sound shares) and the stems'
@@ -683,8 +681,8 @@ fn an_export_starts_at_full_level() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-/// The metronome over a loud two-hand stock Piano (the owner, 2026-12-11:
-/// "there is just no setting where I can hear it"): 8 bars at 100 bpm,
+/// The metronome over a loud two-hand stock Piano, where it must be heard:
+/// 8 bars at 100 bpm,
 /// left-hand octaves and fifths, right-hand chords on every beat and an
 /// eighth-note melody, every note near velocity 100, bounced through the
 /// desktop renderer (its `pre_master`, what the monitor hears), then the

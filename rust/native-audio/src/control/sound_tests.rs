@@ -1406,9 +1406,9 @@ fn only_the_first_track_has_fields(r: &Rig) {
 
 /// A new song after a three-track song with sound fields on its tracks: it
 /// has one track, and choosing that track's instrument and sound never
-/// brings the previous song's tracks or their sound back (the host's live
-/// fields used to stay the previous song's while the new song had no
-/// document, and the next write put them, and their tracks, into it).
+/// brings the previous song's tracks or their sound back (live fields left
+/// on the previous song while the new one has no document would be put, with
+/// their tracks, into it by the next write).
 #[test]
 fn a_new_song_after_a_bigger_one_keeps_one_track_when_its_instrument_changes() {
     let mut r = Rig::new();

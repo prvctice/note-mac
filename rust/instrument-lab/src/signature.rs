@@ -3,7 +3,7 @@
 //! Claude cannot listen, so every signature instrument is checked by
 //! numbers measured on renders through the app's own engine path
 //! ([`render_phrase`]), against published measurements of the real
-//! instruments (see `docs/rust/SIGNATURE-SOUNDS.md`) and against the
+//! instruments and against the
 //! built-in it is closest to:
 //!
 //! - per note, across the range and three velocities: the first eight

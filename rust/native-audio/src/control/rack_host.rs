@@ -18,7 +18,7 @@
 //!   play the same way.
 //! - **A track with a rack** plays through its sound slot (its input bus,
 //!   its own: `Host::track_plays`), so the rack hears that track alone.
-//! - **Saved chains**: the shipped ones and the owner's own
+//! - **Saved chains**: the shipped ones and the player's own
 //!   (`<library>/chains/<id>.json`, `note.chain/1`).
 use super::*;
 use note_core::loop_format::{Rack, RackStrip, RackUnit};
@@ -148,11 +148,11 @@ impl RackHost {
     fn cost(&self, i: usize) -> u32 {
         self.running[i].as_ref().map_or(0, |r| r.compiled.cost)
     }
-    /// Every saved chain: the shipped ones, then the owner's.
+    /// Every saved chain: the shipped ones, then the player's.
     fn chains(&self) -> impl Iterator<Item = &format::ChainDocument> {
         format::shipped_chains().iter().chain(self.own.iter())
     }
-    /// Read the owner's chains from the folder.
+    /// Read the player's chains from the folder.
     fn read_folder(&mut self) {
         self.catalog.take();
         self.own.clear();
@@ -185,7 +185,7 @@ impl RackHost {
 }
 
 impl Host {
-    /// The folder the owner's saved chains live in (`<library>/chains`);
+    /// The folder the player's saved chains live in (`<library>/chains`);
     /// read now.
     pub fn set_rack_folder(&mut self, folder: Option<PathBuf>) {
         self.racks.folder = folder;
@@ -224,9 +224,18 @@ impl Host {
     /// bounce waits for it before its first note.
     pub fn racks_settled(&self) -> bool {
         (0..STRIPS).all(|i| {
-            let want = self.wanted_rack(strip_of(i));
-            want == self.racks.running[i].as_ref().map(|r| &r.rack)
-                || (want.is_some() && want == self.racks.refused[i].as_ref())
+            let want = self.played_rack(strip_of(i));
+            want.as_deref() == self.racks.running[i].as_ref().map(|r| &r.rack)
+                || (want.is_some() && want.as_deref() == self.racks.refused[i].as_ref())
+        })
+    }
+    /// The rack strip `strip` should run: the song's, at the values movement
+    /// or a hand holds now.
+    fn played_rack(&self, strip: RackStrip) -> Option<std::borrow::Cow<'_, Rack>> {
+        let stored = self.wanted_rack(strip)?;
+        Some(match strip {
+            RackStrip::Track(t) => self.heard_rack(t, stored),
+            _ => std::borrow::Cow::Borrowed(stored),
         })
     }
     /// Native playback and offline renders share the looper clock. Never send
@@ -290,15 +299,15 @@ impl Host {
             return Ok(());
         }
         for i in 0..STRIPS {
-            let want = self.wanted_rack(strip_of(i));
+            let want = self.played_rack(strip_of(i));
             let have = self.racks.running[i].as_ref().map(|r| &r.rack);
-            if want == have {
+            if want.as_deref() == have {
                 continue;
             }
-            if want.is_some() && want == self.racks.refused[i].as_ref() {
+            if want.is_some() && want.as_deref() == self.racks.refused[i].as_ref() {
                 continue;
             }
-            let want = want.cloned();
+            let want = want.map(std::borrow::Cow::into_owned);
             self.racks.refused[i] = None;
             match self.apply_rack(i, want.clone()) {
                 Ok(Publish::Sent) => {}
@@ -330,7 +339,7 @@ impl Host {
         };
         // Values and switches only: glide there. Every packet is worked out
         // first and the running record moves only once they are all sent
-        // (D3), so a busy queue leaves the change wanted, not half-made.
+        // so that a busy queue leaves the change wanted, not half-made.
         if let Some(running) = self.racks.running[i].as_ref() {
             if same_structure(&running.rack, &rack) {
                 let layout = running.layout;
@@ -341,8 +350,12 @@ impl Host {
                 for (u, (old, new)) in running.rack.units.iter().zip(&rack.units).enumerate() {
                     let info = &running.compiled.units[u];
                     for (k, p) in info.params.iter().enumerate() {
-                        let Some(&value) = new.values.get(&p.key) else {
-                            continue;
+                        // A value only movement had goes back to the
+                        // effect's own when the movement ends.
+                        let value = match new.values.get(&p.key) {
+                            Some(&value) => value,
+                            None if old.values.contains_key(&p.key) => p.default,
+                            None => continue,
                         };
                         let value = value.clamp(p.min, p.max);
                         if old.values.get(&p.key) != Some(&value) || p.value != value {
@@ -394,12 +407,7 @@ impl Host {
             .map_err(|e| format!("{}: {e}", strip_name(strip_of(i))))?;
         let others: u32 = (0..STRIPS).filter(|&k| k != i).map(|k| self.racks.cost(k)).sum();
         if others + compiled.cost > format::SESSION_BUDGET {
-            return Err(format!(
-                "{}: every rack together would need {} of the {} the engine allows.",
-                strip_name(strip_of(i)),
-                others + compiled.cost,
-                format::SESSION_BUDGET
-            ));
+            return Err(format!("{}: {TOO_MANY}", strip_name(strip_of(i))));
         }
         let rate = f64::from(self.rate);
         let chain = match &compiled.chain {
@@ -450,6 +458,12 @@ impl Host {
     pub fn rack(&mut self, action: RackAction, gesture: Option<u64>) -> Result<Arc<RackState>> {
         if self.stopped() {
             return Err("The native music session is closed.".into());
+        }
+        if matches!(action, RackAction::LetGo) {
+            if let Some(gesture) = gesture {
+                self.release_hands(gesture);
+            }
+            return Ok(self.rack_state());
         }
         let Some(strip) = action.strip() else {
             // Only the saved chains change (read again from the folder).
@@ -538,7 +552,23 @@ impl Host {
                 let p = info.params.iter()
                     .find(|p| p.key == param)
                     .ok_or_else(|| format!("{} has no {param}.", rack.units[k].kind))?;
-                rack.units[k].values.insert(param, value.clamp(p.min, p.max));
+                let value = value.clamp(p.min, p.max);
+                if let note_core::loop_format::RackStrip::Track(t) = strip {
+                    // What is heard now, for a pass to move from.
+                    let before = self.racks.running[i]
+                        .as_ref()
+                        .and_then(|r| {
+                            let k = r.rack.units.iter().position(|u| u.id == unit)?;
+                            r.compiled.units[k].params.iter().find(|p| p.key == param)
+                        })
+                        .map_or(value, |p| p.value);
+                    let to = format!("fx:{unit}.{param}");
+                    if self.hand_on(t, "", &to, before, value, gesture) {
+                        self.sync_racks()?;
+                        return Ok(self.rack_state());
+                    }
+                }
+                rack.units[k].values.insert(param, value);
             }
             RackAction::SetOption {
                 unit,
@@ -585,7 +615,7 @@ impl Host {
                 rack = Rack::default();
                 edit = false;
             }
-            RackAction::ReadChains => unreachable!("answered above"),
+            RackAction::ReadChains | RackAction::LetGo => unreachable!("answered above"),
         }
         if edit && rack.chain.is_some() {
             rack.edited = true;
@@ -596,20 +626,18 @@ impl Host {
             let compiled = format::compile_rack(&units)?;
             let others: u32 = (0..STRIPS).filter(|&k| k != i).map(|k| self.racks.cost(k)).sum();
             if others + compiled.cost > format::SESSION_BUDGET {
-                return Err(format!(
-                    "That is more than the engine can run at once: every rack together would need \
-                     {} of {}. Remove an effect from another strip first.",
-                    others + compiled.cost,
-                    format::SESSION_BUDGET
-                ));
+                return Err(TOO_MANY.into());
             }
         }
         if next != current {
-            self.loop_command(note_core::looper::Command::Rack {
+            let set = self.loop_command(note_core::looper::Command::Rack {
                 strip,
                 rack: next,
                 gesture,
             })?;
+            if !matches!(set, note_core::looper::Response::Bool(true)) {
+                return Err("The song did not take that change. Its effects are as they were.".into());
+            }
         }
         self.racks.notice = None;
         self.racks.changed();
@@ -620,7 +648,8 @@ impl Host {
         }
         Ok(self.rack_state())
     }
-    /// Write `rack` as the owner's chain `name` (`note.chain/1`).
+    /// Write `rack` as a new chain of the player's, called `name`, or
+    /// `name 2` … when a saved chain has that name (`note.chain/1`).
     fn save_chain(&mut self, name: &str, rack: &Rack) -> Result<format::ChainDocument> {
         let name = name.trim();
         if name.is_empty() || name.chars().count() > 48 {
@@ -631,23 +660,25 @@ impl Host {
             .folder
             .clone()
             .ok_or("There is no library folder to save chains in.")?;
-        let base = format::id_from_name(name);
-        // The owner's chain of that name is replaced (whatever its id: it
-        // may have been renamed); a shipped one is not.
-        let mut id = base.clone();
-        let mut n = 2;
-        if let Some(own) = self.racks.own.iter().find(|c| c.name == name) {
-            id = own.id.clone();
-        }
-        while format::shipped_chains().iter().any(|c| c.id == id)
-            || self.racks.own.iter().any(|c| c.id == id && c.name != name)
-        {
-            id = format!("{base}-{n}");
-            n += 1;
-        }
+        // The folder as it is now: an assistant may have added to it.
+        self.racks.read_folder();
+        let name = std::iter::once(name.to_owned())
+            .chain((2..1000).map(|n| {
+                let suffix = format!(" {n}");
+                let kept: String = name.chars().take(48 - suffix.len()).collect();
+                format!("{}{suffix}", kept.trim_end())
+            }))
+            .find(|n| self.racks.chains().all(|c| c.name != *n))
+            .ok_or("You have too many chains with this name already.")?;
+        // Its file is always a new one.
+        let base = format::id_from_name(&name);
+        let id = std::iter::once(base.clone())
+            .chain((2..).map(|n| format!("{base}-{n}")))
+            .find(|id| format::shipped_chains().iter().all(|c| c.id != *id) && !dir.join(format!("{id}.json")).exists())
+            .expect("a free id");
         let doc = format::ChainDocument {
             id: id.clone(),
-            name: name.to_owned(),
+            name,
             description: String::new(),
             builtin: false,
             units: rack.units.iter().map(to_format).collect(),
@@ -745,6 +776,9 @@ impl Host {
         self.racks.running[index(strip)?].as_ref().map(|r| r.layout)
     }
 }
+/// Every rack together is over [`format::SESSION_BUDGET`]. An effect that is
+/// off still counts (it may be switched back on), so one has to go.
+const TOO_MANY: &str = "That is more effects than this song can run at once. Remove one first.";
 fn strip_name(strip: RackStrip) -> String {
     match strip {
         RackStrip::Track(t) => format!("Track {}", t + 1),

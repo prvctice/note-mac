@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md pass 10: the owner's song (his.wav, rest.wav) from a patched copy of
+# A saved song (his.wav, rest.wav) from a patched copy of
 # the tables, then the shipped tables put back (nothing committed).
 # usage: song-patched.sh <patched note-grand.json> <out-dir> [definition.json]
 set -e

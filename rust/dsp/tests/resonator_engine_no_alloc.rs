@@ -50,6 +50,7 @@ fn profile(velocity: f64) -> ResonatorProfile {
         release: 20.0,
         velocity,
         balance_chords: true,
+        damper_time: 1.0,
         damper: 0.2,
         lift: 0.0,
         hardness: 0.0,
@@ -89,13 +90,14 @@ fn start_key_up_bend_steal_clean_and_restrike_never_allocate_or_free() {
                     VoiceId(id),
                     params,
                     // Every other strike through a felt strip with its low
-                    // end centred (M10).
+                    // end centred.
                     ResonatorProfile {
                         felt: if block % 50 == 0 { 0.8 } else { 0.0 },
                         centre: if block % 50 == 0 { 150.0 } else { 0.0 },
-                        // The open strings (LIVE.md): tuned at the first
+                        // The open strings: tuned at the first
                         // strike, driven and radiated on every frame.
                         sympathy: 0.3,
+                        damper_time: [0.55, 1.0, 1.5, 2.0][k],
                         ..profile([0.4, 0.95, 0.48, 0.45][k])
                     },
                     &tables,

@@ -1,5 +1,5 @@
-//! Arrangement policy (docs/recording/ARRANGE-PLAN.md): every part keeps a
-//! span (D1, D5), moves anywhere its span fits (D2), loops live (D3), butts
+//! Arrangement policy: every part keeps a
+//! span, moves anywhere its span fits, loops live, butts
 //! against its neighbours, copies with its audio, and keeps its key.
 use super::recording_tests::{audio_config, close, played, played_audio, sounding, Host};
 use super::*;
@@ -36,7 +36,7 @@ fn audio_song(host: &mut Host, looper: &Looper, layers: serde_json::Value) {
 
 #[test]
 fn an_old_song_opens_with_its_derived_spans_and_round_trips_unchanged() {
-    // A song saved before parts kept spans (D5).
+    // A song saved before parts kept spans.
     let old = serde_json::json!({"version":2,"length":16,"layers":[
         {"track":0,"notes":[{"id":1,"beat":0.13,"duration":0.5,"midi":60,"velocity":0.7},
                             {"id":3,"beat":5.37,"duration":0.75,"midi":64,"velocity":0.8}]},
@@ -197,7 +197,7 @@ fn moving_a_trimmed_part_preserves_the_hidden_notes_at_the_song_boundary() {
     let looper = Looper::new(Config::default());
     let mut host = Host::new();
     // A quantized note played early (3.8, placed at 4) once held the part
-    // off beat 0; a trimmed part's hidden note before it did too (D2).
+    // off beat 0; a trimmed part's hidden note before it did too.
     host.load(
         &looper,
         serde_json::json!({"version":2,"length":16,"quantize":[1,0],"layers":[
@@ -753,9 +753,9 @@ fn loop_freely_to(host: &mut Host, looper: &Looper, notes: serde_json::Value, en
     assert_reopens(host, looper)
 }
 
-/// The owner's song (drums-4, 2026-11-08): a part looped by a free drag to
-/// a hair past bar 4 grew the song a fifth, almost silent bar, which it
-/// played and exported. The loop ends on the barline, and the song is 4 bars.
+/// A part looped by a free drag to a hair past bar 4 does not grow the song a
+/// fifth, almost silent bar that plays and exports: the loop ends on the
+/// barline, and the song is 4 bars.
 #[test]
 fn a_loop_dragged_a_sliver_past_a_barline_ends_on_it() {
     let looper = Looper::new(Config::default());

@@ -15,7 +15,7 @@ pub struct Prepared {
     keys: Vec<PianoKey>,
     /// A song's stored mix (`note_core::song_mix`), applied with its music
     /// (`Host::open_song_document`). Only a song open gives one: the page's
-    /// own loads (an arrangement, Clear all's undo) never change the mix.
+    /// own load (an arrangement) never changes the mix.
     mix: Option<Value>,
 }
 impl Prepared {
@@ -382,11 +382,9 @@ mod tests {
     }
     /// With the suite installed, an old song's replacement migrates before
     /// its samples are planned, and commits the migrated document. The suite
-    /// Piano has been the synthesized (resonator) piano since f898872b
-    /// (2026-11-07): it has no samples, so the migrated song plans no keys
-    /// and loads none; without the suite the same song still plans the old
-    /// sampled Piano's keys. (Written when the suite Piano played the
-    /// Salamander samples; red from f898872b until restated.)
+    /// Piano is the synthesized (resonator) piano: it has no samples, so the
+    /// migrated song plans no keys and loads none; without the suite the same
+    /// song still plans the old sampled Piano's keys.
     #[test]
     fn an_old_replacement_prepares_and_opens_on_the_suite() {
         let (mut renderer, mut host) = fixture();
@@ -580,7 +578,7 @@ mod tests {
         let (handle, commands) = crate::session::Handle::for_test(1);
         let generation = handle.reserve_loop_load("busy".into()).unwrap();
         handle
-            .try_send(crate::session::Command::Tempo(137.0))
+            .try_send(crate::session::Command::Tempo(137.0, None))
             .unwrap();
         let prepared = Prepared::read(
             &document(72, "piano"),
@@ -602,7 +600,7 @@ mod tests {
             .is_err());
         assert!(matches!(
             commands.recv().unwrap(),
-            crate::session::Command::Tempo(137.0)
+            crate::session::Command::Tempo(137.0, None)
         ));
         handle.try_send(crate::session::Command::Off(60)).unwrap();
         commands.recv().unwrap();

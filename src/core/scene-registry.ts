@@ -75,6 +75,8 @@ export interface SceneRegistryScene {
   setRenderScale?(scale: number): void;
   dispose?(): void;
   filmFrame?(): unknown;
+  /** Seek time-based media before drawing an offline frame on the film clock. */
+  prepareFilmFrame?(seconds: number): Promise<void>;
   pointer?: {down?(x: number, y: number, event: PointerEvent): unknown; move?(x: number, y: number, event: PointerEvent): void; up?(event: PointerEvent): void};
   actions?: Record<string, (...args: unknown[]) => unknown>;
   stats?: unknown;

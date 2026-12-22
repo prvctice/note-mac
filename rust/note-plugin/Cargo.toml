@@ -10,8 +10,13 @@ description = "Headless NOTE instrument and stereo bus for DAW plug-ins"
 crate-type = ["rlib", "staticlib"]
 
 [dependencies]
-note-dsp = { path = "../dsp" }
+# web-suite: seats for the whole stock suite and a loaded instrument.
+note-dsp = { path = "../dsp", features = ["web-suite"] }
 note-instrument = { path = "../instrument", features = ["bundled-piano"] }
+# Reads a .noteinstrument, and packs one from the library.
+note-file = { path = "../note-file" }
+note-core = { path = ".." }
+serde_json = "=1.0.154"
 
 [profile.test]
 opt-level = 2

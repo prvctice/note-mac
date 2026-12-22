@@ -1,4 +1,4 @@
-// LIVE.md problem 4: the bass law keys are 3 dB too quiet.
+// The bass law keys are 3 dB too quiet.
 // The whole-keyboard level laws are fitted in dB; with this piano's large
 // key-to-key and partial-to-partial scatter, a mean in dB sits under the
 // mean in power (Jensen), so every key the laws fill is quieter than the

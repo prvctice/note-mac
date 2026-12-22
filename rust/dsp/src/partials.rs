@@ -93,6 +93,8 @@ pub struct Profile {
     /// The body (bowed): resonances; `count` 0 is none (flat).
     pub body: [Resonance; MAX_RESONANCES],
     pub body_count: usize,
+    /// Pocket Bass reciprocal bridge strength. Zero bypasses.
+    pub pluck_body: f32,
     /// The section: players, their spread in cents, onset spread (s).
     pub players: usize,
     pub detune: f32,
@@ -130,6 +132,7 @@ impl Profile {
         exc && (1..=MAX_PARTIALS).contains(&self.partials)
             && (1..=MAX_PLAYERS).contains(&self.players)
             && self.body_count <= MAX_RESONANCES
+            && (0.0..=1.0).contains(&self.pluck_body)
             && [self.level, self.stiffness, self.detune, self.stagger]
                 .into_iter()
                 .chain(self.loss)
@@ -182,9 +185,145 @@ impl Profile {
     }
 }
 
+// The first twelve partials may exchange energy at the bridge with three
+// damped body modes. The oscillator phases still run at audio rate. Only
+// these slow complex envelopes need the 32-frame control clock.
+const LOW: usize = 12;
+// (Hz, amplitude loss per second, exchange rate per second, interaction width Hz).
+// Body resonances tuned for Pocket Bass.
+const WOOD: [(f64, f64, f64, f64); 3] = [
+    (117.0, 54.0, 33.0, 44.0),
+    (237.0, 82.0, 48.0, 67.0),
+    (455.0, 124.0, 76.0, 98.0),
+];
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Motion {
+    x: f64,
+    y: f64,
+}
+impl Motion {
+    fn product(self, rhs: Self) -> Self {
+        Self {
+            x: self.x * rhs.x - self.y * rhs.y,
+            y: self.y * rhs.x + self.x * rhs.y,
+        }
+    }
+    fn scale(self, gain: f64) -> Self {
+        Self {
+            x: gain * self.x,
+            y: gain * self.y,
+        }
+    }
+}
+
+/// A symmetric passive two-port in energy-normalized coordinates. The
+/// Cayley step has c²+s²=1. Each oscillator sees the other's quadrature
+/// with the same coefficient, so the sum of their squared radii is fixed.
+fn exchange(string: &mut Motion, wood: &mut Motion, angle: f64) {
+    let q = 0.5 * angle;
+    let s = angle / (1.0 + q * q);
+    let c = 1.0 - s * q;
+    let (u, v) = (*string, *wood);
+    *string = Motion {
+        x: c * u.x - s * v.y,
+        y: c * u.y + s * v.x,
+    };
+    *wood = Motion {
+        x: c * v.x - s * u.y,
+        y: c * v.y + s * u.x,
+    };
+}
+
+#[derive(Clone, Debug, Default)]
+struct Bridge {
+    count: usize,
+    // String amplitudes in the frame of the existing audio oscillators.
+    string: [Motion; LOW],
+    pickup: [f64; LOW],
+    // Body motion in the stationary frame, shared across the partials of one note.
+    wood: [Motion; 3],
+    decay_turn: [Motion; 3],
+    quad: [f32; LOW],
+    quad_step: [f32; LOW],
+    dt: f64,
+    strength: f64,
+    advanced: bool,
+}
+impl Bridge {
+    fn start(&mut self, p: &Profile, rate: f64, hz: f64, count: usize, norm: f64) {
+        self.count = 0;
+        if p.pluck_body == 0.0
+            || p.players != 1
+            || !matches!(p.excitation, Excitation::Pluck { .. })
+            || rate < 32000.0
+        {
+            return;
+        }
+        // Keep the bridge coordinates below the control-rate Nyquist.
+        let dt = f64::from(CONTROL_FRAMES) / rate;
+        let bound = (0.46 / dt).min(665.0);
+        let count = (1..=count.min(LOW))
+            .take_while(|&i| {
+                let k = i as f64;
+                hz * k * (1.0 + f64::from(p.stiffness) * k * k).sqrt() < bound
+            })
+            .count();
+        if count == 0 {
+            return;
+        }
+        *self = Self {
+            count,
+            dt,
+            strength: f64::from(p.pluck_body),
+            ..Self::default()
+        };
+        let mut bare = *p;
+        bare.pickup = None;
+        for i in 0..count {
+            // Velocity amplitudes before pickup weighting. A node at the
+            // pickup is not a node at the bridge.
+            let k = (i + 1) as f64;
+            self.string[i].x = norm * k * bare.amplitude(i + 1);
+            self.pickup[i] = p.pickup.map_or(1.0 / k, |q| (PI * k * f64::from(q)).sin());
+        }
+        for (turn, (freq, loss, _, _)) in self.decay_turn.iter_mut().zip(WOOD) {
+            let (y, x) = (TAU * freq * dt).sin_cos();
+            *turn = Motion { x, y }.scale((-loss * dt).exp());
+        }
+    }
+
+    fn advance(&mut self) {
+        for (mode, turn) in self.wood.iter_mut().zip(self.decay_turn) {
+            *mode = mode.product(turn);
+        }
+    }
+    fn couple(&mut self, k: usize, hz: f64, phase: Motion, loss: f64) {
+        let phase = phase.scale(1.0 / (phase.x * phase.x + phase.y * phase.y).sqrt());
+        let mut u = self.string[k].product(phase).scale((-loss * self.dt).exp());
+        // Preserve the fundamental's weight. Taper the interaction as
+        // bending moves a partial away from the nearest resonance.
+        let fundamental = if k == 0 { 0.20 } else { 1.0 };
+        let band = ((0.49 - hz * self.dt) * 16.0).clamp(0.0, 1.0);
+        let step = self.dt * self.strength * fundamental * band;
+        for (v, (f, _, rate, width)) in self.wood.iter_mut().zip(WOOD) {
+            let d = (hz - f) / width;
+            if d.abs() < 1.0 {
+                let w = 1.0 - d * d;
+                exchange(&mut u, v, step * rate * w * w);
+            }
+        }
+        self.string[k] = u.product(Motion {
+            x: phase.x,
+            y: -phase.y,
+        });
+    }
+}
+
 /// One voice slot's bank.
 #[derive(Clone, Debug)]
 pub struct Bank {
+    bridge: Bridge,
     profile: Option<Profile>,
     hz: f64,
     rate: f64,
@@ -214,6 +353,7 @@ impl Bank {
     pub fn new(rate: f64) -> Self {
         Self {
             profile: None,
+            bridge: Bridge::default(),
             hz: 0.0,
             rate,
             start: 0.0,
@@ -271,6 +411,7 @@ impl Bank {
             peak = peak.max(a.abs());
         }
         let norm = if peak > 0.0 { 1.0 / peak } else { 0.0 };
+        self.bridge.start(&profile, self.rate, hz, self.count, norm);
         for b in &mut self.base[..profile.partials] {
             *b = (f64::from(*b) * norm) as f32;
         }
@@ -337,6 +478,60 @@ impl Bank {
         self.seed = x;
         x as f32 / u32::MAX as f32
     }
+    /// Update both quadratures of the coupled partials. The pickup reads
+    /// string motion only. There is no separate body tone added to output.
+    fn bridge_control(&mut self, p: &Profile, scale: f64, local: f64, at: f64) {
+        let b = &mut self.bridge;
+        let release = self
+            .released
+            .map_or(0.0, |r| ((at - r) / b.dt).clamp(0.0, 1.0));
+        let rise = if p.onset > 0.0 {
+            let x = (local / f64::from(p.onset)).clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        } else {
+            1.0
+        };
+        let n = CONTROL_FRAMES as f32;
+        if b.advanced {
+            b.advance();
+        }
+        for i in 0..b.count {
+            let k = (i + 1) as f64;
+            let f = self.hz * k * (1.0 + f64::from(p.stiffness) * k * k).sqrt() * scale;
+            let w = TAU * f;
+            let (sine, cosine) = (w / self.rate).sin_cos();
+            self.cos[i] = cosine as f32;
+            self.sin[i] = sine as f32;
+            let rho = f64::from(p.release[0]) + f64::from(p.release[1]) * w * w;
+            if b.advanced {
+                let sigma = f64::from(p.loss[0]) + f64::from(p.loss[1]) * w * w;
+                let phase = Motion {
+                    x: f64::from(self.re[i]),
+                    y: f64::from(self.im[i]),
+                };
+                b.couple(i, f, phase, sigma + release * rho);
+            }
+            let mut target = b.string[i].scale(b.pickup[i] * rise);
+            // The existing short, separate fret collision is not a force
+            // on the bridge.
+            if p.fret[0] > 0.0 {
+                let x = f / f64::from(p.fret[1]).max(1.0);
+                let top = 1.0 / (1.0 + x * x / 64.0);
+                let lift = self.released.map_or(0.0, |r| (at - r).max(0.0));
+                target.x += f64::from(p.fret[0]) * x * x / (1.0 + x * x) * top / (k * k)
+                    * (-local / FRET_SECONDS - lift * rho).exp();
+            }
+            let level = if f >= 0.45 * self.rate || local < 0.0 {
+                0.0
+            } else {
+                f64::from(p.level)
+            };
+            self.step[i] = ((level * target.x) as f32 - self.gain[i]) / n;
+            b.quad_step[i] = ((level * target.y) as f32 - b.quad[i]) / n;
+        }
+        b.advanced = true;
+    }
+
     /// Evaluate the laws at `t` (engine seconds) and set every partial's
     /// rotation and level glide for the next block.
     fn control(&mut self, t: f64) {
@@ -363,7 +558,10 @@ impl Bank {
             };
             let scale =
                 ((f64::from(cents) + vib + glide + 100.0 * f64::from(self.bend)) / 1200.0).exp2();
-            for k in 0..self.count {
+            if self.bridge.count != 0 {
+                self.bridge_control(&p, scale, local, t);
+            }
+            for k in self.bridge.count..self.count {
                 let s = j * MAX_PARTIALS + k;
                 let kf = (k + 1) as f64;
                 let f = self.hz * kf * (1.0 + f64::from(p.stiffness) * kf * kf).sqrt() * scale;
@@ -471,6 +669,10 @@ impl Bank {
                 sum += self.gain[s] * self.im[s];
             }
         }
+        for i in 0..self.bridge.count {
+            self.bridge.quad[i] += self.bridge.quad_step[i];
+            sum += self.bridge.quad[i] * self.re[i];
+        }
         // Renormalise the oscillators' radius once a block (drift of a
         // rotation in single precision).
         if self.countdown == 0 {
@@ -507,6 +709,134 @@ impl Pool {
     pub fn new(rate: f64, slots: usize) -> Self {
         Self {
             banks: (0..slots).map(|_| Bank::new(rate)).collect(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use super::*;
+
+    fn power(z: Motion) -> f64 {
+        z.x * z.x + z.y * z.y
+    }
+
+    fn pluck(depth: f32) -> Profile {
+        Profile {
+            excitation: Excitation::Pluck {
+                position: 0.246,
+                width: 0.051,
+            },
+            partials: 72,
+            level: 0.4,
+            stiffness: 0.00026,
+            loss: [3.12, 0.00000058],
+            release: [41.0, 0.00000018],
+            pickup: Some(0.176),
+            body: [Resonance::default(); MAX_RESONANCES],
+            body_count: 0,
+            pluck_body: depth,
+            players: 1,
+            detune: 0.0,
+            stagger: 0.0,
+            vibrato: [0.0; 3],
+            noise: [0.0; 2],
+            glide: [19.0, 0.04],
+            onset: 0.013,
+            fret: [2.0, 795.0],
+        }
+    }
+
+    #[test]
+    fn reciprocal_transfer_preserves_power_before_damping() {
+        let mut string = Motion { x: 1.0, y: 0.0 };
+        let mut wood = Motion::default();
+        let mut returned = false;
+        for _ in 0..4096 {
+            let before = power(string);
+            exchange(&mut string, &mut wood, 0.023);
+            assert!((power(string) + power(wood) - 1.0).abs() < 1e-11);
+            returned |= before < 0.25 && power(string) > before;
+        }
+        assert!(returned);
+    }
+
+    #[test]
+    fn the_body_alone_can_set_the_string_in_motion() {
+        let mut b = Bridge::default();
+        b.start(&pluck(0.6), 48000.0, 58.5, 72, 1.0);
+        b.string.fill(Motion::default());
+        b.wood[0].x = 1.0;
+        b.advance();
+        b.couple(1, 117.0, Motion { x: 0.0, y: 1.0 }, 3.0);
+        assert!(power(b.string[1]) > 0.0001);
+        assert!(power(b.wood[0]) + power(b.string[1]) < 1.0);
+        assert_eq!(power(b.wood[1]) + power(b.wood[2]), 0.0);
+    }
+
+    #[test]
+    fn coupled_low_pluck_changes_tone_and_dies_after_lift() {
+        for rate in [44100.0, 48000.0, 96000.0] {
+            let mut direct = Bank::new(rate);
+            let mut coupled = Bank::new(rate);
+            direct.start(pluck(0.0), 58.27, 0.0);
+            coupled.start(pluck(0.59), 58.27, 0.0);
+            assert_eq!(direct.bridge.count, 0);
+            let mut last = f64::INFINITY;
+            let (mut reference, mut delta, mut tail) = (0.0, 0.0, 0.0);
+            let end = rate as usize;
+            for frame in 0..end {
+                let t = frame as f64 / rate;
+                if frame == end / 2 {
+                    direct.release(t);
+                    coupled.release(t);
+                }
+                let a = f64::from(direct.sample(t));
+                let b = f64::from(coupled.sample(t));
+                if frame.is_multiple_of(CONTROL_FRAMES as usize) {
+                    let energy: f64 = coupled
+                        .bridge
+                        .wood
+                        .iter()
+                        .chain(&coupled.bridge.string)
+                        .copied()
+                        .map(power)
+                        .sum();
+                    assert!(energy <= last + 1e-11);
+                    last = energy;
+                }
+                if (0.06..0.45).contains(&t) {
+                    reference += a * a;
+                    delta += (a - b) * (a - b);
+                }
+                if t > 0.90 {
+                    tail += b * b;
+                }
+            }
+            assert!(
+                reference > 0.0 && delta > 0.01 * reference,
+                "rate {rate}: {delta}/{reference}"
+            );
+            assert!(tail < 1e-8 * reference, "rate {rate}: {tail}/{reference}");
+        }
+    }
+
+    #[test]
+    fn reusing_an_interacting_slot_for_stock_is_an_exact_bypass() {
+        let mut reused = Bank::new(48000.0);
+        reused.start(pluck(1.0), 55.0, 0.0);
+        for n in 0..2139 {
+            reused.sample(n as f64 / 48000.0);
+        }
+        assert!(power(reused.bridge.wood[0]) > 0.0);
+        let mut clean = Bank::new(48000.0);
+        for bank in [&mut reused, &mut clean] {
+            bank.start(pluck(0.0), 73.42, 0.1);
+            assert_eq!(bank.bridge.count, 0);
+        }
+        for n in 0..4800 {
+            let t = 0.1 + n as f64 / 48000.0;
+            assert_eq!(clean.sample(t).to_bits(), reused.sample(t).to_bits());
         }
     }
 }

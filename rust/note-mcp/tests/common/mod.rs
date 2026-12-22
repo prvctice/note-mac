@@ -35,6 +35,10 @@ impl Server {
             .arg(dir.join("lib"))
             .arg("--scratch")
             .arg(dir.join("scratch"))
+            // What the server removes or replaces never goes to the Mac's
+            // Trash.
+            .arg("--trash")
+            .arg(dir.join("trash"))
             .args(extra)
             .env_remove("NOTE_LIBRARY_DIR")
             .env_remove("NOTE_PIANO_ASSETS")
@@ -75,6 +79,10 @@ impl Server {
     }
     pub fn instruments(&self) -> PathBuf {
         self.lib().join("instruments")
+    }
+    /// The folder that stands in for the Mac's Trash.
+    pub fn trash(&self) -> PathBuf {
+        self.dir.join("trash")
     }
     pub fn send_raw(&mut self, line: &str) {
         let stdin = self.stdin.as_mut().unwrap();

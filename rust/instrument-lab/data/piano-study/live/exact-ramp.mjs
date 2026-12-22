@@ -1,4 +1,4 @@
-// LIVE.md pass 11, option B (scored beside the even law, not proposed): the
+// Option B (scored beside the even law, not used): the
 // fitted keys keep their own refit modes exactly; every law key between two
 // fitted keys takes the law (its own modes, as now) plus the two fitted
 // neighbours' deviations from the law, interpolated linearly in key, so the
@@ -31,7 +31,7 @@ const dom = p => p.slice(3).reduce((b, m) => (m[2] > b[2] ? m : b))[1];
 const fitted = Tb.keys.filter(k => k.role === 'fitted').map(k => k.midi);
 const dev = {}; for (const m of fitted) { const b = Tb.keys.find(x => x.midi === m), l = Tl.keys.find(x => x.midi === m);
   dev[m] = b.partials.map((p, j) => (l.partials[j] ? { e: E0(p) - E0(l.partials[j]), t: Math.log(dom(p) / dom(l.partials[j])), lf: Math.log(p[0]), w: 10 ** (E0(p) / 10) } : null));
-  // SHAPE_ONLY=1 (pass 11, second part): the key's own loudness taken out of
+  // SHAPE_ONLY=1: the key's own loudness taken out of
   // its deviations (their energy-weighted mean), so only the law's spectral
   // shape is corrected: a recorded key's overall level is its take's (the
   // held-out keys' levels say so: key-level.mjs)
@@ -50,7 +50,7 @@ const smooth = (k, j, HK, skip, lf) => { let sw = W0, se = 0, st = 0; for (const
   for (const [d, wf] of near) { const w = wf * Math.exp(-0.5 * ((m - k) / HK) ** 2); sw += w; se += w * d.e; st += w * d.t; } } return { e: se / sw, t: LEVEL_ONLY ? 0 : st / sw }; };
 if (process.argv.includes('--cv')) for (const HK of [1.5, 3, 4.5, 6, 9, 12, 18, 1e9]) { let s1 = 0, s2 = 0, c = 0; for (const m of fitted) dev[m].forEach((d, j) => { if (!d || j > 15) return; const p = smooth(m, j, HK, m, d.lf); s1 += (d.e - p.e) ** 2; s2 += (8.686 * (d.t - p.t)) ** 2; c++; });
   console.log(`HK ${HK}: leave-one-key-out rms, energy ${Math.sqrt(s1 / c).toFixed(2)} dB, T60 ${Math.sqrt(s2 / c).toFixed(2)} dB-equivalent (partials 1-16; HK 1e9 = one mean per break)`); }
-// LAW_ONLY=1 (pass 11, A3): the fitted keys stay exactly as they are (the
+// LAW_ONLY=1: the fitted keys stay exactly as they are (the
 // first tables) and only the law keys (held-out ones included) take the
 // correction: the law keys' level spectrum rebuilt from the fitted keys
 const LAW_ONLY = !!process.env.LAW_ONLY;

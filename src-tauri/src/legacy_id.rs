@@ -183,7 +183,7 @@ mod tests {
     fn read(path: &Path) -> String {
         fs::read_to_string(path).unwrap()
     }
-    /// The old id's library as the owner's Mac has it (2026-12-09).
+    /// The old id's library as a Mac that ran the old id has it.
     fn old_library(lib: &Path) {
         let site = lib.join("WebKit/org.note.desktop/WebsiteData/Default/abc/abc");
         write(&lib.join("WebKit/org.note.desktop/WebsiteData/Default/salt"), "salt");

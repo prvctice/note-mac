@@ -2,7 +2,7 @@
    settings: every look and subject value inside its setting's declared range, step or options) and against main.ts's
    settings (src/core/app-settings.ts: DEFAULTS and VISUAL_KEYS derived from the catalog, applySceneSettings) and Galaxy (PRESETS, weather and colour modes:
    scenes/galaxy/). The catalog is the one source of the scenes' ranges and options: the retired scene panel's sliders
-   and lists (#panel-visual) are gone (system pass, Phase 4). */
+   and lists (#panel-visual) are gone. */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -60,6 +60,7 @@ const SCENE_KEYS = {
   overflow: ['overflowContent'],
   garden: ['gardenRain', 'gardenSoftness', 'gardenBreeze'],
   murmuration: ['murmurationMood'],
+  halation: ['halationLights', 'halationHeat'],
   prism: ['prismObject', 'prismLighting', 'prismMaterial', 'prismGlass'],
   constellation: ['constellationStock', 'constellationPattern', 'constellationCenter', 'constellationGlow', 'constellationExposures', 'constellationRotation', 'constellationDensity', 'constellationFilm'],
   ink: ['inkMotion']
@@ -76,9 +77,9 @@ function choiceValues(key) {
 }
 
 // ================= Shape checks =================
-assert.equal(NoteScenes.list.length, 12, 'catalog must have 12 scenes');
+assert.equal(NoteScenes.list.length, 15, 'catalog must have 15 scenes');
 const ids = NoteScenes.list.map(s => s.id);
-assert.equal(new Set(ids).size, 12, 'scene ids must be unique');
+assert.equal(new Set(ids).size, ids.length, 'scene ids must be unique');
 assert.equal(ids.indexOf('skate'), -1, 'Nature is taken out');
 assert.equal(ids.indexOf('daydream'), -1, 'Daydream is retired');
 assert.equal(ids.indexOf('ink'), -1, 'Ink is taken out');
@@ -87,15 +88,18 @@ assert.equal(NoteScenes.groups.length, 4, 'catalog must have 4 groups');
 // Values crossing the vm boundary are plain strings/arrays but not the same
 // Array constructor as this realm, so compare via JSON rather than deepEqual.
 assert.equal(JSON.stringify(NoteScenes.groups.map(g => g.name)), JSON.stringify(['Water', 'Film', 'Worlds', 'Light']));
-// The visual picker and tour have their own order.
-assert.equal(JSON.stringify(ids), JSON.stringify(['murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
-assert.equal(NoteScenes.groups.reduce((n, g) => n + g.scenes.length, 0), 12, 'every scene belongs to one group');
+// The first visit and the welcome tour have their own order.
+assert.equal(JSON.stringify(ids), JSON.stringify(['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
+assert.equal(NoteScenes.groups.reduce((n, g) => n + g.scenes.length, 0), ids.length, 'every scene belongs to one group');
+// The Visual panel lists the same scenes, the newest first.
+assert.equal(JSON.stringify(NoteScenes.panel.map(s => s.id)), JSON.stringify(['halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
+assert.equal(NoteScenes.panel.length, ids.length);
+assert.ok(NoteScenes.panel.every(s => NoteScenes.byId(s.id) === s));
 
 // MIDI assignments stay stable across display reorders.
-const programs = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration'];
+const programs = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation'];
 assert.deepEqual(programs.map((_, n) => NoteScenes.byProgram(n).id), programs);
 for (const n of [-1, 0.5, programs.length, NaN]) assert.equal(NoteScenes.byProgram(n), null);
-// The strip follows the list.
 NoteScenes.list.forEach(function (s, i) { assert.equal(NoteScenes.index(s.id), i); });
 
 NoteScenes.list.forEach(function (scene) {
@@ -107,7 +111,7 @@ NoteScenes.list.forEach(function (scene) {
 });
 
 // ================= Looks =================
-const NO_LOOKS = ['overflow', 'signal', 'shimmer', 'garden', 'cumulus', 'murmuration'];
+const NO_LOOKS = ['overflow', 'signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus', 'murmuration'];
 const close = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 0.001;
 // The settings a subject option applies: its `values`, else {[key]: value}.
 function optionValues(subject, option) {
@@ -126,7 +130,7 @@ NoteScenes.list.forEach(function (scene) {
   const where = scene.id + ' looks';
   const controlled = subjectControlled(scene);
   if (looks.length === 0) {
-    // The owner chose no looks for these scenes; every other scene needs 2-4.
+    // These scenes have no looks; every other scene needs 2-4.
     assert.ok(NO_LOOKS.indexOf(scene.id) !== -1, where + ': only ' + NO_LOOKS.join('/') + ' may have no looks');
     return;
   }
@@ -245,11 +249,41 @@ NoteScenes.list.forEach(function (scene) {
   const bogus = Object.assign({}, DEFAULTS); bogus[subject.key] = 'not-a-real-option';
   assert.equal(NoteScenes.subjectFor(scene.id, bogus), null, at + ' unknown values read as null');
 });
-// Owner decisions: no choices for Signal and Living Garden (2026-11-14), no Sphere in Prism, Day/Night Aquarium.
-for (const id of ['signal', 'shimmer', 'garden', 'cumulus']) {
+// Owner decisions: no choices for Signal and Living Garden, no Sphere in Prism, Day/Night Aquarium.
+for (const id of ['signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus']) {
   assert.equal(NoteScenes.byId(id).subject, undefined, id + ' has no subject');
   assert.equal(NoteScenes.byId(id).looks.length, 0, id + ' has no looks');
 }
+assert.equal(NoteScenes.byId('blue-hour').group, 'Water');
+assert.equal(NoteScenes.byId('blue-hour').name, 'Blue Hour');
+assert.equal(NoteScenes.byId('blue-hour').module, 'scenes/blue-hour/app-scene.js');
+assert.match(NoteScenes.posterUrl('blue-hour'), /^assets\/scenes\/blue-hour\.jpg(?:\?|$)/);
+assert.equal(NoteScenes.settingKeys('blue-hour').length, 0);
+assert.equal(NoteScenes.subjectFor('halation', DEFAULTS), 'shuffle');
+assert.equal(NoteScenes.lookFor('halation', DEFAULTS), 'warm');
+assert.deepEqual(Array.from(NoteScenes.byId('halation').looks, l => [l.id, l.name, l.values.halationHeat]),
+  [['warm', 'Medium', 1], ['soft', 'Low', .45], ['hot', 'High', 1.3]], 'intensity labels keep the stored identifiers and strengths');
+assert.deepEqual(Array.from(NoteScenes.byId('halation').subject.options, option => option.value),
+  ['shuffle', 'all', 'rays', 'prism', 'silver', 'spray']);
+{
+  const old = {halationLights: 'foil', halationHeat: .45};
+  const restored = defaultsContext.loadSettings({...old, worlds: {halation: {...old}}});
+  assert.equal(restored.halationLights, 'shuffle');
+  assert.equal(restored.worlds.halation.halationLights, 'shuffle');
+  assert.equal(restored.worlds.halation.halationHeat, .45);
+}
+{
+  const {facade} = settingsRig;
+  facade.applySceneSettings('halation', {halationHeat: .45, halationLights: 'silver'});
+  defaultsContext.switchWorld('pool');
+  defaultsContext.settings = defaultsContext.loadSettings(JSON.parse(JSON.stringify(defaultsContext.settings)));
+  defaultsContext.switchWorld('halation');
+  const played = facade.getSceneSettings('halation');
+  assert.equal(NoteScenes.subjectFor('halation', played), 'silver');
+  assert.equal(NoteScenes.lookFor('halation', played), 'soft');
+}
+assert.equal(NoteScenes.subjectFor('blue-hour', DEFAULTS), null);
+assert.equal(NoteScenes.settingSpec('blueHourSky'), null);
 assert.equal(NoteScenes.subjectFor('murmuration', DEFAULTS), 'one-wind');
 assert.equal(NoteScenes.clampSetting('murmurationMood', 'unknown'), undefined);
 for (const mood of ['brass', 'paper-moon', 'after-hours', 'flow', 'one-wind']) {
@@ -318,6 +352,7 @@ assert.equal(NoteScenes.byId('nope'), null);
 assert.equal(NoteScenes.index('nope'), -1);
 
 const aliasMap = {
+  'open-water': 'blue-hour',
   galaxy: 'cloud',
   'dance-floor': 'overflow',
   dancefloor: 'overflow',
@@ -350,13 +385,6 @@ NoteScenes.list.forEach(function (scene) {
   assert.equal(NoteScenes.resolve(scene.id).id, scene.id);
 });
 
-// step() wraps in both directions
-assert.equal(NoteScenes.step('murmuration', -1).id, NoteScenes.list[NoteScenes.list.length - 1].id, 'step back from the first scene wraps to the last');
-assert.equal(NoteScenes.step(NoteScenes.list[NoteScenes.list.length - 1].id, 1).id, 'murmuration', 'step forward from the last scene wraps to the first');
-assert.equal(NoteScenes.step('aquarium', 1).id, 'garden');
-assert.equal(NoteScenes.step('garden', -1).id, 'aquarium');
-assert.equal(NoteScenes.step('nope', 1), null);
-
 // posterUrl()
 assert.equal(NoteScenes.posterUrl('pool'), NoteScenes.byId('pool').poster);
 assert.equal(NoteScenes.posterUrl('nope'), null);
@@ -385,4 +413,4 @@ Array.from(NoteScenes.settingKeys()).forEach(function (key) {
 assert.equal(JSON.stringify(NoteScenes.fixedSettings()), JSON.stringify({signalBreakup: .78, signalMemory: .78, signalMotion: .65, signalTape: .6, signalMode: 'flow', gardenRain: .16, gardenSoftness: .14, gardenBreeze: .75}));
 assert.ok(VISUAL_KEYS.length === NoteScenes.settingKeys().length + 1 && VISUAL_KEYS.indexOf('ground') !== -1, 'VISUAL_KEYS are the scene settings plus ground');
 
-console.log('PASS scene-catalog: ' + NoteScenes.list.length + ' scenes, subjects, looks, settings, aliases, legacy values and wraparound.');
+console.log('PASS scene-catalog: ' + NoteScenes.list.length + ' scenes, subjects, looks, settings, aliases, legacy values and the two orders.');

@@ -46,7 +46,8 @@ const read = path => readFileSync(join(ROOT, path), 'utf8');
 /** The stock suite as the native library lists it (src-tauri/src/library.rs), in its one order (suite.rs SUITE). */
 export function suiteLibrary() {
   const order = [...read('rust/instrument/src/suite.rs').matchAll(/\(\s*"(note-[a-z0-9-]+)",\s*include_str!/g)].map(m => m[1]);
-  const family = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-phase-77': 'tine', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-bells': 'modal', 'note-waves': 'modal', 'note-bass': 'modal', 'note-synth': 'modal', 'note-strings': 'modal'};
+  const family = {'note-overtone': 'resonator', 'note-piano': 'resonator', 'note-phase-77': 'tine', 'note-electric-piano': 'tine', 'note-organ': 'tonewheel', 'note-clav': 'strings', 'note-bells': 'modal', 'note-waves': 'modal', 'note-bass': 'modal', 'note-synth': 'modal', 'note-strings': 'modal', 'note-star-saw': 'modal',
+    'note-reed-71': 'tine', 'note-pocket-bass': 'modal', 'note-parlor-poly': 'modal'};
   return order.map(id => {
     const d = JSON.parse(read(`rust/instrument/suite/${id}.json`));
     const words = [];
@@ -174,7 +175,7 @@ function runtime(config) {
     storage: {label: 'Saved', error: null, notice: null, loading: false, pending: false, needsDecision: false, canRetry: false},
     // buffer: the Buffer step (its size at 48 kHz); bufferFrames: the size in use; bufferRequested: what was asked
     // (null: the device refused it). settings.deviceBuffer stands for a device that refuses every fixed size.
-    output: {name: 'MacBook Pro Speakers', sampleRate: 48000, channels: 2, sampleFormat: 'f32', deviceId: null, available: true, changing: false, error: null,
+    output: {name: 'MacBook Pro Speakers', sampleRate: 48000, channels: 2, sampleFormat: 'f32', deviceId: null, available: true, changing: false, error: null, notice: null,
       buffer: 256, bufferFrames: 256, bufferRequested: 256},
     midi: {enabled: false, input: null, chosen: null, devices: [], configuration: {root: 0, scale: 0, inKey: false, channel: null},
       status: 'Your MIDI keyboard plays the selected instrument.', held: [], pedalled: [], sustain: false, wheel: 0, messages: 0, overflows: 0, error: null},
@@ -191,7 +192,12 @@ function runtime(config) {
       takes: [], recording: null, notice: null,
       // Takes recovered from the last session; take audio in memory and its budget.
       recovered: [], loadedBytes: 0, budgetBytes: 1024 * 1024 * 1024,
+      // Files coming onto tracks, and the question about their tempo (set them to show the page an engine state).
+      imports: [], tempoOffer: null,
     },
+    // Audio files (drop.rs, audio_tracks_import.rs): the lane each window's page named under dragged files, what was
+    // dropped on the lanes and chosen with "Import audio file…", and the page's messages about them. Nothing is decoded.
+    dropLanes: {}, audioDrops: [], audioChooser: [], audioLog: [],
     soundFields: {revision: 1, characters: config.characters, song: null, tracks: Array.from({length: TRACKS}, () => ({})), layouts: Array(TRACKS).fill(0), songLayout: 0, notice: null,
       poles: {attitude: config.poles.attitude, environment: config.poles.environment},
       // Per track, the fields its instrument has of its own (a library definition's attitude / environment).
@@ -249,6 +255,8 @@ function runtime(config) {
     noAudioTracks: false,
     /** Menu actions a floating window handed to the main window (desktop_menu), in order. */
     menuForwarded: [],
+    /** What each window's page last told the menu bar about its Edit items (desktop_edit_menu), by window. */
+    editMenus: {},
     /** The window is full screen (Tauri's plugin:window|is_fullscreen, which the title strip asks on a resize). */
     fullScreen: false,
     /** How many of the next note-on commands the native side refuses to receive (the IPC call rejects, as when the
@@ -263,7 +271,7 @@ function runtime(config) {
     /** What the songs are doing, published on the state lane ('songs') as src-tauri/src/songs.rs does: an open under
         way ({from, to, step}) and whether an export runs. Set it to show the page an engine phase (one from before a
         reload, say). */
-    songsState: {opening: null, exporting: false, export: null, ended: null, exportWindow: false},
+    songsState: {opening: null, exporting: false, export: null, ended: null, exportWindow: false, listen: null},
     /** Song files (desktop_song_file_save / desktop_song_file_open, src-tauri/src/song_file/), on a pretend disk: `files`
         by path ({title, document}); the save sheet answers `saveSheet` ('save': into Desktop, or 'cancel'); the open
         sheet answers `openSheet` (a path, or null: cancelled); `waiting` are paths that came from Finder (the state lane
@@ -295,12 +303,16 @@ function runtime(config) {
         (no fraction), renders for the next seven tenths (its fraction rising in 2 % steps) and finishes in the last tenth;
         a MIDI file finishes. 0: it answers at once. */
     exportMs: 0,
+    /** How long Listen… takes to render its excerpts, ms. */
+    listenMs: 200,
     /** How long the save sheet stays open, ms (the published phase says 'choosing' meanwhile). */
     exportSheetMs: 0,
     /** The next export fails once its file is chosen, with this sentence (at its render's middle). */
     exportFail: null,
     /** Hold the export under way where it is: 'preparing', or a fraction it renders up to and waits at (null: go on). */
     exportHold: null,
+    /** Hold Listen's excerpts half rendered until this is false. */
+    listenHold: false,
     /** desktop_export_cancel was asked (the export under way stops at its next step). */
     exportStop: false,
     /** The file the last export wrote (Show in Finder reveals it). */
@@ -367,7 +379,7 @@ function runtime(config) {
     record(_track, _beat, when) {
       if (S.refuseTakes) return 0;
       const n = takeRecording.next++, id = 'take-' + n;
-      S.audioTracks.takes.push({id, state: 'recording', seconds: 0, sampleRate: 48000, channels: 1, peaksRevision: 0, loaded: false, truncated: false, error: null});
+      S.audioTracks.takes.push({id, state: 'recording', seconds: 0, sampleRate: 48000, channels: 1, peaksRevision: 0, loaded: false, truncated: false, error: null, imported: false, tempo: null, from: null, speed: null});
       S.audioTracks.recording = id; takeRecording.take = id; takeRecording.from = when;
       return n;
     },
@@ -390,7 +402,7 @@ function runtime(config) {
       const id = r.audio?.id;
       if (id && !S.audioTracks.takes.some(t => t.id === id)) {
         const seconds = Math.max(.25, r.end - r.audio.at) * 60 / S.tempo;
-        S.audioTracks.takes.push({id, state: 'ready', seconds, sampleRate: 48000, channels: 1, peaksRevision: 1, loaded: true, truncated: false, error: null});
+        S.audioTracks.takes.push({id, state: 'ready', seconds, sampleRate: 48000, channels: 1, peaksRevision: 1, loaded: true, truncated: false, error: null, imported: false, tempo: null, from: null, speed: null});
         const n = +(/^take-(\d+)$/.exec(id)?.[1] ?? 0); if (n >= takeRecording.next) takeRecording.next = n + 1;
       }
     }
@@ -544,6 +556,15 @@ function runtime(config) {
     });
     return {kit: m?.kit ?? config.drumKits[0].id, voices};
   }
+  /** The pads' sound moved since the kit was chosen, loaded or saved (rust/src/drum_machine.rs, kit_changed). The sound a
+      kit's fingerprint names is the pads' own when that fingerprint is first seen: the engine takes it then. */
+  const kitSounds = new Map();
+  function kitChanged() {
+    const m = looper.drums; if (!m) return false;
+    const hash = m.kitSource?.soundHash, now = JSON.stringify(kitSound().voices);
+    if (hash && !kitSounds.has(hash)) kitSounds.set(hash, now);
+    return hash ? kitSounds.get(hash) !== now : m.voices.some(v => v.sample != null);
+  }
   /** Import the library file at `path` of `kind` (kit, chain, character), as src-tauri/src/library_files.rs does: the one
       already there by its content, else a new one never over another. */
   function libraryImport(path, kind) {
@@ -594,6 +615,7 @@ function runtime(config) {
         if (!name) throw Error('Give the kit a name.');
         const kit = {id: 'user-' + S.nextUserKit++, name, sound: kitSound()};
         S.userKits.push(kit);
+        looper.drum({kind: 'keepKit', id: kit.id}, null);
         return receipt(kit.id);
       }
       case 'updateKit': {
@@ -602,13 +624,14 @@ function runtime(config) {
         const kit = S.userKits.find(k => k.id === action.id);
         if (!kit) throw Error('That kit is gone.');
         kit.sound = kitSound();
+        looper.drum({kind: 'keepKit', id: kit.id}, null);
         return receipt(kit.id);
       }
       case 'loadKit': {
         if (config.drumKits.some(k => k.id === action.id)) { looper.drum({kind: 'setKit', kit: action.id}, null); return receipt(); }
         const kit = S.userKits.find(k => k.id === action.id);
         if (!kit) throw Error('That kit is gone.');
-        looper.drum({kind: 'loadKit', sound: JSON.parse(JSON.stringify(kit.sound))}, null);
+        looper.drum({kind: 'loadKit', sound: JSON.parse(JSON.stringify(kit.sound)), id: kit.id}, null);
         return receipt();
       }
       case 'renameKit': {
@@ -660,6 +683,8 @@ function runtime(config) {
   function rackFresh(kind, units) { let id = kind, n = 2; while (units.some(u => u.id === id)) id = kind + '_' + n++; return id; }
   function rackRename(unit, id) { unit.id = id; for (const p of unit.params) p.id = 'rack.' + id + '.' + p.key; return unit; }
   function rack(action, gesture) {
+    // A knob let go (recorded movement it was held over plays again): nothing here plays movement.
+    if (action?.kind === 'letGo') return clone(S.racks);
     // The saved chains read again (after an import, a rename, a delete): no strip changes.
     if (action?.kind === 'readChains') { S.racks.chains = [...RACK.chains, ...rackOwn].map(rackChainInfo); rackChanged(); return clone(S.racks); }
     const view = S.racks.strips.find(s => sameStrip(s.strip, action.strip));
@@ -706,12 +731,14 @@ function runtime(config) {
       }
       case 'saveAs': {
         if (!units.length) throw Error('There are no effects on this strip to save.');
-        const name = String(action.name || '').trim();
-        if (!name || name.length > 48) throw Error('A saved chain needs a name of at most 48 characters.');
+        const asked = String(action.name || '').trim();
+        if (!asked || asked.length > 48) throw Error('A saved chain needs a name of at most 48 characters.');
+        // A name that is taken is numbered: a saved chain is never written over.
+        let name = asked, copy = 2; while ([...RACK.chains, ...rackOwn].some(c => c.name === name)) name = asked + ' ' + copy++;
         let base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); if (!/^[a-z]/.test(base)) base = 'chain-' + base;
-        let id = base, n = 2; while (RACK.chains.some(c => c.id === id) || rackOwn.some(c => c.id === id && c.name !== name)) id = base + '-' + n++;
+        let id = base, n = 2; while ([...RACK.chains, ...rackOwn].some(c => c.id === id)) id = base + '-' + n++;
         const own = {id, name, description: '', builtin: false, cost: next.cost, units: clone(units)};
-        const at = rackOwn.findIndex(c => c.id === id); if (at >= 0) rackOwn[at] = own; else rackOwn.push(own);
+        rackOwn.push(own);
         S.racks.chains = [...RACK.chains, ...rackOwn].map(rackChainInfo);
         Object.assign(next, {chain: id, name, changed: false}); edit = false; break;
       }
@@ -721,7 +748,7 @@ function runtime(config) {
     if (edit && next.chain) next.changed = true;
     if (!next.units.length) Object.assign(next, {chain: null, name: null, changed: false});
     next.cost = next.units.reduce((sum, u) => sum + u.cost, 0);
-    if (next.cost > RACK.stripBudget) throw Error('That is more than one strip can run: these effects need ' + next.cost + ' of its ' + RACK.stripBudget + '. Remove one, or use a lighter one.');
+    if (next.cost > RACK.stripBudget) throw Error('That is more than one strip can run. Remove one, or use a lighter one.');
     const others = S.racks.strips.filter(s => s !== view).reduce((sum, s) => sum + s.cost, 0);
     if (others + next.cost > RACK.sessionBudget) throw Error('That is more than the engine can run at once: every rack together would need ' + (others + next.cost) + ' of ' + RACK.sessionBudget + '. Remove an effect from another strip first.');
     if (JSON.stringify(next) !== JSON.stringify(view)) {
@@ -758,7 +785,7 @@ function runtime(config) {
     const list = [['health', S.health], ['configuration', S.configuration], ['storage', S.storage], ['output', S.output], ['midi', S.midi],
       ['music', S.music], ['audioTracks', S.noAudioTracks ? null : S.audioTracks], ['soundFields', S.soundFields], ['click', clickState()],
       ['loop', looper ? loopData() : null], ['transport', looper ? transport() : null],
-      ['drums', looper ? {revision: loopData().revision, machine: looper.drums ?? null} : null], ['drumKits', drumKitList()], ['drumSamples', looper ? drumSamplesState() : null], ['library', S.library], ['instrumentCapture', S.instrumentCapture], ['songs', {...S.songsState, filesWaiting: S.songFiles.waiting.length, instrumentsWaiting: S.instrumentFiles.waiting.length}], ['racks', S.racks]];
+      ['drums', looper ? {revision: loopData().revision, machine: looper.drums ?? null, kitChanged: kitChanged()} : null], ['drumKits', drumKitList()], ['drumSamples', looper ? drumSamplesState() : null], ['library', S.library], ['instrumentCapture', S.instrumentCapture], ['songs', {...S.songsState, filesWaiting: S.songFiles.waiting.length, instrumentsWaiting: S.instrumentFiles.waiting.length}], ['racks', S.racks]];
     return list.map(([type, value]) => ({type, value}));
   }
   function stateDelta(after) {
@@ -908,7 +935,7 @@ function runtime(config) {
       return {id: song.id, name: song.name ?? null, created: song.created, modified, firstTake: song.firstTake ?? null, current, empty: current ? !music : !song.document};
     });
     rows.sort((a, b) => (b.current - a.current) || (b.modified - a.modified) || (b.created - a.created));
-    return {current: store.current, songs: rows};
+    return {current: store.current, undoable: store.undoable ?? null, songs: rows};
   }
   // An open as the engine runs it (rust/native-window/src/songs.rs open_song): refused while another opens or a pass
   // runs; the open song's music goes to its entry, the target's into the looper; the target is open.
@@ -991,13 +1018,15 @@ function runtime(config) {
           const other = songList().songs.find(s => !s.current);
           revision = openSong(other ? other.id : makeSong());
         }
-        store.songs = store.songs.filter(s => s !== song); store.trash.push({...song, deleted: Date.now()});
+        // The one deleted before it can no longer be undone: it goes to the Mac's Trash.
+        if (store.undoable) { const at = store.trash.findIndex(s => s.id === store.undoable); if (at >= 0) (store.macTrash ||= []).push(...store.trash.splice(at, 1)); }
+        store.songs = store.songs.filter(s => s !== song); store.trash.push({...song, deleted: Date.now()}); store.undoable = song.id;
         return revision == null ? songList() : {...songList(), revision};
       }
       case 'restore': {
         if (!find(action.id)) {
           const at = store.trash.findIndex(s => s.id === action.id); if (at < 0) throw Error('That song is not in the trash.');
-          const [song] = store.trash.splice(at, 1); delete song.deleted; store.songs.push(song);
+          const [song] = store.trash.splice(at, 1); delete song.deleted; store.songs.push(song); if (store.undoable === song.id) store.undoable = null;
         }
         if (action.open && action.id !== store.current) return {...songList(), revision: openSong(action.id)};
         return songList();
@@ -1151,6 +1180,7 @@ function runtime(config) {
             break;
           }
           case 'loop': looper.setLoop(!!value); break;
+          case 'clearMovement': looper.regionClearMovement(value); break;
           case 'quantize': looper.quantize(track, value); break;
           case 'length': looper.setLength(value); break;
           case 'locate': looper.locate(value); break;
@@ -1226,6 +1256,9 @@ function runtime(config) {
         Object.assign(S.audioTracks.latency, on ? {inputMs: 5.3, compensationMs: 16 + S.audioTracks.latency.offsetMs} : {inputMs: null, compensationMs: null});
         return null;
       }
+      case 'audioImportCancel': S.audioLog.push({...message}); S.audioTracks.imports = S.audioTracks.imports.filter(i => i.id !== message.id); return null;
+      case 'audioFollow': S.audioLog.push({...message}); return null;
+      case 'audioTempoAnswer': S.audioLog.push({...message}); S.audioTracks.tempoOffer = null; return null;
       case 'audioDevice': S.audioTracks.input.selected = message.deviceId; return null;
       case 'audioOffset': S.audioTracks.latency.offsetMs = message.ms; if (S.audioTracks.latency.compensationMs != null) S.audioTracks.latency.compensationMs = 16 + message.ms; return null;
       case 'audioPeaks': {
@@ -1330,6 +1363,7 @@ function runtime(config) {
     if (panel === 'instrument') { S.instrumentCapture.window = false; S.instrumentCapture.revision++; return true; }
     if (panel !== 'export') return true;
     S.songsState.exportWindow = false;
+    S.songsState.listen = null;
     if (!S.songsState.exporting && !S.songsState.export) S.songsState.ended = null;
     return true;
   }
@@ -1345,7 +1379,7 @@ function runtime(config) {
   // A panel window's page (config.peer the panel's id) asks the main page's fake everything but its own events lane: one
   // native side behind both windows (the state lane, the meters, every command), as the app has.
   const PEER = config.peer === true ? 'export' : config.peer || null;
-  const FORWARDED = PEER === 'export' ? new Set(['desktop_export_cancel', 'desktop_export_dismiss', 'desktop_panel', 'desktop_settings'])
+  const FORWARDED = PEER === 'export' ? new Set(['desktop_export', 'desktop_export_cancel', 'desktop_export_dismiss', 'desktop_finish_listen', 'desktop_panel', 'desktop_settings'])
     : {has: name => name !== 'desktop_events'};
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('note-fake-desktop') : null;
   const asked = new Map();
@@ -1424,12 +1458,15 @@ function runtime(config) {
         const phase = (p, fraction = null) => {
           if (p !== 'choosing' && started == null) { started = Date.now(); chosenAt = performance.now(); S.songsState.ended = null; }
           const total = 1 + 2 * strips, renders = strips && fraction != null && p !== 'preparing' ? {done: Math.min(total, Math.floor(fraction * total + 1e-9)), total} : null;
-          S.songsState.export = {kind: request.kind, name: request.name, phase: p, fraction, renders, started};
+          if (p !== 'choosing') S.songsState.listen = null;
+          S.songsState.export = {kind: request.kind, name: request.name, ...wears, phase: p, fraction, renders, started};
         };
+        const wears = request.finish && request.finish !== 'asis' ? {finish: request.finish} : {};
+        if (S.songsState.listen) S.songsState.listen.playing = false;
         const end = (outcome, extra) => {
           if (started == null) return;
           const fraction = outcome === 'finished' ? 1 : S.songsState.export?.fraction ?? null;
-          S.songsState.ended = {id: ++exportEndings, kind: request.kind, name: request.name, outcome, receipt: null, message: null, fraction, took: (performance.now() - chosenAt) / 1000, ...extra};
+          S.songsState.ended = {id: ++exportEndings, kind: request.kind, name: request.name, ...wears, outcome, receipt: null, message: null, fraction, took: (performance.now() - chosenAt) / 1000, ...extra};
         };
         try {
           // The refusals and the receipt (nothing written yet); the sheet's answer.
@@ -1463,6 +1500,32 @@ function runtime(config) {
           end(text === STOPPED ? 'stopped' : 'failed', text === STOPPED ? {} : {message: text});
           throw error;
         } finally { S.songsState.exporting = false; S.songsState.export = null; S.exportStop = false; }
+      }
+      case 'desktop_finish_listen': {
+        // As src-tauri/src/export/listen.rs: open (the excerpts render for listenMs), choose, play, stop, close.
+        if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
+        const r = args.request, l = S.songsState.listen;
+        if (r.action === 'open') {
+          if (S.songsState.exporting) throw Error('An export is still running.');
+          exportAction({...r.request, __sheet: true});
+          const view = {request: clone(r.request), ready: false, fraction: 0, playing: false, message: null};
+          S.songsState.listen = view; S.songsState.ended = null;
+          const ms = S.listenMs;
+          setTimeout(() => { if (S.songsState.listen === view) view.fraction = .5; }, ms / 2);
+          const ready = () => {
+            if (S.songsState.listen !== view) return;
+            if (S.listenHold) setTimeout(ready, 20); else { view.ready = true; view.fraction = 1; }
+          };
+          setTimeout(ready, ms);
+          return true;
+        }
+        if (r.action === 'close') { S.songsState.listen = null; return true; }
+        if (r.action === 'stop') { if (l) l.playing = false; return true; }
+        if (!l) return false;
+        if (r.action === 'choose') l.request.finish = r.finish;
+        else if (r.action === 'play') { if (!l.ready) return false; l.playing = true; }
+        else throw Error('fake desktop: unknown listen action');
+        return true;
       }
       case 'desktop_song_file_save': {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
@@ -1635,6 +1698,10 @@ function runtime(config) {
           default: throw Error('fake desktop: unknown panel request ' + r.action);
         }
       }
+      case 'desktop_update':
+        if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
+        if (args.request?.action === 'progress') return {phase: 'idle'};
+        throw Error('Updates require a packaged release.');
       case 'desktop_settings': {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
         const r = args.request ?? {}, T = S.settings;
@@ -1705,7 +1772,13 @@ function runtime(config) {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
         const v = args.voice;
         if (v != null && !(Number.isInteger(v) && v >= 0 && v < 12)) throw Error('That is not a drum pad.');
-        S.dropTargets[from ?? 'main'] = v ?? null; return null;
+        const lane = args.lane ?? null;
+        if (lane && !((lane.lane == null || (Number.isInteger(lane.lane) && lane.lane >= 0 && lane.lane < TRACKS)) && Number.isFinite(lane.at))) throw Error('That is not a lane.');
+        S.dropTargets[from ?? 'main'] = v ?? null; S.dropLanes[from ?? 'main'] = clone(lane); return null;
+      }
+      case 'desktop_import_audio': {
+        if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
+        S.audioChooser.push(clone(args.target)); return null;
       }
       case 'desktop_pick_drum_sound': {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
@@ -1715,8 +1788,10 @@ function runtime(config) {
         // A drop as drop.rs routes it: on the row the window's page named, the first file goes on that pad; elsewhere
         // the main window makes an instrument (a panel's window does nothing).
         const window = from ?? 'main', voice = S.dropTargets[window] ?? null, paths = args.paths || [];
-        S.dropTargets[window] = null;
+        const lane = S.dropLanes[window] ?? null;
+        S.dropTargets[window] = null; S.dropLanes[window] = null;
         if (!paths.length) return {voice: null};
+        if (lane) { S.audioDrops.push({...lane, names: paths.map(p => String(p).split('/').pop())}); return {voice: null, lane: true}; }
         if (voice != null) { drumSample({kind: 'setPadSample', voice, path: paths[0]}); return {voice}; }
         if (window === 'main') { const name = String(paths[0]).split('/').pop(); if (/\.(wav|wave|aif|aiff|aifc|flac)$/i.test(name)) void capture(name.replace(/\.[^.]+$/, '')); else { const C = S.instrumentCapture; C.line = 'NOTE makes instruments from WAV, AIFF or FLAC recordings.'; C.revision++; } }
         S.makerDrops = (S.makerDrops || 0) + (window === 'main' ? 1 : 0);
@@ -1743,6 +1818,12 @@ function runtime(config) {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
         if (typeof args.action !== 'string' || !/^[a-z0-9-]+$/.test(args.action)) throw Error('Unknown menu action.');
         S.menuForwarded.push(args.action); return null;
+      }
+      case 'desktop_edit_menu': {
+        // Which of Duplicate, Split and Delete apply in the window that asks (src-tauri/src/menu.rs Edits): recorded.
+        if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
+        for (const [key, on] of Object.entries(args.edits)) if (!['duplicate', 'split', 'delete'].includes(key) || typeof on !== 'boolean') throw Error('invalid args `edits`');
+        S.editMenus[from ?? 'main'] = args.edits; return null;
       }
       case 'plugin:window|is_fullscreen': return S.fullScreen;
       case 'desktop_save': case 'desktop_panic': case 'desktop_close_ready': case 'desktop_cancel_loop_load': case 'desktop_diagnostic': return null;
@@ -1794,12 +1875,12 @@ function runtime(config) {
     /** Files dragged over this window from Finder, as the native side hands them (drop.rs): enter / over / leave go to
         the page's NoteDesktop.fileDrag with the files' names; a drop is routed by the row the page named, then told to
         the page with the voice it went on. */
-    async nativeDrag(phase, x = null, y = null, paths = null) {
+    async nativeDrag(phase, x = null, y = null, paths = null, alt = false) {
       if (paths) dragPaths = paths;
       const names = dragPaths.map(p => String(p).split('/').pop()), count = dragPaths.length;
-      if (phase !== 'drop') { window.NoteDesktop.fileDrag({phase, x, y, names: phase === 'over' ? [] : names, count, voice: null}); if (phase === 'leave') dragPaths = []; return null; }
-      const {voice} = await invoke('desktop_fake_drop', {version: VERSION, paths: dragPaths});
-      window.NoteDesktop.fileDrag(voice == null ? {phase: 'leave', x: null, y: null, names: [], count: 0, voice: null} : {phase: 'drop', x, y, names, count, voice});
+      if (phase !== 'drop') { window.NoteDesktop.fileDrag({phase, x, y, names: phase === 'over' ? [] : names, count, voice: null, alt}); if (phase === 'leave') dragPaths = []; return null; }
+      const {voice, lane} = await invoke('desktop_fake_drop', {version: VERSION, paths: dragPaths});
+      window.NoteDesktop.fileDrag(voice == null && !lane ? {phase: 'leave', x: null, y: null, names: [], count: 0, voice: null} : {phase: 'drop', x, y, names, count, voice});
       dragPaths = [];
       return voice;
     },
@@ -1863,7 +1944,7 @@ export async function installFakeDesktop(page, options = {}) {
     state: () => call('state'),
     panelWindow: (panel, what, bounds) => call('panelWindow', panel, what, bounds ?? null),
     drop: name => call('drop', name ?? null),
-    nativeDrag: (phase, x, y, paths) => call('nativeDrag', phase, x ?? null, y ?? null, paths ?? null),
+    nativeDrag: (phase, x, y, paths, alt) => call('nativeDrag', phase, x ?? null, y ?? null, paths ?? null, !!alt),
     samples: o => call('samples', o ?? {}),
     /** The Export window as the native side would open it: once the main page has asked for it (desktop_panel open,
         kind dialog), a second page of `launched` (tests/lib/browser.mjs launch()) at the dialog's own size, loading

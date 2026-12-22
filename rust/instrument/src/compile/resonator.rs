@@ -1,4 +1,4 @@
-//! The resonator piano family (M8): one fitted piano voice, synthesized
+//! The resonator piano family: one fitted piano voice, synthesized
 //! from parametric tables (`note_dsp::resonator_piano`; no recordings),
 //! through a stereo voice chain (an optional lowpass, then an optional low
 //! shelf), a linear envelope and the `resonator` end rule. Compiles onto
@@ -21,11 +21,11 @@
 //! - `lift`: how far the damper is lifted off the strings at the key up
 //!   (0..1, the sustain pedal's travel): the felt's rates, buzz and thump
 //!   scale by `1 - lift`; at 1 the strings ring on.
-//! - `felt`: a felt strip between hammer and strings (0..1, M10): the
+//! - `felt`: a felt strip between hammer and strings (0..1): the
 //!   knock's contact softer and longer and the knock quieter; 0 is none.
 //! - `centre`: modes under this many Hz (0..500) imaged in the middle,
 //!   in phase, at their channels' mean power, fading to the fitted image
-//!   an octave up (M10); 0 is the fitted image.
+//!   an octave up; 0 is the fitted image.
 //! - `sympathy`: the open strings' coupling through the bridge (0..1; 0,
 //!   the default, is none): the strings whose dampers are off (the top
 //!   keys always, every key with the sustain pedal or the Pedal knob's
@@ -330,12 +330,36 @@ impl Plan {
             Some((frequency, q, gain)) => Some((get(frequency)?, get(q)?, get(gain)?)),
             None => None,
         };
+        // Pedal controls the clearance in the definition. On the two
+        // fitted grands, use its travel to voice the pressure and speed
+        // of the return as well. Anchor each piano to its own factory
+        // position, including a round trip through a float control.
+        // The generic Release setting does not control these dampers.
+        let stock = matches!(inst.id(), "note-piano" | "note-overtone");
+        let offset = if stock {
+            inst.macros().iter().enumerate().find(|(_, m)| m.name == "k2")
+                .map_or(0.0, |(index, spec)| {
+                    let delta = controls.macros[index] - spec.default;
+                    if delta.abs() <= f64::from(f32::EPSILON) {
+                        0.0
+                    } else {
+                        0.92 * delta.clamp(-1.0, 1.0)
+                    }
+                })
+        } else {
+            0.0
+        };
         Ok(ResonatorProfile {
             attack: attack.max(1e-6),
             level: get(self.level)? * get(self.gain)?,
             release: TAIL_SECONDS,
             velocity: env[slot::V].clamp(0.0, 1.0),
-            balance_chords: matches!(inst.id(), "note-piano" | "note-overtone"),
+            balance_chords: stock,
+            damper_time: if offset < 0.0 {
+                1.0 / (1.0 - offset)
+            } else {
+                1.0 + offset
+            },
             damper: get(self.damper)?,
             lift: get(self.lift)?,
             hardness: get(self.hardness)?,

@@ -114,20 +114,20 @@ fn a_track_message_out_of_range_is_refused_with_its_reason() {
             "rewind",
             None,
             None,
-            "This track action is not connected in Phase 1",
+            "Unknown track action",
         ),
         (
             "",
             None,
             None,
-            "This track action is not connected in Phase 1",
+            "Unknown track action",
         ),
         // Names are exact.
         (
             "Record",
             None,
             None,
-            "This track action is not connected in Phase 1",
+            "Unknown track action",
         ),
     ];
     for (action, track, value, expected) in cases {
@@ -766,7 +766,7 @@ fn track_places_carry_their_settings_where_their_tracks_go() {
     assert_eq!(places.stashed, vec![(5, 0)], "back in the song: no longer aside; the new one is");
     // A place that only changes its track (the last one removed, none
     // moved): the track that left keeps its own aside, the place takes a
-    // new track's default (C2: tracks never share sound).
+    // new track's default (tracks never share sound).
     settings = vec![20, 21, 22, 23];
     assert!(follow(&mut places, &mut settings, &[1, 2, 3, 9]));
     assert_eq!(settings, vec![20, 21, 22, 0]);

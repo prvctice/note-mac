@@ -1,4 +1,4 @@
-/* The doors to the side panels (docs/ui-pass/PLAN.md, stage 2): the rail caps (and later the menu bar and the Display's
+/* The doors to the side panels: the rail caps (and later the menu bar and the Display's
    parts) that open a panel in the split view (side-panel.ts). One place owns what every door says:
 
    connectDoors({host, display, doors: [{button, panel, page?, icon?, part?}]})
@@ -30,7 +30,7 @@ export interface Doors {
   dispose(): void;
 }
 /** The older layers' panels and the Display part each opens (session.panel, layer.ts). */
-const LAYER_PART: Partial<Record<string, PartId>> = {about: 'about', sound: 'sound', devices: 'sound', play: 'tempo', record: 'rec'};
+const LAYER_PART: Partial<Record<string, PartId>> = {sound: 'sound', devices: 'sound', play: 'tempo', record: 'rec'};
 
 export function connectDoors(o: {host: SidePanelHost | null; display: Display | null; doors?: readonly PanelDoor[]}): Doors {
   const {host, display} = o, doors: PanelDoor[] = [];

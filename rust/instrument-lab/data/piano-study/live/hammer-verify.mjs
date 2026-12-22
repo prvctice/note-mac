@@ -1,4 +1,4 @@
-// LIVE.md pass 6, step 1: checks of hammer-sim.mjs against the physics
+// Checks of hammer-sim.mjs against the physics
 // before anything is fitted. usage: node hammer-verify.mjs
 import fs from 'node:fs';
 import { simulate, stringOf, unisonOf } from './hammer-sim.mjs';
@@ -35,7 +35,7 @@ console.log('5. the energy account converges with the step (C4, 4 m/s, eps 0.5, 
 for (const dt of [4e-7, 2e-7, 1e-7, 5e-8]) { const r = simulate({ ...base(60, 60, C4), v0: 4, dt, tau0: 1e-5 }); const e = r.energy; console.log(`  dt ${(dt * 1e6).toFixed(2)} us: imbalance ${((e.hammerIn - e.hammerOut - e.string - e.felt - e.damp) / e.hammerIn * 100).toFixed(4)} %, felt loss ${(e.felt / e.hammerIn * 100).toFixed(2)} %`); }
 console.log('6. a light hammer on a heavy string leaves once; a heavy hammer on a light string meets it again (C7 string)');
 for (const mH of [2e-3, 10e-3, 30e-3]) { const r = simulate({ ...base(96, 12, { K: 2.3e11, p: 3 }), mH, v0: 3 }); console.log(`  m ${mH * 1e3} g: contacts ${r.contacts.map(c => ((c[1] - c[0]) * 1e3).toFixed(2)).join(' + ')} ms`); }
-// pass 7: Stulov's measured hammers (Stulov 2009, eq. 9, key n = midi - 20;
+// Stulov's measured hammers (Stulov 2009, eq. 9, key n = midi - 20;
 // eps read as linear in n: the printed n^2 passes 1 at n = 11) and the
 // slow-loading limit against the full hereditary law at a fine step.
 const stulov = midi => { const n = midi - 20, p = 3.7 + 0.015 * n, eps = 0.9894 + 8.8e-5 * n, tau = (2.72 - 0.02 * n + 9e-5 * n * n) * 1e-6;

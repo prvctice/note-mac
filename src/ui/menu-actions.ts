@@ -1,4 +1,4 @@
-/* The menu bar's items in the main window's page (docs/ui-pass/PLAN.md stage 4). src-tauri/src/menu.rs gives every item
+/* The menu bar's items in the main window's page. src-tauri/src/menu.rs gives every item
    of NOTE's own a stable action id and calls NoteDesktop.menu(<id>) here (src/desktop/client.ts onMenu), whichever
    window is in front; each id runs the same function the page's own control or key runs, never a second copy of it.
 
@@ -8,7 +8,7 @@
      view-play, view-drums, view-sound,          toggle those panels (as their doors do)
      view-visual
      view-mixer, view-library                    the panels `mixer` and `library` once registered on the host; until
-                                                 then the old card's groups, through their rail doors
+                                                 then their groups, through their rail doors
      view-tracks, view-keys                      the rail's own Tracks and Hide / Show keys
      new-song                                    Library → Songs → New song's songs.create()
      open-song-file, save-song-file              song files (src/desktop/song-files.ts): ⌘O and ⇧⌘S
@@ -18,7 +18,9 @@
      export-audio, export-midi, export-stems     the open song's export (src/desktop/export.ts exportOpenSong)
      export-video                                its options step, then its export (src/ui/video-options.ts)
      undo, redo                                  the transport's, as ⌘Z and ⇧⌘Z run them (the song with the band closed)
-     select-all, duplicate, split, delete        the Tracks band's edits on its selection (only while it shows them)
+     select-all, duplicate, delete               the edits of a focused side panel that has its own (the drum steps),
+                                                 else the Tracks band's on its selection (only while it shows them)
+     split                                       the Tracks band's
      play-stop, record, to-start                 the transport's own commands
      click, loop                                 the rail's click and the Display's ↻
      count-in-off, count-in-1, count-in-2        the instrument's count-in
@@ -32,9 +34,10 @@
    left to repeat, as a held ⌘Z does in any Mac app. */
 import type {SidePanelHost, PanelId} from './side-panel.js';
 import type {TransportApi} from './transport-ui.js';
+import type {EditName} from './edit-menu.js';
 import type {Songs} from '../desktop/songs.js';
 
-export const MENU_ACTIONS = ['settings', 'home', 'help', 'shortcuts', 'new-song', 'open-song-file', 'save-song-file', 'import-midi-file', 'import-instrument-file', 'import-kit-file', 'import-chain-file', 'export-audio', 'export-midi', 'export-stems', 'export-dawproject', 'export-video',
+export const MENU_ACTIONS = ['settings', 'home', 'help', 'shortcuts', 'new-song', 'open-song-file', 'save-song-file', 'import-midi-file', 'import-audio-file', 'import-instrument-file', 'import-kit-file', 'import-chain-file', 'export-audio', 'export-midi', 'export-stems', 'export-dawproject', 'export-video',
   'undo', 'redo', 'duplicate', 'split', 'delete', 'select-all', 'play-stop', 'record', 'to-start', 'click', 'loop',
   'count-in-off', 'count-in-1', 'count-in-2', 'view-play', 'view-sound', 'view-visual', 'view-mixer', 'view-drums',
   'view-library', 'view-tracks', 'view-keys'] as const;
@@ -75,9 +78,10 @@ export function connectMenuActions(o: MenuActionParts): MenuActions {
   const shown = (id: string): boolean => { const b = doc.getElementById(id); return !!b && win.getComputedStyle(b).display !== 'none' && !(b as HTMLElement).hidden; };
   const panel = (id: PanelId, page?: string): boolean => o.host.has(id) ? o.host.show(id, page ? {page} : undefined) || true : false;
   const toggle = (id: string): boolean => o.host.has(id) ? (o.host.toggle(id), true) : false;
-  // A panel on the host when one is registered under that id; until then the old card's group, through its rail door.
+  // A panel on the host when one is registered under that id; until then its group, through its rail door.
   const panelOrDoor = (id: string, door: string): boolean => o.host.has(id) ? toggle(id) : click(door);
   const t = o.transport;
+  const edit = (name: EditName): boolean => (o.host.edits() ?? t?.edits)?.run(name) ?? false;
   const ACTIONS: Record<MenuAction, () => boolean> = {
     'settings': () => panel('settings'),
     'home': () => { if (!o.home) return false; o.home.toggle(); return true; },
@@ -100,6 +104,7 @@ export function connectMenuActions(o: MenuActionParts): MenuActions {
     'open-song-file': () => { if (!o.songFiles) return false; o.songFiles.open(); return true; },
     'save-song-file': () => { if (!o.songFiles) return false; o.songFiles.save(); return true; },
     'import-midi-file': () => { if (!o.songFiles) return false; o.songFiles.importMidi(); return true; },
+    'import-audio-file': () => o.transport?.importAudio() ?? false,
     'import-instrument-file': () => { if (!o.songFiles) return false; o.songFiles.importInstrument(); return true; },
     'import-kit-file': () => { if (!o.songFiles?.importKit) return false; o.songFiles.importKit(); return true; },
     'import-chain-file': () => { if (!o.songFiles?.importChain) return false; o.songFiles.importChain(); return true; },
@@ -110,10 +115,10 @@ export function connectMenuActions(o: MenuActionParts): MenuActions {
     'export-video': () => { if (!o.exportSong) return false; o.exportSong('video'); return true; },
     'undo': () => !!t?.transport('undo'),
     'redo': () => !!t?.transport('redo'),
-    'select-all': () => !!t?.edit('selectAll'),
-    'duplicate': () => !!t?.edit('duplicate'),
-    'split': () => !!t?.edit('split'),
-    'delete': () => !!t?.edit('delete'),
+    'select-all': () => edit('selectAll'),
+    'duplicate': () => edit('duplicate'),
+    'split': () => !!t?.edits.run('split'),
+    'delete': () => edit('delete'),
     'play-stop': () => !!t?.transport('playStop'),
     'record': () => !!t?.transport('record'),
     'to-start': () => !!t?.transport('toStart'),

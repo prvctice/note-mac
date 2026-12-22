@@ -1,14 +1,14 @@
-// LIVE.md pass 9, item 2: the fitted keys' partial levels at the reference
+// The fitted keys' partial levels at the reference
 // velocity, taken from the reference layer itself.
 // The cause found: the tables' levels at the reference velocity (9/16) were
 // never measured. The 4-layer bake (layers 3, 7, 11, 15) evaluated them
 // through its excitation law, fitted unweighted on every partial (the
-// untracked ones inferred near the soft layers' floor, LIVE.md pass 4).
-// Pass 4 then kept each partial's mean over the readable layers of that law,
+// untracked ones inferred near the soft layers' floor). The bake then kept each partial's mean over the readable
+// layers of that law,
 // so the law's error stayed. With all 16 layers on disk, layer 9 IS the
 // reference velocity. For each fitted key from C2 to C7 (below C2 the
 // partials are closer than the estimator resolves; above C7 there are two
-// or three partials and the top's estimator problem, LIVE.md problem 7):
+// or three partials and the top's estimator problem):
 // each readable partial's level re the fundamental, voice alone against its
 // own recording (partial-guard.mjs, the same estimator on both), and the
 // table's level moved by the difference (at most +-12 dB).
@@ -17,7 +17,7 @@
 // neighbours, at the same frequency (each neighbour's corrections
 // interpolated in log frequency, 0 outside the readable range).
 // --fitted-only leaves every other key as it was (the held-out keys say the
-// interpolation does not carry: their errors are their own, see LIVE.md).
+// interpolation does not carry: their errors are their own).
 // usage: node reference-levels.mjs <tag of the voice renders at layer 9> <note-grand.json to edit> [--fitted-only]
 import fs from 'node:fs';
 import { partialsAt, compareKey } from './partial-guard.mjs';

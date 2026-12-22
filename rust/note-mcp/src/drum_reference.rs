@@ -1,16 +1,18 @@
 //! A bounded, local transcription into NOTE's sixteenth-note drum grid. The
 //! downbeat can be supplied or estimated. This estimates attacks, not isolated stems.
-mod decode;
 #[cfg(test)]
 mod tests;
-use decode::RATE;
 use note_core::drum_machine::{MAX_NUDGE, STEP_TICKS};
-use note_instrument_lab::capture::dsp::{hann, Fft};
+// The decoder, hit detector and tempo estimate the desktop app's audio import
+// uses too.
+use note_native_audio::audio_import::{
+    excerpt,
+    tempo::{attacks, estimate_tempo, Attack, ANALYSIS_RATE},
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
 
-const WINDOW: usize = 512;
-const HOP: usize = 110; // about 5 ms at the analysis rate
+const RATE: usize = ANALYSIS_RATE as usize;
 const VOICES: [usize; 3] = [0, 2, 4]; // NOTE drum lanes: kick, snare, closed hat
 
 pub fn analyze(
@@ -46,10 +48,11 @@ pub fn analyze(
     } else {
         60.0
     };
-    let samples = decode::excerpt(
+    let samples = excerpt(
         path,
         start_seconds.unwrap_or(0.0),
         scan_seconds.min(limit_seconds),
+        ANALYSIS_RATE,
     )?;
     if samples.is_empty() {
         return Err("No audio at this start time. Choose a downbeat inside the file.".into());
@@ -131,13 +134,6 @@ pub fn analyze(
     }))
 }
 
-#[derive(Clone, Copy)]
-struct Attack {
-    band: usize,
-    time: f64,
-    strength: f64,
-}
-
 /// Try strong bass attacks first. A candidate needs a pulse that persists
 /// through the bar, with multiple matching beats and activity in another band.
 /// This avoids anchoring the grid on silence or an isolated intro transient.
@@ -217,155 +213,4 @@ fn select_passage(
         }
     }
     Err(format!("No recurring drum passage for the requested bars within the first {available:.1}s. Supply start_seconds at a downbeat and bpm, choose fewer bars, or use a drum stem."))
-}
-
-fn attacks(samples: &[[f32; 2]]) -> Vec<Attack> {
-    let fft = Fft::new(WINDOW);
-    let window = hann(WINDOW);
-    let mut re = vec![0.0; WINDOW];
-    let mut im = vec![0.0; WINDOW];
-    // Flux is computed in each FFT bin before it is pooled by voice. Sustained
-    // bass or a long cymbal tail therefore contributes much less than an attack.
-    let mut last_power = [0.0; WINDOW / 2 + 1];
-    let mut frames = Vec::with_capacity(samples.len().div_ceil(HOP));
-    let mut peaks = [0.0f64; 3];
-    let bands: Vec<_> = (0..=WINDOW / 2)
-        .map(|k| match k * RATE / WINDOW {
-            35..=150 => Some(0),
-            800..=3000 => Some(1),
-            4500..=10_000 => Some(2),
-            _ => None,
-        })
-        .collect();
-    for center in (0..samples.len()).step_by(HOP) {
-        let mut power = [0.0; WINDOW / 2 + 1];
-        for channel in 0..2 {
-            for i in 0..WINDOW {
-                let sample = (center + i)
-                    .checked_sub(WINDOW / 2)
-                    .and_then(|j| samples.get(j));
-                re[i] = sample.map_or(0.0, |frame| f64::from(frame[channel])) * window[i];
-            }
-            im.fill(0.0);
-            fft.forward(&mut re, &mut im);
-            for (k, p) in power.iter_mut().enumerate() {
-                *p += re[k] * re[k] + im[k] * im[k];
-            }
-        }
-        let mut flux = [0.0; 3];
-        for (k, band) in bands.iter().enumerate() {
-            if let Some(band) = band {
-                let gain = (power[k] - last_power[k]).max(0.0);
-                flux[*band] += gain;
-                // A decaying spectral maximum suppresses oscillations in
-                // sustained bass and keys that otherwise look like new hits.
-                let release = if *band == 0 { 0.975 } else { 0.93 };
-                last_power[k] = power[k].max(last_power[k] * release);
-            }
-        }
-        for (band, value) in flux.iter_mut().enumerate() {
-            *value = value.sqrt();
-            peaks[band] = peaks[band].max(*value);
-        }
-        frames.push(flux);
-    }
-    let maximum = peaks.into_iter().fold(0.0, f64::max);
-    if maximum < 0.003 {
-        return vec![];
-    }
-    let mut out = vec![];
-    for band in 0..3 {
-        let mut last_time = -1.0;
-        for (i, frame) in frames.iter().enumerate() {
-            let strength = frame[band];
-            if strength
-                < (peaks[band] * [0.46, 0.19, 0.075][band])
-                    .max(maximum * 0.0015)
-                    .max(0.003)
-            {
-                continue;
-            }
-            let neighborhood = &frames[i.saturating_sub(3)..(i + 4).min(frames.len())];
-            if neighborhood.iter().any(|f| f[band] > strength) {
-                continue;
-            }
-            let history = &frames[i.saturating_sub(22)..i.saturating_sub(3)];
-            let baseline =
-                history.iter().map(|f| f[band]).sum::<f64>() / history.len().max(1) as f64;
-            if strength < baseline * 2.15 {
-                continue;
-            }
-            // Keep concurrent hits in separate bands. Suppress weak spill such
-            // as a kick's little click appearing as a second snare.
-            let mut nearby = [0.0f64; 3];
-            // The high-frequency click of a kick precedes the peak of its
-            // bass body. Consider both when distinguishing a snare from a kick.
-            for other in &frames[i.saturating_sub(5)..(i + 8).min(frames.len())] {
-                for b in 0..3 {
-                    nearby[b] = nearby[b].max(other[b]);
-                }
-            }
-            let relative_floor = match band {
-                0 => 0.24 * nearby[1],
-                1 => (0.12 * nearby[0]).max(0.28 * nearby[2]),
-                _ => (0.005 * nearby[0]).max(0.035 * nearby[1]),
-            };
-            if strength < relative_floor {
-                continue;
-            }
-            let time = (i * HOP) as f64 / RATE as f64;
-            if time - last_time >= 0.055 {
-                out.push(Attack {
-                    band,
-                    time,
-                    strength,
-                });
-                last_time = time;
-            }
-        }
-    }
-    out.sort_by(|a, b| a.time.total_cmp(&b.time));
-    out
-}
-
-fn estimate_tempo(events: &[Attack]) -> Result<f64, String> {
-    if events.len() < 4 || events.last().unwrap().time - events[0].time < 0.65 {
-        return Err(
-            "Too few distinct attacks to estimate tempo. Supply bpm or select a longer rhythm."
-                .into(),
-        );
-    }
-    let mut best = (0.0, 0.0);
-    let mut strengths = [0.0f64; 3];
-    for h in events {
-        strengths[h.band] = strengths[h.band].max(h.strength);
-    }
-    for tenth in 600..=1800 {
-        let bpm = f64::from(tenth) / 10.0;
-        let mut score = 0.0;
-        let mut weight_sum = 0.0;
-        for h in events {
-            let beat = h.time * bpm / 60.0;
-            let divisions = if h.band == 2 { 4.0 } else { 2.0 };
-            let phase = beat * divisions;
-            let error = (phase - phase.round()).abs() / divisions;
-            let weight = (h.strength / strengths[h.band]).sqrt();
-            // Backbeat and downbeat agreement break the common half/double-time
-            // tie. Half-time, swung or irregular meters can still need a cue.
-            let backbeat = (beat - beat.round()).abs() < 0.11
-                && (h.band == 0 && beat.round() as usize % 2 == 0
-                    || h.band == 1 && beat.round() as usize % 2 == 1);
-            score += weight
-                * ((-0.5 * (error / 0.07).powi(2)).exp() + if backbeat { 0.20 } else { 0.0 });
-            weight_sum += weight;
-        }
-        let score = score / weight_sum;
-        if score > best.0 {
-            best = (score, bpm);
-        }
-    }
-    if best.0 < 0.62 {
-        return Err("The attacks do not establish a steady tempo from this downbeat. Supply bpm or choose another excerpt.".into());
-    }
-    Ok(best.1)
 }

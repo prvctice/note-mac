@@ -332,7 +332,7 @@ enum Job {
 pub fn run(config: Config) -> i32 {
     let out = Out::new(std::io::stdout());
     let cancels = Arc::new(Cancels::default());
-    let library = Library::new(&config.root, config.limits.json_bytes);
+    let library = Library::new(&config.root, config.limits.json_bytes, config.trash.clone());
     library.clean_staging();
     let scratch = Scratch::new(
         &config.scratch,

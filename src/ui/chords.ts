@@ -1,7 +1,7 @@
-/* Chords (the approved design: docs/chords/mock on chords/mock): the plate at the keyboard's left end, the chord names on
-   the keys in Chords mode, Play → Chords, and the chord in the Display. The plate is one unit with the keys (the owner,
-   2026-12-06: no key of its own): it shows whenever the keys do, and the rail's keys key hides both. Its Chords key (its
-   far left key, a lamp lit while the plate is open) folds it away to that one key and back (2026-12-10; kept,
+/* Chords: the plate at the keyboard's left end, the chord names on
+   the keys in Chords mode, Play → Chords, and the chord in the Display. The plate is one unit with the keys (it has
+   no key of its own): it shows whenever the keys do, and the rail's keys key hides both. Its Chords key (its
+   far left key, a lamp lit while the plate is open) folds it away to that one key and back (kept in
    settings.chords.plateFolded), and folded it plays nothing.
 
    The engine plays them. Its chord performer (rust/src/chords.rs, run by the native host: rust/native-audio/src/control/
@@ -22,7 +22,7 @@
    The state lives in the main window (installChords); a popped-out Play reads and sets it over the `chords` bridge
    (remoteChords). The Chords panel, the plate and Play's Mode selector read it through chordsModel(), wherever they are
    built. */
-import type {ChordSettings, ChordReadout, ChordButton, ChordPerformance, ChordRate} from '../platform/protocol.generated.js';
+import type {ChordSettings, ChordReadout, ChordButton, ChordPerformance, ChordRate, BassMode, BassSound} from '../platform/protocol.generated.js';
 import {h, section, selector, latch, picker, dotGrid, labelled, icon, openMenu, contextMenu} from './kit.js';
 import type {MenuItem} from './kit.js';
 import type {DisplayPart} from './kit.js';
@@ -41,9 +41,12 @@ import {desktopCapabilities} from '../desktop/capabilities.js';
     fold build kept it as plateHidden: that key is read by nothing, so a plate saved folded there opens once; the next
     save drops it.) */
 type Kept = Omit<ChordSettings, 'root' | 'scale' | 'shown'> & {plateFolded: boolean};
-const KEPT: Kept = {keyMode: false, performance: 'chord', rate: '1/16', range: 1, pattern: 0, latch: false, lowOctave: false, plateFolded: false};
+const KEPT: Kept = {keyMode: false, performance: 'chord', rate: '1/16', range: 1, pattern: 0, latch: false, lowOctave: false, bass: 'off', bassSound: 'bass', plateFolded: false};
 const PERFORMANCES: readonly ChordPerformance[] = ['chord', 'strum', 'slop', 'arp', 'pattern', 'harp'];
 const RATES: readonly ChordRate[] = ['1/8', '1/8T', '1/16', '1/16T', '1/32'];
+/** The bass under the chords (rust/src/chords/bass.rs): what it plays, and on which of the stock basses. */
+const BASS: readonly {value: BassMode; label: string}[] = [{value: 'off', label: 'Off'}, {value: 'root', label: 'Root'}, {value: 'fifth', label: 'Fifth'}, {value: 'walking', label: 'Walking'}];
+const BASS_SOUNDS: readonly {value: BassSound; label: string}[] = [{value: 'bass', label: 'Bass'}, {value: 'pocketBass', label: 'Pocket Bass'}];
 /** Pattern's rhythms by name (rust/src/chords.rs PATTERNS, in its order). */
 export const PATTERN_NAMES = ['Eighths', 'Offbeats', 'Charleston', 'Tresillo', 'Stabs', 'Ballad', 'Bossa', 'Push'];
 /** Chords mode stacks thirds on a seven-note scale. */
@@ -84,7 +87,8 @@ const sanitize = (v: unknown): Kept => {
     performance: PERFORMANCES.includes(o.performance as ChordPerformance) ? o.performance as ChordPerformance : KEPT.performance,
     rate: RATES.includes(o.rate as ChordRate) ? o.rate as ChordRate : KEPT.rate,
     range: o.range === 2 ? 2 : 1, pattern: Math.max(0, Math.min(PATTERN_NAMES.length - 1, Math.round(Number(o.pattern) || 0))),
-    latch: !!(o.latch ?? KEPT.latch), lowOctave: !!(o.lowOctave ?? KEPT.lowOctave), plateFolded: !!(o.plateFolded ?? KEPT.plateFolded)};
+    latch: !!(o.latch ?? KEPT.latch), lowOctave: !!(o.lowOctave ?? KEPT.lowOctave),
+    bass: BASS.find(b => b.value === o.bass)?.value ?? KEPT.bass, bassSound: BASS_SOUNDS.find(b => b.value === o.bassSound)?.value ?? KEPT.bassSound, plateFolded: !!(o.plateFolded ?? KEPT.plateFolded)};
 };
 
 // ===== The main window: the settings kept and sent, the readout heard, the Display told.
@@ -187,7 +191,7 @@ const inks = (() => {
 })();
 
 // ===== The plate: four chord types over four extensions, and Voicing's window over − and +.
-/** Which design of the Chords key the plate is built with, while Tim chooses (2026-12-10; the other goes once he has):
+/** Which design of the Chords key the plate is built with:
     A keeps the Edit key beside Latch; B has no Edit key, and the Chords key's right-click Menu (and the style window's)
     opens the Chords panel. A build constant, never a setting. */
 const FOLD_KEY_VARIANT = 'A' as 'A' | 'B';
@@ -242,8 +246,8 @@ function mountPlate(host: ChordsHost): void {
   latchKey.setAttribute('aria-label', 'Latch: a tapped chord key stays on until it is tapped again');
   const editKey = FOLD_KEY_VARIANT === 'A' ? h('button', 'cp-key cp-edit', h('span', 'word', 'Edit')) : null;
   if (editKey) { editKey.type = 'button'; editKey.id = 'chords-edit'; editKey.setAttribute('aria-label', 'Edit chords'); editKey.title = 'Edit chords'; }
-  // The Chords key (the owner, 2026-12-10: the plate takes a lot of the keys' width; shown by default, one click folds
-  // it): the plate's far left key, "Chords" on its face and a lamp lit while the plate is open, as a rail key's panel
+  // The Chords key (the plate takes a lot of the keys' width, so one click folds it; shown by default): the plate's far
+  // left key, "Chords" on its face and a lamp lit while the plate is open, as a rail key's panel
   // shows open. A click folds the plate to this one key (it stays as it is, its lamp dark) and back; the keys take the
   // width. Folded, the plate plays nothing: `shown` goes off with it (the engine's own path, as when the keys hide), so
   // the number row, the latches and the MIDI low octave rest and every key plays its plain note. Mouse only.
@@ -258,10 +262,10 @@ function mountPlate(host: ChordsHost): void {
   plate.dataset.variant = FOLD_KEY_VARIANT;
   plate.append(chordsKey, grid, h('div', 'cp-voicing', win, step(-1, '−'), step(1, '=')), h('div', 'cp-play', styleWin, latchKey, ...editKey ? [editKey] : []));
   keyboard.prepend(plate);
-  // The keys' height sets the plate's form (styles/chords.css): tall, its keys' faces as approved; short (the keys at their
+  // The keys' height sets the plate's form (styles/chords.css): tall, its keys' full faces; short (the keys at their
   // least natural height, 96 on a small page), the word lifted clear of the legend; compact (the keys' compact form, 48 or
   // 64, while Tracks is open), each key one line, lamp and word, and voicing's step between − and +.
-  // The window's width sets its room (DIRECTION.md, The narrow window): whole from 960 up, as approved; slim under 960,
+  // The window's width sets its room: whole from 960 up; slim under 960,
   // the same keys in the same places, narrower (Chords 52, the chord keys 40, voicing 2 × 30), and the style window over
   // Latch alone (Edit has no room: the style window's Menu carries Edit chords, as compact's does), so the keys keep an
   // octave of playable keys beside it down to the 640 window.
@@ -325,8 +329,8 @@ function mountPlate(host: ChordsHost): void {
   // The number row and − =: held as the note keys are (Latch style latches them in the engine).
   // Held back only where the letters are too (rust-computer-keys.ts: a text field), and in an open Menu (its typeahead).
   // Focus never decides what the keys play: a knob, a fader, the Sound pad or a window keeps focus after a touch (they
-  // take only arrows, Enter and Escape), and the letters go on playing there; so does the number row (2026-12-10: it
-  // rested while the docked Sound pad had focus, and the letters played plain notes).
+  // take only arrows, Enter and Escape), and the letters go on playing there; so does the number row (resting it
+  // while the docked Sound pad has focus would leave the letters playing plain notes).
   const typing = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="menu"]');
   const down = new Set<string>();
   window.addEventListener('keydown', e => {
@@ -392,7 +396,7 @@ function mountPlate(host: ChordsHost): void {
 }
 
 // ===== The Chords panel's page (src/ui/panels/chords-panel.ts): how a held chord plays (the performance, its rate, range and pattern, the screen of the order its
-// notes come in), Hold or Latch, and the MIDI keyboard's low octave.
+// notes come in), Hold or Latch, the MIDI keyboard's low octave, and the bass under the chords.
 const PERF_GLYPHS: [ChordPerformance, string, string][] = [
   ['chord', 'Chord', '..##..... ..##..... ......... ..##..... ..##..... ......... ..##..... ..##.....'],
   ['strum', 'Strum', '......### ......### ......... ...###### ...###### ......... ######### #########'],
@@ -491,7 +495,13 @@ export function buildChordsPage(): ChordsPage {
   const style = selector<string>({label: 'Play style', options: [{value: 'hold', label: 'Hold'}, {value: 'latch', label: 'Latch'}], value: () => s().latch ? 'latch' : 'hold',
     choose: v => set({latch: v === 'latch'}), fill: true, even: true, hint: ['latch keeps a tapped chord key on until it is tapped again', 'latch keeps a tapped key on']});
   const low = latch('Low octave plays chords', {on: () => s().lowOctave, set: v => set({lowOctave: v}), hint: ['the lowest octave of a MIDI keyboard (C2 to B2) plays the plate’s keys', 'C2 to B2 play the plate']});
-  const right = h('div', 'right-zone', section('Play style', style.el), section('MIDI keyboard', h('div', 'latch-line', low.el)));
+  const bass = selector<BassMode>({label: 'Bass', options: [...BASS], value: () => s().bass, choose: v => set({bass: v}), fill: true, even: true,
+    hint: ['the root on each bar, the root and its fifth, or a note on every beat', 'the root, its fifth or every beat']});
+  const bassSound = selector<BassSound>({label: 'Bass sound', options: [...BASS_SOUNDS], value: () => s().bassSound, choose: v => set({bassSound: v}), fill: true, even: true,
+    hint: ['the instrument the bass is played on', 'its instrument']});
+  const bassSoundCtl = labelled('Sound', bassSound.el), bassZone = section('Bass', bass.el, bassSoundCtl);
+  bassZone.classList.add('bass-zone');
+  const right = h('div', 'right-zone', section('Play style', style.el), section('MIDI keyboard', h('div', 'latch-line', low.el)), bassZone);
   const el = h('div', 'pg play-page chords-page', h('div', 'play-zones', perfZone, h('i', 'col-rule'), right));
   el.dataset.page = 'chords';
 
@@ -500,6 +510,7 @@ export function buildChordsPage(): ChordsPage {
     for (const k of perfKeys) { const lit = k.id === now.performance; k.b.classList.toggle('lit', lit); k.b.setAttribute('aria-checked', String(lit)); k.b.tabIndex = lit ? 0 : -1; k.repaint(); }
     rangeCtl.hidden = now.performance === 'pattern'; patternCtl.hidden = !rangeCtl.hidden;
     rate.sync(); range.sync(); pattern.sync(); style.sync(); low.sync();
+    bassSoundCtl.hidden = now.bass === 'off'; bass.sync(); bassSound.sync();
     fallGrid.repaint();
   };
   onChords(sync);
@@ -520,6 +531,7 @@ export function buildChordsPage(): ChordsPage {
     return [{label: 'chord', value: forms.length ? forms[forms.length - 1] : '–', ink: 'time'},
       {label: 'play', value: settings.performance + (settings.performance === 'chord' ? '' : settings.performance === 'pattern' ? ' ' + PATTERN_NAMES[settings.pattern].toLowerCase() : ' ' + settings.rate), ink: 'on'},
       ...settings.performance === 'chord' || settings.performance === 'pattern' ? [] : [{label: 'range', value: settings.range + ' oct'}],
-      {label: 'style', value: settings.latch ? 'latch' : 'hold'}];
+      {label: 'style', value: settings.latch ? 'latch' : 'hold'},
+      ...settings.bass === 'off' ? [] : [{label: 'bass', value: settings.bass}]];
   }};
 }

@@ -61,6 +61,16 @@
         "to": 100,
         "unit": "%"
       }
+    },
+    {
+      "name": "glide",
+      "label": "Glide (one note at a time)",
+      "default": 0,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
     }
   ],
   "voice": {
@@ -139,6 +149,8 @@
     "chain": [
       {
         "type": "lowpass",
+        "glide": "0.4 * glide * glide",
+        "mono": "clamp(glide * 1000, 0, 1)",
         "q": "lerp(0.6, 0.85, pad_x)",
         "cutoff": "clamp(hz * lerp(2 + 7 * v * v, 5 + 19 * v, pad_x) * b, 400, 16000)",
         "sweep": {

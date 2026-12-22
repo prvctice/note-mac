@@ -1,8 +1,8 @@
-/* A skill's own window (docs/ui-pass/skills-mock/skill-window.png and skill-window-yours.png, approved 2026-12-01):
-   Settings → Skills → Open… shows a skill's recipe in a small native window of its own (src-tauri/src/panels.rs: a
+/* A skill's own window:
+   Settings → Skills → Open shows a skill's recipe in a small native window of its own (src-tauri/src/panels.rs: a
    dialog, `panel-skill`, 560 × 640, not the asking window's child, so it stays to be read beside the assistant you talk
    to when Settings closes), loaded as panel.html?desktop=1&panel=skill and booted by src/panel-app.ts. One at a time:
-   the skill it shows is the shared store's (note.skill-window.v1), so a second Open… brings it back showing that one.
+   the skill it shows is the shared store's (note.skill-window.v1), so a second Open brings it back showing that one.
 
    The kit shell: the head is the skill's tile (a solid block of its pair) and its name, then its keys: NOTE's own are
    read only, with Copy to Yours (the copy then shows here); Yours have Show in Finder (edit it in any text editor) and
@@ -125,7 +125,7 @@ export function mountSkillWindow(doc: Document): {element: HTMLElement} {
     catch (e) { fault(e); } finally { busy = false; }
   }
 
-  // Another Open… (the store names another skill), and back to the front (an edit made meanwhile).
+  // Another Open (the store names another skill), and back to the front (an edit made meanwhile).
   window.addEventListener('storage', e => { if (e.key === NoteStorage.keys.skillWindow.key) void load(); });
   window.addEventListener('focus', () => { void load(); });
   doc.addEventListener('keydown', event => {

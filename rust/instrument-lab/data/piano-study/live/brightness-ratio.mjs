@@ -1,4 +1,4 @@
-// LIVE.md pass 7: the reference's own brightening from layer 1 to 16 (mono centroid over the
+// The reference's own brightening from layer 1 to 16 (mono centroid over the
 // first 60 ms after the onset, as piano.rs velocity() measures the engine), the bound of
 // tests/piano_v3.rs a_crescendo_rises_without_a_seam_and_brightens. usage: node brightness-ratio.mjs
 

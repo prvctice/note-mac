@@ -32,7 +32,7 @@ use std::path::Path;
 
 /// The Piano definition (`rust/instrument/suite/note-piano.json`).
 pub const DEFINITION: &str = include_str!("../../instrument/suite/note-piano.json");
-/// The Piano as it was first delivered (November 5, version 1), for A/B.
+/// The first version of the Piano, for A/B.
 pub const DEFINITION_V1: &str = include_str!("../data/note-piano-v1.json");
 /// The sampled Piano (version 2) the resonator Piano (version 3) replaced,
 /// for A/B.

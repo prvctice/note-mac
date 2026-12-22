@@ -4,7 +4,7 @@
    through the shelf, src/record/takes.ts); the take's state goes out as session.recording and the note-recording
    event. The instrument's one record is the Display's ● (transport-ui.ts, through the record menu: design-system.ts).
 
-   Recording integrity (docs/recording-integrity-fix.md):
+   Recording integrity:
    - Film is copied, right after each render (WebGL drawing buffers are not preserved), onto a separate canvas of one
      fixed size for the whole take (the starting scene resolution, rounded to even), fitted without distortion:
      H.264/MP4 encoders can silently corrupt frames when the captured canvas changes size. A film-cadence scene

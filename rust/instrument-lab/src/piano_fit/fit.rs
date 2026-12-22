@@ -7,11 +7,11 @@
 //! any donor. C8 is excluded (the recording sounds 94 cents sharp).
 //!
 //! **Laws** (all in [`law`]): B (Rigaud's two asymptotes); tuning derived
-//! from B by octave matching ([`OctaveTuning`]; M1's cubic stretch is
-//! still fitted, for comparison); P-spline surfaces in key and log2
+//! from B by octave matching ([`OctaveTuning`]; a cubic stretch is still fitted, for comparison);
+//! P-spline surfaces in key and log2
 //! partial number for the partial level at the reference velocity (after
 //! the strike-position notch), the early and late decay, the strongest
-//! unison mode's decay, and M1's two-stage and beat readings; key-only laws
+//! unison mode's decay, and the two-stage and beat readings; key-only laws
 //! for the excitation (its broadband slope and brightness per octave of
 //! velocity), the strike position, the rise, the partial count and the
 //! decay's velocity slope.
@@ -73,8 +73,8 @@ impl Role {
     }
 }
 
-/// Fitted keys a fit leaves out as well (BASS2.md's leave-one-key-out
-/// renders): they take the held-out role, so no law, smoothing choice,
+/// Fitted keys a fit leaves out as well (the leave-one-key-out renders): they take the held-out
+/// role, so no law, smoothing choice,
 /// residual or donor sees them. Empty by default.
 static LEAVE_OUT: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
@@ -84,8 +84,8 @@ pub fn set_leave_out(keys: &[u8]) {
 }
 
 /// Whether [`split`] holds every fourth key out (true by default). An
-/// oracle fit (`fit --hold none`) fits them too: BASS2.md swaps its keys'
-/// parts into the held-out tables to see which law's miss is heard. Its
+/// oracle fit (`fit --hold none`) fits them too, to swap its keys' parts into the held-out tables
+/// to see which law's miss is heard. Its
 /// tables are never scored as held-out.
 static HOLDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
@@ -95,7 +95,7 @@ pub fn set_holding(on: bool) {
 }
 
 /// Fitted keys [`bake`] plays as keys without a recording, from the laws
-/// that saw them (PARTIALS.md's in-sample law floor). Empty by default.
+/// that saw them (the in-sample law floor). Empty by default.
 static AS_LAW: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
 
 /// Bake these fitted keys from the laws alone.
@@ -104,8 +104,8 @@ pub fn set_as_law(keys: &[u8]) {
 }
 
 /// Whether [`fit`] fits the bass law keys' own level law
-/// ([`super::levels`], PARTIALS.md; on by default). Off, the fit and the
-/// bake are BASS2's bit for bit.
+/// ([`super::levels`]; on by default). Off, the fit and the
+/// bake are those without it, bit for bit.
 static BASS_LEVELS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Set whether [`fit`] fits the bass law keys' level law.
@@ -144,7 +144,7 @@ pub enum Q {
     /// with the strike-position notch taken out.
     Level,
     /// Early (first second) and late (from 2 s) decay. (Separate laws for
-    /// one- and two-stage partials scored worse on held-out keys in M1.)
+    /// one- and two-stage partials scored worse on held-out keys.)
     Early,
     Late,
     TwoStage,
@@ -303,7 +303,7 @@ pub fn notch_db(n: usize, ratio: f64, floor: f64) -> f64 {
 #[derive(Clone, Debug)]
 pub struct Laws {
     pub b: RigaudB,
-    /// M1's cubic, fitted for comparison only.
+    /// The cubic stretch, fitted for comparison only.
     pub stretch: Stretch,
     pub tuning: OctaveTuning,
     pub surfaces: BTreeMap<Q, Surface>,
@@ -554,7 +554,7 @@ pub struct FitResult {
     pub structures: BTreeMap<(u8, usize), Structure>,
     /// Each fitted key's measured strike ratio.
     pub strike: BTreeMap<u8, f64>,
-    /// The bass law keys' level law (PARTIALS.md), when fitted.
+    /// The bass law keys' level law, when fitted.
     pub bass_levels: Option<super::levels::BassLevels>,
     pub report: String,
     pub json: Value,
@@ -697,7 +697,7 @@ fn key_law(obs: Vec<Obs>) -> Option<(Surface, super::law::Fit)> {
 }
 
 /// Velocity held out: fit `key`'s excitation on all its layers but
-/// `hold`, predict `hold`'s levels; and the same with M1's per-partial line
+/// `hold`, predict `hold`'s levels; and the same with the per-partial line
 /// in velocity. Squared errors over the partials within 50 dB of the
 /// held layer's strongest.
 fn velocity_holdout(k: &KeyObs, hold: u8) -> (Vec<f64>, Vec<f64>) {
@@ -785,7 +785,7 @@ pub fn fit(
     knock_free: bool,
     late_above_floor: bool,
 ) -> Result<FitResult, String> {
-    // M3: with the knock modelled, partial levels come from the mode fits,
+    // With the knock modelled, partial levels come from the mode fits,
     // which leave the knock out, so its energy is not counted twice (once
     // in the partials the analyser reads through it, once in the knock).
     // The body ring still reads the recordings' own analysis.
@@ -795,7 +795,7 @@ pub fn fit(
     } else {
         takes.to_vec()
     };
-    // M3: with `late_above_floor`, every late decay the fit reads (laws,
+    // With `late_above_floor`, every late decay the fit reads (laws,
     // calibration targets, the velocity slope) is the one read above the
     // recording's floor, where the room's noise no longer slows it.
     if late_above_floor {
@@ -838,7 +838,7 @@ pub fn fit(
     // nominal decay, then the law fitted with it.
     // Partial levels: the analyser's (the highest point in the first 150
     // ms) unless `knock_free`, when the mode fits' levels replace them
-    // (M2 tried this without a knock model: the treble lost 5-10 dB of
+    // (without a knock model the treble loses 5-10 dB of
     // loudness, which the knock carries there).
     let keys0 = observe(takes, &|_, _| -10.0);
     let (early0, _) = Surface::fit(
@@ -1098,7 +1098,7 @@ pub fn fit(
         takes,
         &structures,
     );
-    // PARTIALS.md: the bass law keys' own level law.
+    // The bass law keys' own level law.
     let bass_levels = if BASS_LEVELS.load(std::sync::atomic::Ordering::Relaxed) {
         super::levels::fit(
             &keys,
@@ -1448,7 +1448,7 @@ fn report(
     {
         let (mut law_e, mut law_l, mut pitch_oct, mut pitch_cubic) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        // M3: the rise, as the law of the fitted keys' rises predicts it.
+        // The rise, as the law of the fitted keys' rises predicts it.
         let mut rise: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
         for t in takes
             .iter()
@@ -1629,13 +1629,13 @@ pub struct Options {
     /// Law keys take their donor's residuals in level and decay (on), or
     /// the law plus the weighted neighbour residuals (off).
     pub character: bool,
-    /// Play the fitted unison modes (on), or M1's modes built from the
-    /// decay readings' laws (off: the M2 ablation).
+    /// Play the fitted unison modes (on), or modes built from the decay readings' laws (off: an
+    /// ablation of the unison modes).
     pub coupled: bool,
-    /// The body ring builds over its first tens of milliseconds (M3) rather
+    /// The body ring builds over its first tens of milliseconds rather
     /// than starting whole at the strike.
     pub ring_build: bool,
-    /// BASS2: on law keys up to this key, a borrowed unison is calibrated
+    /// On law keys up to this key, a borrowed unison is calibrated
     /// to the key's early and late decay laws, as a fitted key's own unison
     /// is to its readings (0: only its strongest mode's decay is set, as
     /// before).
@@ -1802,7 +1802,7 @@ pub fn bake(result: &FitResult, options: Options) -> Vec<(Key, Role)> {
             let level = match (own.and_then(|p| Q::Level.read(p)), bass_law) {
                 (Some((l, _)), _) => l,
                 (None, _) if measured.is_some() => laws.level(kf, n),
-                // PARTIALS.md: the bass law keys' own level law, its
+                // The bass law keys' own level law, its
                 // radiation at this partial's frequency.
                 (None, Some(bl)) => {
                     let notch = |k: u8, m: usize| laws.notch(f64::from(k), m);
@@ -1864,7 +1864,7 @@ pub fn bake(result: &FitResult, options: Options) -> Vec<(Key, Role)> {
                 let mut m = [Mode::default(); MODES_PER_PARTIAL];
                 m[..scaled.len()].copy_from_slice(&scaled);
                 if measured.is_none() && midi <= options.calibrate_borrowed_top {
-                    // BASS2: the donor's structure, timed by this key's
+                    // The donor's structure, timed by this key's
                     // early and late decay laws (the donor's own proportion
                     // of prompt and aftersound otherwise sets how fast the
                     // partial is heard to fall).
@@ -1885,7 +1885,7 @@ pub fn bake(result: &FitResult, options: Options) -> Vec<(Key, Role)> {
                 .filter(|_| measured.is_none() && midi <= super::levels::TOP && n > LIVES)
                 .and_then(|b| b.high_decay)
             {
-                // PARTIALS.md: above the tracked partials, one mode at the
+                // Above the tracked partials, one mode at the
                 // bass's decay law in frequency.
                 let mut m = [Mode::default(); MODES_PER_PARTIAL];
                 m[0] = Mode {
@@ -1896,7 +1896,7 @@ pub fn bake(result: &FitResult, options: Options) -> Vec<(Key, Role)> {
                 };
                 (m, 1)
             } else {
-                // M1's modes from the decay readings' laws.
+                // Modes from the decay readings' laws.
                 let two_share = value(Q::TwoStage, n);
                 let beat_share = value(Q::Beat, n);
                 let (two_stage, beat) = match measured {

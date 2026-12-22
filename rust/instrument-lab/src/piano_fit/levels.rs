@@ -1,6 +1,6 @@
-//! The bass law keys' partial levels (PARTIALS.md).
+//! The bass law keys' partial levels.
 //!
-//! BASS2 found that what still gives the bass away is the strings of the
+//! What still gives the bass away is the strings of the
 //! keys without a recording, and inside them their partial levels. The
 //! whole-keyboard level law is a smooth surface in key and log2 partial
 //! number. In the bass the lowest partials' levels are not a function of
@@ -27,8 +27,8 @@
 //! fitted bass keys.
 //!
 //! **Above the tracked partials** (n > 40), which no decay reading
-//! reaches, two more laws in frequency (Tim heard the BASS2 law keys as
-//! "twangy", "hollow", "a synth grittiness": their 4-8 kHz band stood up
+//! reaches, two more laws in frequency (without them the law keys sound twangy, hollow and gritty:
+//! their 4-8 kHz band stood up
 //! to 15 dB over the recordings' in the sustain):
 //! - [`HighDecay`]: each such partial is one mode decaying at
 //!   `b1 + b3 (f / 1 kHz)^2` dB/s, fitted to the fitted bass keys' early
@@ -41,7 +41,7 @@
 //!   level of the few that stood out.
 //!
 //! Every key from C3 up, and every fitted key, keeps the whole-keyboard
-//! laws: `--bass-levels off` bakes BASS2's tables bit for bit, and
+//! laws: `--bass-levels off` bakes the tables without this law bit for bit, and
 //! `--bass-share off` leaves the found share out.
 use super::bass::Highpass;
 use super::fit::{Role, KEY_RANGE, Q, X_RANGE};

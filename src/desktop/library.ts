@@ -4,9 +4,10 @@
 // adapter only reads its listing (StateChange 'library'). The website has none.
 import {snapshot, subscribe} from './client.js';
 import {desktopCapabilities} from './capabilities.js';
+import {inListOrder} from '../core/families.js';
 import type {LibraryInstrument} from '../platform/protocol.generated.js';
 export interface InstrumentLibrary {
-    /** The library's instruments, by id. */
+    /** The library's instruments, in the order the Sound list shows them. */
     list(): readonly LibraryInstrument[];
     find(id: string): LibraryInstrument | null;
     /** A version of it plays now (ready, or a previous good version while a new one failed). */
@@ -25,7 +26,14 @@ export interface InstrumentLibrary {
     onChange(fn: () => void): void;
 }
 export function createDesktopLibrary(): InstrumentLibrary {
-    const list = () => snapshot.library?.instruments || [];
+    let listed: readonly LibraryInstrument[] = [], ordered = listed;
+    const list = () => {
+        const all = snapshot.library?.instruments || [];
+        if (all === listed) return ordered;
+        listed = all;
+        // The website's Sound list has no families.
+        return ordered = desktopCapabilities.desktopApp ? inListOrder(all) : all;
+    };
     const find = (id: string) => list().find(entry => entry.id === id) || null;
     let revision = -1;
     const listeners: (() => void)[] = [];

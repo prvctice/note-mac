@@ -87,9 +87,16 @@ pub fn action(action: wire::SoundAction) -> Result<SoundAction, String> {
         wire::SoundAction::Describe { track } => SoundAction::Describe {
             target: target(track)?,
         },
-        wire::SoundAction::Controls { track, values }
-            if values.len() <= note_core::loop_format::MAX_TRACK_CONTROLS
-                && values.values().all(|v| v.is_finite()) =>
+        wire::SoundAction::LetGo { track, gesture } => SoundAction::LetGo {
+            target: target(Some(track))?,
+            gesture,
+        },
+        wire::SoundAction::Controls {
+            track,
+            values,
+            gesture,
+        } if values.len() <= note_core::loop_format::MAX_TRACK_CONTROLS
+            && values.values().all(|v| v.is_finite()) =>
         {
             if !values
                 .keys()
@@ -97,9 +104,15 @@ pub fn action(action: wire::SoundAction) -> Result<SoundAction, String> {
             {
                 return Err("Invalid control.".into());
             }
-            SoundAction::Controls {
-                target: target(Some(track))?,
-                values: values.into_iter().collect(),
+            let target = target(Some(track))?;
+            let values = values.into_iter().collect();
+            match gesture {
+                Some(gesture) => SoundAction::Drag {
+                    target,
+                    values,
+                    gesture,
+                },
+                None => SoundAction::Controls { target, values },
             }
         }
         _ => return Err("Invalid sound action.".into()),
@@ -193,6 +206,11 @@ pub fn state(s: &SoundSnapshot) -> wire::SoundState {
         layouts: s.layouts.to_vec(),
         song_layout: s.song_layout,
         notice: s.notice.clone(),
+        moving: if s.moving.iter().all(std::collections::BTreeMap::is_empty) {
+            Vec::new()
+        } else {
+            s.moving.clone()
+        },
         poles: wire::SoundPoles {
             attitude: poles(Field::Attitude),
             environment: poles(Field::Environment),

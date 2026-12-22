@@ -3,7 +3,7 @@
      node scenes/shimmer/study-server.mjs --port=8086 [--main=<NOTE checkout holding the Signal videos>]
    GET  /                      redirects to /scenes/shimmer/study.html?play=1
    GET  /media/<clip>.mp4|jpg  Signal's footage, from the main checkout's scenes/signal/assets/collection (byte ranges)
-   GET  /gust-study/<path>     the approved look-dev folder, artifacts/scenes/gust-study in the main checkout (read only)
+   GET  /gust-study/<path>     the look-dev folder, artifacts/scenes/gust-study (read only)
    GET  /<path>                static file under the root (no traversal out of it)
    POST /__still/[<folder>/]<name>.png  body = PNG bytes; written to artifacts/shimmer/stills/[<folder>/]<name>.png
                                 (folder and name: [a-z0-9-]+)
@@ -53,7 +53,7 @@ const TYPES = {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   const send = (code, body, type = 'text/plain; charset=utf-8') => { res.writeHead(code, {'content-type': type, 'cache-control': 'no-store'}); res.end(body); };
-  // Clip picking: the list of every Signal clip, and the owner's picks written to artifacts/shimmer/picks.json.
+  // Clip picking: the list of every Signal clip, and the picks written to artifacts/shimmer/picks.json.
   if (url.pathname === '/__clips') {
     const ids = fs.readdirSync(mounts['/media/']).filter(f => /^c[0-9]+-[0-9]+\.mp4$/.test(f)).map(f => f.slice(0, -4)).sort();
     return send(200, JSON.stringify(ids), 'application/json');

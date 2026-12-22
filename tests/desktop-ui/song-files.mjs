@@ -187,25 +187,73 @@ try {
     const fake = await installFakeDesktop(page);
     await fake.boot({scene: 'cloud', strip: true});
     const songs = songsOf();
-    songs.songs[1].document = {...DOC, mix: {scene: {id: 'pool'}}};
+    const night = {id: 'pool', look: 'night-swim', subject: 'ball'};
+    const rain = {id: 'pool', look: 'drizzle', subject: 'none'};
+    const glitter = {id: 'halation', look: 'hot', subject: 'spray'};
+    const ocean = {id: 'blue-hour'};
+    songs.songs[1].document = {...DOC, mix: {scene: night}};
+    songs.songs[2].document = {...DOC, mix: {scene: rain}};
+    for (const scene of [glitter, {id: 'open-water'}, {...ocean, subject: 'night'}, {...glitter, subject: 'foil'}]) {
+      const id = 'song-' + songs.next++;
+      songs.songs.push({...songs.songs[1], id, name: id, document: {...DOC, mix: {scene}}});
+    }
     await fake.set({songs, loop: SONG});
     const read = e => page.eval(e);
     await page.waitFor(`__fakeDesktop.state().sceneReports.length >= 1`, {what: 'the page reports its scene', timeout: 10000});
     const first = (await fake.state()).sceneReports[0];
     check(first.scene.id === 'cloud' && first.chosen === false, 'the first report is the page\'s own, not a choice ' + J(first));
-    await read(`__vizi.shell.visual.choose('aquarium'), true`);
+    const press = async selector => {
+      await page.waitFor(`(e => { const r = e?.getBoundingClientRect(); return !!r?.width && e.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2)); })(document.querySelector(${J(selector)}))`, {what: selector + ' ready to click'});
+      await page.clickOn(selector);
+    };
+    await press('#scene-browse');
+    await press('#side-panel .vis-row[data-scene-id=aquarium] > button.main');
     await page.waitFor(`__fakeDesktop.state().sceneReports.some(r => r.scene.id === 'aquarium')`, {what: 'the chosen scene reported', timeout: 10000});
     check((await fake.state()).sceneReports.at(-1).chosen === true, 'a scene the player chose is a choice (the song is due)');
-    // Song 2 opens with its own scene.
-    await read(`(async () => { const m = await import(new URL('src/desktop/songs.js', location.href).href); await m.desktopSongs().open('song-2'); return true; })()`);
-    await page.waitFor(`__vizi.shell.visual.state().scene === 'pool'`, {what: 'the song\'s scene shown', timeout: 10000});
-    await page.waitFor(`__fakeDesktop.state().sceneReports.at(-1)?.scene.id === 'pool'`, {what: 'reported back', timeout: 10000});
-    check((await fake.state()).sceneReports.at(-1).chosen === false, 'showing the song\'s scene is no choice');
+    // Changing scenes updates the shell asynchronously. Also try another song that keeps the scene but changes both choices.
+    const open = id => read(`import('/src/desktop/songs.js').then(m => m.desktopSongs().open(${J(id)})).then(() => true)`);
+    const openVisual = async (id, expected) => {
+      const before = (await fake.state()).sceneReports.length;
+      await open(id);
+      await page.waitFor(`__fakeDesktop.state().sceneReports.length > ${before}`, {what: id + ' reported back', timeout: 10000});
+      const visual = await read('__vizi.shell.visual.state()');
+      assert.deepEqual([visual.scene, visual.look, visual.subjectValue], [expected.id, expected.look ?? null, expected.subject ?? null], id + ' shows the saved visual');
+      assert.deepEqual((await fake.state()).sceneReports.slice(before), [{scene: expected, chosen: false}], id + ' reports one complete restore as the page’s own');
+    };
+    await openVisual('song-2', night);
+    await openVisual('song-3', rain);
+    await openVisual('song-2', night);
+
+    // Even with a slow command bridge, an immediate song change must save the choice with the outgoing song.
+    const duck = '#side-panel .vis-subject [role=radio]:nth-of-type(2)';
+    await page.waitFor(`document.querySelector('${duck}')?.textContent.trim() === 'Duck'`, {what: 'the Pool controls'});
+    await read(`document.querySelector('${duck}').scrollIntoView({block: 'nearest'}), true`);
+    await fake.set({commandDelay: 100});
+    const before = (await fake.state()).sceneReports.length, edited = {...night, subject: 'ducks'};
+    await press(duck);
+    assert.equal(await read('__vizi.shell.visual.state().subjectValue'), 'ducks');
+    await open('song-3');
+    assert.deepEqual((await fake.state()).songs.songs.find(s => s.id === 'song-2').document.mix.scene, edited, 'the outgoing song saved the last click');
+    await page.waitFor(`__fakeDesktop.state().sceneReports.at(-1)?.scene.look === 'drizzle'`, {what: 'the incoming song restored'});
+    await fake.set({commandDelay: 0});
+    assert.deepEqual((await fake.state()).sceneReports.slice(before), [{scene: edited, chosen: true}, {scene: rain, chosen: false}], 'one edit on the outgoing song, one restore on the incoming song');
+    await openVisual('song-2', edited);
+
+    await openVisual('song-4', glitter);
+    const choices = () => read(`[...document.querySelectorAll('#side-panel .vis-choices [aria-checked=true]')].map(b => b.textContent.trim())`);
+    assert.deepEqual(await choices(), ['High', 'Glitter'], 'Halation restores both selected controls from Pool');
+    const halation = await read(`__vizi.getSceneSettings('halation')`);
+    assert.deepEqual([halation.halationHeat, halation.halationLights], [1.3, 'spray'], 'the controls reach the renderer');
+    await openVisual('song-5', ocean);
+    assert.deepEqual(await choices(), [], 'Open Water restores Blue Hour without the retired Sky picker');
+    await openVisual('song-6', ocean); // Already on Blue Hour, but this song still stores the old Sky.
+    await openVisual('song-7', {...glitter, subject: 'shuffle'}); // A retired light follows the same migration as settings.
+    assert.deepEqual(await choices(), ['High', 'Shuffle'], 'retired Halation light keeps the intensity and clears the previous light');
     // Back to song 1: it kept the scene it showed (aquarium).
-    await read(`(async () => { const m = await import(new URL('src/desktop/songs.js', location.href).href); await m.desktopSongs().open('song-1'); return true; })()`);
+    await open('song-1');
     await page.waitFor(`__vizi.shell.visual.state().scene === 'aquarium'`, {what: 'the first song\'s scene again', timeout: 10000});
     check(!errors.length, 'no page errors: ' + errors.join('; '));
-    ok('the scene is reported (the page\'s own, then the player\'s choice) and each song opens in its own scene');
+    ok('the scene is reported (the page\'s own, then the player\'s choice) and each song restores its scene, look and subject');
   } finally { third.close(); }
 }
 

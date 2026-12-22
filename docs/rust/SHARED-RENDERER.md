@@ -1,83 +1,69 @@
-# Shared real-time audio renderer
+# The audio engine
 
-The production callback has moved from `rust/native-audio` to `rust/audio-render`.
-Native audio supplies OS entropy during preparation and CPAL sample conversion
-at the device edge. The shared crate owns audio-clock advancement, bounded
-queues, source/graph rendering, capture, meters and resource retirement.
-Application scheduling remains in the shared music/control systems.
+The same Rust renderer makes NOTE's sound in the Mac app, in the browser (an AudioWorklet) and offline for exports. It was ported from a Web Audio graph and is still checked against it, primitive by primitive.
 
-This removes CPAL and OS randomness from the renderer's dependency boundary.
-The complete-runtime WebAssembly verification module needs no browser imports.
-The website still uses Web Audio synthesis. Website activation, TypeScript
-retirement and the full rewrite remain unfinished.
+```mermaid
+flowchart LR
+  Voices[Instrument voices] --> Tracks[Track strips: EQ, pan, level, effects rack]
+  Drums[Drum machine] --> Tracks
+  Audio[Audio tracks and monitored input] --> Tracks
+  Tracks --> Bus[Instrument chains, compression, shared room]
+  Bus --> Master[Master strip]
+  Master --> Out[Make-up gain and true-peak limiter]
+  Click[Metronome click] -.-> Monitor[Monitor volume and mute]
+  Out --> Monitor
+```
 
 ## Ownership
 
 | Owner | Responsibility |
 | --- | --- |
-| Shared music/control systems | Note intents, transport, sequencing, requested effects and logical lifetime |
-| `Renderer` | Fixed render storage, audio frames, ordered command application, DSP graph, PCM/meters and retirement |
-| `Port` | Ordinary-owner commands, acknowledgments, sample reservations/publication and actual returns |
-| Native adapter | Device negotiation, callback ownership, entropy, CPAL conversion and OS services |
-| Future browser adapter | AudioWorklet lifecycle, resource transfer and borrowed output buffers |
+| Music and control code ([`rust/src`](../../rust/src)) | Note intents, transport, sequencing and logical lifetime |
+| Renderer ([`rust/audio-render`](../../rust/audio-render/README.md)) | Fixed storage, the audio clock, ordered commands, the DSP graph, meters and retirement of resources |
+| Primitives ([`rust/dsp`](../../rust/dsp/README.md)) | Oscillators, filters, shapers, convolution, compression, mixer |
+| Device adapters ([`rust/native-audio`](../../rust/native-audio/README.md), [`rust/web-session`](../../rust/web-session)) | Devices, sample conversion, randomness and operating system services |
 
-The [crate contract](../../rust/audio-render/README.md) describes queue failure,
-preparation, output geometry and teardown. The previous native renderer is
-frozen under `tests/reference/native-render-original`, bound to commit `14722ab`
-and source hashes. Its only adaptations remove its tests and substitute
-deterministic entropy. Application builds never import it.
+The renderer depends on neither CPAL nor operating system randomness. Its rules for queues, preparation, output layout and teardown are in [the crate contract](../../rust/audio-render/README.md).
+
+## Real-time rules
+
+Tables, impulse responses, FFT plans, filter states and scratch buffers are prepared before rendering. Rendering, live controls and reset allocate and free nothing, and do no file work or locking. Retired resources are returned to an ordinary thread, which destroys them. Allocation guards in the tests enforce this.
+
+The native build holds 96 voice slots (32 held notes, 32 release tails and one retiring 32-note chord); the other build holds 64. A short stop fade keeps its slot until the callback acknowledges retirement.
+
+## Samples
+
+Recordings are decoded before the renderer sees them ([`rust/audio-assets`](../../rust/audio-assets/README.md): encoded input up to 16 MiB, mono or stereo FLAC, up to 8,000,000 frames per channel). Publication is ordered: a recording is resident before anything can bind to it, a waiting note starts only once its samples are ready, and a retired recording is returned only when no voice reads it. The Salamander cache holds at most 64 entries and 192 MiB, with four preparation jobs at once.
 
 ## Portable math
 
-The initial strict comparison exposed small Ice differences in audio, meters
-and conservative tail accounting despite equal note/queue ownership. Isolated
-fixtures traced the exposed paths to continuously modulated pitch, swept
-low-pass coefficients and wavetable band blending. These now use the existing
-portable `libm` implementations for `exp2f`, low-pass `sin`/`cos`/`pow` and lookup
-`log2f`, retaining float32 boundaries and operation order. Experimental Ice
-envelope/hash and other coefficient changes were removed.
+Native and WebAssembly builds must agree. Where the platform math library differed (continuously modulated pitch, swept low-pass coefficients and wavetable band blending), the engine uses `libm` for those functions and keeps the `f32` boundaries and operation order.
 
-No comparison tolerance was enlarged. The final complete-runtime comparison
-checks raw bytes for both audio taps and every state field, including ownership,
-clock, meters and tail accounting. Failed diagnostics remain separate evidence.
-This proves the exercised programs, not universal numerical identity for every
-input or performance/listening acceptance.
+## Primitives
 
-## Verification
+- **Oscillators.** Band-limited sine, square, sawtooth and triangle wavetables: 2,048, 4,096 or 16,384 samples depending on sample rate, three bands per octave, linear crossfades between neighbouring bands and three or five point interpolation at small phase increments. Phase is kept in double precision; steady playback uses four `f32` lanes within each 128-frame quantum.
+- **Filters.** One biquad serves low-pass, high-pass, band-pass, low shelf, high shelf and peaking. Low and high-pass Q is in dB, band-pass and peaking Q is linear, and shelves ignore Q. History is kept in doubles; retuning preserves it.
+- **Shaping.** An immutable curve with linear lookup, run directly, at 2x (128 frames of delay at the base rate) or, for the output guard curve, at 4x (192 frames). The oversamplers are Blackman half-band filters.
+- **Convolution.** The first 128 taps are direct, so a tap at sample zero adds no latency. Later stages use larger FFTs; the long tail uses 2,048-frame partitions starting at frame 4,096, spread across quanta. Impulses are limited to 1,048,576 frames, at sample rates from 8 to 384 kHz. The room's response is 2.4 s long, with 16 ms pre-delay.
+- **Compression.** A linked stereo compressor following Chromium's Web Audio compressor, with a fixed 1,024-frame delay line, envelopes in 32-frame steps and parameters in 128-frame quanta ([licence notice](../../rust/dsp/licenses/chromium-compressor.txt)).
+- **Meters.** Peak and RMS in dBFS over the latest 2,048 samples mixed to mono, so phase cancellation shows as it sounds in mono. Track meters read the sum of the track; the master meter reads after the master EQ and fader. Click, monitor volume and mute do not reach them.
+- **Strips.** Low shelf at 120 Hz, peak at 1,000 Hz (Q 0.8), high shelf at 6,000 Hz, pan and a linear fader with a -60 dB silence floor. Track and master changes glide with a 7 ms time constant; room and monitor volume changes use 50 ms, mute 10 ms.
 
-`npm run test:render-host` runs portable tests and strict lint, compares the
-extraction with the frozen previous renderer and executes the shared renderer
-in native Rust and actual browser WebAssembly. Its 72 cases cover six rates
-(8,000 through 192,000 Hz), each instrument separately and all nine together,
-mono/stereo/six-channel output, irregular pulls, live mixer changes, monitor
-toggles, sample attachment, disconnection and full tail/resource drain. Prepared
-views stay stable; imports and live probe handles return to zero. Focused
-diagnostics cannot claim acceptance of the complete matrix.
+## Output stage and click
 
-The native oracle separately compares f32/f64/i16/u16 conversion, three channel
-layouts, capture, meters, acknowledgments, returned samples and ownership.
-Callback allocation guards and original website voice/primitive comparisons
-remain separate checks. The receipt binds
-exact binaries, reports and acceptance scope.
+After the master strip come 1 dB of make-up gain and a true-peak limiter with 1 ms look-ahead, a -1 dBFS ceiling and 200 ms release. The click and all other paths are held back by the same delay, so they stay aligned. A monitor guard at 0.99 keeps click plus music under full scale by turning down the music.
 
-Expanding the oscillator primitive comparison to six rates exposed four old
-8 kHz fractional-onset failures. The preserved pre-change executable produces
-identical failing PCM. Its diagnostic driver incorrectly retained fractional
-phase during the first audio-rate parameter quantum; it now follows the
-production source's phase-zero initialization. All 264 expanded cases pass.
+The click is a short synthesized wood knock: a broadband tick and damped resonances, silent within 60 ms. The accent is a fourth higher and 3 dB louder. It never enters a recording. [`click.rs`](../../rust/dsp/src/click.rs) holds the numbers, and the fallback in [`metronome.ts`](../../src/audio/metronome.ts) uses the same ones.
 
-The complete 408-case Piano/Felt graph rerun retains two failures for Felt's
-mixed mono/stereo synthetic samples at 96/192 kHz. Replaying each exact trace
-and sample bank through the preserved pre-change executable produces
-byte-identical PCM and the same original-browser comparison failure. These
-cases remain unaccepted; neither their thresholds nor inputs were changed.
-The subsequent filter-tail correction closes these two
-cases and passes the full 408-case rerun. This extraction checkpoint's original
-failed reports remain preserved.
-The four packaged Piano/Felt recording/playback/reopen checks pass at the
-actual native device's 48 kHz rate, with speakers hard-muted. Physical input,
-audible listening and performance acceptance remain separate.
+## Checks against references
 
-Broader compressor diagnostics, visual/UI migration, full GarageBand-style
-Tracks acceptance, physical MIDI and native media/export services remain work.
-Nothing is pushed or production-deployed by this checkpoint.
+The comparisons in [`tests/dsp/`](../../tests/dsp) render the same input natively, as WebAssembly and, where a Web Audio reference exists, in an offline browser context. No output is aligned, gain-fitted or normalized before comparison.
+
+| Gate | Maximum sample error | Minimum signal to error |
+| --- | ---: | ---: |
+| Against Web Audio | 1e-5 | 80 dB |
+| Native against WebAssembly | 5e-7 | 100 dB |
+
+The full mixer graph is held to 1e-4 and 80 dB at its three taps. Chrome's own render of that graph differs between runs by up to 1.3e-5 at 192 kHz, because tiny float differences in summing and convolution grow through filter feedback during live shelf automation, so a tighter limit would fail the reference against itself.
+
+Run `node scripts/test-dsp.mjs` for the primitives, or `node scripts/test-render-host.mjs` for the renderer as a whole. `test-room.mjs`, `test-strip.mjs`, `test-mixer.mjs`, `test-meter.mjs`, `test-output-guard.mjs` and `test-compressor.mjs` run one module each. The frozen browser references live in [`tests/reference/`](../../tests/reference/README.md). Numerical agreement says nothing about listening or device performance.

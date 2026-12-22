@@ -1,4 +1,4 @@
-/* The looper's one transport phase as the page reads it (docs/state-machines/README.md, pass 3). The engine publishes
+/* The looper's one transport phase as the page reads it (docs/architecture.md, "State and phases"). The engine publishes
    it (rust/src/looper.rs Phase: the desktop host's snapshot and the website's looper both carry it); every word, light
    and rule on the page reads it here, never state, waiting and countIn again. */
 
@@ -27,6 +27,8 @@ export const capturing = (p: TransportPhase): boolean => p === 'recording' || p 
     too) only a locate; nothing during a first take. The timeline neither previews nor plans what the engine would
     refuse. */
 export type EditGate = 'open' | 'locate' | 'closed';
+/** What an edit tried while the gate is not open says. */
+export const PASS_REFUSAL = 'Stop recording to edit.';
 export function editGate(s: {phase?: string; state?: string; waiting?: boolean; countIn?: boolean} | null | undefined): EditGate {
   if (!inPass(phaseOf(s))) return 'open';
   return s?.state === 'overdubbing' ? 'locate' : 'closed';

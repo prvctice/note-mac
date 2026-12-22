@@ -1,16 +1,20 @@
 //! One prepared NOTE suite per processor. No device I/O or shared playback state.
 //! The host serializes access and splits the audio block at MIDI timestamps.
 mod catalog;
+mod loaded;
 
-use catalog::PATCHES;
+use catalog::{CONTROLS, LOADED, PATCHES};
+pub use loaded::Source;
 use note_dsp::biquad::{Biquad, Coefficients, Kind};
 use note_dsp::chain::{Chain, Keys};
 use note_dsp::compressor::Compressor;
 use note_dsp::instrument::BusProfile;
+use note_dsp::piano::{Bindings, Key as SampleKey, PreparedSample, SampleToken};
 use note_dsp::{Command, InstrumentEngine, VoiceId, VoiceParams};
+use note_instrument::chain::{ImpulseResolver, NoFiles};
 use note_instrument::{
-    compile, live::Outcome, suite, voice_params, ChainControls, ControlValues, Field, Plan, Plans,
-    SoundOverrides, CONTROL_NAMES,
+    compile, live::Outcome, suite, voice_params, ChainControls, CompiledInstrument, ControlValues,
+    Family, Field, Plan, Plans, SoundOverrides, CONTROL_NAMES,
 };
 use std::ffi::c_char;
 
@@ -23,33 +27,40 @@ struct Bus {
     profile: BusProfile,
     compressor: Compressor,
     lowpass: Option<[Biquad; 2]>,
-    chain: Box<Chain>,
-    mapping: ChainControls,
+    /// An instrument made without effects has no chain.
+    chain: Option<Box<Chain>>,
+    mapping: Option<ChainControls>,
     values: ControlValues,
-    controls: [f32; 5],
+    controls: [f32; CONTROLS],
     base: VoiceParams,
     pad: Vec<[f32; 2]>,
     position: usize,
 }
 
 impl Bus {
-    fn new(rate: f64, engine: &mut Engine, plans: &mut Plans, slot: usize) -> Option<Self> {
-        let patch = &PATCHES[slot];
-        let compiled = compile(suite(patch.id)?).ok()?;
+    fn new(
+        rate: f64,
+        engine: &mut Engine,
+        plans: &mut Plans,
+        slot: usize,
+        compiled: CompiledInstrument,
+        defaults: [f32; CONTROLS],
+        files: &dyn ImpulseResolver,
+    ) -> Option<Self> {
         let values = compiled.default_controls();
         let base = voice_params(&compiled, VoiceParams::default(), SoundOverrides::default());
-        let mapping = ChainControls::new(compiled.chain()?, rate);
+        let mapping = compiled.chain().map(|c| ChainControls::new(c, rate));
         // A fixed sequence makes two exports of the same take reproducible.
         let noise: Vec<_> = (0..compiled.noise_frames(rate))
             .map(|i| (i as f64 * 0.618_033_988_749_895).fract())
             .collect();
-        let plan = Plan::new(slot, 1, compiled, rate, &noise).ok()?;
+        let plan = Plan::with_chain(slot, 1, compiled, rate, &noise, None, files).ok()?;
         let mut bound = None;
         plans.install(engine, Box::new(plan), &mut |outcome| {
             if let Outcome::Bound {
                 bus,
                 profile,
-                chain: Some(chain),
+                chain,
                 ..
             } = outcome
             {
@@ -72,14 +83,14 @@ impl Bus {
             chain,
             mapping,
             values,
-            controls: patch.defaults,
+            controls: defaults,
             base,
             pad: Vec::new(),
             position: 0,
         })
     }
     fn latency(&self) -> usize {
-        self.compressor.latency_frames() + self.chain.latency()
+        self.compressor.latency_frames() + self.chain.as_ref().map_or(0, |c| c.latency())
     }
     fn clear(&mut self) {
         self.compressor.reset();
@@ -88,7 +99,9 @@ impl Bus {
                 filter.reset();
             }
         }
-        self.chain.reset();
+        if let Some(chain) = &mut self.chain {
+            chain.reset();
+        }
         self.pad.fill([0.; 2]);
         self.position = 0;
     }
@@ -103,13 +116,15 @@ impl Bus {
             .compressor
             .process(s)
             .map(|x| x * self.profile.output_gain as f32);
-        s = self.chain.process(
-            s,
-            &Keys {
-                notes: attack,
-                ..Keys::NONE
-            },
-        );
+        if let Some(chain) = &mut self.chain {
+            s = chain.process(
+                s,
+                &Keys {
+                    notes: attack,
+                    ..Keys::NONE
+                },
+            );
+        }
         if !self.pad.is_empty() {
             std::mem::swap(&mut s, &mut self.pad[self.position]);
             self.position = (self.position + 1) % self.pad.len();
@@ -165,10 +180,16 @@ pub struct Player {
     bends: [f64; 16],
     attack: f32,
     remaining: u64,
+    /// The family of the loaded instrument, when there is one.
+    loaded: Option<Family>,
 }
 
 impl Player {
     fn new(rate: f64) -> Option<Self> {
+        Self::build(rate, None)
+    }
+    /// The stock instruments, and `source` in the loaded seat.
+    fn build(rate: f64, source: Option<&Source>) -> Option<Self> {
         if !(22050.0..=192000.0).contains(&rate) {
             return None;
         }
@@ -185,10 +206,50 @@ impl Player {
         rhodes
             .prepare(&mut engine, &vec![0.5; rhodes.noise_frames(rate)])
             .ok()?;
+        // Banks only a loaded instrument needs.
+        let loaded = source.map(|source| source.compiled.family());
+        match loaded {
+            Some(Family::Strings | Family::Percussion) => {
+                source?.compiled.prepare(&mut engine, &[]).ok()?;
+            }
+            Some(Family::Sampled) => {
+                engine.prepare_piano_resources().ok()?;
+                for (i, pcm) in source?.samples(rate)?.into_iter().enumerate() {
+                    engine
+                        .install_piano_sample(PreparedSample {
+                            token: sample_token(i),
+                            key: SampleKey::zone(u8::try_from(i).ok()?),
+                            pcm,
+                        })
+                        .ok()?;
+                }
+            }
+            _ => (),
+        }
         let mut plans = Plans::new(rate);
         let mut buses = Vec::with_capacity(PATCHES.len());
-        for slot in 0..PATCHES.len() {
-            buses.push(Bus::new(rate, &mut engine, &mut plans, slot)?);
+        for (slot, patch) in PATCHES.iter().enumerate() {
+            let compiled = compile(suite(patch.id)?).ok()?;
+            buses.push(Bus::new(
+                rate,
+                &mut engine,
+                &mut plans,
+                slot,
+                compiled,
+                patch.defaults,
+                &NoFiles,
+            )?);
+        }
+        if let Some(source) = source {
+            buses.push(Bus::new(
+                rate,
+                &mut engine,
+                &mut plans,
+                LOADED,
+                source.compiled.clone(),
+                source.defaults,
+                &loaded::Impulses(source, rate),
+            )?);
         }
         // Give the host one latency for the lifetime of the instance.
         // Shorter paths are delayed to match the longest stock chain.
@@ -208,6 +269,7 @@ impl Player {
             bends: [0.; 16],
             attack: 0.,
             remaining: 0,
+            loaded,
         })
     }
     fn reset(&mut self) {
@@ -219,18 +281,26 @@ impl Player {
         self.bends.fill(0.);
         self.attack = 0.;
         self.remaining = 0;
-        self.buses[self.selected].clear();
+        if let Some(bus) = self.buses.get_mut(self.selected) {
+            bus.clear();
+        }
     }
     fn select(&mut self, index: usize) {
-        if index >= self.buses.len() || index == self.selected {
+        // The loaded seat can be chosen while empty: it is silent, so another
+        // instrument never stands in for a missing one.
+        if index > LOADED || index == self.selected {
             return;
         }
         self.reset();
         self.selected = index;
-        self.controls(PATCHES[index].defaults);
+        if let Some(patch) = PATCHES.get(index) {
+            self.controls(patch.defaults);
+        }
     }
-    fn controls(&mut self, values: [f32; 5]) {
-        let b = &mut self.buses[self.selected];
+    fn controls(&mut self, values: [f32; CONTROLS]) {
+        let Some(b) = self.buses.get_mut(self.selected) else {
+            return;
+        };
         if values == b.controls || !values.iter().all(|f| f.is_finite()) {
             return;
         }
@@ -239,15 +309,15 @@ impl Player {
             return;
         };
         let c = plan.compiled();
-        let Some(chain) = c.chain() else {
-            return;
-        };
+        let chain = c.chain().zip(b.mapping.as_mut());
         // Phase 77 exposes the four native effect axes directly. The fifth
         // knob spans its release range, with NOTE's 700 ms at the midpoint.
         if c.id() == "note-phase-77" {
-            let [x, y, u, v, r] = b.controls.map(f64::from);
-            b.mapping.set_axes(chain, Field::Attitude, x, y);
-            b.mapping.set_axes(chain, Field::Environment, u, v);
+            let [x, y, u, v, r, _] = b.controls.map(f64::from);
+            if let Some((chain, mapping)) = chain {
+                mapping.set_axes(chain, Field::Attitude, x, y);
+                mapping.set_axes(chain, Field::Environment, u, v);
+            }
             b.base.release = if r <= 0.5 {
                 0.05 + r * 1.3
             } else {
@@ -255,13 +325,24 @@ impl Player {
             };
         } else {
             for (name, value) in CONTROL_NAMES.into_iter().zip(b.controls) {
-                let _ = c.set_macro(&mut b.values, name, value.into());
+                // Asking for a control it lacks would build an error message
+                // on the audio thread.
+                if c.macros()
+                    .iter()
+                    .any(|m| m.name == name && m.is_player_control())
+                {
+                    let _ = c.set_macro(&mut b.values, name, value.into());
+                }
             }
-            b.mapping.set_macros(chain, b.values.macros());
+            if let Some((chain, mapping)) = chain {
+                mapping.set_macros(chain, b.values.macros());
+            }
         }
-        b.mapping.take_updates(&mut |set| {
-            b.chain.apply(&set);
-        });
+        if let Some((mapping, chain)) = b.mapping.as_mut().zip(b.chain.as_mut()) {
+            mapping.take_updates(&mut |set| {
+                chain.apply(&set);
+            });
+        }
         for k in self.keys.iter().flatten() {
             let _ = self.plans.live(
                 &mut self.engine,
@@ -290,7 +371,9 @@ impl Player {
     }
     fn on(&mut self, channel: u8, key: u8, velocity: u8) {
         self.reap();
-        let b = &self.buses[self.selected];
+        let Some(b) = self.buses.get(self.selected) else {
+            return;
+        };
         let params = VoiceParams {
             midi: key as f64,
             velocity: velocity as f64 / 127.,
@@ -299,16 +382,15 @@ impl Player {
         };
         // Match NOTE's voice policy: switching Glide on or off changes the
         // next note, without cutting existing voices or retriggering chords.
-        let mono = PATCHES[self.selected].id == "note-synth"
-            && self
-                .plans
-                .current(self.selected)
-                .and_then(|(plan, _)| {
-                    plan.compiled()
-                        .mono(self.engine.sample_rate(), &params, &b.values)
-                        .ok()
-                })
-                .unwrap_or(false);
+        let mono = self
+            .plans
+            .current(self.selected)
+            .and_then(|(plan, _)| {
+                plan.compiled()
+                    .mono(self.engine.sample_rate(), &params, &b.values)
+                    .ok()
+            })
+            .unwrap_or(false);
         if mono {
             for k in self
                 .keys
@@ -350,10 +432,31 @@ impl Player {
         }
         self.counter = self.counter.wrapping_add(1);
         let id = VoiceId(self.counter);
-        if let Some(levels) = b.chain.drawbar_levels() {
+        if let Some(levels) = b.chain.as_ref().and_then(|c| c.drawbar_levels()) {
             let _ = self.engine.set_bus_drawbars(b.bus, levels);
         }
-        if self
+        // A recorded instrument's note waits for the recordings it names.
+        let mut sources = None;
+        if self.selected == LOADED && self.loaded == Some(Family::Sampled) {
+            let Some(profile) = self.plans.current(LOADED).and_then(|(plan, _)| {
+                plan.compiled()
+                    .sampled_profile(self.engine.sample_rate(), &params, &b.values)
+                    .ok()
+            }) else {
+                return;
+            };
+            let mut bindings = Bindings::default();
+            let layers = &profile.plan.layers[..profile.plan.required];
+            for (token, layer) in bindings.0.iter_mut().zip(layers) {
+                let zone = SampleKey {
+                    root: profile.plan.root,
+                    layer: layer.velocity,
+                };
+                *token = zone.zone_index().map(|i| sample_token(i.into()));
+            }
+            sources = Some(bindings);
+        }
+        let started = self
             .plans
             .start(
                 &mut self.engine,
@@ -362,11 +465,18 @@ impl Player {
                 1,
                 params,
                 &b.values,
-                false,
+                sources.is_some(),
                 0,
             )
             .is_ok()
-        {
+            && sources.is_none_or(|bindings| {
+                let attached = self.engine.attach_piano_sources(id, bindings).is_ok();
+                if !attached {
+                    let _ = self.engine.command(Command::Clean { id });
+                }
+                attached
+            });
+        if started {
             self.keys[index] = Some(Key {
                 id,
                 channel,
@@ -434,17 +544,44 @@ impl Player {
         {
             if !k.held && !k.released && !self.pedal[channel as usize] {
                 k.released = true;
-                // These two voices leave retirement to the host. Wait past
-                // their envelope before retiring. Resonant piano strings
-                // and raised tines instead finish on their own source end.
-                if matches!(PATCHES[self.selected].id, "note-organ" | "note-phase-77") {
+                // Voices that leave retirement to the host: wait past their
+                // envelope. Resonant piano strings and raised tines instead
+                // finish on their own source end.
+                let loaded = self.selected == LOADED;
+                let hosted = if loaded {
+                    // Only these finish on their own source end.
+                    !matches!(self.loaded, Some(Family::Resonator | Family::Percussion))
+                } else {
+                    matches!(PATCHES[self.selected].id, "note-organ" | "note-phase-77")
+                };
+                if hosted {
                     if let Some((plan, _)) = self.plans.current(self.selected) {
-                        let release = plan
-                            .compiled()
-                            .heard_release(k.params.release)
-                            .unwrap_or(1.0);
+                        let release =
+                            plan.compiled()
+                                .heard_release(k.params.release)
+                                .unwrap_or(if loaded {
+                                    k.params.release.max(1.0)
+                                } else {
+                                    1.0
+                                });
                         k.cleanup_frame = self.engine.frame()
                             + ((release + 0.1) * self.engine.sample_rate()).ceil() as u64;
+                        // As the app does: a tine whose felt the Pedal
+                        // raises rings on past its release.
+                        let ring = plan
+                            .compiled()
+                            .tine_profile(
+                                self.engine.sample_rate(),
+                                &k.params,
+                                &self.buses[self.selected].values,
+                            )
+                            .ok()
+                            .and_then(|profile| profile.ring_seconds())
+                            .filter(|_| loaded);
+                        if let Some(ring) = ring {
+                            let end = (k.params.start_time + ring) * self.engine.sample_rate();
+                            k.cleanup_frame = k.cleanup_frame.max(end.ceil() as u64);
+                        }
                     }
                 }
                 let _ = self.engine.command(Command::Release { id: k.id, at: None });
@@ -497,7 +634,11 @@ impl Player {
     }
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
         self.reap();
-        let b = &mut self.buses[self.selected];
+        let Some(b) = self.buses.get_mut(self.selected) else {
+            l.fill(0.);
+            r.fill(0.);
+            return;
+        };
         if self.keys.iter().any(Option::is_some) {
             self.remaining = (self.engine.sample_rate() * 10.) as u64;
         }
@@ -506,10 +647,12 @@ impl Player {
             r.fill(0.);
             return;
         }
-        if let Some(levels) = b.chain.drawbar_levels() {
+        if let Some(levels) = b.chain.as_ref().and_then(|c| c.drawbar_levels()) {
             let _ = self.engine.set_bus_drawbars(b.bus, levels);
         }
-        let _ = self.engine.set_bus_motor(b.bus, b.chain.bar_motor());
+        let _ = self
+            .engine
+            .set_bus_motor(b.bus, b.chain.as_ref().and_then(|c| c.bar_motor()));
         let n = l.len().min(self.remaining as usize);
         // The wrapper has already split at the next timestamp. It is safe
         // for the resonator bank to process up to that event in batches.
@@ -548,21 +691,22 @@ impl Player {
     }
 }
 
+/// Where zone `i`'s recording is held in the engine.
+fn sample_token(zone: usize) -> SampleToken {
+    SampleToken {
+        slot: zone as u16 + 1,
+        generation: 1,
+    }
+}
+
 mod ffi;
 pub use ffi::*;
 
 #[cfg(test)]
 mod tests;
 
-// Pull in the two pure scene modules without depending on the app core.
-// Keep their source files under the core crate's formatting policy.
-#[rustfmt::skip]
-#[allow(dead_code)]
-#[path = "../../src/held_notes.rs"]
-mod held_notes;
-#[rustfmt::skip]
-#[allow(dead_code)]
-#[path = "../../src/constellation_voices.rs"]
-mod constellation_voices;
+// The editor's scene voices are the app's own. The core crate comes with the
+// file reader, so its modules are used rather than compiled a second time.
+use note_core::constellation_voices;
 mod sky;
 pub use sky::*;

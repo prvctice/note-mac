@@ -1,4 +1,4 @@
-// The footage scenes' clip sequencing (docs/state-machines/web-scenes.md B7): a next clip or shot that cannot load (a
+// The footage scenes' clip sequencing (docs/architecture.md, "State and phases"): a next clip or shot that cannot load (a
 // 404, a decode error, a dropped connection on the web) is skipped for the one after it, instead of the picture
 // stopping on a still for good. Shimmer (scenes/shimmer/app-scene.ts): its deck's phase is published in stats
 // (clipPhase: playing / preloading / jumping / dissolving) and the clips it skipped in stats.skipped. Signal

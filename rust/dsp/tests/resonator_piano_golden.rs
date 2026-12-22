@@ -6,35 +6,26 @@
 mod golden;
 use golden::*;
 
-// Re-pinned once, deliberately, after merging piano/release 807aea27 into
-// piano/live (docs/piano/LIVE.md, pass 10): every pin below moved with the
-// voice's own changes since they were set: piano/live's per-mode rise and
-// onset law (pass 1), its hammer-grid read and restrike take-over, and
-// piano/release's key up (felt landing, the damper's laws, the half pedal).
-// All six were already red at d128f882; nothing here reads the shipped tables.
-// Every pin below re-pinned once (LIVE.md 14, night/integration): poles
-// held inside their radius at the strike (`resonator_piano::inside`).
-// Every pin below re-pinned once more (LIVE.md 16): the test tables' body
-// ring and attack modes now take their frequencies' powers by plain
-// multiplication (`golden::power`), not `powi`, whose last bit differed
-// between debug and release builds, so the pins held in one build only.
-// The voice is unchanged; the pins now hold in both.
+// Pinned renders. A pin changes only on purpose, together with a change to the
+// voice. Nothing here reads the shipped tables. The test tables take their
+// frequencies' powers by plain multiplication (`golden::power`), not `powi`,
+// whose last bit differs between debug and release builds.
 const PINNED: [(u32, u64); 2] = [(48000, 0x88c89b47f8b4c464), (44100, 0x04c52136203662cd)];
-/// The voice with its attack (M3), pinned on its own: the force pulse into
+/// The voice with its attack, pinned on its own: the force pulse into
 /// body modes and the shaped noise.
 const KNOCK_PINNED: [(u32, u64); 2] = [(48000, 0x978048f9176cc899), (44100, 0xb6bb6324f0c5fc4d)];
-/// The voice with its image (M4), pinned on its own: both channels,
+/// The voice with its image, pinned on its own: both channels,
 /// interleaved.
 const IMAGE_PINNED: [(u32, u64); 2] = [(48000, 0xa9649c3a6a4e90a5), (44100, 0x551158b669bfc321)];
 
-/// The voice with its longitudinal motion (BASS.md), pinned on its own:
+/// The voice with its longitudinal motion, pinned on its own:
 /// mono (the attack's keys) and both channels (the image's), interleaved.
 const LONG_PINNED: [(u32, u64, u64); 2] = [
     (48000, 0x1f53acce61af18c6, 0x26b715fc0d193b0b),
     (44100, 0xeed21796ed9cebdd, 0xaa1af082463c2715),
 ];
 
-/// The voice with its arrival (ATTACK.md), pinned on its own: mono (the
+/// The voice with its arrival, pinned on its own: mono (the
 /// attack's keys) and both channels (the image's, with the longitudinal
 /// motion), interleaved.
 const ARRIVAL_PINNED: [(u32, u64, u64); 2] = [
@@ -42,7 +33,7 @@ const ARRIVAL_PINNED: [(u32, u64, u64); 2] = [
     (44100, 0xecf2a359f449f16f, 0x3917e51b11b6c2a4),
 ];
 
-/// The voice with its dampers (M5), pinned on its own: mono (the attack's
+/// The voice with its dampers, pinned on its own: mono (the attack's
 /// keys with their arrival and longitudinal motion) and both channels (the
 /// image's), interleaved. The bass key comes up at frame 237, before
 /// its fundamental arrives. These pins include the bounded felt buzz
@@ -83,7 +74,7 @@ fn the_attack_render_is_pinned() {
         let plain = render(rate as f32);
         // The knock sounds at the strike, on top of the strings' first
         // millisecond (their upper partials rise within a few ms of it
-        // since LIVE.md problem 1, so the knock no longer has it alone).
+        // so the knock does not have it alone).
         let early = |o: &[f32]| o[..48].iter().fold(0.0f32, |m, v| m.max(v.abs()));
         assert!(
             early(&out) > 1.4 * early(&plain),

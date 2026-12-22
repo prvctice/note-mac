@@ -1,4 +1,4 @@
-//! A restruck string is one voice (docs/piano/LIVE.md 16): when a key is
+//! A restruck string is one voice: when a key is
 //! struck again while its earlier strike still sounds, the engine folds
 //! the earlier strike's motion into the new voice once the new strike has
 //! settled, so a key struck again and again under a raised felt or the

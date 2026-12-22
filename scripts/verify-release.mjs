@@ -13,9 +13,9 @@ export function knownAbsent(ref,kind){
  if(kind==='desktop')return (ref.file==='src/web/host.js'&&ref.spec===PLAY_ENGINE)||(ref.file==='src/web/song-file-worker.js'&&candidates(ref)[0]===PLAY_SONG_FILE);
  return false;
 }
-// The old bank and archived score are outside both release formats. Match just their
+// The old bank, archived score and Vintage reel stay outside both release formats. Match their
 // established paths; developer reference data and user-provided sounds are independent.
-export const RETIRED_CONTENT = /^(?:assets\/audio\/piano\/(?:[A-G]b?\d+v(?:3|7|11|15)\.flac|manifest\.json|README\.md|LICENSE\.txt)|demos\/bach-prelude-c\.json)$/;
+export const RETIRED_CONTENT = /^(?:scenes\/shimmer\/vintage\/[^/]+\.(?:mp4|jpg)|src\/input\/shimmer-vintage\.js|assets\/audio\/piano\/(?:[A-G]b?\d+v(?:3|7|11|15)\.flac|manifest\.json|README\.md|LICENSE\.txt)|demos\/bach-prelude-c\.json)$/;
 export function checkReleaseContent(paths,kind) {
  const files=new Set(paths);
  for (const file of files) {

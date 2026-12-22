@@ -1,4 +1,4 @@
-//! The native device callback and serial reference play songs through the same host.
+//! Frame reference, local batches and worker batches play through the same host.
 //! Count allocations across the callback and its helpers in this single-test executable.
 use note_core::{
     drum_machine::DrumEdit, loop_format::RackStrip, looper::Command, rack::RackAction,
@@ -74,7 +74,14 @@ fn install_edited_instrument(host: &mut Host, base: &str) {
         .unwrap();
 }
 
-fn session(parallel: bool, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) {
+#[derive(Clone, Copy)]
+enum Mode {
+    Reference,
+    Local,
+    Parallel,
+}
+
+fn session(mode: Mode, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) {
     let (sounds, chord): (&[&str], usize) = match program {
         Song::Tracks(sounds, chord) => (sounds, chord),
         Song::EditedLibraryInstrument => (&[LIBRARY_ID, LIBRARY_ID], 12),
@@ -91,8 +98,10 @@ fn session(parallel: bool, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) 
     };
     let _noise = SeededEntropy::enter(77);
     let (mut renderer, port) = Renderer::new(48_000).unwrap();
-    if parallel {
-        renderer.enable_track_workers();
+    match mode {
+        Mode::Reference => renderer.set_render_ahead(false),
+        Mode::Local => {}
+        Mode::Parallel => renderer.enable_track_workers(),
     }
     port.shared.monitor_enabled.store(true, Ordering::Release);
     let mut host = Host::interactive(port, 48_000, Some(4.0)).unwrap();
@@ -147,7 +156,7 @@ fn session(parallel: bool, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) 
     let song = json!({"version": 6, "tracks": sounds.len(), "length": 4, "bpm": 120, "layers": layers,
         "instruments": sounds, "muted": vec![false; sounds.len()], "soloed": vec![false; sounds.len()],
         "quantize": vec![0; sounds.len()]});
-    let doc = note_core::loop_format::sanitize_audio(&song, 4)
+    let doc = note_core::loop_format::sanitize_audio(&song, note_core::config::TRACK_COUNT)
         .unwrap()
         .into();
     host.loop_command(Command::Load(doc, String::new()))
@@ -243,8 +252,18 @@ fn track_workers_preserve_live_device_samples_without_callback_heap_operations()
     ];
     let multicore = std::thread::available_parallelism().is_ok_and(|n| n.get() > 1);
     let verify = |program: Song| {
-        let (expected, _, _) = session(false, program);
-        let (pcm, (parallel_blocks, helper_jobs), (mix_blocks, mix_jobs)) = session(true, program);
+        let (expected, _, _) = session(Mode::Reference, program);
+        let (local, track_stats, mix_stats) = session(Mode::Local, program);
+        assert_eq!(track_stats, (0, 0), "local work counted as parallel tracks");
+        assert_eq!(mix_stats, (0, 0), "local work counted as parallel mixes");
+        assert_eq!(local.len(), expected.len());
+        assert_eq!(
+            local.iter().zip(&expected).position(|(a, b)| a != b),
+            None,
+            "first differing single-threaded stereo sample for {program:?}"
+        );
+        let (pcm, (parallel_blocks, helper_jobs), (mix_blocks, mix_jobs)) =
+            session(Mode::Parallel, program);
         assert!(
             expected
                 .iter()
@@ -276,6 +295,17 @@ fn track_workers_preserve_live_device_samples_without_callback_heap_operations()
         verify(Song::Tracks(&[id], 40));
     }
     verify(Song::Tracks(&mixed, 8));
+    verify(Song::Tracks(
+        &[
+            "note-overtone",
+            "note-pocket-bass",
+            "note-reed-71",
+            "note-parlor-poly",
+            "note-strings",
+            "note-bells",
+        ],
+        4,
+    ));
     verify(Song::EditedLibraryInstrument);
     verify(Song::Band);
     verify(Song::Drums);

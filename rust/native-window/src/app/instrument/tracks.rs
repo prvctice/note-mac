@@ -15,7 +15,7 @@ pub(super) struct PendingCommand {
     sent: f64,
 }
 /// How long an edit may wait for its reply and its revision before the editor
-/// lets go of it and says so (native-window-dsp #17).
+/// lets go of it and says so.
 const COMMIT_WAIT: f64 = 10.0;
 
 #[derive(Default)]

@@ -8,7 +8,8 @@ use note_core::{midi_input as midi, take::FieldValue as V};
 pub struct MidiPlayer {
     model: midi::MidiInput,
     pub configuration: midi::NativeConfiguration,
-    running: f64,
+    decoder: midi::StreamParser,
+    observing: bool,
     minilab: bool,
     pub modulation_channels: u16,
     velocity_curve: Option<[u8; 127]>,
@@ -113,10 +114,15 @@ impl MidiPlayer {
     fn interpret(&mut self, host: &mut Host, bytes: &[u8]) -> Result<bool> {
         let mut struck = false;
         self.synchronize(host)?;
-        let bytes = bytes.iter().map(|v| f64::from(*v)).collect::<Vec<_>>();
-        let (messages, running) = midi::parse_packet(&bytes, self.running);
-        self.running = running;
-        for message in messages {
+        if self.observing {
+            // Paused input tracks the physical pedal without sending
+            // commands. Update the piano before its first resumed attack.
+            host.set_sustain(self.model.sustain())?;
+            self.decoder.discard_partial();
+            self.observing = false;
+        }
+        for &byte in bytes {
+            let Some(message) = self.decoder.push(f64::from(byte)) else { continue };
             // Channel 10 is the drums (General MIDI): its notes play the
             // drum machine's pads, unless the keyboard is set to channel 10.
             if let Some(pad) = drum_pad(&message, self.configuration.channel, self.minilab) {
@@ -140,24 +146,29 @@ impl MidiPlayer {
                 continue;
             }
             self.messages = self.messages.saturating_add(1);
-            if host.loop_in_pass() {
+            if host.loop_in_pass() || host.interactive {
                 let status = message.status as u8;
                 let raw = self.wheel();
                 let bend = (8192. + raw * if raw < 0. { 4096. } else { 4095.5 }).round() as u16;
                 match status & 0xf0 {
-                    0xe0 => host.record_wheel(bend, message.data1 as u16 | ((message.data2 as u16) << 7), None),
-                    0x90 if bend != 8192 && message.data2 > 0. => host.record_wheel(bend, bend, None),
-                    0xb0 if message.data1 == 121. => host.record_wheel(bend, 8192, None),
+                    0xe0 => host.capture_midi_wheel(bend, message.data1 as u16 | ((message.data2 as u16) << 7), None),
+                    0x90 if bend != 8192 && message.data2 > 0. => host.capture_midi_wheel(bend, bend, None),
+                    0xb0 if message.data1 == 121. => host.capture_midi_wheel(bend, 8192, None),
                     0xb0 if message.data1 == 1. && self.modulation_channels & (1 << (status & 15)) != 0 => {
                         if let Some(base) = host.track_player_controls(host.armed_track()).ok()
                             .and_then(|v| v.into_iter().find(|c| c.name == "pad_y")) {
-                            host.record_wheel(bend, bend, Some(((base.value * 127.).round() as u8, message.data2 as u8)));
+                            host.capture_midi_wheel(bend, bend, Some(((base.value * 127.).round() as u8, message.data2 as u8)));
                         }
                     }
                     _ => {}
                 }
             }
             struck |= self.execute(host, midi::Command::HandleNative(message))?;
+            // All Sound Off / All Notes Off clear the policy's pedal
+            // without invoking the normal CC64 pedal handler.
+            if message.status as u8 & 0xf0 == 0xb0 && matches!(message.data1 as u8, 120 | 123) {
+                host.set_sustain(self.model.sustain())?;
+            }
         }
         Ok(struck && !host.stopped())
     }
@@ -200,22 +211,25 @@ impl MidiPlayer {
                 host.set_sustain(false)?;
             }
         }
-        self.running = 0.0;
+        self.decoder = midi::StreamParser::default();
         Ok(())
     }
     /// The browser's panic (a channel change): every note and the pedal.
     pub fn panic(&mut self, host: &mut Host) -> Result<()> {
         self.synchronize(host)?;
+        self.decoder.discard_partial();
         self.execute(host, midi::Command::Panic)?;
         host.set_sustain(self.model.sustain())
     }
     /// A packet that arrived while input is paused: nothing sounds, but its
     /// pedal and wheel moves are the player's, so they are kept.
     pub fn observe(&mut self, host: &mut Host, bytes: &[u8]) -> Result<()> {
-        let bytes = bytes.iter().map(|v| f64::from(*v)).collect::<Vec<_>>();
-        let (messages, running) = midi::parse_packet(&bytes, self.running);
-        self.running = running;
-        for message in messages {
+        if !self.observing {
+            self.decoder.discard_partial();
+            self.observing = true;
+        }
+        for &byte in bytes {
+            let Some(message) = self.decoder.push(f64::from(byte)) else { continue };
             if self
                 .configuration
                 .channel
@@ -230,6 +244,7 @@ impl MidiPlayer {
     /// All player voices were already released by the session's independent lane.
     /// Preserve the shared policy's physical pedal/wheel and running status.
     pub fn reset(&mut self, host: &mut Host) -> Result<()> {
+        self.decoder.discard_partial();
         self.execute(host, midi::Command::Reset)?;
         self.release_revision = host.player_release_revision;
         Ok(())
@@ -448,7 +463,7 @@ impl midi::Host for PolicyHost<'_> {
 }
 impl Host {
     /// The sustain pedal down or up, to the renderer's resonator pianos
-    /// (their open strings, docs/piano/LIVE.md). Sent only on a change.
+    /// (their open strings). Sent only on a change.
     pub fn set_sustain(&mut self, down: bool) -> Result<()> {
         if self.sustain_sent == Some(down) {
             return Ok(());
@@ -492,6 +507,44 @@ mod tests {
         step(r, h, crate::render::DRAIN_SECONDS);
         assert!(h.drained(), "{}", h.cleanup());
     }
+    #[test]
+    fn split_keys_pedal_and_realtime_bytes_preserve_every_release() {
+        let (mut r, mut h, mut m) = fixture();
+        for &b in &[0x90, 60, 98, 64, 94, 67, 75, 0xb0, 64, 127] {
+            m.packet(&mut h, &[b, 0xf8]).unwrap();
+        }
+        assert_eq!(m.held().len(), 3);
+        assert!(m.sustain());
+        step(&mut r, &mut h, 0.04);
+        for &b in &[0x80, 60, 0, 64, 0, 67, 0] {
+            m.packet(&mut h, &[b, 0xfe]).unwrap();
+        }
+        assert!(m.held().is_empty());
+        assert_eq!(m.pedalled().len(), 3);
+        m.packet(&mut h, &[0xb0, 64]).unwrap();
+        m.packet(&mut h, &[0xf8, 0]).unwrap();
+        assert!(!m.sustain());
+        assert!(m.pedalled().is_empty());
+        assert_eq!(h.snapshot().held, 0);
+        close(&mut r, &mut h, &mut m);
+    }
+
+    #[test]
+    fn a_partial_strike_cannot_leak_across_an_input_boundary() {
+        let (mut r, mut h, mut m) = fixture();
+        m.observe(&mut h, &[0x90, 60]).unwrap();
+        m.packet(&mut h, &[127]).unwrap();
+        m.packet(&mut h, &[0x90, 63]).unwrap();
+        m.reset(&mut h).unwrap();
+        m.packet(&mut h, &[120]).unwrap();
+        m.packet(&mut h, &[0x90, 64]).unwrap();
+        m.release(&mut h).unwrap();
+        m.packet(&mut h, &[98, 101]).unwrap();
+        assert_eq!(h.snapshot().held, 0);
+        assert!(m.held().is_empty());
+        close(&mut r, &mut h, &mut m);
+    }
+
     #[test]
     fn touch_keeps_raw_strikes_and_leaves_releases_alone() {
         let (mut r, mut h, mut m) = fixture();
@@ -741,6 +794,26 @@ mod tests {
             VisualEventKind::Midi(midi::NativeEvent::Bend { midi: 72.0, .. })
         )));
         h.release_player().unwrap();
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn piano_sustain_tracks_resume_and_midi_panic() {
+        let (mut r, mut h, mut m) = fixture();
+        m.packet(&mut h, &[0xb0, 64, 127]).unwrap();
+        assert_eq!(h.sustain_sent, Some(true));
+        for value in [0, 127] {
+            m.observe(&mut h, &[0xb0, 64, value]).unwrap();
+            assert_eq!(m.sustain(), value >= 64);
+            m.packet(&mut h, &[0x90, 67, 90, 67, 0]).unwrap();
+            assert_eq!(h.sustain_sent, Some(m.sustain()), "after paused input");
+            assert_eq!(h.snapshot().held, usize::from(m.sustain()));
+        }
+        for cc in [120, 123] {
+            m.packet(&mut h, &[0xb0, 64, 127, cc, 0]).unwrap();
+            assert!(!m.sustain());
+            assert_eq!(h.sustain_sent, Some(false), "after CC{cc}");
+            assert_eq!(h.snapshot().held, 0);
+        }
         close(&mut r, &mut h, &mut m);
     }
     #[test]

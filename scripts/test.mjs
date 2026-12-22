@@ -1,26 +1,24 @@
 #!/usr/bin/env node
-/* One-command unit test runner for NOTE. No dependencies.
+/* Every Node test: the files scripts/test-files.mjs finds (no browser). It is step 1 of `npm test`.
 
-   node scripts/test.mjs                 run every node unit test in tests/ (fast set)
-   node scripts/test.mjs --slow          also run the slow tests listed in SLOW
-   node scripts/test.mjs ink note-       only tests whose file name contains any of the words
+   node scripts/test.mjs                 run them all except those listed in SLOW
+   node scripts/test.mjs --slow          also run the slow ones
+   node scripts/test.mjs ink note-       only tests whose path under tests/ contains any of the words
    node scripts/test.mjs --jobs 4        concurrency cap (default: min(cpus, 6))
    node scripts/test.mjs --timeout 90    per-test timeout in seconds (default 60; SLOW tests get 300)
    node scripts/test.mjs --list          print the classification and exit
    node scripts/test.mjs --verbose       print every test's output, not just failures
 
    The Rust website build runs once first, so tests use the compiled WASM and emitted browser adapters.
-   A test is any tests/*.cjs or tests/*.mjs file; each runs as `node <file>` from the repo root and
-   passes when it exits 0. tests/*.js and *.html are browser harness pages/helpers, not node tests.
-   Exit code is 1 when any test fails or times out. */
+   Each file runs as `node <file>` from the repo root and passes when it exits 0. Files directly in tests/ load the Rust
+   core first (tests/lib/rust-test-backend.cjs). Exit code is 1 when any test fails or times out. */
 import {spawn, spawnSync} from 'node:child_process';
-import {readdirSync} from 'node:fs';
 import {cpus} from 'node:os';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {nodeTests} from './test-files.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TESTS = join(ROOT, 'tests');
 
 // Never run automatically: one-line reason each.
 const SKIP = {};
@@ -30,6 +28,8 @@ const SLOW = {
 };
 // Slow tests that need longer than the slow default (300 s), in seconds.
 const TIMEOUTS = {};
+// Arguments of the tests that need them: web-control takes the interface core and the web engine.
+const ARGS = {'web/web-control.mjs': ['assets/wasm/note_core.wasm', 'assets/wasm/note_engine.wasm']};
 
 const argv = process.argv.slice(2), opt = {slow: false, list: false, verbose: false, jobs: Math.min(cpus().length, 6), timeout: 60, only: []};
 for (let i = 0; i < argv.length; i++) {
@@ -43,7 +43,7 @@ for (let i = 0; i < argv.length; i++) {
   else opt.only.push(a);
 }
 
-const files = readdirSync(TESTS).filter(f => /\.(cjs|mjs)$/.test(f) && !f.startsWith('._')).sort();
+const files = nodeTests();
 const plan = files.map(f => ({file: f, state: SKIP[f] ? 'skip' : SLOW[f] && !opt.slow ? 'slow' : 'run', why: SKIP[f] || SLOW[f] || ''}))
   .filter(t => !opt.only.length || opt.only.some(w => t.file.includes(w)));
 for (const k of [...Object.keys(SKIP), ...Object.keys(SLOW)]) if (!files.includes(k)) console.warn(`warning: ${k} is classified but missing from tests/`);
@@ -56,7 +56,8 @@ if (opt.list) {
 function run(t) {
   return new Promise(resolve => {
     const start = performance.now(), limit = (SLOW[t.file] ? Math.max(opt.timeout, TIMEOUTS[t.file] || 300) : opt.timeout) * 1000;
-    const child = spawn(process.execPath, ['-r', './tests/lib/rust-test-backend.cjs', join('tests', t.file)], {cwd: ROOT, env: {...process.env, NOTE_TEST_CORE: 'rust', FORCE_COLOR: '0'}});
+    const preload = t.file.includes('/') ? [] : ['-r', './tests/lib/rust-test-backend.cjs'];
+    const child = spawn(process.execPath, [...preload, join('tests', t.file), ...(ARGS[t.file] || [])], {cwd: ROOT, env: {...process.env, NOTE_TEST_CORE: 'rust', FORCE_COLOR: '0'}});
     let out = '', timedOut = false;
     child.stdout.on('data', d => out += d); child.stderr.on('data', d => out += d);
     // Out of time: SIGTERM first, so a harness can kill its Chrome and remove its profile (tests/lib/chrome-profile.mjs),

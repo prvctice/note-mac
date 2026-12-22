@@ -220,6 +220,8 @@ pub enum RunError<E> {
 #[derive(Default)]
 struct State {
     taps: Vec<f64>,
+    /// Which run of taps those are, counted as runs begin.
+    tap_run: u64,
     timers: BTreeSet<u32>,
     next_timer: u32,
     disposed: bool,
@@ -262,6 +264,11 @@ impl Controller {
     }
     pub fn tap_times(&self) -> Vec<f64> {
         self.state.borrow().taps.clone()
+    }
+    /// The run of taps the tempo was last set by (one undo step). A run's
+    /// first tap sets nothing.
+    pub fn tap_run(&self) -> u64 {
+        self.state.borrow().tap_run
     }
     pub fn pending_timers(&self) -> Vec<u32> {
         self.state.borrow().timers.iter().copied().collect()
@@ -781,6 +788,9 @@ impl Operation {
                             .is_some_and(|last| time - *last > TAP_RESET_MS)
                         {
                             state.taps.clear();
+                        }
+                        if state.taps.is_empty() {
+                            state.tap_run += 1;
                         }
                         state.taps.push(time);
                         if state.taps.len() > 5 {

@@ -1,4 +1,4 @@
-// Actual WASM region gestures against the arrangement pass's rules (docs/recording/ARRANGE-PLAN.md D2-D4) and both
+// Actual WASM region gestures against the arrangement rules and both
 // Loopers: one zoom grid, the landing position snapped (or a neighbour's edge near it), ⌥ free, repeat a live loop.
 // Canonical region bounds stay with the Looper, including take-group membership.
 import assert from 'node:assert/strict';

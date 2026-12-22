@@ -5,7 +5,7 @@
   let timer: ReturnType<typeof setTimeout> | undefined, slow = false;
   // The app's own code: this file's folder's parent (…/src/), where src/app.js (the one module tag, data-note-script)
   // and every module it imports live, and the boot scenes src/app.js imports (BOOT_SCENES: their tags were
-  // data-note-script before Phase 5b, so their errors still open recovery). A file under src/ counts unless a tag
+  // data-note-script, so their errors still open recovery). A file under src/ counts unless a tag
   // without data-note-script loads it. Other scene files
   // (Galaxy's, which main.js imports, and the module scenes loaded when shown) never open it, as before.
   const BOOT_SCENES = ['scenes/prism/prism-scene.js', 'scenes/walk/skate-scene.js'];
@@ -72,6 +72,13 @@
       close.onclick = () => { overlay.style.display = 'none'; };
       box.append(close); overlay.append(box); overlay.style.display = 'flex'; retry.focus();
     },
+    // WebKit reports deferred observations against the page (an owned inline
+    // script) at 0:0. Keep drawing, and leave the notice visible to diagnostics.
+    deferredResize(event) {
+      return event.error == null && event.lineno === 0 && event.colno === 0 &&
+        (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+         event.message === 'ResizeObserver loop limit exceeded');
+    },
     recovers(target) {
       if (target && (target as Node).isConnected === false) return true;
       try { return !!api.graphics?.(target); } catch (_) { return false; }
@@ -84,6 +91,7 @@
   timer = setTimeout(() => api.show('Loading is taking longer than usual. Check your connection, keep waiting, or reload to retry.', true), 25000);
   window.addEventListener('error', event => {
     const script = event.target instanceof HTMLScriptElement;
+    if (!script && api.deferredResize(event)) return;
     // A dynamic boot import reports a missing dependency against the document instead of its script tag.
     // Resource Timing still identifies the failed NOTE module, just as for a static module import.
     const dynamicFailure = !script && /Failed to fetch dynamically imported module/.test(event.message || '')

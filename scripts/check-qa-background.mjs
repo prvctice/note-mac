@@ -4,13 +4,13 @@
 //
 // It LAUNCHES `NOTE QA.app` once, exactly as the test-desktop drivers do (the
 // bundle's executable, spawned directly, with a private NOTE_DESKTOP_QA_DIR),
-// so run it only with the owner's OK. It then checks, for about 5 seconds:
+// so run it only when nobody minds a launch. It then checks, for about 5 seconds:
 //   - the frontmost app never changes (and is never NOTE QA);
 //   - NOTE QA has no Dock tile (LaunchServices type UIElement, not Foreground);
-//   - the WebView keeps rendering behind the owner's windows (animation frames
+//   - the WebView keeps rendering behind other windows (animation frames
 //     reported by tests/desktop/probe.js keep advancing) and has no keyboard focus.
 // It quits the app (SIGTERM; nothing in the temporary QA directory is kept),
-// prints PASS or FAIL and exits 0 / 1 (2: inconclusive, the owner switched apps).
+// prints PASS or FAIL and exits 0 / 1 (2: inconclusive, the user switched apps).
 //
 //   node scripts/check-qa-background.mjs [--app=<path to NOTE QA.app>] [--autorun]
 //

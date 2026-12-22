@@ -1,5 +1,5 @@
 //! The signature instruments through the app's engine path, against the
-//! numbers they were tuned to (see `docs/rust/SIGNATURE-SOUNDS.md`), and
+//! numbers they were tuned to, and
 //! the modal mode options they rely on, by known answers.
 mod support;
 use note_instrument_lab::signature::{self, measure_notes, range_phrase};

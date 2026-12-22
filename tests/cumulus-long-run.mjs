@@ -1,13 +1,13 @@
 // Cumulus (scenes/clouds/sky-scene.ts) still has a sky to play after hours on one layer.
 //
-// The owner's report (2026-11-22): after about 20 minutes the scene was a flat fill of its ground ink (magenta, a later
+// The fault this guards against: after about 20 minutes the scene was a flat fill of its ground ink (magenta, a later
 // layer's ground) and notes made nothing. Cause: every layer's wind carried all its dots by wind · mt, and mt (the
 // layer's motion clock) only resets at a takeover, so a layer that lived long (silence, slow playing) drifted its whole
 // sky out of the frame while the camera stayed put; a note then built its piece where nobody could see it.
 //
 // This runs the real scene on a recording fake WebGL 2 (no browser, no window): the baked templates, every frame through
 // scene.frame(), the uniforms it sends. It checks that every uniform stays finite, that the wind's travel is exactly what
-// it always was over a layer's first two minutes (the approved look), that it stays bounded after, and that the
+// it always was over a layer's first two minutes (the intended look), that it stays bounded after, and that the
 // formation's dots (where the shader puts them: template position + the drift sent) still fill the frame after two hours
 // about as well as they did at two minutes.
 import assert from 'node:assert/strict';
@@ -68,7 +68,7 @@ function canvas(gl) {
   return {width: 1, height: 1, clientWidth: 1440, clientHeight: 810, style: {}, getContext: () => gl, addEventListener() {}, removeEventListener() {}};
 }
 
-// The wind's travel (seconds of wind) for a layer's motion clock: exactly the clock over the approved first two minutes,
+// The wind's travel (seconds of wind) for a layer's motion clock: exactly the clock over the first two minutes,
 // continuous (no jump, no reversal) and bounded after; finite for any clock.
 for (let mt = 0; mt <= WIND_EASE_AFTER; mt += 0.5) assert.equal(windTravel(mt), mt, 'unchanged over the first minutes at ' + mt);
 let prev = 0, cap = 0;

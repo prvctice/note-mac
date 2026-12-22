@@ -23,14 +23,14 @@
    random choices (e.g. Signal's first shot) repeat between runs; animation still makes frames differ, so
    --compare is a red-flag detector, not a gate. */
 import {spawn, execFileSync} from 'node:child_process';
-import {createServer} from 'node:http';
-import {createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
-import {dirname, extname, join, normalize, relative, sep} from 'node:path';
+import {existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {dirname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {inflateSync} from 'node:zlib';
 import vm from 'node:vm';
-import {chromeProfile} from '../tests/lib/chrome-profile.mjs';
+import {chromeProfile, chromeFlags} from '../tests/lib/chrome-profile.mjs';
 import {testChrome} from '../tests/lib/test-chrome.mjs';
+import {serve} from '../tests/lib/browser.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SMOKE = join(ROOT, 'artifacts', 'smoke');
@@ -153,33 +153,6 @@ if (opt.compare) {
   process.exit(0);
 }
 
-// ---------- static server with Range support (Signal seeks its footage)
-const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.mp4': 'video/mp4', '.m4a': 'audio/mp4',
-  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.hdr': 'application/octet-stream', '.txt': 'text/plain', '.wasm': 'application/wasm'};
-function serve(port) {
-  const server = createServer((req, res) => {
-    let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    if (path.endsWith('/')) path += 'index.html';
-    const file = normalize(join(SERVE, path));
-    if (!file.startsWith(SERVE + sep) && file !== SERVE) { res.writeHead(403).end(); return; }
-    let st; try { st = statSync(file); } catch { res.writeHead(404).end('not found'); return; }
-    if (!st.isFile()) { res.writeHead(404).end(); return; }
-    const head = {'Content-Type': MIME[extname(file).toLowerCase()] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', 'Last-Modified': st.mtime.toUTCString()};
-    if (req.headers['if-modified-since'] && new Date(req.headers['if-modified-since']) >= new Date(st.mtime.toUTCString())) { res.writeHead(304, head).end(); return; }
-    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
-    if (m) {
-      let start = m[1] ? +m[1] : st.size - +m[2], end = m[1] && m[2] ? +m[2] : st.size - 1;
-      if (start >= st.size || start > end) { res.writeHead(416, {'Content-Range': `bytes */${st.size}`}).end(); return; }
-      end = Math.min(end, st.size - 1);
-      res.writeHead(206, {...head, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1});
-      createReadStream(file, {start, end}).pipe(res);
-    } else { res.writeHead(200, {...head, 'Content-Length': st.size}); req.method === 'HEAD' ? res.end() : createReadStream(file).pipe(res); }
-  });
-  return new Promise((ok, fail) => { server.on('error', fail); server.listen(port, '127.0.0.1', () => ok(server)); });
-}
-
 // ---------- CDP
 function cdp(ws) {
   let id = 0; const pending = new Map(), listeners = [];
@@ -228,7 +201,7 @@ async function main() {
   mkdirSync(out, {recursive: true});
   const git = (...a) => { try { return execFileSync('git', a, {cwd: SERVE, encoding: 'utf8'}).trim(); } catch { return null; } };
   let server = null, base = opt.url;
-  if (!base) { server = await serve(opt.port); base = `http://127.0.0.1:${opt.port}/`; }
+  if (!base) { server = await serve(resolve(SERVE), opt.port); base = server.base; }
   base = base.replace(/\/?$/, '/');
   const catalogCtx = {}; catalogCtx.globalThis = catalogCtx;
   vm.runInNewContext(await (await fetch(new URL('src/core/scene-catalog.js', base))).text(), catalogCtx);
@@ -245,11 +218,11 @@ async function main() {
   // ---- Chrome
   // The profile is removed when the run ends, however it ends (tests/lib/chrome-profile.mjs).
   const temp = chromeProfile('note-smoke-'), profile = temp.dir;
-  const flags = [opt.headful ? '--window-position=-3000,0' : '--headless=new', '--disable-features=MacAppCodeSignClone', '--mute-audio', `--remote-debugging-port=${opt.cdp}`, `--user-data-dir=${profile}`,
+  const flags = [...chromeFlags([opt.headful ? '--window-position=-3000,0' : '--headless=new', '--mute-audio', `--remote-debugging-port=${opt.cdp}`, `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
-    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--hide-scrollbars', `--window-size=${opt.mobile ? '390,844' : '1440,900'}`, 'about:blank'];
+    '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--hide-scrollbars', `--window-size=${opt.mobile ? '390,844' : '1440,900'}`]), 'about:blank'];
   const chrome = temp.own(spawn(opt.chrome, flags, {stdio: 'ignore'}));
-  const cleanup = () => { temp.remove(); server?.close(); };
+  const cleanup = () => { temp.remove(); server?.server.close(); };
   process.on('SIGINT', () => { cleanup(); process.exit(130); });
   let wsUrl;
   for (let i = 0; i < 100 && !wsUrl; i++) { try { wsUrl = (await (await fetch(`http://127.0.0.1:${opt.cdp}/json/list`)).json()).find(t => t.type === 'page')?.webSocketDebuggerUrl; } catch (_) {} if (!wsUrl) await sleep(150); }
@@ -348,7 +321,8 @@ async function main() {
 
   // ---- context baseline: one page, every scene via the scene shell's step, back to the start.
   if (opt.cycle) {
-    const first = catalog[0].id, steps = [];
+    // A fresh profile has no favorites: next goes through the Visual panel's order.
+    const first = catalog[0].id, steps = [], order = catalogCtx.NoteScenes.panel.map(s => s.id);
     const ready = await freshLoad(first);
     await sleep(1500); await gc();
     const start = await eval_('__smoke.count()');
@@ -356,7 +330,7 @@ async function main() {
     for (let i = 0; i < catalog.length; i++) {
       // No computer key changes the scene any more (the keys are the instrument's): the shell's own step, as the tray does.
       if (!await eval_('window.__vizi.shell.step(1)')) throw Error('the scene shell would not step');
-      world = catalogCtx.NoteScenes.step(world, 1).id;
+      world = order[(order.indexOf(world) + 1) % order.length];
       const r = await waitReady(world, Date.now(), 30000);
       await sleep(2500); await gc();
       const c = await eval_('__smoke.count()');

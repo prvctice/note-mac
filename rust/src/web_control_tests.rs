@@ -649,3 +649,164 @@ fn a_pass_sends_each_drafted_note_once_and_a_fresh_host_gets_them_all() {
     check_lanes(&mut c, &mut host, "again");
     check_lanes(&mut c, &mut behind, "a host two changes behind");
 }
+
+#[test]
+fn a_version_nine_song_keeps_its_movement_through_open_and_save() {
+    let moves = json!([{"to": "k1", "points": [[0.0, 0.2], [2.0, 0.9]]}]);
+    let mut c = control();
+    let song = json!({"version": 9, "length": 4, "layers": [{"track": 0, "span": [0.0, 4.0],
+        "notes": [{"beat": 0, "duration": 1, "midi": 60, "velocity": 0.5}], "moves": moves}]});
+    c.open_song(song.clone()).unwrap();
+    let saved = c.save_song(None).unwrap();
+    assert_eq!(saved["version"], 9);
+    assert_eq!(saved["layers"][0]["moves"], moves);
+    // A part this build cannot read is refused, never dropped.
+    let mut odd = song;
+    odd["layers"][0]["moves"][0]["curve"] = json!("ease");
+    assert!(c
+        .open_song(odd)
+        .unwrap_err()
+        .to_string()
+        .contains("unsupported"));
+    // Without movement the file says what it always said.
+    let still = json!({"version": 8, "length": 4, "layers": [{"track": 0,
+        "notes": [{"beat": 0, "duration": 1, "midi": 60, "velocity": 0.5}]}]});
+    c.open_song(still).unwrap();
+    let saved = c.save_song(None).unwrap();
+    assert_eq!(saved["version"], 8);
+    assert!(saved["layers"][0].get("moves").is_none());
+}
+
+/// Undo and Redo on the website: what a hand sets is a step of the looper's
+/// one history, as on the desktop.
+#[test]
+fn undo_takes_back_what_a_hand_sets_as_on_the_desktop() {
+    fn state(c: &mut WebControl) -> Value {
+        c.take_ops();
+        let mut song = c.loop_lane().unwrap()["document"].take();
+        // What each track plays: one with none of its own plays the player's.
+        if let Some(song) = song.as_object_mut() {
+            song.remove("instruments");
+        }
+        let player = c.selection().to_owned();
+        let plays: Vec<_> = c
+            .track_instruments()
+            .iter()
+            .map(|own| own.as_deref().unwrap_or(&player).to_owned())
+            .collect();
+        let sound = match c.run_loop(Command::Query(looper::Query::Sound)).unwrap() {
+            Response::Sound(sound) => sound,
+            _ => panic!("sound"),
+        };
+        json!([
+            song,
+            plays,
+            c.mixer_lane(),
+            c.transport_lane()["tempo"],
+            sound.map(|s| *s),
+        ])
+    }
+    /// `edit` is one step, whatever number of moves it took.
+    fn one_step(c: &mut WebControl, what: &str, edit: impl FnOnce(&mut WebControl)) {
+        // (Choices less than half a second apart may join.)
+        c.pump(c.wall + 1.0).unwrap();
+        let before = state(c);
+        edit(c);
+        let after = state(c);
+        assert_ne!(before, after, "{what} changed something");
+        loop_action(c, "undo", None, None).unwrap();
+        assert_eq!(state(c), before, "{what} undone");
+        loop_action(c, "redo", None, None).unwrap();
+        assert_eq!(state(c), after, "{what} redone");
+    }
+    let mut c = control();
+    assert!(c.load(song()).unwrap());
+    // With no history Undo does nothing.
+    let opened = state(&mut c);
+    assert_eq!(transport(&c)["canUndo"], false);
+    loop_action(&mut c, "undo", None, None).unwrap();
+    assert_eq!(state(&mut c), opened);
+
+    one_step(&mut c, "a tempo typed", |c| {
+        send(c, json!({"type": "tempo", "bpm": 90})).unwrap();
+    });
+    one_step(&mut c, "a tempo drag", |c| {
+        for bpm in 100..120 {
+            send(c, json!({"type": "tempo", "bpm": bpm, "gesture": 11})).unwrap();
+        }
+    });
+    one_step(&mut c, "a run of taps", |c| {
+        let from = c.wall;
+        for tap in 0..5 {
+            c.at(from + f64::from(tap) * 0.4);
+            send(c, json!({"type": "click", "action": "tapTempo"})).unwrap();
+        }
+    });
+    for (strip, name) in [(0, "a track's fader"), (TRACK_COUNT, "the Master's level")] {
+        one_step(&mut c, name, |c| {
+            for level in 1..9 {
+                send(c, json!({"type": "mixer", "strip": strip, "key": "level", "value": -level, "gesture": 12 + strip}))
+                    .unwrap();
+            }
+        });
+    }
+    one_step(&mut c, "the Master's EQ", |c| {
+        send(c, json!({"type": "mixer", "strip": TRACK_COUNT, "key": "high", "value": 3})).unwrap();
+    });
+    one_step(&mut c, "a knob", |c| {
+        for k in 1..5 {
+            let sound = json!({"tracks": [{"controls": {"instrument": "note-electric-piano", "values": {"k1": f64::from(k) / 10.0}}}]});
+            c.hand_song_sound(sound, Some(40)).unwrap();
+        }
+    });
+    // The instrument opens as itself; the earlier one keeps its own knobs.
+    one_step(&mut c, "an instrument chosen", |c| {
+        send(c, json!({"type": "instrument", "id": "note-organ"})).unwrap();
+        let Response::Sound(sound) = c.run_loop(Command::Query(looper::Query::Sound)).unwrap() else {
+            panic!("sound")
+        };
+        let kept = sound.unwrap().tracks[0].controls.clone().unwrap();
+        assert_eq!((kept.instrument.as_str(), kept.values["k1"]), ("note-electric-piano", 0.4));
+    });
+    one_step(&mut c, "Clear all", |c| {
+        loop_action(c, "clear", None, None).unwrap();
+        assert_eq!(c.loop_lane().unwrap()["document"], Value::Null);
+    });
+
+    // An empty song has no document: the page is told the sound to show, once.
+    let told = |c: &mut WebControl| -> Vec<Option<f64>> {
+        let ops = c.take_ops().into_iter();
+        ops.filter_map(|op| match op {
+            Op::SongSound { sound } => {
+                Some(sound.and_then(|s| s.tracks[0].attitude.as_ref()?.axes.first().copied()))
+            }
+            _ => None,
+        })
+        .collect()
+    };
+    let mut c = control();
+    let square = json!({"tracks": [{"attitude": {"character": "worn-cassette", "axes": [0.9, 0.5]}}]});
+    c.hand_song_sound(square, None).unwrap();
+    assert!(told(&mut c).is_empty(), "the page's own change");
+    c.pump(c.wall + 1.0).unwrap();
+    send(&mut c, json!({"type": "instrument", "id": "note-organ"})).unwrap();
+    assert_eq!(c.loop_lane().unwrap()["document"], Value::Null);
+    assert_eq!(told(&mut c), [None], "it opens as itself");
+    for (action, worn) in [("undo", Some(0.9)), ("undo", None), ("redo", Some(0.9)), ("redo", None)] {
+        loop_action(&mut c, action, None, None).unwrap();
+        assert_eq!(told(&mut c), [worn], "{action}");
+    }
+
+    // The page keeps an instrument's own voice: it is told what to put back.
+    let voice = |release: f64| json!({"attack": 0.01, "release": release, "brightness": 4000.0, "reverb": 0.2});
+    send(&mut c, json!({"type": "voice", "id": "note-organ", "before": voice(0.5), "after": voice(1.5)})).unwrap();
+    for (action, release) in [("undo", 0.5), ("redo", 1.5)] {
+        c.take_ops();
+        loop_action(&mut c, action, None, None).unwrap();
+        let ops = c.take_ops();
+        assert!(
+            ops.iter().any(|op| matches!(op, Op::Voice { id, release: r, .. } if id == "note-organ" && *r == release)),
+            "{action}: {ops:?}"
+        );
+    }
+}

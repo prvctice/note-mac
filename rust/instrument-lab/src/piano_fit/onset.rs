@@ -1,4 +1,4 @@
-//! When the strings start (M3).
+//! When the strings start.
 //!
 //! The hammer's knock reaches the board at once, through the action and
 //! the frame. The string's sound does not: the hammer launches a wave at
@@ -17,7 +17,7 @@
 //! delay in periods of f0, the ramp in log2 seconds) give every other key
 //! its own.
 //!
-//! **The arrival (ATTACK.md).** In the bass that single delay and ramp
+//! **The arrival.** In the bass that single delay and ramp
 //! made the strings switch on: every partial at once, the board's thump at
 //! the strike. The recordings arrive in order: a light, bright lead-in (the
 //! stiff string's fastest waves and the noise of the strike), the lows
@@ -87,8 +87,7 @@ fn distance(key: &Key, reference_velocity: f32, targets: &[Target]) -> (f64, f64
 }
 
 /// 0.2 s of `midi` at `velocity` after a 20 ms lead-in (enough for the
-/// analysis' onset and its first 100 ms), in both channels (the key's
-/// image, M4, or mono in both).
+/// analysis' onset and its first 100 ms), in both channels (the key's image, or mono in both).
 fn render(tables: &Tables, midi: u8, velocity: f64, rate: f64) -> Signal {
     let len = (0.2 * rate) as usize;
     let lead = (super::score::LEAD_IN * rate) as usize;
@@ -354,7 +353,7 @@ pub fn front_distance(
     (cost / n, rise / n, front / n)
 }
 
-/// The arrival's laws (ATTACK.md), one for the whole bass: the
+/// The arrival's laws, one for the whole bass: the
 /// fundamental's delay is `scale` times the flexible string's wave travel
 /// from the hammer to the bridge, `(1 - 1 / R) / (2 f0)` with `R` the
 /// strike ratio's law; the board takes `board` of its drive over the
@@ -375,7 +374,7 @@ pub const ARRIVAL_SCALES: [f64; 5] = [0.8, 0.9, 1.0, 1.1, 1.2];
 pub const ARRIVAL_BOARDS: [f64; 6] = [0.0, 0.1, 0.2, 0.35, 0.5, 1.0];
 pub const ARRIVAL_RISES_MS: [f64; 7] = [0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0];
 /// The arrival plays on keys up to B2 (the bass, where the wave's travel
-/// is 3.6-16 ms); above, M3's delay and ramp stay.
+/// is 3.6-16 ms); above, the plain delay and ramp stay.
 pub const ARRIVAL_TOP: u8 = 47;
 
 fn law_grid() -> Vec<ArrivalLaw> {
@@ -417,13 +416,13 @@ pub const RETUNE_WIDTHS: [f64; 5] = [2.0, 4.0, 8.0, 16.0, 32.0];
 
 /// Fit the arrival's law on the fitted bass keys against their recordings,
 /// and retune the bass's knock to it; set both on every key up to
-/// [`ARRIVAL_TOP`], fitted and law keys alike. Keys above keep their M3
-/// onset and knock. Returns the report and the law (`laws.json`).
+/// [`ARRIVAL_TOP`], fitted and law keys alike. Keys above keep their onset and knock. Returns the
+/// report and the law (`laws.json`).
 ///
 /// The law is the grid point whose renders read best summed over the
 /// fitted bass keys (the envelope and the front, [`front_distance`]), with
 /// leave-one-key-out; one key's own optimum is mostly noise (the readings
-/// step between near-equal choices). The knock (M3) was calibrated with
+/// step between near-equal choices). The knock was calibrated with
 /// every board mode struck at the strike, where the analysis' knock window
 /// (from 5 ms before the onset) weighs it least; struck mostly with the
 /// fundamental it reads hotter. So the bass knock is read again (the
@@ -472,7 +471,7 @@ pub fn fit_and_set_arrival(
             .0
             .clone()
     };
-    // M3's onset, as baked, for the report.
+    // The onset, as baked, for the report.
     let m3: Vec<f64> = targets
         .iter()
         .map(|(m, t)| front_distance(&key_of(keys, *m), reference_velocity, t).0)

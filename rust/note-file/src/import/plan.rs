@@ -111,6 +111,13 @@ fn with_id(path: &str, bytes: &[u8], id: &str) -> Result<Vec<u8>> {
     object.insert("id".into(), Value::String(id.to_owned()));
     serde_json::to_vec_pretty(&value).map_err(|e| Error::refused(path, e.to_string()))
 }
+/// A stretched take's notes with its original under its new name.
+fn with_from(path: &str, bytes: &[u8], from: &str) -> Result<Vec<u8>> {
+    let mut value: Value = serde_json::from_slice(bytes)
+        .map_err(|e| Error::refused(path, format!("is not valid JSON ({e})")))?;
+    value["from"] = Value::String(from.to_owned());
+    serde_json::to_vec_pretty(&value).map_err(|e| Error::refused(path, e.to_string()))
+}
 /// The SHA-256 of the file at `place`, if there is one.
 fn digest(store: &dyn Store, place: &Place) -> Result<Option<String>> {
     let Some(mut reader) = store.open(place)? else {
@@ -194,6 +201,11 @@ impl<R> Planner<'_, R> {
 
     fn takes(&mut self) -> Result<()> {
         let assets = self.file.manifest.assets.clone();
+        // Every new name first: a stretched take's notes name its original.
+        for take in assets.iter().filter(|a| a.role == Role::Take) {
+            let id = take.id.clone().unwrap_or_default();
+            self.remap.takes.insert(id, format!("h{}", &take.sha256[..16]));
+        }
         for take in assets.iter().filter(|a| a.role == Role::Take) {
             let id = take.id.clone().unwrap_or_default();
             let to = format!("h{}", &take.sha256[..16]);
@@ -209,12 +221,16 @@ impl<R> Planner<'_, R> {
                 None => self.claim(TAKES, place, Self::entry(take))?,
             };
             self.item(Role::Take, &id, &to, action);
-            self.remap.takes.insert(id.clone(), to.clone());
             let notes = assets
                 .iter()
                 .find(|a| a.role == Role::TakeNotes && a.id.as_deref() == Some(&id));
             if let Some(notes) = notes {
-                let bytes = with_id(&notes.path, self.json(&notes.path)?, &to)?;
+                let mut bytes = with_id(&notes.path, self.json(&notes.path)?, &to)?;
+                if let Some(from) = song::source_take(&bytes) {
+                    if let Some(renamed) = self.remap.takes.get(&from) {
+                        bytes = with_from(&notes.path, &bytes, renamed)?;
+                    }
+                }
                 let action =
                     self.claim(NOTES, Place::TakeNotes(to.clone()), Source::Bytes(bytes))?;
                 self.item(Role::TakeNotes, &id, &to, action);

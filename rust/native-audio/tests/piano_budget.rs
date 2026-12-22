@@ -1,4 +1,4 @@
-//! The resonator piano's real-time budget, timed (docs/piano/BUDGET.md).
+//! The resonator piano's real-time budget, timed (docs/engine/BUDGET.md).
 //! Ignored: a timing is only meaningful on a quiet machine, release build.
 //! The CI-stable bounds (work per frame, block render = one-frame render)
 //! are in instrument-lab's `tests/piano_budget.rs`.
@@ -12,7 +12,7 @@
 //! callbacks back to back on the test's thread: a measure of the work more
 //! than of the scheduler. The app's
 //! own deadline is measured with `examples/callback_cost.rs`
-//! (`PACED=1 RT=1 WORKGROUP=1`, BUDGET.md).
+//! (`PACED=1 RT=1 WORKGROUP=1`, docs/engine/BUDGET.md).
 use note_native_audio::control::{Choice, Host};
 use note_native_audio::note_instrument;
 use note_native_audio::render::Renderer;
@@ -22,7 +22,7 @@ const RATE: u32 = 48000;
 const FRAMES: usize = 256;
 
 #[test]
-#[ignore = "timing: run alone, release, on a quiet machine (BUDGET.md)"]
+#[ignore = "timing: run alone, release, on a quiet machine (docs/engine/BUDGET.md)"]
 fn four_stock_pianos_on_the_stress_pattern_fit_the_default_buffer() {
     let (mut renderer, port) = Renderer::new(RATE).unwrap();
     let mut host = Host::interactive(port, RATE, Some(600.0)).unwrap();
@@ -83,8 +83,7 @@ fn four_stock_pianos_on_the_stress_pattern_fit_the_default_buffer() {
     let share = |p: f64| 100.0 * times[((times.len() - 1) as f64 * p).round() as usize] / budget;
     let (median, p999, worst) = (share(0.5), share(0.999), 100.0 * times.last().unwrap() / budget);
     println!("four stock pianos, stress pattern, {FRAMES}-frame callbacks back to back: median {median:.1} %, 99.9 % {p999:.1} %, worst {worst:.1} %");
-    // Measured 2026-11-16 on an M4 Pro (BUDGET.md): median about 35 %,
-    // 99.9 % about 70 %, worst 74 % (before the budget pass: worst over
-    // 100 % paced). The target is a worst case under 85 %.
+    // Measured on an M4 Pro (docs/engine/BUDGET.md): median about 35 %,
+    // 99.9 % about 70 %, worst 74 %. The target is a worst case under 85 %.
     assert!(p999 < 85.0, "99.9 % of callbacks took up to {p999:.1} % of the budget");
 }

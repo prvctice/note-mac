@@ -36,7 +36,7 @@
     "macros": {
       "type": "array",
       "maxItems": 8,
-      "description": "Up to eight named knobs. A macro's name is an expression input of the voice and of the attitude and environment chains. The player controls are pad_x and pad_y (the pad's two axes, with poles) and k1, k2 and k3 (the three knobs, with a label and readout); each is 0..1 and its default is the instrument's resting position.",
+      "description": "Up to eight named knobs. A macro's name is an expression input of the voice and of the attitude and environment chains. The player controls are pad_x and pad_y (the pad's two axes, with poles), k1, k2 and k3 (the three knobs, with a label and readout) and glide (a synth's Glide knob, over 0..1 only); each is 0..1 and its default is the instrument's resting position.",
       "items": { "$ref": "#/$defs/macro" }
     },
     "values": {
@@ -77,6 +77,10 @@
       "additionalProperties": false,
       "required": ["sources", "chain", "envelope"],
       "properties": {
+        "interaction": {
+          "enum": ["reed_memory", "coupled_bridge", "free_running"],
+          "description": "Optional voice behavior. Reed memory carries motion across same-key strikes on a tine voice. The coupled bridge connects a single plucked string to its body with k2. Free running advances four drifting oscillators and uses a ladder filter."
+        },
         "velocity": {
           "type": "object",
           "additionalProperties": false,
@@ -540,7 +544,7 @@
       "description": "One resonator piano: every partial of every key a few damped resonators, with the hammer's knock, the soundboard and the spaced pair's image, all fitted from recordings into tables (no recorded audio plays). Native hosts only (the bundled tables); a build without them refuses the definition. Chain: an optional lowpass, then an optional low_shelf. The key up lands the damper; write ends 'resonator'.",
       "properties": {
         "type": { "const": "resonator_piano" },
-        "tables": { "enum": ["note-grand"], "description": "The table set: 'note-grand', the Salamander-fitted grand (BASS2's plain bake)." },
+        "tables": { "enum": ["note-grand", "note-overtone"], "description": "The table set: 'note-grand', the Salamander-fitted grand (BASS2's plain bake), or 'note-overtone', Studio Piano's." },
         "hardness": { "$ref": "#/$defs/number", "description": "The hammer's voicing in octaves of velocity, -2 (soft felt) to 2 (hard): the brightness and contact of a strike 2^h as hard, not its loudness. 0 plays the hammer as fitted. Default 0." },
         "damper": { "$ref": "#/$defs/number", "description": "The plain damper's T60 at the key up, seconds (0.005..60), for keys whose tables carry no felt (the bundled grand's all do). Default 0.15." },
         "lift": { "$ref": "#/$defs/number", "description": "How far the damper is lifted off the strings at the key up, 0..1 (the sustain pedal's travel): the felt's rates, buzz and thump scale by 1 - lift; at 1 the strings ring on. Default 0." },
@@ -787,7 +791,9 @@
             "duration": { "$ref": "#/$defs/number" }
           }
         },
-        "string_loss": { "$ref": "#/$defs/number", "description": "Modal voices only. A string's frequency-dependent loss b3 in seconds, 0..1e-6 (0: none): a partial at f decays an extra 8.686 b3 (2 pi f)^2 dB/s, so a held note darkens as the string's upper partials die first (a steel piano string: 6.25e-9, Chaigne and Askenfelt 1994). A second lowpass after this one, four real poles at sqrt(2) / (2 pi sqrt(b3 t))." }
+        "string_loss": { "$ref": "#/$defs/number", "description": "Modal voices only. A string's frequency-dependent loss b3 in seconds, 0..1e-6 (0: none): a partial at f decays an extra 8.686 b3 (2 pi f)^2 dB/s, so a held note darkens as the string's upper partials die first (a steel piano string: 6.25e-9, Chaigne and Askenfelt 1994). A second lowpass after this one, four real poles at sqrt(2) / (2 pi sqrt(b3 t))." },
+        "glide": { "$ref": "#/$defs/number", "description": "Modal voices without a ladder. Seconds a legato note slides from the held note's pitch, this lowpass and the voice's level moving with it (mono only). Default 0." },
+        "mono": { "$ref": "#/$defs/number", "description": "With glide: one note at a time above 0.5 (a note expression, 0..1), as the ladder's mono. Default 0 (polyphonic)." }
       }
     },
     "tremolo": {

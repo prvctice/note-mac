@@ -25,7 +25,7 @@ const TIME: Color32 = Color32::from_rgb(231, 165, 199);
 const PAPER: Color32 = Color32::from_rgb(235, 231, 224);
 
 /// The one panel over the scene: at most one draws at a time, so opening one
-/// closes the others (native-window-dsp #12).
+/// closes the others.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Panel {
     #[default]
@@ -659,7 +659,7 @@ impl App {
                                     )
                                     .changed()
                                 {
-                                    self.handle.send(Command::Tempo(tempo));
+                                    self.handle.send(Command::Tempo(tempo, None));
                                 }
                                 ui.label("Key selection is still being connected.");
                             });
@@ -865,7 +865,7 @@ mod tests {
             let settings = receiver
                 .try_iter()
                 .find_map(|command| {
-                    if let Command::SetSound(settings) = command {
+                    if let Command::SetSound(settings, _) = command {
                         Some(settings)
                     } else {
                         None

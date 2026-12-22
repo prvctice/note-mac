@@ -1,4 +1,4 @@
-// Sing while playing (docs/recording/PLAN.md): one pass records the keys to Track 1 and the voice to Track 2, from the
+// Sing while playing: one pass records the keys to Track 1 and the voice to Track 2, from the
 // one place that arms a track: the audio track's Arm word. The real desktop page on the fake desktop host
 // (tests/lib/fake-desktop.mjs), muted headless Chrome with its own $TMPDIR profile. No app window, no sound, no mic.
 //   - While Track 1 (MIDI) is the record target, Track 2's Arm arms it alongside: the page sends loop "targets" (track 1,

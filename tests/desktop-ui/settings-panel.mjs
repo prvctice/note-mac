@@ -1,4 +1,4 @@
-// The Settings panel (src/ui/panels/settings-panel.ts; docs/ui-pass/PLAN.md stage 4) on the real desktop page and the
+// The Settings panel (src/ui/panels/settings-panel.ts) on the real desktop page and the
 // fake desktop host: muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - ⌘, opens it in its own window (never docked: what is docked stays), or brings that window to the front; its pages
 //     are Audio, MIDI, DAW, Video Out, Export, Assistant, Skills, General; the window has no Put back. A docked Settings stored by an earlier run
@@ -92,7 +92,7 @@ try {
     ['Audio', 'MIDI', 'DAW', 'Video Out', 'Export', 'Assistant', 'Skills', 'General']);
   assert.equal(await read(`!!document.getElementById('side-panel-put-back') || [...document.querySelectorAll('#side-panel button')].some(b => b.getAttribute('aria-label') === 'Put back')`), false, 'no Put back in its window');
   ok('⌘, and NOTE → Settings… open Settings in its own window (Sound stays docked), again bring it to the front; its pages; no Put back');
-  // The old card (its Audio & MIDI page, its footer word, its help link) is gone, and the website's Audio & MIDI panel
+  // There is no Settings card (no Audio & MIDI page, footer word or help link), and the website's Audio & MIDI panel
   // is not the desktop's.
   assert.deepEqual(await main(`[!!document.getElementById('panel-audio'), !!document.getElementById('audio-input-connect'), __vizi.sidePanel.panels().some(p => p.id === 'audio-midi')]`),
     [false, false, false], 'no old card, no browser Audio & MIDI on desktop');

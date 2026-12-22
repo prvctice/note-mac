@@ -123,7 +123,7 @@ pub mod bus_cost {
     // Measured by `examples/cost_measure.rs --bus` (three runs, rounded
     // up; saturation and the compressor priced at their cost inside a
     // chain, which runs above their cost alone): see the format document's
-    // "Character chains". Remeasured November 5 after the block fixes:
+    // "Character chains". Remeasured after the block fixes:
     // the FDN's whole-sample reads made it cheaper (priced with room for a
     // size cross-fade's doubled reads), the chorus's 24 dB/octave wet
     // high-pass dearer.
@@ -353,6 +353,7 @@ impl ChainInputs {
 /// A validated, compiled chain: one or both fields.
 #[derive(Clone, Debug)]
 pub struct CompiledChain {
+    pub(crate) rack: bool,
     blocks: Vec<ChainBlock>,
     params: Vec<ChainParameter>,
     fields: Vec<FieldInfo>,
@@ -516,9 +517,12 @@ impl CompiledChain {
         resolver: &dyn ImpulseResolver,
     ) -> std::result::Result<Box<Chain>, PrepareError> {
         let spec = self.spec(values, resolver)?;
-        Chain::prepare(&spec, rate)
-            .map(Box::new)
-            .map_err(PrepareError::Chain)
+        let chain = if self.rack {
+            Chain::prepare_rack(&spec, rate)
+        } else {
+            Chain::prepare(&spec, rate)
+        };
+        chain.map(Box::new).map_err(PrepareError::Chain)
     }
 }
 
@@ -1399,6 +1403,7 @@ impl<'a> Builder<'a> {
         }
         let macros = std::array::from_fn(|i| self.macros.get(i).map_or(0.0, |m| m.default));
         Ok(Some(CompiledChain {
+            rack: false,
             blocks: self.blocks,
             params: self.params,
             fields: self.fields,

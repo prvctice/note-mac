@@ -1,5 +1,5 @@
 // The faceplate kit's specimen sheet, built from the real kit (src/ui/kit.js) over the real page: every control in its
-// states, quietly labelled, on the casing (as docs/ui-pass/mock/kit-sheet.png). tests/desktop-ui/kit.mjs mounts it,
+// states, quietly labelled, on the casing. tests/desktop-ui/kit.mjs mounts it,
 // drives every control through it and photographs it. A browser module, not a node test.
 //
 //   const {mountSheet} = await import('/tests/desktop-ui/kit-sheet.js');

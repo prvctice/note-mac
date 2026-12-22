@@ -1,9 +1,9 @@
-// The web host's song control (src/web/host.js, docs/state-machines/web-scenes.md B3): one phase, running {due, timer}
+// The web host's song control (src/web/host.js, docs/architecture.md, "State and phases"): one phase, running {due, timer}
 // or failed {error}. A control that throws (its WebAssembly trapped, a panic under panic=abort; here: freed) moves to
 // failed once: its timer stops, the failure is published in health (phase 'failed', the reason) so the page's recovery
-// screen shows, the state lane keeps answering, and commands are refused with the reason. Before: the failed pump
-// re-armed itself every 2 ms (an endless timer loop logging "the song control failed", one more per engine state
-// message), every desktop_state poll rejected, and health still said ready.
+// screen shows, the state lane keeps answering, and commands are refused with the reason. Without this a failed pump
+// re-arms itself every 2 ms (an endless timer loop logging "the song control failed", one more per engine state
+// message), every desktop_state poll rejects, and health still says ready.
 // Pure Node on stand-ins (tests/lib/web-host-rig.mjs): no browser, nothing plays.
 //   node tests/web-host-control.mjs
 import assert from 'node:assert/strict';

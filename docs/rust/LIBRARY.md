@@ -1,10 +1,10 @@
 # The desktop instrument library
 
-Capture plan decision 7. The running desktop app loads a folder of
+The running desktop app loads a folder of
 instruments, watches it, and plays what is in it live. The capture fitter
 (`render-phrase fit`), the MCP server (`rust/note-mcp`) and hand edits write
 that folder. **The folder is the seam**: nothing else connects them to the
-app. The website is unchanged: built-ins only.
+app. The website has no library.
 
 **One contract** (`rust/instrument/src/library/`, `note_instrument::library`).
 Every rule about the folder lives there and every side calls it: the app's
@@ -52,7 +52,7 @@ check and the server's listing agree on every one.
   subfolders must be real ones (a linked file is refused with that message,
   and the server never writes through one). The watcher and the MCP server
   share this rule; removing a linked instrument over MCP moves the link
-  into the trash and leaves its files where they are.
+  to the Mac's Trash and leaves its files where they are.
 - **Writing.** Every producer writes each file atomically (a hidden
   temporary file, synced, renamed into place: `library::write_atomic`),
   recordings first and `definition.json` last. The loader therefore treats
@@ -66,14 +66,9 @@ check and the server's listing agree on every one.
   instead of offering it (`library::check_character`), and the MCP server
   refuses to write one.
 
-## Signature instruments (bundled, read-only)
+## Stock instruments
 
-The four signature instruments (`note_instrument::SIGNATURE`, see `SIGNATURE-SOUNDS.md`) are
-listed and installed by the library itself on its first pump after `Library::attach`, ahead of
-the folder: entries with `bundled: true`, no folder, never removed. Their ids are reserved
-(`check_folder` refuses a folder with one; the entry shows such a folder as a warning), and their
-own fields are listed first among the library characters as `<id>-attitude` and
-`<id>-environment`, which is what the Sound panel's square chooses. In the current app, the saved Bedroom Felt selection migrates to the synthesized piano. Sampled instruments imported into the library play their own files.
+The fifteen stock instruments are listed by the library on its first pump after `Library::attach`, ahead of the folder: `bundled: true`, no folder, never removed. Their ids are reserved; a folder named like one is refused. The four earlier signature definitions no longer install: their ids open on stock instruments (`note_instrument::migrate`), and their attitude and environment stay available as characters.
 
 ## Threads and flow
 
@@ -142,7 +137,7 @@ attach. Zone recordings do not count against the Salamander cache's 64 /
 exactly as before. Tested: two captured instruments, both with zone 0, sound
 together, and replacing one leaves the other untouched.
 
-## Live swap (step 7 semantics)
+## Live swap
 
 - **Replace.** The new version gets the next generation. Zones whose index
   and file are unchanged (same size and FNV-1a hash of the bytes) keep their
@@ -151,8 +146,7 @@ together, and replacing one leaves the other untouched.
   version once it is bound. Once it binds, recordings that only older
   versions used are retired. The bank hands each one back when no voice reads
   it, and it is dropped on the control thread.
-- **Refused replacement keeps the previous version.** This closes the step 7
-  gap. If the renderer refuses a replacement, or rejects one of its
+- **Refused replacement keeps the previous version.** If the renderer refuses a replacement, or rejects one of its
   recordings, the previous bound version is installed again (a new
   generation, with its own recordings) and keeps playing. The refusal is
   reported (`Host::refusal`, `Host::library_outcome`). `wait_bound` tells the
@@ -183,7 +177,7 @@ together, and replacing one leaves the other untouched.
   the armed track's library instrument is selected again through follow.
 - **Songs store the id.** A song that names a library instrument restores
   and saves with it. While the instrument is missing, the track plays
-  `FALLBACK` (Glass), the header shows the id, and the snapshot reports the
+  Piano (`MISSING_INSTRUMENT_FALLBACK`), the header shows the id, and the snapshot reports the
   id (`LoopSnapshot::instrument_ids`). When the folder returns, the same song
   plays it.
 - **One shared set.** The Tauri app creates one `Instruments`, which the
@@ -198,23 +192,26 @@ together, and replacing one leaves the other untouched.
     rule, in the same words-as-buttons.
   - An instrument that cannot play is shown but not offered, with `loading`
     or `not playing` beside it.
-  - Protocol v17 adds `Message::Library`, which replies with the listing:
+  - `Message::Library` replies with the listing:
     id, name, description, words, family, status, playing, errors and
     warnings with file and JSON path, generation, zones, bytes and load
     time, plus the characters.
   - `StateChange::Library` delivers every change.
 
-## Limits
+## Loading and limits
 
-| what | limit |
+The library is not capped: any number of instruments are listed. Only those in use (the open song's tracks, the player's selection, the song's drum kit, a moment's audition) hold an engine slot and recordings ([`residency.rs`](../../rust/native-audio/src/control/residency.rs)). A parked instrument loads when it is chosen; its notes wait and never play another instrument's sound. Unused ones stay loaded, so switching back is instant, until the slot target is passed, keeping 4 custom buses free for the next one.
+
+| What | Limit |
 | --- | --- |
-| library instruments installed at once | 12 custom plan slots, four of them the signature instruments: eight for the folder. More are listed with an error naming the limit; they install when one is removed |
-| recording memory | 384 MiB per instrument, measured at the worst-case engine rate (96 kHz; about 8.7 minutes of stereo there, so the verdict does not depend on the device, and a device faster than 96 kHz is held to its own rate), and 1 GiB for the library at the engine's own rate (after conversion, 32-bit float). Reported with the zone, what was already loaded and the budgets |
-| recordings in one renderer | 256 tokens, shared with the Salamander cache (64 resident). A put that cannot reserve them is refused with that message |
-| zones per definition | 256 (`MAX_FILE_ZONES`) |
-| one recording | 8 M frames at the worst-case engine rate (about 83 s at 96 kHz); WAV files up to 512 MiB, JSON documents up to 4 MiB |
-| paths | 4 parts and 200 characters (zone files and impulse paths) |
-| folders | 256 instrument folders scanned |
+| Recording memory | 384 MiB per instrument, measured at 96 kHz (about 8.7 minutes of stereo), so the verdict does not depend on the device; 1 GiB for the library at the engine's own rate, as 32-bit float |
+| Recordings in one renderer | 256 tokens, shared with the Salamander cache (64 resident) |
+| Zones per definition | 256 |
+| One recording | 8 M frames at 96 kHz (about 83 s); WAV files up to 512 MiB, JSON documents up to 4 MiB |
+| Paths | 4 parts and 200 characters |
+| Instrument folders scanned | 256 |
+
+Settings files do not keep a selected library instrument or its sound settings. A device rate change keeps the recordings at the old rate, converted as they play, until a new session reloads them.
 
 ## Proof
 
@@ -266,7 +263,7 @@ together, and replacing one leaves the other untouched.
   `wait_bound` says so.
 - `native-window` persistence: a saved song keeps a library id through
   restore and save.
-- `npm run test:desktop-library` (`scripts/test-desktop-library.mjs`,
+- `npm run test:app -- library` (`scripts/test-desktop-library.mjs`,
   `tests/desktop/library-workflow.js`) drives the packaged QA app silently,
   with its own data folder (never `~/Library`):
   - It writes a two-zone instrument (44.1 kHz mono and 96 kHz stereo float
@@ -302,20 +299,3 @@ Loading runs on the watcher thread; the control thread only publishes
 pointers. With the app's timing, a folder written to the library plays about
 0.4-0.6 s after its last write: up to one 200 ms poll, the 350 ms settle,
 then the load. The tests use a 60 ms settle and see about 190 ms.
-
-## Not done / risks
-
-- More than 8 library instruments cannot be installed at once; loading on
-  demand (install what the song and the selection use) is the next step.
-- Settings files do not persist a selected library instrument or its sound
-  settings (the core settings schema validates built-in ids).
-- A device rate change in a running session keeps the recordings at the old
-  rate. The sample source converts while it plays, at its interpolation
-  quality. A new host (session) reloads them at its rate.
-- Standalone characters are listed, checked and offered in the sound
-  fields' character list after the shipped ones, and the MCP
-  `apply_character` tool applies them. They cannot name impulse files;
-  characters inside instrument folders can (the files are that folder's).
-- The fitter writes its recordings at the recording's rate. This loader
-  converts them; a host that publishes them unconverted is refused by the
-  engine (`install_piano_sample` requires the engine rate).

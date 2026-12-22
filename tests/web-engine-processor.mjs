@@ -1,4 +1,4 @@
-// The web engine's processor (src/web/engine-processor.js, docs/state-machines/web-scenes.md B4), its lifecycle on a
+// The web engine's processor (src/web/engine-processor.js, docs/architecture.md, "State and phases"), its lifecycle on a
 // stand-in session: the queue's gate holds a key only while an instrument is genuinely waiting to bind (-1); one the
 // engine reports not bound for good (-2: refused, removed) no longer holds every message behind the first key forever; a processor whose engine faulted posts its error
 // once and keeps nothing it is sent; and the host (src/web/host.js) hears a processor the browser stopped
@@ -90,7 +90,7 @@ console.log('PASS the processor holds keys only while an instrument is still bin
 console.log('PASS a faulted processor posts its error once and keeps nothing more');
 
 // The engine's housekeeping after a block (`service`: answered plans, the song's due notes, ended voices) failing is
-// not the end (docs/state-machines/web-scenes.md, B10). The block itself rendered; the processor retries the
+// not the end (docs/architecture.md, "State and phases"). The block itself rendered; the processor retries the
 // housekeeping on the next quanta ('retrying'), and goes back to 'healthy' when it works again, the error said once in
 // its state message. Only SERVICE_RETRIES failures in a row give up: the processor faults and posts the reason, as for
 // any fault. A fault of the renderer itself (a pull's code) is still final at once. Before: any service error was a

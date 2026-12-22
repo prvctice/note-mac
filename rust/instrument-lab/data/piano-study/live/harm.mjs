@@ -29,7 +29,7 @@ export function measure(path, k){ const w=readWav(path); const on=strike(w)+Math
 if(process.argv[1]?.endsWith('harm.mjs')){
   const tag=process.argv[2]; const P=W+'artifacts/piano-live/'; const names=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B']; const out={};
   for(let k=21;k<=105;k+=3){ const nm=names[k%12]+(Math.floor(k/12)-1); out[k]={};
-    // rec16: all sixteen layers of the reference (pass 6; artifacts/piano-reference, converted to ref16/)
+    // rec16: all sixteen layers of the reference (artifacts/piano-reference, converted to ref16/)
     for(const L of tag==='rec16'?[...Array(16)].map((_,i)=>i+1):[3,7,11,15]){ const path= tag==='rec'? P+`notes/r12-${nm}-${L}.wav` : tag==='rec16'? P+`ref16/${nm}v${L}.wav` : (process.env.VOICE ? P+`p8/n/${tag}-voice-${k}-${L}.wav` : P+`p4/${tag}-${k}-${L}.wav`); if(!fs.existsSync(path)) continue; out[k][L]=measure(path,k); } }
   fs.writeFileSync(`harm-${tag}.json`, JSON.stringify(out)); console.log('ok', tag);
 }

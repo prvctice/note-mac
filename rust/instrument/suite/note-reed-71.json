@@ -1,0 +1,398 @@
+{
+  "format": "note.instrument/1",
+  "id": "note-reed-71",
+  "version": 1,
+  "name": "Reed 71",
+  "author": "NOTE",
+  "gm_program": 4,
+  "tags": [
+    "electric piano",
+    "reed",
+    "soul",
+    "tremolo"
+  ],
+  "license": "GPL-3.0-or-later",
+  "description": "A reed electric piano with a soft pulse and a raspy edge. Let a chord ring, then play it softly again while the reeds are still moving.",
+  "macros": [
+    {
+      "name": "pad_x",
+      "label": "Round to rasp",
+      "poles": [
+        "round",
+        "rasp"
+      ],
+      "default": 0.44
+    },
+    {
+      "name": "pad_y",
+      "label": "Still to pulse",
+      "poles": [
+        "still",
+        "pulse"
+      ],
+      "default": 0.27
+    },
+    {
+      "name": "k1",
+      "label": "Ring",
+      "default": 0.47,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k2",
+      "label": "Pedal",
+      "default": 0.34,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    },
+    {
+      "name": "k3",
+      "label": "Amp",
+      "default": 0.31,
+      "readout": {
+        "from": 0,
+        "to": 100,
+        "unit": "%"
+      }
+    }
+  ],
+  "instrument": {
+    "modulators": [
+      {
+        "name": "chorus_motion",
+        "lfos": [
+          {
+            "shape": "sine",
+            "rate": 0.38,
+            "depth": 0.0016
+          }
+        ]
+      }
+    ]
+  },
+  "voice": {
+    "interaction": "reed_memory",
+    "velocity": {
+      "min": 0,
+      "max": 1
+    },
+    "sources": [
+      {
+        "type": "fm",
+        "ratio": "clamp(1360 / hz + 0.9, 1.43, 17.48) * (1 + (key_hash - 0.5) * 0.0016)",
+        "level": {
+          "from": "max(0.000001, lerp(0.22, 0.94, pad_x) * (0.004 + 0.014 * v) * (0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.46 + k1) * clamp((8500 - hz * 1.43) / 1500, 0, 1))",
+          "stages": [
+            {
+              "to": "max(0.000001, lerp(0.22, 0.94, pad_x) * (0.004 + 0.014 * v) * (0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.46 + k1) * clamp((8500 - hz * 1.43) / 1500, 0, 1))",
+              "end": "lerp(0.004, 0.0014, v)"
+            },
+            {
+              "to": 1e-06,
+              "end": "0.094 + 0.032 * v"
+            }
+          ]
+        },
+        "modulator": {
+          "ratio": 1.42,
+          "index": {
+            "from": "140 + 165 * v",
+            "to": 1,
+            "end": [
+              0.031,
+              0
+            ]
+          }
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": "(1 + (key_hash - 0.5) * 0.0016)",
+        "level": {
+          "from": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * lerp(0.23 + 0.14 * v, 0.80 + 0.09 * v, pad_x)",
+          "stages": [
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * lerp(0.88, 1, pad_x)",
+              "end": "lerp(0.053 - 0.014 * v, 0.010 - 0.004 * v, pad_x)"
+            },
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.90 - 0.24 * v + 0.08 * k1)",
+              "end": "0.12 + 0.10 * v"
+            },
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * 0.0001",
+              "end": "((7.3 + 6.1 * k1) * (1.27 - 0.88 * clamp((key - 31) / 64, 0, 1)) * (0.95 + 0.1 * key_hash))"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": "(6.16 + 0.16 * key_hash) * (1 + (key_hash - 0.5) * 0.0016)",
+        "level": {
+          "from": "max(0.000001, lerp(0.48, 1, pad_x) * (0.004 + 0.010 * v * v) * (0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.45 + k1) * clamp((10600 - 6.32 * hz) / 2400, 0, 1))",
+          "stages": [
+            {
+              "to": "max(0.000001, lerp(0.48, 1, pad_x) * (0.004 + 0.010 * v * v) * (0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.45 + k1) * clamp((10600 - 6.32 * hz) / 2400, 0, 1))",
+              "end": "lerp(0.004, 0.0014, v)"
+            },
+            {
+              "to": 1e-06,
+              "end": "(0.42 + 0.68 * k1) * (1.2 - 0.45 * pitch_t)"
+            }
+          ]
+        }
+      },
+      {
+        "type": "oscillator",
+        "waveform": "sine_table",
+        "ratio": "(1 + (key_hash - 0.5) * 0.0016) * (1 + (0.29 + 0.39 * key_hash) / max(hz, 118))",
+        "level": {
+          "from": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * 0.016",
+          "stages": [
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * 0.016",
+              "end": 0.009
+            },
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * (0.036 + 0.12 * k1)",
+              "end": "0.32 + 0.14 * key_hash"
+            },
+            {
+              "to": "(0.056 + 0.36 * v + 0.77 * v * v + 0.07 * v * v * v) * 0.00002",
+              "end": "((7.3 + 6.1 * k1) * (1.27 - 0.88 * clamp((key - 31) / 64, 0, 1)) * (0.95 + 0.1 * key_hash)) * 0.86"
+            }
+          ]
+        }
+      },
+      {
+        "type": "noise",
+        "burst": {
+          "seconds": 0.06,
+          "fade": {
+            "power": 1.6
+          },
+          "random": "host"
+        },
+        "filter": {
+          "type": "bandpass",
+          "frequency": "(1500 + v * 1800) * lerp(0.8, 2.4, pitch_t)",
+          "q": 1
+        },
+        "level": 0
+      }
+    ],
+    "chain": [
+      {
+        "type": "shaper",
+        "curve": "pickup",
+        "oversample": 2,
+        "drive": "(0.64 + 0.46 * pad_x) * (1 - 0.47 * clamp((key - 48) / 19, 0, 1) - 0.32 * clamp((key - 67) / 21, 0, 1)) * (0.96 + 0.08 * key_hash)",
+        "offset": "0.805 - 0.194 * pad_x + 0.035 * (key_hash - 0.5)",
+        "reed": 1,
+        "output": "emf"
+      },
+      {
+        "type": "highpass",
+        "cutoff": 34,
+        "q": 0.7071067811865476
+      },
+      {
+        "type": "gain",
+        "value": "clamp(0.91 * pow(2, (60 - clamp(key, 22, 102)) / 17) * (1 - 0.42 * clamp((key - 54) / 21, 0, 1)) / pow((1 - 0.47 * clamp((key - 48) / 19, 0, 1) - 0.32 * clamp((key - 67) / 21, 0, 1)), 0.73) * lerp(1.04, 0.92, pad_x), 0.16, 3.8)"
+      },
+      {
+        "type": "low_shelf",
+        "frequency": 205,
+        "q": 1,
+        "gain_db": 0.6
+      },
+      {
+        "type": "high_shelf",
+        "frequency": 3900,
+        "q": 1,
+        "gain_db": "-2.3 + pad_x"
+      },
+      {
+        "type": "lowpass",
+        "cutoff": "clamp((3400 + 2700 * v + 1200 * pad_x) * b, 470, 13500)",
+        "q": 0.7
+      },
+      {
+        "type": "delay",
+        "time": {
+          "base": 0.011,
+          "mod": "chorus_motion"
+        },
+        "mix": 0
+      },
+      {
+        "type": "pan",
+        "position": "clamp((key - 60) / 200, -0.13, 0.13)"
+      }
+    ],
+    "envelope": {
+      "curve": "exponential",
+      "level": 1,
+      "release_scale": "lerp(1.5, 0.75, pitch_t)",
+      "lift": "clamp(2.2943 * clamp(k2, 0, 0.1) + 0.1261 * clamp(k2 - 0.1, 0, 0.1) + 0.1253 * clamp(k2 - 0.2, 0, 0.1) + 0.1197 * clamp(k2 - 0.3, 0, 0.1) + 0.1465 * clamp(k2 - 0.4, 0, 0.1) + 0.2085 * clamp(k2 - 0.5, 0, 0.1) + 0.3236 * clamp(k2 - 0.6, 0, 0.1) + 0.5328 * clamp(k2 - 0.7, 0, 0.1) + 1.5388 * clamp(k2 - 0.8, 0, 0.1) + 4.5854 * clamp(k2 - 0.9, 0, 0.1), 0, 1)"
+    },
+    "ends": "release"
+  },
+  "controls": {
+    "shown": [
+      "release"
+    ],
+    "attack": {
+      "seconds": 0.003
+    },
+    "release": {
+      "seconds": "min(release, 1.2) * 0.55 + 0.06",
+      "inverse": "(min(heard, 0.72) - 0.06) / 0.55"
+    },
+    "defaults": {
+      "attack_ms": 2,
+      "release_ms": 400,
+      "brightness": 6200,
+      "reverb": 0.1
+    }
+  },
+  "bus": [
+    {
+      "type": "gain",
+      "value": 0.6
+    },
+    {
+      "type": "lowpass",
+      "cutoff": 8500
+    },
+    {
+      "type": "compressor",
+      "preset": "rhodes"
+    },
+    {
+      "type": "trim",
+      "balance_db": 2.6,
+      "gain": 0.6
+    }
+  ],
+  "attitude": {
+    "name": "Small combo",
+    "description": "A little speaker with a rounded middle, a tube preamp and a slow pulse. The whole chord leans into the same amplifier.",
+    "words": [
+      "reed",
+      "amp",
+      "warm",
+      "pulse"
+    ],
+    "chain": [
+      {
+        "type": "saturation",
+        "id": "amp",
+        "curve": "tube",
+        "oversampling": 2,
+        "drive_db": "1.8 + 16 * k3 + 4 * y",
+        "bias": 0.14,
+        "tone": "14300 - 3200 * x"
+      },
+      {
+        "type": "tremolo",
+        "id": "tremolo",
+        "rate": "3.35 + 1.04 * pad_y",
+        "depth": "0.82 * pad_y * (0.52 + 0.48 * pad_y)",
+        "spread": 0.14,
+        "shape": 0.18
+      },
+      {
+        "type": "eq",
+        "id": "speaker",
+        "bands": [
+          {
+            "shape": "highpass",
+            "frequency": 44
+          },
+          {
+            "shape": "peak",
+            "frequency": 530,
+            "q": 0.82,
+            "gain_db": 1.9
+          },
+          {
+            "shape": "peak",
+            "frequency": 2350,
+            "q": 1.22,
+            "gain_db": -1.1
+          },
+          {
+            "shape": "lowpass",
+            "frequency": 10700
+          }
+        ]
+      },
+      {
+        "type": "tape",
+        "id": "tape",
+        "wow": "0.014 + 0.046 * x",
+        "wow_rate": 0.5,
+        "flutter": 0.015,
+        "drift": 0.3,
+        "bump_db": 0.65,
+        "bump_hz": 55,
+        "hf_loss": "17900 - 3400 * x",
+        "hiss_db": -120,
+        "age": 0,
+        "saturation_db": "-4 - 5 * y"
+      },
+      {
+        "type": "gain",
+        "id": "loudness",
+        "gain_db": 0
+      }
+    ],
+    "axes": {
+      "x": 0.38,
+      "y": 0.42
+    }
+  },
+  "environment": {
+    "name": "Live room",
+    "description": "A short reflection off the floor and a warm tail behind the amp.",
+    "words": [
+      "studio",
+      "close",
+      "wood"
+    ],
+    "chain": [
+      {
+        "type": "reverb",
+        "id": "room",
+        "size": "0.13 + 0.44 * y",
+        "decay": "0.29 + 1.2 * y",
+        "predelay": 0.012,
+        "early": 0.55,
+        "diffusion": 0.75,
+        "damping": 0.55,
+        "damping_hz": 4500,
+        "modulation": 0.2,
+        "low_cut": 105,
+        "mono_below": 140,
+        "bass_ratio": 1.1,
+        "high_cut": 7300,
+        "mix": "0.045 + 0.24 * x"
+      }
+    ],
+    "axes": {
+      "x": 0.32,
+      "y": 0.28
+    }
+  }
+}

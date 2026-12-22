@@ -1,7 +1,7 @@
 // Export video… on the desktop UI, headless (tests/lib/fake-desktop.mjs; muted headless Chrome, its own $TMPDIR profile,
 // no app window). The film itself (the sound, the picture filmed offline, the file) is the real app's:
 // scripts/test-desktop-film.mjs in a real window, and rust/native-audio/src/bounce/film*.rs. This walks the page's side
-// (src/ui/video-options.ts, src/desktop/export.ts, docs/files/VIDEO.md):
+// (src/ui/video-options.ts, src/desktop/export.ts):
 //   - File → Export video… (the menu bar's export-video) opens its options step over the scene: the kit Menu titled
 //     "Film <the visual> at", 1080p · 30 fps, 1080p · 60 fps, 720p · 30 fps, 720p · 60 fps, 1080p · 30 fps lit the first
 //     time and focused; Esc closes it and nothing is asked. A choice asks desktop_export for a video of the open song at
@@ -100,10 +100,10 @@ try {
   m = await menu();
   assert.deepEqual([m.items, m.disabled], [['Choose another visual'], ['Choose another visual']], 'Signal offers nothing to choose');
   assert.match(await read(`document.querySelector('.kit-pop').textContent`), /Signal cannot be filmed yet/);
-  assert.match(await read(`document.querySelector('.kit-pop [role^=menuitem]').getAttribute('aria-description')`), /plays film clips/, 'and says why');
+  assert.match(await read(`document.querySelector('.kit-pop [role^=menuitem]').getAttribute('aria-description')`), /uses clips or live video/, 'and says why');
   await page.key('Escape'); await sleep(200);
   const refused = await read(`window.__noteFilmExport({kind: 'video', name: 'Song'}).then(() => 'ran', e => String(e.message || e))`);
-  assert.match(refused, /^Signal plays film clips/, 'asked anyway, it is refused in words');
+  assert.match(refused, /^Signal uses clips or live video/, 'asked anyway, it is refused in words');
   assert.deepEqual(await exports(fake), [], 'before any save sheet');
   await read(`__vizi.shell.visual.choose('cloud'), true`); await sleep(800);
   ok('Signal: the step says it cannot be filmed yet and why; an export is refused before the save sheet');

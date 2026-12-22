@@ -22,7 +22,7 @@
 //!
 //! Run `cargo test --release --test monitor_latency -- --nocapture` for the table.
 //!
-//! Baseline before the P5 pass (ring target `max(2·pull, pull+burst, 256) + 64`),
+//! For comparison, a ring target of `max(2·pull, pull+burst, 256) + 64`,
 //! same input and output rate and block, loop settled, mean over 16 phases:
 //!
 //! | rate  | block | ring ms | renderer ms (ring at phase 0 + mixer) |
@@ -35,7 +35,7 @@
 //! | 96k   | 128   | 2.60    | 10.68 (2.68 + 8.00)                   |
 //! | 96k   | 512   | 8.09    | 16.43 (8.43 + 8.00)                   |
 //!
-//! After (ring target `pull + burst + 32 frames at 48 kHz`, floor 128 frames
+//! NOTE's ring target (`pull + burst + 32 frames at 48 kHz`, floor 128 frames
 //! at 48 kHz, both scaled with the rate):
 //!
 //! | rate  | block | ring ms | renderer ms (ring at phase 0 + mixer) |
@@ -48,12 +48,12 @@
 //! | 96k   | 128   | 2.60    | 10.68 (2.68 + 8.00) (same target)     |
 //! | 96k   | 512   | 8.09    | 16.43 (8.43 + 8.00)                   |
 //!
-//! The device now asks for 256-frame buffers at 48 kHz where macOS defaults
-//! to 512, which moves the ring from the 512 row (16.19 ms before) to the
+//! The device asks for 256-frame buffers at 48 kHz where macOS defaults
+//! to 512, which moves the ring from the 512 row (16.19 ms) to the
 //! 256 row (8.10 ms) once the input asks for the same size.
 //!
 //! The mixer share is the input bus's 6 ms compressor look-ahead plus the
-//! master's 4x guard (480 frames at 48 kHz); package P6 owns it.
+//! master's 4x guard (480 frames at 48 kHz).
 use note_native_audio::audio_input::{input_rings, MonitorResampler};
 use note_native_audio::render::{AudioRoute, MixerControl, Renderer};
 use std::sync::atomic::Ordering;

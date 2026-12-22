@@ -1,4 +1,4 @@
-// node scripts/test-desktop-controllers.mjs "/path/to/NOTE Preview.app"
+// node scripts/test-desktop-controllers.mjs --app="/path/to/NOTE Preview.app"
 // The packaged app's private CoreMIDI test uses silent output, disposable
 // storage and a private virtual port, without touching a player's library.
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 
-const app = process.argv[2];
-assert(app?.endsWith('.app'), 'Pass a packaged NOTE app');
+const app = process.argv.find(v => v.startsWith('--app='))?.slice(6);
+assert(app?.endsWith('.app'), 'Pass a packaged NOTE app: --app=<path>');
 const executable = resolve(app, 'Contents/MacOS/note-desktop');
 const dir = mkdtempSync(join(tmpdir(), 'note-controllers-'));
 const data = join(dir, 'session-data');

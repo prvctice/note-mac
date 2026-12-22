@@ -1,4 +1,4 @@
-// LIVE.md pass 11, third part: a law for the strike's first 30 ms.
+// A law for the strike's first 30 ms.
 //
 // The measure (onset-judge.mjs): per octave band 63 Hz-8 kHz, the band's
 // energy over 0-30 ms after the strike against 30-100 ms, O_b, dB. On the

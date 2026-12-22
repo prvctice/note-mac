@@ -1,5 +1,5 @@
 #!/bin/sh
-# LIVE.md pass 10: as render-patched.sh, but the patched tables are read
+# As render-patched.sh, but the patched tables are read
 # through NOTE_GRAND_LAB_TABLES (the lab-tables feature): the tracked tables
 # are never touched.
 # usage: [DUR=<render s>] render-lab.sh <patched note-grand.json> <tag> <layers e.g. "3 11 15"> [point] [held s]

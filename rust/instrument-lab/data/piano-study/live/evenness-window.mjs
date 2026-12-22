@@ -1,5 +1,5 @@
-// LIVE.md pass 8: evenness.mjs's renders measured in another window
-// (default 0-60 ms: the attack, where pass 7's strike table read C5 3.5-5 dB
+// Evenness.mjs's renders measured in another window
+// (default 0-60 ms: the attack, where the strike table read C5 3.5-5 dB
 // quiet), engine minus recording, keyboard median out.
 // usage: node evenness-window.mjs [tag] [t0] [t1] [point]
 import { measure } from './evenness.mjs';

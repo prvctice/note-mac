@@ -24,7 +24,7 @@ import {nullTest, BOUND_DBFS} from './engine-parity.mjs';
 const RATE = 48000, SEED = 0x5eed;
 // Live control moves (the pad, knobs and Sound square while notes sound) glide chain parameters whose coefficient
 // math (tan, pow) is platform math: they feed it far more inputs than the pinned cases, as ENGINE-PARITY.md
-// foresaw. Measured 2026-11-18: 24 of 30 such cases bit-identical, the Strings' worst -127.3 dBFS (RMS -153 dBFS),
+// foresaw. Measured: 24 of 30 such cases bit-identical, the Strings' worst -127.3 dBFS (RMS -153 dBFS),
 // the Piano's -141.0. These cases have their own bound, 5 dB under the measured worst; the pinned cases keep
 // BOUND_DBFS (-130). docs/web/SOUND-CORE.md.
 const MOVED_BOUND_DBFS = -122;

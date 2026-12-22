@@ -1,5 +1,4 @@
-// The first-run guide's Record step reads the one transport phase (src/ui/guide-record.ts; second state-machine pass
-// A6): a first take and an overdub both count, the count-in and the wait for a first note already say "Play, then
+// The first-run guide's Record step reads the one transport phase (src/ui/guide-record.ts): a first take and an overdub both count, the count-in and the wait for a first note already say "Play, then
 // press ⌘R.", and playing the kept layers completes the step.
 //   node tests/guide-record.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
@@ -20,7 +19,7 @@ assert.deepEqual(run(0, {state: 'empty', phase: 'countIn', countIn: true, layers
 // The guide replayed on a song with music: ⌘R is an overdub (the engine's state 'overdubbing', never 'recording').
 assert.deepEqual(run(2, {state: 'playing', phase: 'playing', layers: 2}, {state: 'overdubbing', phase: 'overdubbing', layers: 2},
   {state: 'playing', phase: 'playing', layers: 3}),
-  ['', 'recording', 'done'], 'an overdub completes the step (A6)');
+  ['', 'recording', 'done'], 'an overdub completes the step');
 
 // Waiting for a first note is part of the pass.
 assert.deepEqual(run(0, {state: 'empty', phase: 'waiting', waiting: true, layers: 0}), ['recording'], 'the wait for a first note says play');

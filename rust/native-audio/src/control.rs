@@ -2,6 +2,7 @@
 //! and independently advancing wall-clock lifecycle timers. Never audio-thread code.
 pub mod audio_tracks;
 mod audition_host;
+mod bass_host;
 mod chords_host;
 mod click_host;
 mod custom_host;
@@ -10,19 +11,24 @@ mod drum_samples;
 mod instrument_host;
 mod library_host;
 mod loop_host;
+mod live_timing;
 mod midi_host;
 mod midi_output;
 mod mixer_host;
+mod movement_host;
 mod organ_host;
 mod piano_host;
+mod preview_host;
 pub mod player_controls;
 mod rack_host;
 mod recall_host;
+mod recall_wheels;
 pub use recall_host::RecallResult;
 pub mod residency;
 #[cfg(test)]
 mod rhodes_host;
 mod settings_host;
+mod settings_undo;
 pub(crate) mod song_mix_host;
 pub mod sound;
 use crate::{
@@ -79,6 +85,26 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, String>;
+/// Why the host did not do something. A plain error is a fault.
+#[derive(Debug)]
+enum Stopped {
+    /// It cannot be done now, or not to this song: the reason is said as a
+    /// notice and the session goes on.
+    Declined(String),
+    /// The engine itself failed (the device, the renderer, a full internal
+    /// queue): the session ends.
+    Fault(String),
+}
+impl From<String> for Stopped {
+    fn from(error: String) -> Self {
+        Self::Fault(error)
+    }
+}
+impl From<&str> for Stopped {
+    fn from(error: &str) -> Self {
+        Self::Fault(error.into())
+    }
+}
 
 #[derive(Deserialize)]
 pub struct InputScore {
@@ -163,6 +189,18 @@ enum Pending {
     ChordOff {
         chord: u32,
         midi: u8,
+        record: f64,
+    },
+    /// A note of the bass under the chords (`bass_host`): its voice, built
+    /// ahead, and that voice's start.
+    BassOn {
+        midi: u8,
+        velocity: f64,
+        voice: Option<(u32, f64)>,
+        record: f64,
+    },
+    BassOff {
+        at: f64,
         record: f64,
     },
 }
@@ -427,7 +465,7 @@ impl note_audio_control::session::Effects for VoiceEffects<'_> {
     }
 }
 
-/// What became of one publication to the renderer (D2). A command queue
+/// What became of one publication to the renderer. A command queue
 /// that is momentarily full is [`Publish::Busy`]: nothing changed and what
 /// was wanted stays wanted, so the next pump tries again. A refusal for
 /// good is an `Err` with its reason, kept and said by its owner.
@@ -436,8 +474,7 @@ pub(crate) enum Publish {
     Sent,
     Busy,
 }
-/// The host's own life (pass 2 LEFTOVERS: `Host.stopped` was a bool beside a
-/// `reason` string that meant nothing while it ran).
+/// The host's own life: one value, so a reason exists only once it stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostPhase {
     Running,
@@ -461,7 +498,7 @@ pub fn start_lead(callback_frames: u32, rate: u32) -> f64 {
 }
 /// The longest the control thread was measured to be held up between
 /// reading the clock and queueing a live start, with a margin
-/// (docs/engine/PERFORMANCE.md, "Before and after (2026-11-24)").
+/// (docs/engine/PERFORMANCE.md, "What made Waves and key response faster").
 pub const LIVE_HOLD_SECONDS: f64 = 0.002;
 /// The lead a live key, pad hit or audition keeps once the device's
 /// callback size is known: one whole callback (the clock can be read just
@@ -494,6 +531,8 @@ pub struct Host {
     bus: bus::NoteBus,
     player_release_revision: u64,
     wheels: [Option<note_core::loop_format::WheelPoint>; crate::render::TRACKS as usize],
+    // Boxed: the host travels by value (bounce/stack_tests.rs).
+    movement: Box<movement_host::Movement>,
     pending: BTreeMap<u32, Pending>,
     timers: Timers<TimerKind>,
     /// Cleanup timer IDs by logical voice, independent of renderer slot reuse.
@@ -515,8 +554,7 @@ pub struct Host {
     acknowledged: u64,
     /// The sustain pedal as last sent to the renderer.
     sustain_sent: Option<bool>,
-    /// The host's own life: running, or torn down (and why). One value
-    /// where a `stopped` flag and a `reason` used to be kept apart.
+    /// The host's own life: running, or torn down (and why).
     phase: HostPhase,
     pub events: Vec<Value>,
     pub commands: Vec<Value>,
@@ -552,6 +590,8 @@ pub struct Host {
     library: library_host::LibraryHost,
     audio: Option<Box<audio_tracks::AudioTracks>>,
     pub(crate) audio_send: Option<Box<crate::audio_send::Control>>,
+    /// Listen…'s excerpts and what plays (preview_host.rs).
+    preview: Option<Box<crate::preview::PreviewControl>>,
     sound_fields: Box<sound::SoundHost>,
     /// The note the timeline's editor is auditioning (audition_host.rs).
     audition: Option<audition_host::Audition>,
@@ -562,6 +602,8 @@ pub struct Host {
     racks: Box<rack_host::RackHost>,
     /// The chord performer every player note goes through (chords_host.rs).
     chords: Box<chords_host::ChordHost>,
+    /// The bass under its chords (bass_host.rs).
+    bass: Box<bass_host::BassHost>,
     residency: residency::Residency,
     /// The mixer as it was before each whole configuration sent
     /// (`MixerControl::Strips`), oldest first, until the renderer answers:
@@ -570,11 +612,13 @@ pub struct Host {
     /// A refused initial configuration waiting to go again as a glide
     /// because the command queue was full when it was refused
     /// (`Publish::Busy`; mixer_host.rs `resend_strips`).
-    strips_retry: Option<(
-        [note_dsp::strip::Parameters; crate::render::TRACKS as usize + 1],
-        note_core::mixer::MixerState,
-    )>,
+    /// Boxed: the host travels by value (bounce/stack_tests.rs).
+    strips_retry: Option<Box<StripsRetry>>,
 }
+type StripsRetry = (
+    [note_dsp::strip::Parameters; crate::render::TRACKS as usize + 1],
+    note_core::mixer::MixerState,
+);
 
 /// Source controls plus global room/monitor controls. Volume never scales voices.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -681,7 +725,7 @@ impl Host {
         }
         let capture =
             CaptureBuffer::new(record_seconds.map(|n| (rate as f64 * n).ceil() as usize))?;
-        let mut bus = bus::NoteBus::new(32);
+        let mut bus = bus::NoteBus::for_playback(32);
         bus.subscribe(1);
         let mut host = Self {
             port,
@@ -692,6 +736,7 @@ impl Host {
             bus,
             player_release_revision: 0,
             wheels: [None; crate::render::TRACKS as usize],
+            movement: Default::default(),
             pending: BTreeMap::new(),
             timers: Timers::default(),
             voice_timers: BTreeMap::new(),
@@ -745,16 +790,18 @@ impl Host {
             sound_fields: Box::new(sound::SoundHost::new()),
             racks: Box::new(rack_host::RackHost::new()),
             chords: Box::default(),
+            bass: Box::default(),
             residency: Default::default(),
             strips_sent: Default::default(),
             strips_retry: None,
             audition: None,
+            preview: None,
             recall: Box::default(),
             drums: drum_host::DrumHost::default(),
         };
         host.republish_instruments()?;
         if interactive {
-            host.loop_command(note_core::looper::Command::Clear)?;
+            host.loop_command(note_core::looper::Command::NewSong)?;
         }
         Ok(host)
     }
@@ -802,6 +849,16 @@ impl Host {
             return Ok(());
         }
         self.sequence(demo::Command::Stop { finished: false })?;
+        self.click_command(note_core::click_controller::Command::Stop)?;
+        Ok(())
+    }
+    /// The output's device is gone: held keys let go and the song pauses
+    /// where it is, ending a pass that records; its notes and its audio take
+    /// are kept.
+    pub fn output_lost(&mut self) -> Result<()> {
+        self.release_player()?;
+        self.loop_command(note_core::looper::Command::Stop(String::new()))?;
+        self.stop_playback()?;
         self.click_command(note_core::click_controller::Command::Stop)?;
         Ok(())
     }
@@ -910,6 +967,18 @@ impl Host {
             self.rate,
         )
     }
+    /// Live gestures can use the position inside this output period. The
+    /// transport, Link, prebuilt score and recording clock stay independent.
+    fn live_start(&self) -> f64 {
+        let frame = self.port.shared.frame.load(Ordering::Acquire);
+        let frames = self.port.shared.callback_frames.load(Ordering::Relaxed);
+        let now = frame as f64 / f64::from(self.rate);
+        let fallback = now + live_lead(frames, self.rate);
+        let Some(anchor) = self.live_output_anchor() else { return fallback };
+        live_timing::start(frame, frames, self.rate, anchor, crate::audio_input::mono_ns())
+            .unwrap_or(fallback)
+    }
+
     fn send(&mut self, message: Message) -> Result<()> {
         self.port
             .commands
@@ -1044,7 +1113,11 @@ impl Host {
         if !self.voices.run(id, command, &mut effects)? {
             return Ok(());
         }
-        if first_release && self.voices.get(id).is_some_and(|v| !v.state().ended) {
+        // The bass keeps its own few tails: the player's are never cut for it.
+        if first_release
+            && !self.bass.lets_go(id)
+            && self.voices.get(id).is_some_and(|v| !v.state().ended)
+        {
             self.releasing.push_back(id);
             while self.releasing.len() > MAX_RELEASING {
                 let tail = self.releasing.pop_front().unwrap();
@@ -1109,7 +1182,7 @@ impl Host {
                     reply = bus::Reply::Voice(self.build_voice_for(
                         note.midi,
                         note.velocity,
-                        self.now() + self.live_lead(),
+                        self.live_start(),
                         note.owner,
                     )?)
                 }
@@ -1263,6 +1336,13 @@ impl Host {
                     midi,
                     record,
                 } => self.chord_note_off(chord, midi, Some(record))?,
+                Pending::BassOn {
+                    midi,
+                    velocity,
+                    voice,
+                    record,
+                } => self.bass_on(midi, velocity, voice, record)?,
+                Pending::BassOff { at, record } => self.bass_off(at, record)?,
             }
         }
         Ok(())
@@ -1281,7 +1361,10 @@ impl Host {
                 | Some(Pending::ChordOn {
                     voice: Some(id), ..
                 })
-                => self.voice_command(id, voice::Command::Stop)?,
+                | Some(Pending::BassOn {
+                    voice: Some((id, _)),
+                    ..
+                }) => self.voice_command(id, voice::Command::Stop)?,
                 Some(Pending::Hit(drum_host::Strike {
                     built: Some(id), ..
                 })) => {
@@ -1300,6 +1383,7 @@ impl Host {
             Pending::ChordOn { chord, .. } | Pending::ChordOff { chord, .. } => chords_host::owner(*chord),
             Pending::Hit(_) => transport::Owner::from(drum_host::PATTERN),
             Pending::HitLight { .. } => transport::Owner::from(drum_host::LIGHTS),
+            Pending::BassOn { .. } | Pending::BassOff { .. } => transport::note_owner(bus::Owner::Bass),
         };
         self.schedule_owned(when, note, owner)
     }
@@ -1671,6 +1755,11 @@ impl Host {
         if let Some(audio) = self.audio.as_mut() {
             audio.pump(now)?;
         }
+        self.end_lost_take()?;
+        self.follow_song_tempo(wall)?;
+        self.follow_imports()?;
+        self.run_waiting_command()?;
+        self.preview_collect();
         self.expression.step(wall - self.wall);
         self.wall = wall;
         self.collect()?;
@@ -1683,8 +1772,12 @@ impl Host {
         self.sync_drum_fader()?;
         self.sync_drum_samples()?;
         self.sync_residency()?;
+        if self.interactive {
+            self.sync_movement()?;
+        }
         self.due(self.now())?;
         self.chords_tick()?;
+        self.bass_tick()?;
         self.pump_recall()?;
         while let Some((_, kind)) = self.timers.pop_due(wall).map_err(|e| e.to_string())? {
             match kind {
@@ -1764,6 +1857,7 @@ impl Host {
         };
         keep(self.sequence(demo::Command::Shutdown));
         keep(self.cancel(self.now()));
+        keep(self.silence_bass());
         keep(self.bus_command(bus::Command::ReleaseAll {
             keep_playback: false,
         }));
@@ -1949,6 +2043,23 @@ impl Host {
     pub fn loop_snapshot(&self) -> Option<&LoopSnapshot> {
         self.looping.as_ref()?.snapshot.as_ref()
     }
+    /// The knob movement the running pass holds (0: none), for its recovery
+    /// copy.
+    pub fn pass_movement(&self) -> usize {
+        self.looping
+            .as_ref()
+            .map_or(0, |l| l.core().pass_movement())
+    }
+    /// The song as Stop would keep the running MIDI pass now
+    /// ([`note_core::looper::Looper::pass_document`]), for its recovery copy.
+    pub fn pass_document(&mut self) -> Option<note_core::looper::Document> {
+        use note_core::click_controller::{Command, Outcome};
+        let Ok(Outcome::Number(meter)) = self.click_command(Command::Meter) else {
+            return None;
+        };
+        let state = self.looping.as_ref()?;
+        state.core().pass_document(state.tempo, meter)
+    }
     pub fn snapshot(&self) -> Snapshot {
         let peak = self.capture.recent_peak();
         Snapshot {
@@ -2027,7 +2138,7 @@ impl Host {
             self.pending.clear();
             self.lights.clear();
             self.queue = transport::TransportQueue::default();
-            self.bus = bus::NoteBus::new(32);
+            self.bus = bus::NoteBus::for_playback(32);
             self.expression.clear();
             if let Some(visual) = self.visual.as_mut() {
                 visual.lights.clear();
@@ -2058,10 +2169,10 @@ mod tests {
     use super::*;
     use crate::render::{Renderer, BLOCK};
 
-    /// The audit's claim, checked: at a 1024-frame buffer a start timed
+    /// At a 1024-frame buffer a start timed
     /// 12 ms after the clock read just after a callback's first chunk is
     /// taken after its frame (the callback renders 768 more frames before
-    /// it takes commands). The lead now adds what the callback in use can
+    /// it takes commands). The lead adds what the callback in use can
     /// still render, at every Buffer step and rate.
     #[test]
     fn the_start_lead_covers_what_a_callback_renders_before_it_takes_a_start() {
@@ -2432,8 +2543,8 @@ mod tests {
         assert!(host.drained(), "{}", host.cleanup());
     }
     /// A full command ring at shutdown: `stop` reports the error but still
-    /// closes the library and the piano, so the drain can finish (it used to
-    /// return at the first `?` and the session waited out its deadline).
+    /// closes the library and the piano, so the drain can finish (returning at
+    /// the first `?` would leave the session waiting out its deadline).
     #[test]
     fn teardown_runs_every_step_when_the_command_ring_is_full() {
         let (mut renderer, port) = Renderer::new(48000).unwrap();

@@ -1,5 +1,4 @@
-// The Mixer's live levels (the owner, 2026-11-14: "Right now you can see where the EQ is, but you can't see what's
-// playing"; DIRECTION.md, The Mixer's live levels), headless on the real desktop page and the fake desktop host (its
+// The Mixer's live levels (what is playing, beside where the EQ is), headless on the real desktop page and the fake desktop host (its
 // synthetic signal: tests/lib/fake-desktop.mjs `signal`), muted, no app window:
 //   1. Silent: the display is as it was (the curve, the readout without a level), and the engine is asked for the
 //      shown strip's spectrum (Master at rest) only while the Mixer shows.

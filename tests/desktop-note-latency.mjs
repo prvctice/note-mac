@@ -1,4 +1,4 @@
-// Key-to-engine delay on the desktop bridge (perf-1 F5, second state-machine pass): a live note is sent at once, never
+// Key-to-engine delay on the desktop bridge: a live note is sent at once, never
 // held behind an unrelated command's reply on the one-in-flight input lane, and carries its age (how long ago the key
 // or pointer event happened, on the page's clock) so the engine records it where it was played.
 // Headless: a fake Tauri bridge (tests/lib/node-desktop.mjs) whose mixer command answers after 40 ms, as a slow command

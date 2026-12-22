@@ -1,12 +1,11 @@
-// The ruler is the timeline's and the keys keep their own column (the owner, 2026-11-13: "the yellow bar the loop
-// counter marker constantly gets lost under those buttons, I'm not sure they can overlap like that"; DIRECTION.md, The
-// ruler is the timeline's). Headless, on the real desktop page and the fake desktop host, at every real page
+// The ruler is the timeline's and the keys keep their own column, so the yellow loop marker is never lost under them.
+// Headless, on the real desktop page and the fake desktop host, at every real page
 // (tests/lib/page-sizes.mjs), with one to four tracks, with the Mixer docked, with the band dragged taller, and zoomed in
 // and scrolled right:
 //   - With the cycle's end on the last whole bar in view, the cycle bar and both its grips never meet a key of the right
 //     column (count-in, snap, follow, the song's ⋯), with at least a grip's width between; nothing of the timeline
 //     (its canvas) lies under a key; the ruler and the lanes are one canvas, one time axis.
-//   - A pointer drag on the end grip moves the cycle's end.
+//   - A pointer drag on the end grip moves the cycle's end. A click on the bar turns the loop on or off.
 //   - At the song's start the cycle's start grip and the playhead's disc are whole inside the canvas.
 //   - At the band's least (Home on the focused edge), with and without the Drums lane, with one and four tracks: every
 //     key of the right column keeps its 44 × 40 target, is whole in the band, above the keyboard, on top at its middle and
@@ -89,13 +88,35 @@ for (const pg of pages) {
       }
       return r;
     };
+    // A click on the bar itself turns the loop on or off, as the Loop key does, and moves nothing; a drag moves it.
+    const clickBar = async () => {
+      await fake.set({tempo: 100, loop: song(1)}); await sleep(500);
+      await read(`__vizi.timeline.zoomFit(), true`); await sleep(400);
+      const r = await read(ROW), x = (r.bar.x0 + r.bar.x1) / 2, y = r.canvas.y0 + CYCLE_Y + CYCLE_H / 2, bar = (r.bar.x1 - r.bar.x0) / 4;
+      const state = () => read(`({loop: __vizi.looper.loop, key: document.getElementById('display-loop').getAttribute('aria-pressed'), cycle: [__vizi.looper.cycle.start, __vizi.looper.cycle.end], title: document.querySelector('.note-timeline-canvas').title})`);
+      const was = await state();
+      for (const on of [!was.loop, was.loop]) {
+        await page.mouse('mouseMoved', x, y); await page.mouse('mousePressed', x, y); await page.mouse('mouseReleased', x, y);
+        await page.waitFor(`__vizi.looper.loop === ${on}`, {what: `${tag}: a click on the bar turns the loop ${on ? 'on' : 'off'}`}); await sleep(200);
+        await page.mouse('mouseMoved', x + 1, y); await sleep(60);
+        const now = await state();
+        assert.equal(now.key, String(on), `${tag}: the Loop key shows it: ${J(now)}`);
+        assert.deepEqual(now.cycle, was.cycle, `${tag}: a click moves nothing`);
+        assert.equal(now.title, `Click to turn the loop ${on ? 'off' : 'on'} · Drag to move it`);
+      }
+      await page.mouse('mousePressed', x, y);
+      for (let i = 1; i <= 8; i++) { await page.mouse('mouseMoved', x + bar * i / 8, y, {held: true}); await sleep(16); }
+      await page.mouse('mouseReleased', x + bar, y);
+      await page.waitFor(`__vizi.looper.cycle.start === ${was.cycle[0] + 4}`, {what: `${tag}: a drag moves the bar`});
+      assert.equal((await state()).loop, was.loop, `${tag}: a drag leaves the loop as it is`);
+    };
+    await clickBar();
     for (const n of [1, 2, 3, 4]) {
       await fake.set({tempo: 100, loop: song(n)}); await page.waitFor(`__vizi.looper.tracksInUse === ${n}`); await sleep(500);
       await read(`__vizi.timeline.zoomFit(), true`); await sleep(400);
       await check(`${n} track${n > 1 ? 's' : ''}`);
     }
-    // One width (the owner, 2026-11-14: "they need to be the same width, so meaning the Metronome 1 needs to get
-    // skinnier"): at every count-in value the column's four keys, as targets and as the faces drawn on them, are the same
+    // One width: at every count-in value the column's four keys, as targets and as the faces drawn on them, are the same
     // width and height and stand on the same left and right edges; the count-in's glyph and bars stand whole on its face.
     for (const want of ['off', '1 bar', '2 bars']) {
       for (let i = 0; i < 4 && !(await read(`document.querySelector('.tracks-count-in').getAttribute('aria-label') === 'Count-in: ${want}'`)); i++) { await read(`document.querySelector('.tracks-count-in').click(), true`); await sleep(250); }
@@ -141,7 +162,7 @@ for (const pg of pages) {
       await read(`localStorage.removeItem('note.tracks-height.v1'), true`);
     }
     // ---- The band at its least (Home on the focused edge), with and without the Drums lane, one and four tracks: the
-    // band's least is never under the right column's height (DIRECTION.md, The band's height), so every key of the
+    // band's least is never under the right column's height, so every key of the
     // column is whole in the band (from the tools row's own offset, 8 above the band's top air, as zoom's), above the
     // keyboard, on top where it stands, and takes a real click.
     for (const drums of [false, true]) for (const n of [1, 4]) {

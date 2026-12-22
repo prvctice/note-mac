@@ -63,6 +63,35 @@ for(const reason of ['cancel','clear','notes','grid','disabled']){
   assert.equal(e.finish(),null);report.cases++;
  }finally{e.dispose();}clean();
 }
+// Identical observations on animation frames need no new WASM command. Context changes
+// without a new note array must still reach the editor and invalidate stale drags.
+{
+ let syncs=0;
+ const wrapped={...core,note_timeline_notes_command(id,op){
+   if(op===1)syncs++;
+   return core.note_timeline_notes_command(id,op);
+ }};
+ const e=createRustTimelineNotesBackend(wrapped).create();
+ const part={layer:0,key:7,track:0,start:0,end:4,moveLimits:[0,8]};
+ const c={...context,parts:[part]};
+ try{
+   e.sync(data,c);e.sync(data,c);
+   let before=syncs;
+   for(let i=0;i<120;i++)e.sync(data,{...c,parts:[{...part}]});
+   assert.equal(syncs,before,'unchanged animation frames reuse the editor snapshot');
+   part.moveLimits[1]=10;e.sync(data,c);assert.equal(syncs,++before,'nested part changes');
+   e.sync(data,{...c,meter:3});assert.equal(syncs,++before,'meter changes');
+   e.sync(data,c,true);assert.equal(syncs,++before,'forced synchronization');
+   e.sync(data.slice(),c);assert.equal(syncs,++before,'new committed array');
+   assert(e.press(1,0,0,100,10,false,false));e.motion(20,-10,true);
+   e.sync(data,c);e.sync(data,c);assert(e.state.dragging);
+   e.sync(data,{...c,enabled:'select'});assert(!e.state.dragging,'edit gate changes cancel a drag');
+   e.sync(data,c);e.sync(data,c);before=syncs;
+   e.select([2]);e.sync(data,c);assert.equal(syncs,before+1,'a command breaks the observation sequence');
+   assert.deepEqual(e.state.ids,[2]);
+   report.cases++;
+ }finally{e.dispose();}clean();
+}
 // Invalid startup/packets, memory growth and reentrant projection failures.
 assert.throws(()=>readRustTimelineNotesCore({}),/memory/);
 assert.throws(()=>readRustTimelineNotesCore({...core,note_timeline_notes_version:()=>1}),/ABI/);

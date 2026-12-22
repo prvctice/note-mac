@@ -1,6 +1,8 @@
 // IPC, bounded receipts and native snapshots. This module schedules no audio.
 import {DEFAULT_METRONOME_VOLUME} from '../audio/click.js';
 import { statusLine, PRIORITY } from '../ui/message-line.js';
+import { toast } from '../ui/notify.js';
+import type { MenuEdits } from '../ui/edit-menu.js';
 import { DESKTOP_BRIDGE_VERSION, ENGINE_TRACK_COUNT } from './protocol.js';
 import type { DesktopSnapshot, DesktopCommand, AudioView } from './protocol.js';
 import { pictureQuality } from '../core/scene-quality.js';
@@ -29,7 +31,7 @@ export const desktop = !!platform;
 export const webPerformanceReport = hosts.__TAURI__ ? undefined : hosts.__NOTE_WEB_HOST__?.performanceReport;
 export const hostCapabilities: Record<string, boolean> | null = hosts.__TAURI__ ? null : hosts.__NOTE_WEB_HOST__?.capabilities ?? null;
 /* No web-view context menu in the app (Reload, Inspect, Back…), in any of its windows (every one loads this module):
-   a right-click shows the app's own kit Menu where something can be acted on, otherwise nothing (DIRECTION.md: the kit
+   a right-click shows the app's own kit Menu where something can be acted on, otherwise nothing (the kit
    Menu is every menu; no native pop-ups). The app's own handlers run first and open their Menu; this only stops the
    web view's. Text fields included: the app has no editing Menu of its own (⌘C, ⌘V, ⌘X and ⌘A still work). */
 if (desktop && typeof addEventListener === 'function') addEventListener('contextmenu', event => event.preventDefault());
@@ -226,32 +228,51 @@ export function desktopDrumSample(action: DrumSampleAction): Promise<DrumSampleR
 export function desktopRack(action: RackAction, gesture?: number | null): Promise<RackState> { return request<RackState>({type: 'rack', action, gesture: gesture ?? null}); }
 
 // ===== Files dragged from Finder (src-tauri/src/drop.rs). The native side hands each phase of a drag over this window to
-// NoteDesktop.fileDrag ({phase: enter | over | leave | drop, x, y in this page's px, names, count; on a drop the voice
-// it went on, or null}); a listener names the drum row under the pointer with dropTarget (null: none), and the native
-// side routes the drop by it. Only names cross: the path goes from the native side to the engine.
-export interface FileDrag { phase: 'enter' | 'over' | 'leave' | 'drop'; x: number | null; y: number | null; names: string[]; count: number; voice: number | null }
+// NoteDesktop.fileDrag ({phase: enter | over | leave | drop, x, y in this page's px, names, count; alt: ⌥ is held; on a
+// drop the voice it went on, or null; refused: a drop the engine could not take, said here}); a listener names the drum row under the pointer with dropTarget, or the place on
+// the Tracks lanes with dropLane (null: neither), and the native side routes the drop by it. Only names cross: the path
+// goes from the native side to the engine.
+export interface FileDrag { phase: 'enter' | 'over' | 'leave' | 'drop'; x: number | null; y: number | null; names: string[]; count: number; voice: number | null; alt: boolean }
+/** A place on the Tracks lanes: the lane (null: the first empty track) and the song beat. */
+export interface DropLane { lane: number | null; at: number }
 const dragHandlers = new Set<(e: FileDrag) => void>();
 let lastDrag: FileDrag | null = null;
 /** Hear files dragged over this window. */
 export function onFileDrag(fn: (e: FileDrag) => void): () => void { dragHandlers.add(fn); return () => { dragHandlers.delete(fn); }; }
 function fileDrag(value: unknown): void {
     const v = (value && typeof value === 'object' ? value : {}) as Partial<FileDrag>;
+    if ((v as {phase?: string}).phase === 'refused') {
+        // The native side could not hand the drop to the engine: nothing was taken.
+        fileDrag({phase: 'leave'});
+        const name = Array.isArray(v.names) && v.count === 1 ? String(v.names[0]) : '';
+        toast(name ? `NOTE couldn\u2019t take \u201c${name}\u201d just now. Drop it again.` : 'NOTE couldn\u2019t take those files just now. Drop them again.', {key: 'file-drop', ms: 8000});
+        return;
+    }
     const phase = v.phase === 'enter' || v.phase === 'over' || v.phase === 'leave' || v.phase === 'drop' ? v.phase : null;
     if (!phase) return;
     const num = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? n : null;
     // Over carries no names: the drag's own (from its enter).
     const names = Array.isArray(v.names) ? v.names.filter((n): n is string => typeof n === 'string').slice(0, 32) : [];
     const e: FileDrag = {phase, x: num(v.x), y: num(v.y), names: names.length ? names : lastDrag?.names ?? [], count: num(v.count) ?? lastDrag?.count ?? 0,
-        voice: Number.isInteger(v.voice) ? v.voice as number : null};
+        voice: Number.isInteger(v.voice) ? v.voice as number : null, alt: v.alt === true};
+    // A drag begins with nothing named on the native side.
+    if (phase === 'enter') named = {voice: null, lane: null};
     lastDrag = phase === 'leave' || phase === 'drop' ? null : e;
     for (const fn of [...dragHandlers]) { try { fn(e); } catch (error) { fail(error); } }
 }
-let namedTarget: number | null = null;
+let named: {voice: number | null; lane: DropLane | null} = {voice: null, lane: null};
+function nameTarget(next: typeof named): void {
+    if (next.voice === named.voice && next.lane?.lane === named.lane?.lane && next.lane?.at === named.lane?.at && !next.lane === !named.lane) return;
+    named = next;
+    void platform?.core.invoke('desktop_drop_target', {version: DESKTOP_BRIDGE_VERSION, ...next}).catch(fail);
+}
 /** The drum row under the dragged files (null: none), told to the native side when it changes. */
-export function dropTarget(voice: number | null): void {
-    if (voice === namedTarget) return;
-    namedTarget = voice;
-    void platform?.core.invoke('desktop_drop_target', {version: DESKTOP_BRIDGE_VERSION, voice}).catch(fail);
+export function dropTarget(voice: number | null): void { nameTarget({voice, lane: named.lane}); }
+/** The place on the Tracks lanes under the dragged files (null: not over them). */
+export function dropLane(lane: DropLane | null): void { nameTarget({voice: named.voice, lane}); }
+/** "Import audio file…": the system's chooser; what is chosen comes onto this place. The paths stay native. */
+export function importAudioFiles(target: DropLane): Promise<void> {
+    return platform ? platform.core.invoke<void>('desktop_import_audio', {version: DESKTOP_BRIDGE_VERSION, target}) : Promise.resolve();
 }
 /** "Load a sound…": the system's chooser with the pad's file types; the chosen file's path, or null. */
 export function pickDrumSound(): Promise<string | null> {
@@ -453,6 +474,11 @@ function menu(action: unknown): void {
     }
     for (const fn of [...menuHandlers]) {try {fn(action);} catch (error) {fail(error);} }
 }
+/** Tells the menu bar which of its edits apply in this window (src/ui/edit-menu.ts; src-tauri/src/menu.rs). */
+export function desktopEditMenu(edits: MenuEdits): void {
+    if (hostCapabilities?.desktopApp === false) return;
+    void platform?.core.invoke('desktop_edit_menu', {version: DESKTOP_BRIDGE_VERSION, edits}).catch(fail);
+}
 let stateRevision = 0, loopData: LoopData | null = null, transport: TransportState | null = null;
 let takeGroups: NonNullable<AudioView['loop']>['takes'] = [];
 const laneMetrics = {events: {calls: 0, bytes: 0}, state: {calls: 0, bytes: 0, full: 0, deltas: 0, documents: 0}, meters: {calls: 0, bytes: 0}};
@@ -597,7 +623,7 @@ if (desktop) {
     window.addEventListener('beforeunload', leavePage);
     document.addEventListener('visibilitychange', () => { if (document.hidden)
         desktopRelease(); });
-    window.addEventListener('error', e => { fail(e.message); });
+    window.addEventListener('error', e => { if (!window.NoteRecovery?.deferredResize?.(e)) fail(e.message); });
     window.addEventListener('unhandledrejection', e => { fail(e.reason); });
     Object.assign(window, { NoteDesktop: { diagnostics: desktopDiagnostics, send: desktopSend, captureLoop: desktopCaptureLoop, captureMusic: desktopCaptureMusic, loadLoop: desktopLoadLoop, drum: desktopDrum, rack: desktopRack, snapshot: () => snapshot, menu, fileDrag,
             report: () => platform!.core.invoke('desktop_diagnostic', { value: desktopDiagnostics() }) } });

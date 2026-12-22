@@ -24,7 +24,7 @@ const panel = (id, title = 'Drums', more = {}) => ({id, title, mount() {}, unmou
 let room = 1440 - 3 * 14; // the frame's inner width less the gutter at 1440
 const model = (s, w = null) => createSidePanelModel({store: s, available: () => room, windows: w, warn() {}});
 
-// ---- The width (DIRECTION.md, The frame's budget): by default 46 % of the room held to 620-760, the scene keeping 400
+// ---- The width: by default 46 % of the room held to 620-760, the scene keeping 400
 // (the panel 480); a dragged share within the same minimums; under 480 + 360 the panel covers the frame.
 assert.deepEqual([SIDE_MIN_PANEL, SIDE_MIN_SCENE], [480, 400]);
 assert.equal(sideWidth(null, 1398), Math.round(.46 * 1398), '46% at 1440 (643)');

@@ -1,4 +1,4 @@
-// The transitions on film (scripts/film.mjs; DIRECTION.md, How we work: motion is checked on film). Every transition is
+// The transitions on film (scripts/film.mjs; motion is checked on film). Every transition is
 // filmed on an even 16 ms clock on the real desktop page and the fake host (headless, muted, no app window) and judged:
 // it fails on a snap (a box jumping, or a surface that should fade leaving or appearing in one frame), a flash (the moving
 // surface blank between frames where it shows) or a shift (something that should stay put moving more than 1 px); it
@@ -12,9 +12,9 @@
 //   node tests/desktop-ui/film.mjs        (needs npm run build:ts)
 import {filmAll, OUT} from '../../scripts/film.mjs';
 
-/** Today's faults: transition → the kinds it is expected to fail on, and why. None today: the four found 2026-11-11
-    (panel-close, pop-out, panel-swap: the docked panel's contents vanishing in one frame; toast-fade: a toast leaving at
-    full opacity in one frame) were fixed with explicit leaving animations (side-panel.css side-panel-out,
+/** Today's faults: transition → the kinds it is expected to fail on, and why. None today: panel-close,
+    pop-out, panel-swap (the docked panel's contents must not vanish in one frame) and toast-fade (a toast must not leave at
+    full opacity in one frame) have explicit leaving animations (side-panel.css side-panel-out,
     transport-ui.css note-toast-out). */
 const KNOWN = {};
 

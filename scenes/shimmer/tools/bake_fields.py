@@ -1,8 +1,8 @@
-"""Bake the random fields of Shimmer's approved look-dev scripts (made when the scene was called Gust) for the study's still mode.
+"""Bake the random fields of Shimmer's look-dev scripts (made when the scene was called Gust) for the study's still mode.
 
 The look-dev scripts (artifacts/scenes/gust-study/approved/gust_r{2,3,4}.py, later-rounds/streak_r9.py) draw their
 gust field, length noise, cell break-up, speck lottery and grain from numpy generators. The real-time scene makes its
-own fields on the GPU; the still mode loads these instead, so a still can be put beside the approved PNG pixel for pixel.
+own fields on the GPU; the still mode loads these instead, so a still can be put beside the source PNG pixel for pixel.
 
   python -I bake_fields.py <src.png> <out-dir>
 writes <out-dir>/<W>x<H>/a.f32 (RGBA float32, rows top first): gust (amount 1), smooth_noise(40, 7), cells at 9 px

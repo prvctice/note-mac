@@ -1,6 +1,6 @@
 // The Display's dot-matrix faces (src/ui/display-glyphs.ts) and what each one covers.
 //   - Every glyph the rail's Display had before the faceplate's screens is unchanged (a fingerprint of each face's
-//     glyphs as of 3fce71b8, the commit before they were drawn), so the rail looks exactly as it did.
+//     glyphs without them), so the rail looks the same.
 //   - The glyphs drawn for the panels' screens (micro c f g h r w x 1 2; small − ⌘ ⇧ ⌥ ∞; big + a c h i m o r t) are there.
 //   - glyphIn() never fails: a character a face lacks is the small face's, or a blank cell.
 //   - Prints the coverage of each face.
@@ -22,9 +22,8 @@ for (const [name, {face, keys: was, sha}] of Object.entries(BEFORE)) {
   assert.ok(old.every(k => face[k]), `the ${name} face keeps every glyph it had`);
   assert.equal(print(face, old), sha, `the ${name} face's existing glyphs are unchanged`);
 }
-// The rail icons. As of c92e4606 the whole set printed cbe8ecf1d56c1d5e; since then, on purpose: Arm and Monitor
-// added (3a2ae1c4), the count-in's metronome made nine dots wide instead of eleven (54d24e30, the owner: the column's
-// keys are one width), Download added (1d6df5ee). Every other icon is as it was at c92e4606.
+// The rail icons. The pinned set leaves out Arm, Monitor, Download and the count-in's metronome (nine dots wide: the
+// column's keys are one width).
 const sha = v => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 const KEPT = ['mixer', 'tracks', 'drums', 'library', 'keys', 'sound', 'tempo', 'click', 'mute', 'solo', 'quantize', 'more', 'snap', 'follow', 'zoomIn', 'zoomOut'];
 assert.equal(sha(Object.fromEntries(KEPT.map(k => [k, ICON[k]]))), 'e7630f4e2443f5ae', 'the rail icons from before the screens are unchanged');

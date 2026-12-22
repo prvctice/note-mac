@@ -85,9 +85,8 @@ pub(super) fn plays_bank(set: &InstrumentSet, id: &str) -> bool {
 /// A refused version: id, generation, error, and the generation that
 /// restored the previous version (`None`: the id was removed).
 pub(super) type Refusal = (String, u64, note_dsp::Error, Option<u64>);
-/// One plan slot as the host knows it (native-window-dsp #5): everything
-/// about a slot in one place, in place of four parallel arrays indexed by
-/// slot. Its facts have their own lifetimes, so they stay separate fields of
+/// One plan slot as the host knows it: everything
+/// about a slot in one place. Its facts have their own lifetimes, so they stay separate fields of
 /// the one record: the renderer's latest answer, the earlier version still
 /// playing while a newer one waits, that plan's chain, and the last refusal.
 #[derive(Default)]
@@ -293,7 +292,7 @@ impl Host {
     pub fn instruments(&self) -> &Instruments {
         &self.custom.set
     }
-    /// Play one note of custom definition `id` for the owner (audition):
+    /// Play one note of custom definition `id` to hear it (audition):
     /// `seconds` held, then released, on the player's destination with the
     /// current sound settings under the definition's sound defaults
     /// (`note_instrument::voice_params`) and its default macros. The
@@ -339,7 +338,7 @@ impl Host {
         if !self.voice_capacity_available() {
             return Err("No voice is free for the audition.".into());
         }
-        let at = self.now() + self.live_lead();
+        let at = self.live_start();
         let sound = self.sound;
         let params = note_instrument::voice_params(
             &custom.compiled,
@@ -414,7 +413,7 @@ impl Host {
     }
     /// The voice parameters a note of a custom choice plays with: the
     /// sound the app keeps for it (seeded from the definition's defaults).
-    fn custom_params(
+    pub(super) fn custom_params(
         &self,
         choice: &Choice,
         midi: f64,
@@ -422,7 +421,11 @@ impl Host {
         at: f64,
         owner: bus::Owner,
     ) -> GlassParams {
-        let sound = self.sound_for_choice(choice);
+        // The bass's own copy of an instrument plays with that one's settings.
+        let sound = match self.bass_copies().filter(|_| owner == bus::Owner::Bass) {
+            Some(stock) => self.sound_for_choice(&Choice::Custom(stock.to_owned())),
+            None => self.sound_for_choice(choice),
+        };
         let volume = if owner == bus::Owner::Demo {
             self.accompaniment_volume
         } else {
@@ -433,7 +436,7 @@ impl Host {
     /// Why a note of a playable custom definition cannot start (a key no
     /// zone covers, a note its expressions refuse), checked before any
     /// voice is reserved.
-    fn custom_refusal(
+    pub(super) fn custom_refusal(
         &self,
         custom: &PlayableCustom,
         params: &GlassParams,
@@ -452,7 +455,7 @@ impl Host {
                 Ok(profile) => profile.plan,
                 Err(_) => return Some("no sample zone covers this key".into()),
             };
-            // A bundled signature instrument over the bank's set loads its
+            // A bundled instrument over the bank's set loads its
             // recordings as the Piano does; nothing else may use the set.
             if !self.custom_plays_bank(&custom.id)
                 && self
@@ -1062,7 +1065,7 @@ mod tests {
         );
         h.audition("my-ep", 60.0, 0.9, 0.3).unwrap();
         assert!(step(&mut r, &mut h, 40) > 1e-3, "it plays at 44.1 kHz");
-        // A change in this session is the owner's set too.
+        // A change in this session reaches the set too.
         h.remove_instrument("pad").unwrap();
         assert!(instruments.read(|set| set.custom("pad").is_none()));
         assert_eq!(h.port.shared.fault.load(Ordering::Acquire), 0);

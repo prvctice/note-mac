@@ -1,7 +1,6 @@
 //! The export's span: it runs from beat 0 (bar 1 at 0:00) to where the
 //! music ends, then its ring-out, never to the timeline's end when that
-//! lies long after (owner, 2026-11-13: an export "exports the whole TL and
-//! leaves like a minute of dead space at the end").
+//! lies long after, which would leave dead space at the end of the file.
 use super::tests::{bounce, fixture, rms, scratch, with_drums, RATE, TEMPO};
 use super::*;
 use std::fs;
@@ -29,8 +28,8 @@ fn render(bounce: Bounce) -> (Vec<[f32; 2]>, Rendered) {
     assert_eq!(out.len() as u64, rendered.frames);
     (out, rendered)
 }
-/// The bounce as it was before the span followed the music: to the song's
-/// length (the timeline's end).
+/// A bounce to the song's full length (the timeline's end), not to where the
+/// music ends.
 fn bounce_to_length(song: &Song, setup: &Setup) -> Vec<[f32; 2]> {
     let mut b = Bounce::prepare(song.clone(), setup).unwrap();
     b.beats = song.document.length;
@@ -167,8 +166,7 @@ fn the_cycle_does_not_shorten_the_export() {
 
 /// Drums alone: Song mode ends after the chain's last bar of beat. With
 /// Pattern-mode drums the beat repeats to the song's end, the bar line
-/// after its parts, and stops there: not the timeline's end (the owner,
-/// 2026-11-20: a Pattern-mode export ran to the full length), and no beat
+/// after its parts, and stops there: not the timeline's end, and no beat
 /// runs on into the ring-out, which rings out on its own.
 #[test]
 fn drums_end_with_their_chain_or_play_the_whole_song() {
@@ -279,8 +277,7 @@ fn an_exact_render_is_the_bounce_for_the_frames_it_is_asked_for() {
 /// the export ends, with the ring-out after it: dragged out past the music
 /// (silence to the end, then nothing more to ring), or in before it (the
 /// notes past it are silent, the ring-out of what sounded follows). A MIDI
-/// export ends there too. (The owner, 2026-11-20: a hand-dragged song end
-/// was not kept in exports.)
+/// export ends there too.
 #[test]
 fn an_end_set_by_hand_is_where_the_export_ends() {
     let dir = scratch("span-set-end");

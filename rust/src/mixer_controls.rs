@@ -183,8 +183,7 @@ pub fn pan_label(value: f64) -> String {
     }
 }
 /// The monitor Level's floor: the control's travel is even in decibels
-/// from here (just above its bottom, which is off) to 0 dB at the top
-/// (gain staging, 2026-11-12).
+/// from here (just above its bottom, which is off) to 0 dB at the top.
 pub const MONITOR_LEVEL_FLOOR_DB: f64 = -40.0;
 /// The monitor gain (the `volume` setting, linear 0..1, saved as it always
 /// was) at Level control position `position` (0..1): off at 0, then
@@ -227,7 +226,7 @@ pub fn monitor_level_text(gain: f64) -> String {
 }
 /// A typed Level as a control position: decibels ("-6", "-6 dB", with a
 /// true minus too; above 0 dB is 0 dB), "off", or a percent of the gain
-/// ("50%", what the readout used to print). None when it is none of those.
+/// ("50%"). None when it is none of those.
 pub fn monitor_level_parse(text: &str) -> Option<f64> {
     let text = text.trim().to_ascii_lowercase().replace('\u{2212}', "-");
     if text == "off" {

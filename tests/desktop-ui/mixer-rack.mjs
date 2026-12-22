@@ -1,4 +1,4 @@
-// The Mixer's racks on screen (src/ui/panels/mixer-rack.ts, docs/ui-pass/DIRECTION.md Racks) on the real desktop page and
+// The Mixer's racks on screen (src/ui/panels/mixer-rack.ts) on the real desktop page and
 // the fake desktop host (tests/lib/fake-desktop.mjs answers every rack command): muted headless Chrome, no app window,
 // no sound. The real page sizes (tests/lib/page-sizes.mjs).
 //   - Pages: Mix | Effects in the head; Effects shows the strips' list and the chosen rack, Mix the strips; remembered.
@@ -123,6 +123,29 @@ function kit(page, fake) {
     await page.waitFor(`document.querySelector(${J(knob)}).getAttribute('aria-valuetext') === ${J(before)}`, {what: 'one undo takes the whole drag back, on screen'});
     ok(`knob: a drag is one gesture (${sets.length} sets for 12 moves), its read-out ${before} → ${after}; one undo back`);
 
+    // Shift after a coarse movement must preserve the phaser's rate.
+    // Compare normalized travel as the actual displayed rate is logarithmic.
+    const dial = await page.box(knob + ' .dial');
+    const travel = () => read(`Number(document.querySelector(${J(knob)}).getAttribute('aria-valuenow'))`);
+    const rate = () => read("NoteDesktop.snapshot().racks.strips[0].units[0].params.find(p => p.key === 'rate').value");
+    const originalRate = await rate();
+    await fake.clearCommands();
+    await page.mouse('mouseMoved', dial.x, dial.y); await page.mouse('mousePressed', dial.x, dial.y);
+    await page.mouse('mouseMoved', dial.x+32, dial.y,{held:true});
+    const coarse = await travel();
+    await page.mouse('mouseMoved', dial.x+48, dial.y,{held:true, modifiers:8});
+    const fine = await travel();
+    assert.ok(Math.abs((fine-coarse)-.01)<.002, 'Shift adds 1% of travel after a 20% sweep');
+    await page.key('Escape');
+    await page.mouse('mouseMoved', dial.x+72, dial.y,{held:true});
+    await page.mouse('mouseReleased', dial.x+72, dial.y);
+    await sleep(450);
+    assert.ok(Math.abs((await rate())-originalRate)<1e-7, 'the rack settled on the original rate');
+    assert.equal(await read(`document.querySelector(${J(knob)}).getAttribute('aria-valuetext')`), before);
+    const sweep = (await fake.commands()).filter(c=>c.args?.message?.type==='rack' && c.args.message.action.kind==='set');
+    assert.ok(sweep.length>=2 && new Set(sweep.map(c=>c.args.message.gesture)).size===1);
+    ok('phaser moved continuously through Shift and Esc restored its exact rate in one gesture');
+
     // ---- Bypass: a press on the name key.
     await page.clickOn('#side-panel .rk-slim .rk-unit[data-unit=phaser] .rk-name');
     await page.waitFor(`document.querySelector('#side-panel .rk-slim .rk-unit[data-unit=phaser]').classList.contains('off')`, {what: 'the phaser shown off'});
@@ -180,6 +203,16 @@ function kit(page, fake) {
     await page.waitFor(`!!document.querySelector('.kit-pop .menu-row[data-label="Keys glow"]')`, {what: 'your chain listed after the shipped ones'});
     const rows = await read(`[...document.querySelectorAll('.kit-pop .menu-row')].map(r => r.dataset.label)`);
     assert.ok(rows.indexOf('Keys glow') > rows.indexOf('Master: clean and loud'), 'shipped first, then yours: ' + rows.join(' | '));
+    // Saved again: the name offered is free, and a name that is taken is numbered, never written over.
+    await menuPick('Save as…');
+    await page.waitFor(`document.activeElement?.closest('.rk-chain-name') != null`, {what: 'the name field again'});
+    assert.equal(await read(`document.activeElement.value`), 'Keys glow 2');
+    await read(`document.activeElement.value = 'Keys glow', true`);
+    await page.key('Enter');
+    await page.waitFor(`NoteDesktop.snapshot().racks.strips[0].name === 'Keys glow 2'`, {what: 'the second one numbered'});
+    assert.match(await hint(), /Saved.*Keys glow 2/);
+    assert.deepEqual(await read(`NoteDesktop.snapshot().racks.chains.filter(c => !c.builtin).map(c => c.name)`), ['Keys glow', 'Keys glow 2']);
+    await page.clickOn('#side-panel .rk-slim .rk-chain');
     await menuPick('Clear');
     await page.waitFor(`NoteDesktop.snapshot().racks.strips[0].units.length === 0 && !!document.querySelector('#side-panel .rk-slim .rk-empty')`, {what: 'cleared'});
     ok('chains: Phased seventies loaded by name; changed marked; Save as… names it in place and lists it after the shipped; Clear');
@@ -187,7 +220,7 @@ function kit(page, fake) {
     // ---- Limits: the strip's budget refused in words; Add off at eight.
     for (let i = 0; i < 4; i++) await rack({kind: 'add', strip: T0, type: 'amp'});
     await page.clickOn('#side-panel .rk-slim .rk-add'); await menuPick('Amp');
-    await page.waitFor(`[...document.querySelectorAll('#note-toasts .note-toast')].some(t => t.title === 'That is more than one strip can run: these effects need 170 of its 160. Remove one, or use a lighter one.')`, {what: 'the refusal in its words, in a toast'});
+    await page.waitFor(`[...document.querySelectorAll('#note-toasts .note-toast')].some(t => t.title === 'That is more than one strip can run. Remove one, or use a lighter one.')`, {what: 'the refusal in its words, in a toast'});
     await page.mouse('mouseMoved', 1700, 40); await sleep(300);
     assert.match(await hint(), /more than one strip can run/, 'and on the display once nothing is touched');
     assert.equal((await units()).length, 4, 'nothing added');
@@ -271,7 +304,7 @@ function kit(page, fake) {
     await rack({kind: 'add', strip: T0, type: 'phaser'});
     await page.clickOn('#mixer-track0-high'); await sleep(400);
     assert.ok(await shown('#side-panel .rk-slim'), 'band closed, one unit: the slim rack fits');
-    // Band closed, Phased seventies (three units): the Effects page is the approved B2: plates and the live display.
+    // Band closed, Phased seventies (three units): the Effects page: plates and the live display.
     await rack({kind: 'load', strip: T0, chain: 'phased-seventies'});
     await toPage('effects');
     await page.waitFor(`document.querySelectorAll('#side-panel .rk-big:not(.short) .rk-unit.big').length === 3`, {what: 'three plates (tall form)'});

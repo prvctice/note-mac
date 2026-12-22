@@ -1,4 +1,4 @@
-// The drum grid as a step sequencer (src/ui/drum-machine.ts, 2026-11-08: "When I try to drag, it just adds notes"), on
+// The drum grid as a step sequencer (src/ui/drum-machine.ts: a drag must not just add notes), on
 // the real desktop page and the fake desktop host: muted headless Chrome, its own $TMPDIR profile, no app window, no
 // sound, no mic. Each check runs on its own and all failures are reported.
 //   1. A drag from an empty step adds nothing: it draws a flat rectangle and selects the hits inside it (⇧ adds).
@@ -76,8 +76,8 @@ await withDesktopPage(async ({page, fake, errors}) => {
 
   await sleep(1200);
   await page.clickOn('#kb-collapse'); await sleep(600);
-  await page.clickOn('#drums-toggle'); await sleep(700);
-  assert.ok(await read(`!!document.querySelector('#side-panel .dm .dm-grid')`), 'the drum machine mounts in the panel');
+  await page.clickOn('#drums-toggle');
+  await page.waitFor(`!!document.querySelector('#side-panel .dm .dm-grid')`, {what: 'the drum machine in the panel'}); await sleep(700);
 
   await check('1. a drag adds nothing: it draws a rectangle and selects the hits inside it', async () => {
     await clear(0, 2, 3, 4);
@@ -305,6 +305,28 @@ await withDesktopPage(async ({page, fake, errors}) => {
     await clickCell(2, 8);
     await page.key('v', META); await settle();
     assert.deepEqual([await at(2), await at(3)], [[0, 1, 2, 3, 8, 9], [1, 3, 9]], '⌘V pastes both rows from the clicked step');
+    // What does not fit changes nothing and says so, as in the Tracks.
+    const saysNoRoom = (text, what) => page.waitFor(`[...document.querySelectorAll('.dm, .kit-toast, [role=status], [role=alert]')].some(e => e.textContent.includes(${J(text)}))`, {timeout: 3000, what});
+    await clear(2, 3); await edit({kind: 'paint', pattern: 0, voice: 2, steps: [15], on: true}); await settle();
+    await clickCell(2, 15); await page.key('v', META);
+    await saysNoRoom('Not enough room for the notes', 'a paste past the end'); await settle();
+    assert.deepEqual(await at(2), [15], 'a paste past the end changes nothing');
+    await escape(); await clickCell(2, 15); await page.key('d', META);
+    await saysNoRoom('No room after the notes', 'a duplicate past the end'); await settle();
+    assert.deepEqual(await at(2), [15], 'nor does a duplicate');
+  });
+
+  await check('9b. ⌘A selects every step; ⌘X cuts them in one step', async () => {
+    await clear(2, 3); await edit({kind: 'paint', pattern: 0, voice: 2, steps: [0, 1], on: true}); await settle();
+    await clickCell(2, 0); await page.key('a', META); await sleep(200);
+    assert.deepEqual((await selection()).find(r => r.voice === 2)?.steps, [0, 1]);
+    await escape(); await drag([2, 4], [2, 0]);
+    await page.key('x', META); await settle();
+    assert.deepEqual(await at(2), [], 'cut');
+    await page.key('z', META); await settle();
+    assert.deepEqual(await at(2), [0, 1], 'one ⌘Z brings both back');
+    await clickCell(2, 8); await page.key('v', META); await settle();
+    assert.deepEqual(await at(2), [0, 1, 8, 9], 'and they paste');
   });
 
   await check('10. the floating window behaves the same', async () => {
@@ -315,6 +337,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
     await sleep(600);
     const h = await hits();
     await clickCell(0, 2);
+    for (let i = 0; i < 40 && !(await at(0)).length; i++) await sleep(100);
     assert.deepEqual(await at(0), [2], 'a click adds');
     assert.deepEqual((await hitsSince(h)).map(m => m.pad), [36], 'and sounds once');
     await edit({kind: 'paint', pattern: 0, voice: 0, steps: [4, 5], on: true}); await settle();

@@ -23,6 +23,7 @@ mod library;
 mod make;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod menu;
+mod qa;
 mod qa_close;
 mod qa_midi;
 mod settings;
@@ -237,6 +238,7 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
             brightness,
             volume,
             reverb,
+            gesture,
         } if [attack, release, brightness, volume, reverb]
             .iter()
             .all(|v| v.is_finite())
@@ -246,17 +248,20 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
             && (0.0..=1.0).contains(&volume)
             && (0.0..=1.0).contains(&reverb) =>
         {
-            Command::SetSound(SoundSettings {
+            let sound = SoundSettings {
                 attack,
                 release,
                 brightness,
                 volume,
                 reverb,
-            })
+            };
+            Command::SetSound(sound, gesture)
         }
         // The transport's and the tracks' messages are the shared rules
         // (note_core::song_control), as every host that runs the looper reads them.
-        Message::Tempo { bpm } if song_control::admits_tempo(bpm) => Command::Tempo(bpm),
+        Message::Tempo { bpm, gesture } if song_control::admits_tempo(bpm) => {
+            Command::Tempo(bpm, gesture)
+        }
         Message::CountIn { bars } if song_control::admits_count_in(bars) => Command::CountIn(bars),
         Message::ClickVolume { percent } if percent <= 100 => Command::ClickVolume(percent),
         Message::Click { action, enabled } => {
@@ -265,9 +270,19 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
         Message::Metering { enabled } => Command::SetMetering(enabled),
         // The Mixer's messages are the shared rules too (the web host reads them the same way).
         Message::Spectrum { strip } => Command::SetSpectrum(song_control::spectrum_message(strip)),
-        Message::Mixer { strip, key, value } => {
+        Message::Mixer {
+            strip,
+            key,
+            value,
+            gesture,
+        } => {
             let (strip, key, value) = song_control::mixer_message(strip, &key, value)?;
-            Command::SetMixer { strip, key, value }
+            Command::SetMixer {
+                strip,
+                key,
+                value,
+                gesture,
+            }
         }
         Message::Loop {
             action,
@@ -319,6 +334,13 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
             Command::AudioDevice(device_id)
         }
         Message::AudioRefresh => Command::AudioRefresh,
+        Message::AudioImportCancel { id } => Command::AudioImportCancel(u64::from(id)),
+        Message::AudioFollow { index, on } => Command::AudioFollow(index as usize, on),
+        Message::AudioTempoAnswer { answer } => Command::AudioTempoAnswer(match answer {
+            wire::AudioTempoAnswer::Match => note_native_audio::control::audio_tracks::TempoAnswer::Match,
+            wire::AudioTempoAnswer::Keep => note_native_audio::control::audio_tracks::TempoAnswer::Keep,
+            wire::AudioTempoAnswer::Use => note_native_audio::control::audio_tracks::TempoAnswer::Use,
+        }),
         Message::AudioOffset { ms } if ms.is_finite() && ms.abs() <= 250.0 => Command::AudioOffset(ms),
         Message::DrumFill { on } => Command::DrumFill(on),
         Message::DrumHit {
@@ -475,7 +497,15 @@ async fn desktop_command(
             wire::DrumSampleAction::UpdateKit { id } => A::UpdateKit { id },
             wire::DrumSampleAction::LoadKit { id } => A::LoadKit { id },
             wire::DrumSampleAction::RenameKit { id, name } => A::RenameKit { id, name },
-            wire::DrumSampleAction::DeleteKit { id } => A::DeleteKit { id },
+            wire::DrumSampleAction::DeleteKit { id } => {
+                let data_dir = state.data_dir.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    library_files::delete_kit(&id, &data_dir, instrument_file::qa_trash().as_deref())
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                A::ReadKits
+            }
         };
         let reply = state.handle.request_drum_sample(action)?;
         return tauri::async_runtime::spawn_blocking(move || {
@@ -547,7 +577,7 @@ async fn desktop_command(
         if !status.ready || status.storage.loading {
             return Err("Your session is still loading. Try Recall again.".into());
         }
-        if matches!(action, note_core::recall::RecallAction::Keep { .. }) {
+        if matches!(action, note_core::recall::RecallAction::Keep { .. } | note_core::recall::RecallAction::Take { .. }) {
             songs.admit(note_native_window::songs::Act::Record, &status)?;
         }
         let reply = state.handle.request_recall(action)?;
@@ -558,8 +588,8 @@ async fn desktop_command(
         return match result {
             RecallResult::View(view) => Ok(Some(wire::CommandReply::Recall(view))),
             RecallResult::Done => Ok(None),
-            RecallResult::Midi(phrase, tempo, name) => {
-                export::recall_midi(&app, phrase, tempo, name).await?;
+            RecallResult::Midi(phrase, tempo, name, wheels) => {
+                export::recall_midi(&app, phrase, tempo, name, wheels).await?;
                 Ok(None)
             }
         };
@@ -787,6 +817,10 @@ fn desktop_state(
     let mut shown = menu::shown(&status);
     shown.exportable &= !songs.state().exporting;
     menu::sync(&app, shown);
+    let mut songs_state = songs.state();
+    if let Some(listen) = songs_state.listen.as_mut() {
+        listen.playing = status.listening == Some(export::listen::index(listen.request.finish));
+    }
     state
         .delivery
         .lock()
@@ -796,7 +830,7 @@ fn desktop_state(
             status,
             state.library.as_ref(),
             Some(state.maker.state()),
-            Some(songs.state()),
+            Some(songs_state),
             after_revision,
         )
 }
@@ -929,39 +963,49 @@ fn file_drag(window: &tauri::Window, state: &Desktop, drag: &tauri::DragDropEven
             if main && !drop::song_files(paths) {
                 state.maker.hovering(paths);
             }
-            page(drop::page_call("enter", at(position), paths, None));
+            page(drop::page_call("enter", at(position), paths, None, drop::option_down()));
         }
-        tauri::DragDropEvent::Over { position } => page(drop::page_call("over", at(position), &state.drags.paths(&label), None)),
+        tauri::DragDropEvent::Over { position } => page(drop::page_call("over", at(position), &state.drags.paths(&label), None, drop::option_down())),
         tauri::DragDropEvent::Drop { paths, position } => match drop::route(state.drags.end(&label), paths, main) {
+            drop::Route::Audio { lane, paths } => {
+                if main {
+                    state.maker.left();
+                }
+                let taken = state.handle.request_audio_import(paths.clone(), lane.lane.map(usize::from), lane.at);
+                page(match taken {
+                    Ok(()) => drop::page_call("drop", at(position), &paths, None, false),
+                    Err(_) => drop::page_call("refused", None, &paths, None, false),
+                });
+            }
             drop::Route::Pad { voice, path, .. } => {
                 if main {
                     state.maker.left();
                 }
                 let action = note_native_audio::control::DrumSampleAction::SetPadSample { voice, path };
-                if let Err(error) = state.handle.request_drum_sample(action) {
-                    eprintln!("NOTE: a sound dropped on a pad was not taken: {error}");
-                }
-                page(drop::page_call("drop", at(position), paths, Some(voice)));
+                page(match state.handle.request_drum_sample(action) {
+                    Ok(_) => drop::page_call("drop", at(position), paths, Some(voice), false),
+                    Err(_) => drop::page_call("refused", None, paths, None, false),
+                });
             }
             drop::Route::SongFiles(songs) => {
                 state.maker.left();
-                page(drop::page_call("leave", None, &[], None));
+                page(drop::page_call("leave", None, &[], None, false));
                 let waiting = window.state::<songs::State>();
                 waiting.files.add(songs.iter().cloned());
                 waiting.instruments.add(songs);
             }
             drop::Route::Maker => {
-                page(drop::page_call("leave", None, &[], None));
+                page(drop::page_call("leave", None, &[], None, false));
                 state.maker.dropped(paths);
             }
-            drop::Route::Nothing => page(drop::page_call("leave", None, &[], None)),
+            drop::Route::Nothing => page(drop::page_call("leave", None, &[], None, false)),
         },
         tauri::DragDropEvent::Leave => {
             state.drags.end(&label);
             if main {
                 state.maker.left();
             }
-            page(drop::page_call("leave", None, &[], None));
+            page(drop::page_call("leave", None, &[], None, false));
         }
         _ => {}
     }
@@ -985,28 +1029,6 @@ fn desktop_qa_drop(state: tauri::State<Desktop>, paths: Vec<PathBuf>) -> Result<
 fn starts_with_sound(hard_muted: bool, qa_run: bool, qa_bundle: bool) -> bool {
     !hard_muted && !qa_run && !qa_bundle
 }
-/// The running executable belongs to the QA bundle (`package-desktop.mjs
-/// --qa` gives it the `com.prvctice.note.qa` identifier).
-fn in_qa_bundle() -> bool {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            let plist = exe.parent()?.parent()?.join("Info.plist");
-            std::fs::read_to_string(plist).ok()
-        })
-        .is_some_and(|plist| qa_bundle_plist(&plist))
-}
-fn qa_bundle_plist(plist: &str) -> bool {
-    plist.contains("<string>com.prvctice.note.qa</string>")
-}
-/// The running executable belongs to NOTE.app itself (`com.prvctice.note`),
-/// whose web view data and defaults macOS files under that id.
-fn in_note_bundle() -> bool {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| std::fs::read_to_string(exe.parent()?.parent()?.join("Info.plist")).ok())
-        .is_some_and(|plist| plist.contains(&format!("<string>{}</string>", legacy_id::NEW_ID)))
-}
 fn main() {
     // Packaging inspects this before any WebView, device or user data is opened.
     if std::env::args().any(|arg| arg == "--bridge-version") {
@@ -1021,20 +1043,20 @@ fn main() {
     let frontend_root = assets::frontend_root();
     // Saved selections that name a retired sampled piano play the stock synth.
     note_native_audio::control::synthesized_pianos_only();
-    let qa_dir = std::env::var_os("NOTE_DESKTOP_QA_DIR").map(PathBuf::from);
-    let qa_auto = qa_dir.is_some() && std::env::var_os("NOTE_DESKTOP_QA_AUTORUN").is_some();
-    let qa_focus = qa_dir.is_some() && std::env::var_os("NOTE_DESKTOP_QA_FOCUS").is_some();
-    // QA stays behind the owner's work unless the focus test is explicitly
+    let qa_dir = qa::var("NOTE_DESKTOP_QA_DIR").map(PathBuf::from);
+    let qa_auto = qa_dir.is_some() && qa::var("NOTE_DESKTOP_QA_AUTORUN").is_some();
+    let qa_focus = qa_dir.is_some() && qa::var("NOTE_DESKTOP_QA_FOCUS").is_some();
+    // QA stays behind the user's work unless the focus test is explicitly
     // requested (background.rs); the real NOTE.app is a normal app.
     let presence = background::presence(
         qa_dir.is_some(),
-        in_qa_bundle(),
-        std::env::var_os("NOTE_DESKTOP_QA_FOCUS").is_some(),
+        qa::in_qa_bundle(),
+        qa::var("NOTE_DESKTOP_QA_FOCUS").is_some(),
         qa_auto,
     );
-    let qa_restart = qa_auto && std::env::var_os("NOTE_DESKTOP_QA_RESTART").is_some();
+    let qa_restart = qa_auto && qa::var("NOTE_DESKTOP_QA_RESTART").is_some();
     let qa_close = qa_auto
-        .then(|| std::env::var("NOTE_DESKTOP_QA_CLOSE").ok())
+        .then(|| qa::text("NOTE_DESKTOP_QA_CLOSE"))
         .flatten();
     let hard_muted = std::env::var_os("NOTE_DESKTOP_SILENT").is_some();
     // QA never touches the user's session, nor the retired preview's files.
@@ -1051,8 +1073,8 @@ fn main() {
     // the QA bundle and a chosen data folder never touch the person's Library.
     if qa_dir.is_none()
         && std::env::var_os("NOTE_DESKTOP_DATA_DIR").is_none()
-        && !in_qa_bundle()
-        && in_note_bundle()
+        && !qa::in_qa_bundle()
+        && qa::in_note_bundle()
     {
         if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
             let library = PathBuf::from(home).join("Library");
@@ -1081,15 +1103,15 @@ fn main() {
             loop_beats: None,
             events: vec![],
         },
-        starts_with_sound(hard_muted, qa_dir.is_some(), in_qa_bundle()),
+        starts_with_sound(hard_muted, qa_dir.is_some(), qa::in_qa_bundle()),
         hard_muted,
         qa_auto.then_some(if qa_close.as_deref() == Some("soak") {
             360.0
-        } else if std::env::var_os("NOTE_DESKTOP_QA_FILM").is_some() {
+        } else if qa::var("NOTE_DESKTOP_QA_FILM").is_some() {
             // A three-minute song's film, with its scenes.
             900.0
-        } else if std::env::var_os("NOTE_DESKTOP_QA_SCENES").is_some()
-            || std::env::var_os("NOTE_DESKTOP_QA_MAKE").is_some()
+        } else if qa::var("NOTE_DESKTOP_QA_SCENES").is_some()
+            || qa::var("NOTE_DESKTOP_QA_MAKE").is_some()
         {
             180.0
         } else {
@@ -1144,6 +1166,7 @@ fn main() {
             if let Some(window) = app.get_webview_window("main") {
                 background::keep_behind(&window, presence);
             }
+            update::settle(app.handle());
             Ok(())
         })
         .manage(songs)
@@ -1193,6 +1216,7 @@ fn main() {
             ,export::desktop_export
             ,export::desktop_export_cancel
             ,export::desktop_export_dismiss
+            ,export::listen::desktop_finish_listen
             ,export::video::desktop_film_job
             ,export::video::desktop_film_frames
             ,export::video::desktop_film_done
@@ -1203,10 +1227,11 @@ fn main() {
             ,skills::skills_list,skills::skill_read,skills::skill_copy,skills::skill_remove
             ,skills::skill_reveal,skills::skill_import,skills::skill_choose,skills::skills_folder
             ,make::desktop_make
-            ,menu::desktop_menu
+            ,menu::desktop_menu,menu::desktop_edit_menu
             ,alert::desktop_alert
             ,drop::desktop_drop_target
             ,drop::desktop_pick_drum_sound
+            ,drop::desktop_import_audio
             ,song_file::desktop_song_file_save
             ,song_file::desktop_song_file_open
             ,instrument_file::desktop_instrument_file_export
@@ -1252,69 +1277,69 @@ fn main() {
                         let after=state.qa_dir.as_ref().is_some_and(|d|d.join("restart-requested").exists());
                         let _=webview.eval(format!("window.__noteDesktopAfterRestart={after};"));
                         let _=webview.eval(include_str!("../../tests/desktop/restart.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_FILM") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_FILM") {
                         // Video export (tests/desktop/film-workflow.js; scripts/test-desktop-film.mjs). A capture
                         // experiment may hand its own script instead (NOTE_DESKTOP_QA_FILM_SCRIPT, QA only).
-                        let _ = webview.eval(format!("window.__noteFilmPhase={};window.__noteBridgeVersion={};window.__noteFilmScene={};", json!(phase), note_desktop_protocol::VERSION, json!(std::env::var("NOTE_DESKTOP_QA_FILM_SCENE").ok())));
-                        match std::env::var_os("NOTE_DESKTOP_QA_FILM_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok()) {
+                        let _ = webview.eval(format!("window.__noteFilmPhase={};window.__noteBridgeVersion={};window.__noteFilmScene={};", json!(phase), note_desktop_protocol::VERSION, json!(qa::text("NOTE_DESKTOP_QA_FILM_SCENE"))));
+                        match qa::var("NOTE_DESKTOP_QA_FILM_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok()) {
                             Some(script) => { let _ = webview.eval(script); }
                             None => { let _ = webview.eval(include_str!("../../tests/desktop/film-workflow.js")); }
                         }
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_SCENES") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_SCENES") {
                         let expected=state.qa_dir.as_ref().and_then(|dir|std::fs::read(dir.join("expected.json")).ok()).and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteScenesPhase={};window.__noteScenesExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/scenes-workflow.js"));
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_MIDI") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_MIDI") {
                         let expected=state.qa_dir.as_ref().and_then(|dir|std::fs::read(dir.join("expected.json")).ok()).and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteMidiPhase={};window.__noteMidiExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/midi-workflow.js"));
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_MUSIC_CAPTURE") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_MUSIC_CAPTURE") {
                         let expected=state.qa_dir.as_ref().and_then(|dir|std::fs::read(dir.join("expected.json")).ok()).and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteMusicCapturePhase={};window.__noteMusicCaptureExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/music-capture-workflow.js"));
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_LOOP_LOAD") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_LOOP_LOAD") {
                         let expected=state.qa_dir.as_ref().and_then(|dir|std::fs::read(dir.join("expected.json")).ok()).and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteLoopLoadPhase={};window.__noteLoopLoadExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/loop-load-workflow.js"));
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_CONTROLS") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_CONTROLS") {
                         let expected=state.qa_dir.as_ref()
                             .and_then(|dir|std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteControlsPhase={};window.__noteControlsExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/controls-workflow.js"));
-                    } else if let Ok(phase)=std::env::var("NOTE_DESKTOP_QA_EDITS") {
+                    } else if let Some(phase)=qa::text("NOTE_DESKTOP_QA_EDITS") {
                         let expected=state.qa_dir.as_ref()
                             .and_then(|dir|std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes|serde_json::from_slice::<Value>(&bytes).ok());
                         let _=webview.eval(format!("window.__noteEditPhase={};window.__noteEditExpected={};",json!(phase),json!(expected)));
                         let _=webview.eval(include_str!("../../tests/desktop/edit-workflow.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_MAKE") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_MAKE") {
                         let dir = state.qa_dir.as_ref();
                         let expected = dir
                             .and_then(|dir| std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-                        let recording = std::env::var("NOTE_DESKTOP_QA_RECORDING").ok();
+                        let recording = qa::text("NOTE_DESKTOP_QA_RECORDING");
                         let _ = webview.eval(format!("window.__noteMakePhase={};window.__noteMakeExpected={};window.__noteMakeRecording={};", json!(phase), json!(expected), json!(recording)));
                         let _ = webview.eval(include_str!("../../tests/desktop/make-workflow.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_LIBRARY") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_LIBRARY") {
                         let expected = state.qa_dir.as_ref()
                             .and_then(|dir| std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
                         let _ = webview.eval(format!("window.__noteLibraryPhase={};window.__noteLibraryExpected={};", json!(phase), json!(expected)));
                         let _ = webview.eval(include_str!("../../tests/desktop/library-workflow.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_AUDIO") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_AUDIO") {
                         let expected = state.qa_dir.as_ref()
                             .and_then(|dir| std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
                         let _ = webview.eval(format!("window.__noteAudioPhase={};window.__noteAudioExpected={};", json!(phase), json!(expected)));
                         let _ = webview.eval(include_str!("../../tests/desktop/audio-workflow.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_SOUND") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_SOUND") {
                         let expected = state.qa_dir.as_ref()
                             .and_then(|dir| std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
                         let _ = webview.eval(format!("window.__noteSoundPhase={};window.__noteSoundExpected={};", json!(phase), json!(expected)));
                         let _ = webview.eval(include_str!("../../tests/desktop/sound-workflow.js"));
-                    } else if let Ok(phase) = std::env::var("NOTE_DESKTOP_QA_TRACKS") {
+                    } else if let Some(phase) = qa::text("NOTE_DESKTOP_QA_TRACKS") {
                         let expected = state.qa_dir.as_ref()
                             .and_then(|dir| std::fs::read(dir.join("expected.json")).ok())
                             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
@@ -1323,7 +1348,7 @@ fn main() {
                     } else if let Some(phase)=&state.qa_close {
                         let _=webview.eval(format!("window.__noteClosePhase={};",json!(phase)));
                         let _=webview.eval(include_str!("../../tests/desktop/close-workflow.js"));
-                    } else if std::env::var_os("NOTE_DESKTOP_QA_HARDENING").is_some() {
+                    } else if qa::var("NOTE_DESKTOP_QA_HARDENING").is_some() {
                         let _ = webview.eval(include_str!("../../tests/desktop/hardening.js"));
                     } else {let _ = webview.eval(include_str!("../../tests/desktop/scenario.js"));}
                 }
@@ -1335,6 +1360,11 @@ fn main() {
         .on_window_event(|window, event| {
             // The audience window never owns transport, held notes or the app's quit sequence.
             if window.label() == video_out::LABEL { return; }
+            match event {
+                tauri::WindowEvent::Focused(true) => menu::window_front(window.app_handle(), window.label(), false),
+                tauri::WindowEvent::Destroyed => menu::window_front(window.app_handle(), window.label(), true),
+                _ => {}
+            }
             let state = window.state::<Desktop>();
             // A floating panel's window (panels.rs) is not the app: its close closes only it, and how it ended (its Put
             // back, or closed) waits for the main page's next status.
@@ -1357,7 +1387,9 @@ fn main() {
                         // The Export window closed: the main window's voice carries the export again (and, once it is
                         // over, its ending is dismissed with the window).
                         if panel == panels::EXPORT {
-                            window.state::<songs::State>().exports.window(false);
+                            let songs = window.state::<songs::State>();
+                            songs.exports.window(false);
+                            export::listen::close(&state.handle, &songs.exports);
                         }
                         if panel == panels::INSTRUMENT {
                             state.maker.window(false);
@@ -1446,6 +1478,7 @@ fn main() {
                         );
                     }
                 }
+                app.state::<songs::State>().quit();
                 update::restart(app);
                 let code = state.qa_exit.load(Ordering::Acquire);
                 if code != 0 {
@@ -1488,12 +1521,6 @@ mod tests {
         assert!(!starts_with_sound(false, true, false), "a QA run");
         assert!(!starts_with_sound(false, false, true), "the QA bundle");
         assert!(!starts_with_sound(true, true, true));
-        let plist = |id: &str| format!("<key>CFBundleIdentifier</key><string>{id}</string>");
-        assert!(qa_bundle_plist(&plist("com.prvctice.note.qa")));
-        assert!(!qa_bundle_plist(&plist("com.prvctice.note")));
-        // The packager writes exactly these identifiers.
-        let packager = include_str!("../../scripts/package-desktop.mjs");
-        assert!(packager.contains("<string>com.prvctice.note${qa?'.qa':''}</string>"));
     }
     #[test]
     fn live_input_requires_restored_preferences_and_completed_storage_loading() {
@@ -1516,7 +1543,7 @@ mod tests {
         }
         status.output=Some(note_native_audio::device::OutputStatus {
             info:note_native_audio::device::OutputInfo {name:"Test output".into(),sample_rate:48000,channels:2,sample_format:"F32".into(),buffer_frames:None,buffer_requested:None},
-            selected:None,available:false,error:Some("Disconnected".into()),route_changes:0,realtime_warnings:0,overloads:0,callback_share:0.0,error_kind:None,changing:false,buffer:256,
+            selected:None,available:false,error:Some("Disconnected".into()),notice:None,route_changes:0,realtime_warnings:0,overloads:0,callback_share:0.0,error_kind:None,changing:false,buffer:256,
         });
         assert!(require_live_input_ready(Phase::Ready, &status).is_err());
         assert_eq!(delivery::phase(Phase::Ready, &status), wire::SessionPhase::Degraded);

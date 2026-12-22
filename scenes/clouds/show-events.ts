@@ -1,4 +1,4 @@
-/* Cumulus show events: the approved set-pieces as 3D dot objects for an immersive sky.
+/* Cumulus show events: the set-pieces as 3D dot objects for an immersive sky.
 
    Pure, deterministic (mulberry32 from a seed), no GL. Each builder returns a ShowEvent:
      pos    local x, y, z per dot (3 floats). Local frame: y up; the event's own axes are documented per builder.
@@ -8,8 +8,8 @@
      birth  0..1 the order dots should arrive as the event forms (0 first).
      anim   4 floats per dot whose meaning is given by its group's `motion`; the group's `params` hold shared data.
    Placement: the event is built at `place.origin` turned by `place.yaw` (radians about y) relative to a camera at the
-   world origin, and sampled on the approved tilted lattice for `cam` (the lattice pitch, the frustum cull and the
-   facing/thinning are view-dependent, as in the approved stills). To use it elsewhere, rebuild it with the scene's own
+   world origin, and sampled on the tilted lattice for `cam` (the lattice pitch, the frustum cull and the
+   facing/thinning are view-dependent). To use it elsewhere, rebuild it with the scene's own
    camera, or reuse the dots and accept that far-sampled parts are coarse up close.
    world = origin + Ryaw · local, Ryaw: wx = c·lx + s·lz, wz = −s·lx + c·lz (c = cos yaw, s = sin yaw).
 
@@ -68,7 +68,7 @@ function sampleLocal(body: Body, place: Placement, cam: Camera, seed: number, in
 const towerRules = (w: number, shell = 0.5): Rules => ({shell, inner: 0.06, halo: 0.03, innerDepth: 2.2, patchScale: w / 14, patchAmt: 0.8, strays: 0});
 
 /* ======================================================================================================== deck */
-/** DECK: a rolling floor of heaped cauliflower cells with ragged gaps, receding to the horizon (the approved D deck).
+/** DECK: a rolling floor of heaped cauliflower cells with ragged gaps, receding to the horizon.
     Local frame: y up, the deck's top near y = 0..+15, base cut at y = −24; it runs from z = z0 to z1 (negative = ahead)
     and widens with distance. Camera: 20–60 units above y = 0 for "just above the clouds", or at y ≈ 5 to sit in it.
     Group 0 `drift`: anim = [x, z, cell (0..1), 0]; move all dots by wind·t and wrap in z for an endless deck. */
@@ -112,7 +112,7 @@ function towerPuffs(rand: Random, w: number, h: number, lean: number): {puffs: P
 }
 /** TOWER: a thunderhead column (base at local y = 0, crown at y ≈ h) with dashed columns of dots climbing inside it and
     fountain arcs thrown from the crown that fall down its sides and on past the base (rain onto the deck below).
-    Sizes from the approved still: w 110–300, h 300–1100 (h > camera's view height makes it leave the top of the frame).
+    Sizes: w 110–300, h 300–1100 (h > camera's view height makes it leave the top of the frame).
     Place 250–1200 units away; for "among the towers", 150–300 units away on either side of the camera.
     Group 0 body `grow`: anim = [height fraction 0..1, radius from axis, 0, 0]: reveal dots with height < h(t), or scale
       y by growth(t); birth = height fraction, so it climbs.
@@ -172,7 +172,7 @@ export function tower(seed: number, cam: Camera, o: {place: Placement; w: number
 /** ROLLER TRAIN: Kelvin–Helmholtz billows: a layer whose top curls into a train of breaking crests.
     Local frame: +x is downwind (the crests curl over toward +x), y up, z along the roll axes (each crest is a roll
     running from z = −len/2 to +len/2). Layer top near y = 0. Crests i = 0..n−1 centred at x = i·dx, radius R0.
-    Yaw −π/2 turns +x toward the camera (+z world): the train breaks toward you. Approved: R0 40–60, dx 110–150.
+    Yaw −π/2 turns +x toward the camera (+z world): the train breaks toward you. R0 40–60, dx 110–150.
     Group 0 layer `drift`: anim = [x, z, 0, 0].
     Group 1 crests `curl`: anim = [crest i, centre x, centre y, angle θ about it]; rotate each dot about (cx, cy) in the
       x–y plane by −ω·t (clockwise for +x downwind) while the train advances along x at params.speed; birth = curve
@@ -229,7 +229,7 @@ export function rollerTrain(seed: number, cam: Camera, o: {place: Placement; n: 
 
 /* ======================================================================================================== mackerel */
 /** MACKEREL FIELD: a vast rippled sheet of small cloudlets in rows (rows run along x, spaced `row` in z), at local y = 0,
-    from z = z0 to z1 (negative = ahead), widening with distance. Seen from below (approved tableau: camera under it,
+    from z = z0 to z1 (negative = ahead), widening with distance. Seen from below (camera under it,
     looking up) or from above (camera 30–80 units over it: ripples racing under you to the horizon).
     Group 0 `wave`: anim = [row index, x, z, ripple phase]; a travelling packet lifts and recolours rows:
       lift(x, z, t) = A·exp(−((z − z0 − c·t + 22 sin(x/140)) / W)²); offset y by ±lift (toward the camera), and swap
@@ -261,8 +261,8 @@ export function mackerelField(seed: number, cam: Camera, o: {place: Placement; z
 /* ======================================================================================================== cloud street */
 /** CLOUD STREET: rows (lanes) of small cumulus on one wind, flat bases at local y = 0, running from z = z0 to z1.
     Lanes at x = lanes[i] + bend(z); `bend` lets a street curve, `braid` lifts alternate lanes over each other.
-    Approved: cloud w 26–50, h 11–26, spacing 52–95 along a lane; camera between lanes at base height + 5..15 flies
-    down the street, or below the bases (approved tableau, 15 under) looking up the rows.
+    Cloud w 26–50, h 11–26, spacing 52–95 along a lane; camera between lanes at base height + 5..15 flies
+    down the street, or below the bases (15 under) looking up the rows.
     Group 0 `stream`: anim = [lane, along (−z), cloud index, 0]; move every dot +z by speed·t, wrap over the street
       length (the street streams toward and past the camera); birth = along / length (the street forms from far to near,
       or reverse it). */
@@ -353,7 +353,7 @@ export function halo(seed: number, cam: Camera, o: {place: Placement; D: number;
 /* ======================================================================================================== punch */
 /** PUNCH HOLE: an altocumulus deck (cells r 5–7.5 on an 8.5 grid, at local y = 0) with fallstreak holes punched in it,
     a hanging comma-shaped plume of ice dots under each. holes: [x, z, R]. Seen from above (camera 60–150 units over it,
-    the hole at your feet, the ground ink showing through) or from below (approved tableau).
+    the hole at your feet, the ground ink showing through) or from below.
     Group 0 deck `open`: anim = [signed distance to the nearest hole's edge, angle about that hole, hole index, 0]:
       grow R(t): dots whose distance < R(t) − R are pushed out radially (rim crowds) then vanish; rim dots (d < 9)
       take the accent ink at peak.

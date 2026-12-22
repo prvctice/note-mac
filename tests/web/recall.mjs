@@ -12,7 +12,8 @@ const wasm = name => new WebAssembly.Instance(new WebAssembly.Module(readFileSyn
 const engine = new EngineSession(wasm('note_engine'), 48000);
 const core = wasm('note_core').exports;
 assert.deepEqual(engine.instruments.slice(0, 3).map(i => i.id), ['note-overtone', 'note-piano', 'note-phase-77']);
-assert.equal(engine.instruments.length, 12);
+assert.equal(engine.instruments.length, 15);
+assert.deepEqual(engine.instruments.slice(12).map(i => i.id), ['note-reed-71', 'note-pocket-bass', 'note-parlor-poly']);
 assert.equal(engine.kits.length, 4);
 const control = createSongControl(core, {selection: engine.instruments[0].id});
 const now = () => engine.frame() / 48000;

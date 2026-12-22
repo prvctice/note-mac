@@ -7,7 +7,7 @@
 //   node tests/desktop-ui/sound-square.mjs        (needs a build: npm run build)
 import assert from 'node:assert/strict';
 import {sleep} from '../lib/browser.mjs';
-import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
+import {SONG, withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 
 await withDesktopPage(async ({page, fake}) => {
   const read = expression => page.eval(expression);
@@ -46,5 +46,77 @@ await withDesktopPage(async ({page, fake}) => {
   const sent = (await fake.messages('soundFields')).filter(m => m.action.kind === 'controls').map(m => [m.action.track, m.action.values.k1]);
   assert.deepEqual(sent, [[0, .2], [0, .3], [1, .7]], 'each turn went to its own track');
   console.log('ok a knob turned after arming another track went to that track, not the one a running send held');
+  // A controller arms a second copy of Studio Piano in the middle of one gesture.
+  await fake.set({loop: {...SONG, instruments: ['note-overtone', 'note-overtone']}});
+  const arm = async track => {
+    await fake.send({type: 'loop', action: 'arm', track, value: null});
+    await page.waitFor('NoteDesktop.snapshot().audio.loop.state.armed === '+track);
+    await sleep(250);
+  };
+  await arm(0);
+  const pad = '#sound-pad-surface';
+  await page.waitFor("!!document.querySelector('#sound-pad-surface')?.offsetWidth");
+  const r = await page.box(pad);
+  await fake.clearCommands();
+  await page.mouse('mousePressed', r.x, r.y);
+  await page.mouse('mouseMoved', r.x+22, r.y+20, {held:true});
+  await sleep(200);
+  await arm(1);
+  await page.mouse('mouseMoved', r.x-28, r.y-20, {held:true});
+  await page.mouse('mouseReleased', r.x-28, r.y-20);
+  await sleep(350);
+  const moves = async () => (await fake.messages('soundFields')).filter(m => m.action.kind === 'controls' && 'pad_x' in m.action.values);
+  const first = await moves();
+  assert.ok(first.length && first.every(m => m.action.track === 0), 'one drag only changes the track it began on: '+JSON.stringify(first));
+  await page.click(r.x-20, r.y+15); await sleep(250);
+  assert.equal((await moves()).at(-1).action.track, 1, 'a fresh gesture changes the new track');
+  console.log('ok a pad drag stays on one track when both use Studio Piano');
+
+  // Move a live patch, change gear twice and abandon the sweep. Its raw
+  // starting values should be the final engine command, even after lag.
+  const dot = '#sound-pad-surface .sound-pad-point';
+  const point = () => read(`(el=>[parseFloat(el.style.left)/100,1-parseFloat(el.style.top)/100])(document.querySelector('${dot}'))`);
+  const beforePoint = await point(), at = await page.box(dot);
+  const size = await read("document.querySelector('#sound-pad-surface').getBoundingClientRect().toJSON()");
+  await fake.clearCommands();
+  await page.mouse('mouseMoved', at.x, at.y);
+  await page.mouse('mousePressed', at.x, at.y);
+  for (const [distance, modifiers, expected] of [[12,0,12],[32,8,14],[28,0,10]]) {
+    await page.mouse('mouseMoved', at.x+distance, at.y-distance, {held:true, modifiers});
+    const now = await point();
+    for (const [i, extent] of [[0,size.width],[1,size.height]])
+      assert.ok(Math.abs((now[i]-beforePoint[i])*extent-expected)<.05, JSON.stringify({now,beforePoint,expected,extent}));
+  }
+  await page.key('Escape');
+  await page.mouse('mouseMoved', at.x+40, at.y+10, {held:true});
+  await page.mouse('mouseReleased', at.x+40, at.y+10);
+  await sleep(500);
+  const lastMove = (await moves()).at(-1).action;
+  assert.equal(lastMove.track,1);
+  assert.ok(Math.abs(lastMove.values.pad_x-beforePoint[0])<1e-6 && Math.abs(lastMove.values.pad_y-beforePoint[1])<1e-6);
+  console.log('ok changing precision under a held pad, then Escape, restores the original patch');
+
+  // A separate move made on Track 2 while Track 1's initial fields are
+  // still being chosen must have its own destination and final position.
+  await arm(0);
+  const tracks = (await read('NoteDesktop.snapshot().soundFields.tracks')).map(() => ({}));
+  await fake.set({soundFields:{tracks}, commandDelay:350});
+  await sleep(300); await fake.clearCommands();
+  await key('ArrowRight');
+  await page.waitFor(`__fakeDesktop.messages('soundFields').some(m => m.action.kind === 'choose')`);
+  await arm(1);
+  await key('ArrowUp');
+  await fake.set({commandDelay:0});
+  await sleep(2100);
+  const points = (await fake.messages('soundFields')).filter(m => m.action.kind === 'axes').map(m => m.action);
+  for (const t of [0,1]) {
+    const own = points.filter(a => a.track === t);
+    for (const [i,field] of ['attitude','environment'].entries()) {
+      const expected = Math.min(1, start[i] + (i === t ? .1 : 0));
+      const actual = own.filter(a => a.field === field).at(-1)?.x;
+      assert.ok(Math.abs(expected - actual) < 1e-9, 'separate square moves by track: '+JSON.stringify(points));
+    }
+  }
+  console.log('ok independent square moves on two tracks while first choices are pending');
   console.log(JSON.stringify({accepted: true}));
 });

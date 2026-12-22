@@ -2,7 +2,7 @@
    at --scene-l, instrument-tokens.css). The panel is the instrument casing itself, as every panel is: solid, the frame's
    colour and corner, its only edge the rim's hairline; no translucency, no shadow. It runs from the top of the frame down
    to the rail. The divider is the gutter between the panel and the scene. */
-/* Motion (docs/drums/mock/MOTION.md, The panel sliding in and out): the casing rides the opening's left edge as it travels
+/* Motion: the casing rides the opening's left edge as it travels
    (--scene-l-now, src/ui/frame-motion.ts), so it slides in from the window's edge with it over --note-dur-frame; its
    contents fade in and rise --note-rise over --note-dur from 160 ms (at once when they come in for a swapped panel:
    .side-swapped, the casing is already there). Leaving (closed, popped out or swapped: side-panel.ts holds it while it
@@ -47,7 +47,7 @@ body.instrument-frame #side-panel-divider:is(:hover,.dragging,:focus-visible)::b
 body.instrument-frame.side-resizing,body.instrument-frame.side-resizing *{cursor:col-resize!important;user-select:none}
 @media(prefers-reduced-motion:reduce){body.instrument-frame #side-panel,body.instrument-frame #side-panel-divider,body.instrument-frame #side-panel-divider::before,body.instrument-frame #side-panel>*,body.instrument-frame #side-panel>.kit-shell>*{transition:none!important;animation:none!important}}
 /* When the room cannot hold 480 + 360 (side-panel.ts SIDE_COVER_ROOM: phones, small tablets) a docked panel takes the whole frame, the one sanctioned
-   exception to "never covered" (DIRECTION.md, Desktop and web): the scene keeps its opening under it, no divider. */
+   exception to "never covered": the scene keeps its opening under it, no divider. */
 body.instrument-frame.side-cover #side-panel{width:auto;right:var(--frame-r);translate:none;z-index:25} /* over the scene's own type (scene-shell.css, 22–24), under the tray and menus */
 body.instrument-frame.side-cover #side-panel-divider{display:none}
 /* Floating (panel.html, src/panel-app.ts): the panel is the window, edge to edge, in the same casing. */

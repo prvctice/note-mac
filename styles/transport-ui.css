@@ -50,11 +50,15 @@ body.instrument-frame.tracks-open #tracks-band{
  clip-path:inset(0);visibility:visible;
  transition:clip-path var(--note-dur-frame) var(--note-ease),bottom var(--note-dur-frame) var(--note-ease),height var(--note-dur-frame) var(--note-ease),visibility 0s;
 }
+/* A restored band is already open when the loading cover lifts. Resolve the frame together as the title
+   strip and compact keyboard arrive, without easing from the shorter space above the unfolded keyboard. */
+html.note-loading body.instrument-frame.tracks-open,
+html.note-loading body.instrument-frame.tracks-open :is(#tracks-band,#instrument-rail,#keyboard){transition:none}
 /* The band's height travels with the frame (the budget, instrument-tokens.css) while its insides hold: transport-ui.ts
    sets --band-hold (the larger of the two inner heights) as the travel starts and lets go as it ends, so the lanes'
    canvas and the headers are laid out once at each end, never a frame at a time. The band's clip cuts what overhangs. */
 body.instrument-frame #tracks-band.is-holding{grid-template-rows:var(--band-hold)}
-/* The band's top edge (tracks-height.ts; DIRECTION.md, The band's height): a strip across the air between the rail's
+/* The band's top edge (tracks-height.ts): a strip across the air between the rail's
    Display and the band's ruler (6 under the Display and the band's own air over its ruler: 10 on the desktop), in the
    rail, so it travels with it and takes no room from the lanes. A short hairline grip at its middle that lights under the
    pointer, as the side panel's divider (just under the band's top edge, halfway between the Display and the ruler's
@@ -90,7 +94,7 @@ body.instrument-frame #tracks-band .tracks-drums-head{position:absolute;left:0;r
  font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text);white-space:nowrap;overflow:hidden;pointer-events:none}
 body.instrument-frame #tracks-band .tracks-drums-head[hidden]{display:none}
 body.instrument-frame #tracks-band .tracks-drums-kit{font-size:12px;color:var(--note-text-muted)}
-/* Its Mute and Solo (the owner, 2026-11-14: "the drums need a solo and mute button, the same as the other tracks"): the
+/* Its Mute and Solo, the same as the other tracks': the
    track headers' caps, in their columns (the header's 8 px right padding, the caps' −3 margin), the compact header's 26 tall
    faces on the lane's one 30 px row; each target 44 wide and 34 tall, reaching 4 px up into the air over the lane, so the
    lane never grows. The label is cut before them. */
@@ -113,7 +117,7 @@ body.instrument-frame #tracks-band .tracks-id{grid-row:1/3;grid-column:1;display
    The instrument or input key under it shares the height and spacing of the Q ⋯ caps. */
 body.instrument-frame #tracks-band .tracks-name{display:inline-flex;align-items:flex-end;gap:8px;min-width:var(--note-target);min-height:var(--note-target);padding:0 0 8px;box-sizing:border-box;color:var(--note-text-faint);font-weight:var(--note-weight-label);line-height:1.2;white-space:nowrap}
 body.instrument-frame #tracks-band .tracks-name:hover,body.instrument-frame #tracks-band .tracks-name[aria-pressed=true]{color:var(--note-text)}
-/* A track's own name (DIRECTION.md, A track's own name): one line, cut with an ellipsis where the header ends, so it never
+/* A track's own name: one line, cut with an ellipsis where the header ends, so it never
    wraps or moves the caps. Double-clicked (or ⋯ → Rename…), the name gives way to a kit field in its place: the same
    14/500 type on the casing, set where the name's words stand (after the swatch's 18), a 1 px rule under it and the
    caret in the track's ink; the instrument word stays where it is. */
@@ -133,8 +137,8 @@ body.instrument-frame #tracks-band .tracks-instrument{
 }
 body.instrument-frame #tracks-band .tracks-instrument-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.instrument-frame #tracks-band .tracks-instrument::after{content:'';flex:none;width:5px;height:5px;margin-top:-3px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);opacity:.8}
-body.instrument-frame #tracks-band .tracks-instrument:hover{background:var(--note-lamp)}
-body.instrument-frame #tracks-band .tracks-instrument[aria-expanded=true]{background:var(--ink);color:var(--ink-fg,var(--note-casing))}
+body.instrument-frame #tracks-band .tracks-instrument:hover{background-color:var(--note-lamp)}
+body.instrument-frame #tracks-band .tracks-instrument[aria-expanded=true]{background-color:var(--ink);color:var(--ink-fg,var(--note-casing))}
 body.instrument-frame #tracks-band .tracks-instrument:focus-visible{outline:1px solid var(--note-text);outline-offset:2px}
 /* The swatch: a ring of the ink at rest, solid when selected, and while that track records a vermilion
    ring stays lit around it. Muted, the ring is dotted, as the muted lane is. Flat: no glow. */
@@ -174,7 +178,7 @@ body.instrument-frame #tracks-band .tracks-tools-right>button{pointer-events:aut
 body.instrument-frame #tracks-band .tracks-tools{position:absolute;top:calc(var(--tracks-pad-t,8px) - 8px);left:calc(max(26px,calc(var(--safe-l) + 12px)) + 7px);display:flex;align-items:center;width:calc(var(--tracks-head-w) - 7px)}
 body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-out .note-icon,body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-in .note-icon{width:34px}
 body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-out,body.instrument-frame #tracks-band .tracks-tools .tracks-zoom-in{padding:0}
-/* Add track (the desktop: a song chooses its tracks, DIRECTION.md Lanes for one to four tracks): a compact kit key at the
+/* Add track (the desktop: a song chooses its tracks,  kit key at the
    head of the headers' column, before zoom. Its slot keeps its width when the key is gone (four tracks), so zoom never
    moves; the lens caps there stand 36 apart (their faces 34). */
 body.instrument-frame #tracks-band .tracks-add-slot{flex:none;display:flex;align-items:center;width:var(--tracks-add-w,84px);height:var(--note-target);margin-right:4px;background:none}
@@ -190,7 +194,7 @@ body.instrument-frame #tracks-band .tracks-zoom-slider::-moz-range-track{height:
 body.instrument-frame #tracks-band .tracks-zoom-slider::-moz-range-thumb{width:2px;height:14px;border:0;border-radius:0;background:var(--note-text)}
 body.instrument-frame #tracks-band .tracks-zoom-slider:focus-visible{outline:1px solid var(--note-text);outline-offset:-10px}
 body.instrument-frame #tracks-band .tracks-tools-right{position:absolute;top:calc(var(--tracks-pad-t,8px) - 8px);right:calc(max(26px,calc(var(--safe-r) + 12px)) - 3px);display:flex}
-/* The timeline's own column (DIRECTION.md, The ruler is the timeline's): count-in, snap, follow and the song's ⋯ stand in
+/* The timeline's own column: count-in, snap, follow and the song's ⋯ stand in
    a column of their own at the band's right, top to bottom from the ruler's row, never over the ruler or the lanes. The
    timeline (ruler and lanes, one time axis) ends a gap before it, so the cycle bar, its grips, the ticks and the
    playhead are always drawn where they can be seen and grabbed. Each key a 44 wide target, --tracks-tool-h (40) tall; the
@@ -205,7 +209,7 @@ body.instrument-frame #tracks-band .tracks-tools-right{position:absolute;top:cal
     Count-in's: clipped, not shortened, so its grip stays at the page's middle (a clip-path is hit-tested too). */
  body.instrument-frame #tracks-resize{clip-path:inset(0 calc(var(--tracks-tools-w,44px) + 12px) 0 0)}
 }
-/* One voice (DIRECTION.md, One voice): every message outside a panel, in one component and one look, in one place in the
+/* One voice: every message outside a panel, in one component and one look, in one place in the
    band (here: the head of the right tools, before Count-in) and one on the scene (its top left, scene-shell.ts). A small
    plate of the casing with a hairline, 12 / 400 in the text ink, one line printed in its longest form that fits (never
    an ellipsis). A state that lasts holds it; a moment's message passes over it and gives it back. */
@@ -247,13 +251,14 @@ body.instrument-frame #tracks-band .tracks-clip:focus-visible{outline:1px solid 
  body.instrument-frame #tracks-band .tracks-head :is(.tracks-id,.tracks-caps){--cap-h:26px}
  body.instrument-frame #tracks-band .tracks-name{min-height:32px;padding-bottom:5px}
  body.instrument-frame #tracks-band .tracks-rename{height:32px;padding-bottom:4px}
- body.instrument-frame #tracks-band .tracks-instrument{margin-top:3px}
+ /* The whole row takes the press. Transparent borders keep the face 26 tall with the same 6px corners. */
+ body.instrument-frame #tracks-band .tracks-instrument{height:32px;margin-top:0;border-block:3px solid transparent;border-radius:6px / 9px;background-clip:padding-box}
  body.instrument-frame #tracks-band .tracks-cap{min-height:32px}
  body.instrument-frame #tracks-band .tracks-caps-top .tracks-cap{padding-bottom:3px}
  body.instrument-frame #tracks-band .tracks-caps-bottom .tracks-cap{padding-top:3px}
  body.instrument-frame #tracks-band .tracks-level{top:calc(50% + 26px)}
  body.instrument-frame #tracks-band .tracks-clip{top:calc(50% + 23px)}
- body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-instrument{height:24px;margin-top:0}
+ body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-instrument{height:28px;border-width:0 0 4px;border-radius:6px / 6px 6px 10px 10px}
  body.instrument-frame #tracks-band .tracks-head[data-kind=audio] .tracks-caps-bottom .tracks-cap{padding-top:0}
 }
 
@@ -265,7 +270,7 @@ body.instrument-frame #tracks-band .tracks-clip:focus-visible{outline:1px solid 
 .kit.tracks-sheet{position:fixed;inset:auto;left:0;top:0;margin:0;padding:0;border:0;background:none;overflow:visible;color:var(--note-text);outline:none}
 .kit.tracks-sheet>.tracks-sheet-box{display:grid;row-gap:16px;width:min(520px,calc(100vw - 16px));max-height:calc(100vh - 16px);overflow:auto;padding:12px 12px 20px 20px;border-radius:10px;background:var(--note-casing);outline:1px solid var(--note-rule);outline-offset:-1px;scrollbar-width:none}
 .kit.tracks-sheet[data-kind=shortcuts]>.tracks-sheet-box{width:min(640px,calc(100vw - 16px))}
-/* The Menu's Velocity…: a value, not a page: as wide as its head and its window (DIRECTION.md, A note's velocity). */
+/* The Menu's Velocity…: a value, not a page: as wide as its head and its window. */
 .kit.tracks-sheet[data-kind=velocity]>.tracks-sheet-box{width:auto;min-width:224px;row-gap:12px;padding:12px 12px 16px 16px}
 .kit.tracks-sheet .tracks-velocity{display:flex;align-items:center;gap:8px}
 /* ⋯ → Save sound as instrument…: the name in the kit's field, one quiet line, Save (primary) at the foot's right. */
@@ -273,17 +278,35 @@ body.instrument-frame #tracks-band .tracks-clip:focus-visible{outline:1px solid 
 .kit.tracks-sheet .tracks-save-sound{display:grid;row-gap:12px;padding-right:4px}
 .kit.tracks-sheet .tracks-save-note{margin:0;font-size:var(--note-text-sm);line-height:18px;color:var(--note-text-muted)}
 .kit.tracks-sheet .tracks-save-key{justify-self:end}
-/* Recall uses a note roll, not an audio waveform. One division per eighth of the selection. */
+/* Recall uses a note roll, not an audio waveform. The roll stays put while the selection moves. */
 .kit.tracks-sheet[data-kind=recall]>.tracks-sheet-box{width:min(436px,calc(100vw - 16px));row-gap:12px}
 .kit.tracks-sheet .tracks-recall{padding-right:8px;min-width:0;font-size:var(--note-text-sm);line-height:18px}
 .kit.tracks-sheet .recall-controls:not([hidden]){display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-.kit.tracks-sheet .recall-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kit.tracks-sheet .recall-row:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .kit.tracks-sheet .recall-row>:first-child{margin-right:auto}
-.kit.tracks-sheet .recall-summary{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kit.tracks-sheet .recall-summary,.kit.tracks-sheet .recall-bounds{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kit.tracks-sheet .recall-bounds{font-size:var(--note-text-xs);color:var(--note-text-muted)}
 .kit.tracks-sheet .recall-status{color:var(--note-text-muted);margin:8px 0 0;font-size:var(--note-text-xs)}
-.kit.tracks-sheet .recall-score{position:relative;overflow:hidden;border-radius:6px;background:linear-gradient(to right,var(--note-rule) 1px,transparent 1px) 0 0/12.5% 100%,var(--note-key);box-shadow:inset 0 0 0 1px var(--note-rule)}
-.kit.tracks-sheet .recall-score svg{display:block;width:100%;height:80px;fill:none;stroke:var(--kit-ink);stroke-width:3;stroke-linecap:round}
-.kit.tracks-sheet .recall-cursor{position:absolute;top:0;bottom:0;left:0;width:1px;background:var(--note-text);opacity:0}
+.kit.tracks-sheet .recall-score{position:relative;overflow:hidden;border-radius:6px;touch-action:none;cursor:crosshair;background:var(--note-key);box-shadow:inset 0 0 0 1px var(--note-rule)}
+.kit.tracks-sheet .recall-lane{position:relative;margin:0 24px;background:linear-gradient(to right,var(--note-rule) 1px,transparent 1px) 0 0/12.5% 100%}
+.kit.tracks-sheet .recall-lane svg{display:block;width:100%;height:80px;fill:none;stroke:var(--kit-ink);stroke-width:3;stroke-linecap:round}
+.kit.tracks-sheet .recall-shade{position:absolute;top:0;bottom:0;background:var(--note-casing);opacity:.72;pointer-events:none}
+.kit.tracks-sheet .recall-shade.before{left:0;width:var(--from)}
+.kit.tracks-sheet .recall-shade.after{right:0;left:var(--to)}
+/* Each handle owns a 24px target outside the selection, even if the phrase is one pixel wide. */
+.kit.tracks-sheet .recall-handle{position:absolute;top:0;bottom:0;width:24px;cursor:ew-resize;color:var(--kit-ink)}
+.kit.tracks-sheet .recall-handle.from{right:calc(100% - var(--from));border-right:2px solid}
+.kit.tracks-sheet .recall-handle.to{left:var(--to);border-left:2px solid}
+.kit.tracks-sheet .recall-handle::before{content:"";position:absolute;top:50%;margin-top:-14px;width:10px;height:28px;background:currentColor}
+.kit.tracks-sheet .recall-handle.from::before{right:0;border-radius:5px 0 0 5px}
+.kit.tracks-sheet .recall-handle.to::before{left:0;border-radius:0 5px 5px 0}
+.kit.tracks-sheet .recall-handle:hover,.kit.tracks-sheet .recall-handle:active{color:var(--note-text)}
+.kit.tracks-sheet .recall-handle:focus-visible{outline:2px solid var(--note-text);outline-offset:-3px}
+.kit.tracks-sheet .recall-cursor{position:absolute;top:0;bottom:0;left:0;width:1px;background:var(--note-text);opacity:0;pointer-events:none}
+@media(max-width:450px){
+ .kit.tracks-sheet .recall-actions>.primary{flex:1 0 100%}
+ .kit.tracks-sheet .recall-summary{flex:1;min-width:0}
+}
 .kit.tracks-sheet .tracks-sheet-head{display:flex;align-items:center;gap:12px;min-height:28px}
 .kit.tracks-sheet .tracks-sheet-title{flex:1 1 auto;font-size:var(--note-text-sm);line-height:18px;font-weight:var(--note-weight-label);color:var(--note-text);white-space:nowrap}
 .kit.tracks-sheet .tracks-sheet-screen{padding-right:8px}
@@ -307,8 +330,7 @@ body.instrument-frame #console>.keys-progress-ticks{position:absolute;z-index:4;
  background:repeating-linear-gradient(to right,transparent 0 calc(100% / var(--bars,1) - 2px),var(--note-casing) calc(100% / var(--bars,1) - 2px) calc(100% / var(--bars,1)))}
 body.instrument-frame #console>.keys-progress-ticks[hidden]{display:none}
 
-/* ---------- Under 960px (the website's tablets, and the desktop's narrow window down to its 640 minimum: DIRECTION.md, The
-   narrow window): the Display takes its own row, the frame's width, over the words. A mouse keeps these rules down to 640;
+/* ---------- Under 960px (the website's tablets, and the desktop's narrow window down to its 640 minimum): the Display takes its own row, the frame's width, over the words. A mouse keeps these rules down to 640;
    the phones' below are for a touch screen under 700 (pointer: coarse) and any page under 640 ---------- */
 @media(max-width:959px){
  body.instrument-frame #instrument-rail{right:var(--frame-r);flex-wrap:wrap}
@@ -342,7 +364,7 @@ body.instrument-frame #console>.keys-progress-ticks[hidden]{display:none}
 .session-button{font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text-muted);border:0;border-radius:0;background:none;padding:0;cursor:pointer;min-height:var(--note-target)}
 .session-button:hover{color:var(--note-text)}.session-button:disabled{color:var(--note-text-disabled);cursor:default}
 
-/* ---------- Toasts and the website's alert (src/ui/notify.ts; DIRECTION.md, Alerts and toasts). A toast floats in the
+/* ---------- Toasts and the website's alert (src/ui/notify.ts). A toast floats in the
    page's top layer at the top centre of the scene: the casing with a hairline and a shadow (it is over the page, not
    part of it), 14 / 400 on one line in its longest form that fits, at most two stacked; it fades in and out. The
    website's alert is a small modal sheet in the same casing. */
@@ -367,9 +389,12 @@ dialog.note-alert::backdrop{background:rgba(0,0,0,.35)}
 dialog.note-alert .note-alert-message{margin:0 0 6px;font-size:14px;font-weight:500;line-height:20px}
 dialog.note-alert .note-alert-detail{margin:0 0 16px;font-size:12px;font-weight:400;line-height:18px;color:var(--note-muted,#bdbab3)}
 dialog.note-alert .note-alert-keys{display:flex;justify-content:flex-end}
+/* The tempo question (notify.ts question()): centred, its two answers apart. */
+dialog.note-alert.note-question{margin:auto}
+dialog.note-question .note-alert-keys{gap:8px}
 /* Words for assistive tech only (the toasts' live region, the scene's status). */
 .note-sr,body.instrument-frame #scene-readout p.scene-status.note-sr{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}
-/* ---------- The first-run guide (src/ui/first-run-guide.ts; DIRECTION.md, The guide; look: docs/ui-pass/first-run-mock-2/).
+/* ---------- The first-run guide (src/ui/first-run-guide.ts).
    One plate from the kit, floating on the scene's lower edge (12 above the rail; its left is set from the ringed control):
    a solid flat plate of the deal's plate ink (kit.ts plateInk, put on it by dealKit as --deal-plate; never dark, never
    gold), what the machine says printed straight on it in the plate's type ink (--deal-plate-pair, 7:1 or more), as an

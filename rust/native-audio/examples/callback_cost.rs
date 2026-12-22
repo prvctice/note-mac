@@ -1,4 +1,4 @@
-//! What a dense song costs the audio callback (night-4): a song through
+//! What a dense song costs the audio callback: a song through
 //! the app's path (the looper playing, the desktop renderer), every
 //! callback timed against its real-time budget. Nothing is played.
 //!
@@ -7,19 +7,19 @@
 //! rest), over a Bass line in eighths, at 100 bpm, looped.
 //! `callback_cost piano <definition.json> <score> [seconds]`: the stock
 //! Piano (or the given definition) playing a `piano_live` score
-//! (`<at s> <key> <layer> <held s>`) as live keys, e.g. the owner's Nov 7
-//! song at full Pedal.
+//! (`<at s> <key> <layer> <held s>`) as live keys, e.g. a song at full Pedal.
 //!
 //! `callback_cost pianos <tracks 1-6> <stock|library> [seconds]`: dense
 //! piano chords (six notes on every beat, held almost to the next, a
-//! different voicing each bar, every track its own register) on 1 to 4
+//! different voicing each bar, every track its own register) on 1 to 6
 //! tracks at 100 bpm, looped: `stock`, every track on the stock Piano;
 //! `library`, each track on its own library piano (the stock Piano's
-//! definition under its own id, as the owner's assistant starts one).
+//! definition under its own id, as an assistant starts one).
 //! `PATTERN=ballad`: instead a two-hand ballad at 80 bpm, pedal changed
 //! every bar (about twelve new notes a bar); `PATTERN=repeated`: fast
 //! repeated six-note chords in eighths at 140 bpm without the pedal. See
-//! the patterns' notes in `pianos`.
+//! the patterns' notes in `pianos`. The offline `voice_capacity` example
+//! checks admissions and early releases separately from callback timing.
 //!
 //! `callback_cost pianos 1 solo:<suite id>`: the same patterns on one
 //! track of any stock instrument (e.g. `solo:note-organ`).
@@ -58,7 +58,7 @@
 //! does in its device's workgroup. Without it the scheduler does not know
 //! the thread's deadline and may run it on an efficiency core or at a low
 //! clock, which reads several times slower than the app (see
-//! docs/piano/BUDGET.md). Use `PACED=1 RT=1 WORKGROUP=1` for the
+//! docs/engine/BUDGET.md). Use `PACED=1 RT=1 WORKGROUP=1` for the
 //! figure that stands for the app.
 //!
 //! `RACKS=typical`: Phased seventies on track 1 and Master: tape glue on
@@ -75,6 +75,7 @@
 //! `RACKS=each:<type>`: one unit of that type on every strip (six), to
 //! weigh one type's real cost against its cost units.
 //!
+//! `SAMPLE_RATE=44100` or `48000` (default): the device clock to simulate.
 //! `FRAMES=<n>`: callbacks of n frames (default the renderer's BLOCK), e.g.
 //! 128 or 512, as a device might ask. Shares are of n frames' real time.
 //!
@@ -97,7 +98,16 @@ use note_native_audio::render::{Renderer, BLOCK};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
-const RATE: u32 = 48000;
+mod repeated;
+
+fn sample_rate() -> u32 {
+    static RATE: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *RATE.get_or_init(|| match std::env::var("SAMPLE_RATE").as_deref() {
+        Ok("44100") => 44_100,
+        Ok("48000") | Err(std::env::VarError::NotPresent) => 48_000,
+        _ => panic!("SAMPLE_RATE must be 44100 or 48000"),
+    })
+}
 
 /// Frames per callback: `FRAMES`, or the renderer's block.
 fn frames() -> usize {
@@ -264,7 +274,7 @@ impl Meter {
         let elapsed = t.elapsed().as_secs_f64();
         self.times.push(elapsed);
         self.segs.push(seg as u16);
-        if elapsed > frames() as f64 / f64::from(RATE) {
+        if elapsed > frames() as f64 / f64::from(sample_rate()) {
             LATE[seg.min(63)].fetch_add(1, Ordering::Relaxed);
         }
         self.track_render_stats = renderer.track_render_stats();
@@ -295,7 +305,7 @@ impl Meter {
         if std::env::var("HASH").is_ok_and(|v| v == "1") {
             println!("output hash {:016x}", self.hash);
         }
-        let budget = frames() as f64 / f64::from(RATE);
+        let budget = frames() as f64 / f64::from(sample_rate());
         // Each ramp segment's callbacks, all of them (the ramp starts after
         // the first second).
         let mut segments = Vec::new();
@@ -317,7 +327,7 @@ impl Meter {
                 "median": share(at(0.5)), "p99": share(at(0.99)), "p999": share(at(0.999)), "worst": share(*s.last().unwrap())}));
         }
         // The first second warms caches and builds plans: not the steady state.
-        let skip = (f64::from(RATE) / frames() as f64) as usize;
+        let skip = (f64::from(sample_rate()) / frames() as f64) as usize;
         let mut t: Vec<f64> = self.times.split_off(skip.min(self.times.len()));
         t.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let pct = |p: f64| t[((t.len() - 1) as f64 * p).round() as usize];
@@ -330,7 +340,7 @@ impl Meter {
             let seconds = t.len() as f64 * budget;
             println!(
                 "json {}",
-                serde_json::json!({"label": label, "frames": frames(), "rate": RATE, "budget_ms": budget * 1e3, "callbacks": t.len(), "seconds": seconds,
+                serde_json::json!({"label": label, "frames": frames(), "rate": sample_rate(), "budget_ms": budget * 1e3, "callbacks": t.len(), "seconds": seconds,
                     "worst": share(*t.last().unwrap()), "p999": share(pct(0.999)), "p99": share(pct(0.99)), "median": share(pct(0.5)), "mean": share(mean),
                     "mean_ms": mean * 1e3, "late": late, "late_per_minute": late as f64 * 60.0 / seconds, "voices": self.most_voices, "leases": self.most_leases,
                     "allocated_voices": self.allocated_voices, "refused_starts": self.refused_starts,
@@ -366,7 +376,7 @@ fn paced(
     seconds: f64,
     mut tick: impl FnMut(&mut Host),
 ) -> Meter {
-    let period = frames() as f64 / f64::from(RATE);
+    let period = frames() as f64 / f64::from(sample_rate());
     let count = (seconds / period) as usize;
     let rt = std::env::var("RT").is_ok_and(|v| v == "1");
     let render = std::thread::Builder::new()
@@ -674,13 +684,13 @@ fn drums_alone(seconds: f64) {
     measure(m, renderer, host, seconds, "drums");
 }
 
-/// `callback_cost idle [seconds]`: nothing playing, the twelve stock
+/// `callback_cost idle [seconds]`: nothing playing, the stock
 /// instruments installed and the Piano chosen. `SKIP=35` measures past the
 /// start-up window.
 fn idle(seconds: f64) {
     let (mut renderer, mut host) = host();
-    for id in SUITE {
-        host.put_instrument(id, note_instrument::suite(id).unwrap()).unwrap();
+    for (id, json) in note_instrument::SUITE {
+        host.put_instrument(id, json).unwrap();
     }
     let mut m = Meter::new();
     while host.now() < 0.3 {
@@ -690,13 +700,8 @@ fn idle(seconds: f64) {
     while host.now() < 0.6 {
         m.block(&mut host, &mut renderer);
     }
-    measure(m, renderer, host, seconds, "idle: twelve stock instruments, nothing playing");
+    measure(m, renderer, host, seconds, "idle: all stock instruments, nothing playing");
 }
-
-const SUITE: [&str; 11] = [
-    "note-piano", "note-phase-77", "note-electric-piano", "note-organ", "note-clav",
-    "note-bells", "note-waves", "note-bass", "note-synth", "note-strings", "note-star-saw",
-];
 
 /// `callback_cost keys [suite ids...]`: key to sound inside the engine, no
 /// clock involved (back to back, nothing paced): for each instrument and
@@ -717,7 +722,7 @@ fn keys(ids: &[String]) {
     } else {
         0
     };
-    let rate = f64::from(RATE);
+    let rate = f64::from(sample_rate());
     let mut rows = Vec::new();
     for id in ids {
         for path in ["computer", "midi"] {
@@ -792,8 +797,8 @@ fn keys(ids: &[String]) {
     }
     if std::env::var("JSON").is_ok_and(|v| v == "1") {
         // Report the actual lead for both offline and LIVE_LEAD runs.
-        let lead = |f: u32| note_native_audio::control::live_lead(f, RATE) * 1e3;
-        println!("json {}", serde_json::json!({"keys": rows, "frames": frames(), "rate": RATE, "test_lead_ms": lead(published), "app_lead_ms": lead(frames() as u32)}));
+        let lead = |f: u32| note_native_audio::control::live_lead(f, sample_rate()) * 1e3;
+        println!("json {}", serde_json::json!({"keys": rows, "frames": frames(), "rate": sample_rate(), "test_lead_ms": lead(published), "app_lead_ms": lead(frames() as u32)}));
     }
 }
 
@@ -802,11 +807,11 @@ fn host() -> (Renderer, Host) {
     if std::env::var("HASH").is_ok_and(|v| v == "1") {
         std::mem::forget(note_native_audio::render::SeededEntropy::enter(77));
     }
-    let (mut renderer, port) = Renderer::new(RATE).unwrap();
+    let (mut renderer, port) = Renderer::new(sample_rate()).unwrap();
     if !std::env::var("TRACK_WORKERS").is_ok_and(|value| value == "0") {
         renderer.enable_track_workers();
     }
-    let mut host = Host::interactive(port, RATE, Some(600.0)).unwrap();
+    let mut host = Host::interactive(port, sample_rate(), Some(600.0)).unwrap();
     host.set_library_characters(note_instrument::signature_characters())
         .unwrap();
     // `PARKED=<n>`: a library of n instruments of the player's own that the
@@ -1204,21 +1209,8 @@ fn pianos(tracks: usize, kind: &str, seconds: f64) {
         // chord each bar: 28 strikes a second, most of them restrikes of
         // keys still ringing.
         "repeated" => {
-            let voicings: [[i32; 6]; 4] = [[0, 12, 24, 28, 31, 36], [-3, 9, 21, 24, 28, 33], [-7, 5, 17, 21, 24, 29], [-5, 7, 19, 23, 26, 31]];
-            for t in 0..tracks {
-                let root = [36, 38, 33, 41, 31, 43][t];
-                let mut notes = Vec::new();
-                for (bar, chord) in voicings.iter().enumerate() {
-                    for e in 0..8 {
-                        let accent = if e % 2 == 0 { 0.1 } else { 0.0 };
-                        for (k, step) in chord.iter().enumerate() {
-                            note(&mut notes, root + step, 0.6 + accent + 0.02 * k as f64, (bar * 4) as f64 + e as f64 * 0.5, 0.33);
-                        }
-                    }
-                }
-                layers.push(serde_json::json!({"track": t, "notes": notes}));
-            }
-            140
+            layers = repeated::layers(tracks, 4);
+            repeated::BPM
         }
         // The stress pattern (`dense`, the default): six notes on every
         // beat, held almost to the next, a new voicing each bar.
@@ -1263,7 +1255,7 @@ fn main() {
     if std::env::var("RT").is_ok_and(|v| v == "1") && !paced_mode() {
         #[cfg(target_os = "macos")]
         {
-            let answer = realtime::time_constraint(frames() as f64 / f64::from(RATE));
+            let answer = realtime::time_constraint(frames() as f64 / f64::from(sample_rate()));
             println!("time-constraint policy: kernel answer {answer} (0: set)");
         }
     }
@@ -1273,7 +1265,7 @@ fn main() {
         Some("drums") => drums_alone(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(15.0)),
         Some("idle") => idle(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(10.0)),
         Some("keys") => {
-            let ids: Vec<String> = if args.len() > 1 { args[1..].to_vec() } else { SUITE.iter().map(|s| s.to_string()).collect() };
+            let ids: Vec<String> = if args.len() > 1 { args[1..].to_vec() } else { note_instrument::SUITE.iter().map(|(id, _)| id.to_string()).collect() };
             keys(&ids)
         }
         Some("strings-bass") => strings_bass(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(30.0)),

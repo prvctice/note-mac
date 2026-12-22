@@ -100,6 +100,7 @@ fn audio_input_callback_paths_never_allocate() {
                     origin_frame: frame as i64 - 1000,
                     start_frame: frame,
                     end_frame: frame + 20_000,
+                    fade_in: 0,
                 })
                 .unwrap(),
             40 => control.stop(round - 40, frame + 100).unwrap(),

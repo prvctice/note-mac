@@ -1,7 +1,7 @@
 import type * as T from '../shared-pool/vendor/three.module.js';
 
 // The orb's own light, shared by whatever floats at the globe's centre (the
-// NOTE badge, or Tim). Nothing at the centre is lit by anything else: its
+// NOTE badge, or the figure). Nothing at the centre is lit by anything else: its
 // "environment" is the globe itself, evaluated analytically in the globe's
 // own rotating frame --
 //  * the live theme's band colours by latitude (pole colour above and below,

@@ -1,12 +1,12 @@
 //! The stock suite's velocity-to-attack table (`note_instrument_lab::attack`:
 //! onset over sustain, 10-90 % rise, first-30 ms brightness, level) through
-//! the app's engine path, and the owner's first Analog synth note of
-//! `runaway05` at his saved controls. Nothing is played.
+//! the app's engine path, and a saved song's first Analog synth note at its controls. Nothing is
+//! played.
 //!
 //! ```text
 //! cargo run --release --manifest-path rust/instrument-lab/Cargo.toml --example velocity_attack -- \
 //!   table [id ...] [all-keys] [name=value ...]
-//! ... -- his <out-dir>            his first synth notes (WAV) and their front
+//! ... -- his <out-dir>            the saved song's first synth notes (WAV) and their front
 //! ... -- wav <file> <from s> <hz> the front of a note in a recording
 //! ... -- dump <dir>               raw renders of all nine for byte comparison
 //! ```
@@ -26,7 +26,7 @@ const SUITE: [&str; 9] = [
     "note-synth",
     "note-strings",
 ];
-/// The owner's Analog synth track in `runaway05` (track 0's saved values).
+/// A saved song's Analog synth track (track 0's values).
 pub const HIS_SYNTH: [(&str, f64); 5] = [
     ("pad_x", 0.226_678_318_733_153_64),
     ("pad_y", 0.097_201_643_318_965_52),
@@ -134,8 +134,8 @@ fn sweep(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// His first synth notes (beats 0-4 of track 0 at 84 bpm) at his controls,
-/// and his first note alone, held.
+/// That track's first synth notes (beats 0-4 at 84 bpm) at its controls, and the first note alone,
+/// held.
 fn his(out: &str) -> Result<(), String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let d = def("note-synth")?;
@@ -268,7 +268,7 @@ fn xcorr(args: &[String]) -> Result<(), String> {
 }
 
 /// All nine: three keys at five velocities held 0.6 s, a chord, a fast
-/// legato run; and the Analog synth at his controls. Raw f32 LE, left then
+/// legato run; and the Analog synth at that track's controls. Raw f32 LE, left then
 /// right, `<dir>/<id>-<case>.f32`.
 ///
 /// `DUMP_LOUD=1`: only velocities from the computer keys' 0.7 up. `DUMP_IDS`

@@ -1,4 +1,4 @@
-// LIVE.md pass 9, item 3: the room at rest, measured from the app path.
+// The room at rest, measured from the app path.
 // The room is the last stage. With the same seeds (one id, chain-variants.mjs)
 // the app's output is the attitude's output (dry) times the room's dry gain
 // plus the room's wet sound, so wet = app - g * dry. g is fitted on the first

@@ -1,8 +1,8 @@
 /* The drum machine panel (src/ui/drum-machine.ts) in the side panel's kit shell (side-panel.ts, kit.css), docked or
-   floating: the Faceplate (docs/ui-pass/DIRECTION.md; the approved picture docs/ui-pass/mock/drums-screens.png). The head
+   floating: the Faceplate. The head
    is the shell's (title, Pattern / Song, then Play and the bank, pop out, close) and the panel's display under it; the
-   body is kit controls in flowing rows around the step grid of flat La Duelle poster inks with their pairs (docs/drums/
-   mock, art direction v2). Motion: docs/drums/mock/MOTION.md, on the app's own tokens; prefers-reduced-motion keeps the
+   body is kit controls in flowing rows around the step grid of flat poster inks with their pairs.
+   Motion: on the app's own tokens; prefers-reduced-motion keeps the
    colour swaps and drops travel and scale (the tokens go to 0). */
 #side-panel.drums-panel{font-variant-numeric:var(--note-numeric);-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none}
 #side-panel.drums-panel .side-panel-body{padding:0}
@@ -23,7 +23,7 @@
 #side-panel.drums-panel .dm-headslot{display:flex;align-items:center;gap:8px;align-self:flex-end}
 #side-panel.drums-panel .dm-headslot:not(:has(>:not([hidden]))){display:none}
 
-/* ----- The body (Faceplate, docs/ui-pass/DIRECTION.md; the approved picture docs/ui-pass/mock/drums-screens.png): a kit
+/* ----- The body (Faceplate): a kit
    root (kit.css) holding a scroller and its flat thumbs. Rows flow down the page; the grid, the bars and the bar
    inspector are stages of their own, laid out in picture coordinates from their top-left. Selections take the deal's
    on ink (dealKit); pattern things their pattern's ink (--ink, --pair, set from drum-model.ts); the playhead its cream
@@ -32,7 +32,7 @@
 #side-panel.drums-panel .dm-view{position:absolute;inset:0}
 /* Rows 8 px apart (the kit's), 8 under the display. */
 #side-panel.drums-panel .dm-page{position:relative;display:grid;align-content:start;row-gap:8px;padding:4px 0 0;min-height:100%}
-/* The foot pass: the display at the panel's foot; the drum machine (whole, inspectors included, at 1440 × 900) keeps
+/* The display at the panel's foot; the drum machine (whole, inspectors included, at 1440 × 900) keeps
    its fit by sitting closer to the head and to the display. */
 body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-sec{position:relative;margin:0 24px;min-width:0;transition:opacity 120ms var(--note-ease)}
@@ -83,7 +83,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-pages>.kit-key{padding:0 10px}
 /* The row of settings under the grid (fitParams): only in a short panel. */
 #side-panel.drums-panel .dm-more:not(:has(>*)){display:none}
-/* Short (the kit shell's rule; DIRECTION.md, Short panels): the grid is the hero. The settings are one row of keys under
+/* Short (the kit shell's rule): the grid is the hero. The settings are one row of keys under
    the pattern's numbers, without their labels (the display reads pattern, kit, length and swing out; a touched control
    names itself there), 12 apart; what the row cannot hold sits under the grid (fitParams). The Song page's settings
    and its chips lose their labels and the instruction line the same way. */
@@ -252,7 +252,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm[data-keys=drums] .dm-padkey{opacity:1}
 
 
-/* ---------- Your own sounds (DIRECTION.md, Your own drum sounds; drum-machine.ts) ---------- */
+/* ---------- Your own sounds (drum-machine.ts) ---------- */
 /* A pad on your own sound: a small printed sound mark after the row's name, in the labels' ink; vermilion when its file is
    missing; faint while it loads. */
 #side-panel.drums-panel .dm-vname .dm-own{display:inline-flex;flex:none;margin-left:-2px;color:var(--note-text-muted)}

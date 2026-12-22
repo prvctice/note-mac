@@ -61,14 +61,9 @@ fn monitor(desktop: bool, rate: u32, lane: Lane) -> (Vec<f32>, usize, u64) {
             track[at - start] = [0.5; 2];
         }
         let mut output = [0.0f32; PULL * 2];
-        renderer.output_to_bus(
-            &mut output,
-            2,
-            InputBuses {
-                tracks: [&track, &[], &[], &[]],
-                ..Default::default()
-            },
-        );
+        let mut inputs = InputBuses::default();
+        inputs.tracks[0] = &track;
+        renderer.output_to_bus(&mut output, 2, inputs);
         while port.capture.pop().is_ok() {}
         while port.acknowledgments.pop().is_ok() {}
         while port.click.reports.pop().is_ok() {}

@@ -1,4 +1,4 @@
-// LIVE.md pass 9, item 1: the attack's rise, strike-aligned.
+// The attack's rise, strike-aligned.
 // Measure (one definition for recording and engine): the envelope is the
 // power of both channels in 0.5 ms frames (a 1 ms Hann-weighted average
 // hop 0.5 ms). The strike is the first frame within 30 dB of the envelope's

@@ -16,7 +16,7 @@ const option=(name,fallback)=>process.argv.find(v=>v.startsWith(name+'='))?.slic
 const output=path.resolve(root,option('--out','artifacts/desktop-make-'+Date.now()));
 if(!output.startsWith(path.join(root,'artifacts')+path.sep))throw Error('QA output belongs in artifacts.');
 fs.mkdirSync(output,{recursive:true});
-const app=path.resolve(root,option('--app','artifacts/desktop-make-your-own/qa/NOTE QA.app'));
+const app=path.resolve(root,option('--app','artifacts/desktop/NOTE QA.app'));
 const executable=path.join(app,'Contents/MacOS/note-desktop');
 const read=file=>JSON.parse(fs.readFileSync(file));
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
@@ -120,7 +120,7 @@ try {
       assert(far.tail>close.tail+1.5,'Far rings longer than Close: '+JSON.stringify({far,close}));
       const saved=read(path.join(data,'current-loop.json'));
       assert(saved.instruments[0]==='porch-pluck','The song keeps the captured instrument');
-      assert(saved.sound?.tracks?.[0]?.attitude?.character==='porch-pluck-attitude','The song keeps the square\'s attitude');
+      assert(saved.sound?.tracks?.[0]?.attitude?.character==='porch-pluck','The song keeps the square\'s attitude');
       const instruments=path.join(data,'instruments');
       assert(!fs.readdirSync(instruments).some(n=>n.startsWith('.note-make')),'Nothing is left staged');
       assert(fs.existsSync(path.join(instruments,'porch-pluck','definition.json')),'The capture is in the run\'s own library');

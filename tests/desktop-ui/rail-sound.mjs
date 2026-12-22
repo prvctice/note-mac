@@ -1,5 +1,5 @@
-// The sound key on the rail, and a scene that says nothing about itself (DIRECTION.md, The sound key; The scene says
-// nothing about itself; both 2026-11-11), on the real desktop pages (the 960 × 680 and 1440 × 900 windows' pages,
+// The sound key on the rail, and a scene that says nothing about itself (The scene says
+// nothing about itself), on the real desktop pages (the 960 × 680 and 1440 × 900 windows' pages,
 // tests/lib/page-sizes.mjs) and the fake desktop host, headless, muted, no app window.
 //   1. Sound on / off (#sound-toggle) is a key on the rail beside the transport's caps (after loop, in the rail's Tab
 //      order), named "Sound", its state aria-pressed; nothing about sound stands over the scene.
@@ -7,6 +7,10 @@
 //      that sound is off, in forms, for as long as it is; pressed on again, both go back.
 //   3. Nothing over the scene describes a scene or how to play it: no first-run prompt, no how-to line on a change of
 //      scene, no tour line.
+//   4. While the armed track cannot be heard (master or its fader at the floor, muted, soloed out), the Display's sound
+//      part says why in the attention ink and the rail's Mixer key turns to it, named with the reason, until it is put
+//      right; "sound off" comes first; nothing on the rail moves. Playing into it says one line, again after 20 s; the
+//      player's own Mute says none (src/ui/unheard-notice.ts).
 // Pictures of the rail, on and off, in artifacts/usability/final/rail-sound/.
 //   node tests/desktop-ui/rail-sound.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
@@ -16,10 +20,31 @@ import {fileURLToPath} from 'node:url';
 import {sleep} from '../lib/browser.mjs';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 import {pageOf, windowName} from '../lib/page-sizes.mjs';
+import {unheard, songUnheard} from '../../src/ui/unheard.js';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const SHOTS = resolve(ROOT, 'artifacts/usability/final/rail-sound'); mkdirSync(SHOTS, {recursive: true});
 const J = JSON.stringify, ok = t => console.log('ok', t);
+
+// ---- Why a strip cannot be heard (src/ui/unheard.ts).
+{
+  const strip = (o = {}) => ({level: 0, muted: false, soloed: false, music: false, ...o});
+  const mix = (tracks, o = {}) => ({master: 0, tracks, drums: null, floor: -60, ...o});
+  const why = (m, id = 0) => unheard(m, id)?.cause ?? null;
+  assert.equal(why(mix([strip(), strip()])), null, 'nothing wrong');
+  assert.equal(why(mix([strip({level: -59.9})])), null, 'quiet is not off');
+  assert.equal(why(mix([strip({level: -60, muted: true})], {master: -60})), 'master', 'the master first');
+  assert.equal(why(mix([strip({level: -60, muted: true})])), 'level', 'then the fader');
+  assert.equal(why(mix([strip({muted: true}), strip({soloed: true})])), 'muted', 'then mute');
+  assert.deepEqual(unheard(mix([strip(), strip({soloed: true})]), 0), {cause: 'solo', strip: 0, by: [1]}, 'soloed out');
+  assert.equal(why(mix([strip({soloed: true}), strip({soloed: true})])), null, 'soloed itself');
+  assert.deepEqual(unheard(mix([strip()], {drums: strip({soloed: true})}), 0).by, ['drums'], 'the drums\' solo');
+  assert.equal(why(mix([strip({soloed: true})], {drums: strip()}), 'drums'), 'solo', 'and the drums under a track\'s');
+  assert.equal(songUnheard(mix([strip(), strip()], {master: -60})), false, 'an empty song');
+  assert.equal(songUnheard(mix([strip({music: true, muted: true}), strip({music: true})])), false, 'one part still plays');
+  assert.equal(songUnheard(mix([strip({music: true, muted: true}), strip()], {drums: strip({music: true, level: -60})})), true, 'every part silent');
+  ok('the reasons: master, fader, mute, solo, in that order; the song silent only when every part is');
+}
 
 for (const size of ['960x680', '1440x900']) {
   const pg = pageOf(size), name = windowName(pg);
@@ -49,6 +74,7 @@ for (const size of ['960x680', '1440x900']) {
     assert.equal(k.inRail, true, name + ': the sound key is on the rail');
     assert.equal(k.onScene, false, name + ': not on the scene');
     assert.equal(k.label, 'Sound', name + ': named Sound');
+    assert.equal(await read("document.getElementById('audio-toggle').getAttribute('aria-label')"), 'Sound panel', 'instrument settings and sound output have distinct names');
     assert.equal(k.laid, true, name + ': laid over its cap in the Display (never dropped to the rail\'s words)');
     assert.equal(k.inDisplay, true, name + ': inside the Display: ' + J(k));
     assert.ok(k.box[2] >= 44, name + ': a 44 px target: ' + J(k.box));
@@ -98,6 +124,101 @@ for (const size of ['960x680', '1440x900']) {
     for (const line of [...howTos, 'Play A–K or touch the scene', 'Play A–K', 'Play the keys or touch the scene', 'Stay here']) assert.ok(!shownText.includes(line), name + ': not shown: ' + line);
     assert.deepEqual(errors, [], name + ': no page errors');
     ok(name + ': the sound key on the rail after loop, lit on; off, the attention face and "' + off.shown + '" on the Display; the scene says nothing about itself');
+  }, {width: pg.width, height: pg.height});
+}
+// ---- 4. What is played cannot be heard.
+for (const size of ['960x680', '1440x900']) {
+  const pg = pageOf(size), name = windowName(pg);
+  await withDesktopPage(async ({page, fake, errors}) => {
+    const read = e => page.eval(e);
+    await sleep(1500);
+    const one = {version: 2, length: 16, muted: [false, false], soloed: [false, false], quantize: [0, 0], instruments: ['note-electric-piano', 'note-bells'],
+      layers: [{track: 0, notes: [{beat: 0, duration: 1, midi: 60, velocity: .7}]}, {track: 1, notes: [{beat: 4, duration: 1, midi: 48, velocity: .7}]}]};
+    await fake.set({loop: one}); await sleep(600);
+    const shown = () => read(`document.querySelector('#rail-display .note-display').dataset.soundShown || ''`);
+    const label = () => read(`document.getElementById('mixer-toggle').getAttribute('aria-label')`);
+    const lines = () => read(`(window.__noteSaid || []).filter(s => s.kind === 'toast' && /silent|no volume|is muted/.test(s.text)).map(s => s.text)`);
+    const rail = () => read(`[...document.querySelectorAll('#instrument-rail button')].map(b => { const r = b.getBoundingClientRect(); return [b.id, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })`);
+    // The reddest pixel of the Mixer key's face, near its corner, and whether its glyph holds the attention ink.
+    const keyInk = () => read(`(() => { const c = document.querySelector('#mixer-toggle canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 60 && d[i + 1] < 160 && d[i + 2] > 50 && d[i + 2] < 150) red++; return red; })()`);
+    const play = async () => { await read(`__vizi.bus.on({source: 'facade', midi: 60, velocity: .7}), true`); await sleep(120); await read(`__vizi.bus.off({source: 'facade', midi: 60}), true`); await sleep(120); };
+    const mixer = async patch => { await read(`__vizi.mixer.set(${J(patch[0])}, ${J(patch[1])}), true`); await sleep(500); };
+    const fine = async what => {
+      await page.waitFor(`!document.querySelector('#rail-display .note-display').dataset.soundShown && !document.getElementById('mixer-toggle').hasAttribute('aria-label')`, {what: name + ': ' + what + ': back to the instrument'});
+      await sleep(400); assert.equal(await keyInk(), 0, name + ': ' + what + ': the Mixer key is itself again');
+    };
+    const says = async (word, key, what) => {
+      await page.waitFor(`document.getElementById('mixer-toggle').getAttribute('aria-label') === ${J(key)}`, {what: name + ': ' + what});
+      await sleep(400);
+      const s = await shown(); assert.ok(s === word || s.startsWith(word + ' · '), name + ': ' + what + ': the sound part says ' + J(word) + ': ' + J(s));
+      assert.ok(await keyInk() > 4, name + ': ' + what + ': the Mixer key in the attention ink');
+      assert.deepEqual(await rail(), laid, name + ': ' + what + ': nothing on the rail moves');
+    };
+    await fine('as opened');
+    const laid = await rail();
+    await play();
+    assert.deepEqual(await lines(), [], name + ': a track that can be heard says nothing');
+
+    await mixer(['track0', {level: -60}]);
+    await says('no volume', 'Mixer: Track 1 has no volume', 'the fader at the floor');
+    assert.deepEqual(await lines(), [], name + ': no line before the player plays');
+    await play(); await play(); await play();
+    assert.deepEqual(await lines(), ['Track 1 has no volume. Raise its fader in the Mixer.'], name + ': one line, not one a note');
+    await read(`(() => { const real = performance.now.bind(performance); window.__later = () => { performance.now = () => real() + 21000; }; window.__now = () => { performance.now = real; }; window.__later(); })()`);
+    await play(); await read(`window.__now(), true`);
+    assert.equal((await lines()).length, 2, name + ': still playing into it 20 s on, it is said again');
+
+    // Sound off comes first.
+    await page.clickOn('#sound-toggle'); await sleep(500);
+    assert.match(await shown(), /^(sound off$|off)/, name + ': sound off comes first');
+    await play(); assert.equal((await lines()).length, 2, name + ': and says so itself');
+    await page.clickOn('#sound-toggle'); await sleep(500);
+    assert.match(await shown(), /^no volume/, name + ': on again, the reason is back');
+
+    // Open, the key keeps its open face and its red glyph.
+    await page.clickOn('#mixer-toggle'); await sleep(600);
+    assert.equal(await read(`document.getElementById('mixer-toggle').getAttribute('aria-expanded')`), 'true');
+    assert.ok(await keyInk() > 4, name + ': open, the key still reads red');
+    await page.clickOn('#mixer-toggle'); await sleep(600);
+    await mixer(['track0', {level: 0}]); await fine('the fader raised');
+
+    await mixer(['master', {level: -60}]);
+    await says('no volume', 'Mixer: the master has no volume', 'the master at the floor');
+    await play(); assert.equal((await lines()).at(-1), 'The master has no volume. Raise its fader in the Mixer.');
+    await mixer(['master', {level: 0}]); await fine('the master raised');
+
+    await read(`__vizi.looper.mute(0, true), true`);
+    await says('muted', 'Mixer: Track 1 is muted', 'muted');
+    await play(); assert.equal((await lines()).at(-1), 'Track 1 is muted. Turn off Mute on the track to hear it.');
+    await read(`__vizi.looper.mute(0, false), true`); await fine('unmuted');
+
+    await read(`__vizi.looper.solo(1, true), true`);
+    await says('solo on', 'Mixer: Track 2 is soloed, Track 1 is silent', 'soloed out');
+    await play(); assert.equal((await lines()).at(-1), 'Track 2 is soloed, so Track 1 is silent. Turn off Solo on Track 2 to hear both.');
+    await read(`__vizi.looper.solo(1, false), true`); await fine('solo off');
+
+    // Another track muted is ordinary; every part silent is not, though the armed (empty) track can be heard.
+    await read(`__vizi.looper.mute(1, true), true`); await sleep(600); await fine('another track muted');
+    await fake.set({loop: {...one, muted: [true, false], layers: [one.layers[0]]}}); await read(`__vizi.looper.arm(1), true`); await sleep(800);
+    assert.equal(await shown(), '', name + ': the armed track can be heard');
+    assert.equal(await label(), 'Mixer: nothing in the song can be heard', name + ': every part silent');
+    assert.ok(await keyInk() > 4, name + ': the Mixer key says it');
+
+    // A song opened muted shows it at once, with no line until played.
+    const before = (await lines()).length;
+    await read(`__vizi.looper.arm(0), true`); await fake.set({loop: {...one, muted: [true, false]}});
+    await says('muted', 'Mixer: Track 1 is muted', 'a song that opens muted');
+    assert.equal((await lines()).length, before, name + ': no line until the player plays');
+    await read(`__vizi.looper.mute(0, false), true`); await fine('unmuted again');
+
+    // The player's own Mute in the Mixer: shown, never said.
+    await page.clickOn('#mixer-toggle'); await sleep(600);
+    await page.clickOn('#side-panel button[aria-label="Track 1 mute"]'); await sleep(500);
+    assert.match(await shown(), /^muted/, name + ': their own Mute shows');
+    await play(); assert.equal((await lines()).length, before, name + ': and is not said back to them');
+    assert.deepEqual(errors, [], name + ': no page errors');
+    ok(name + ': no volume, master, muted and solo on the Display and the Mixer key; sound off first; one line when played; their own Mute quiet');
   }, {width: pg.width, height: pg.height});
 }
 console.log('PASS rail sound: the sound key on the rail at the 960 × 680 and 1440 × 900 windows, unmistakable when off; no words over the scene; pictures in ' + SHOTS);

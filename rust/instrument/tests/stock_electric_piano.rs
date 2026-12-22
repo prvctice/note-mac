@@ -77,8 +77,8 @@ fn the_bark_grows_with_velocity() {
 
 /// The third harmonic is not nulled. The pickup had sat where its curve
 /// makes no third harmonic (offset 1 at the resting pad): D4 h3 read -54 dB
-/// re h1 at the keyboard's velocity. How much bark the rest has is the
-/// owner's voicing ("smooth at rest", instrument-lab's suite_keys: mf h2
+/// re h1 at the keyboard's velocity. How much bark the rest has is a voicing choice (smooth at
+/// rest; instrument-lab's suite_keys: mf h2
 /// under -16 dB); here only the null: h3 within 35 dB of h1 at 0.7, and
 /// within 15 dB on a hard strike.
 #[test]
@@ -252,14 +252,13 @@ fn released(midi: f64, k2: f64) -> (Vec<f64>, Option<f64>) {
     (db[from..].iter().map(|d| d - peak).collect(), ended)
 }
 
-/// The Pedal never ends a note with a step (the owner: "a harsh cut off
-/// ... more sustained with a harder cut off at around the same length of
-/// time"). Released with the felt raised, the tine rings at its own decay
+/// The Pedal never ends a note with a step, which sounds as a harsh cut off. Released with the
+/// felt raised, the tine rings at its own decay
 /// down to -70 dB of its strike, fades out from there and reports its own
 /// end, far under -90 dB, for the host to clean; no 10 ms window falls more
-/// than 6 dB below the one before while it is still above -70 dB. Before,
-/// the voice never reported its end: the host's release timer (the key
-/// up's fade, about 0.55 s) cut the ringing tine at -29 dB.
+/// than 6 dB below the one before while it is still above -70 dB. A voice that never reports its
+/// end fails this: the host's release timer (the key up's fade, about 0.55 s) cuts the ringing
+/// tine at -29 dB.
 #[test]
 fn a_released_note_rings_out_under_the_pedal_without_a_step() {
     for k2 in [0.5, 1.0] {

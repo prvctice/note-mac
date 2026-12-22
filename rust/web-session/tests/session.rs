@@ -233,13 +233,54 @@ fn blocks(engine: &mut SuiteEngine, n: usize) -> Vec<f32> {
 }
 
 #[test]
+fn mute_gates_retry_the_latest_mix_and_preserve_held_keys() {
+    let mut s = ready("note-organ");
+    s.play(0, 60.0, 0.8).unwrap();
+    blocks(&mut s, 50);
+    assert!(s.meter_frame().unwrap().strips[0].peak.is_finite());
+
+    // A burst on an unrelated strip fills the bounded command queue.
+    assert!((0..65_536).any(|_| s.set_strip(1, 0, -1.0).is_err()));
+    s.set_mute_gates(2, false).unwrap();
+    s.set_mute_gates(1, false).unwrap();
+    assert!(s.set_mute_gates(1 << (note_web_session::TRACKS + 1), false).is_err());
+    blocks(&mut s, 50);
+    assert_eq!(s.meter_frame().unwrap().strips[0].peak, f64::NEG_INFINITY);
+    s.set_mute_gates(0, false).unwrap();
+    blocks(&mut s, 50);
+    assert!(s.meter_frame().unwrap().strips[0].peak.is_finite());
+    s.refresh_state();
+    assert_eq!(s.state[4], 1.0, "the held voice survived the mute");
+}
+
+#[test]
+fn muted_parts_leave_a_quarter_of_the_voices_for_audible_parts() {
+    let mut s = ready("note-electric-piano");
+    s.select(1, suite_index("note-organ")).unwrap();
+    blocks(&mut s, 4);
+    s.set_mute_gates(1, false).unwrap();
+    let at = Some(s.now() + 0.1);
+    let limit = note_audio_render::VOICES * 3 / 4;
+    for i in 0..=limit {
+        s.song_on(0, 24.0 + i as f64, 0.7, at).unwrap();
+    }
+    assert_eq!(s.song_pending(), limit);
+    s.song_on(1, 60.0, 0.7, at).unwrap();
+    assert_eq!(s.song_pending(), limit + 1, "the audible attack was admitted");
+}
+
+#[test]
 fn a_mono_instrument_takes_its_held_voice_over_and_slides_back() {
-    // The one stock mono instrument: the Synth, when its Glide knob (k2)
-    // is up (`"mono": "clamp(k2 * 1000, 0, 1)"`).
-    {
-        let id = "note-synth";
+    // The stock synths, when their Glide knob is up
+    // (`"mono": "clamp(glide * 1000, 0, 1)"`; the Analog synth's is k2).
+    for (id, knob) in [
+        ("note-synth", "k2"),
+        ("note-star-saw", "glide"),
+        ("note-parlor-poly", "glide"),
+        ("note-waves", "glide"),
+    ] {
         let mut s = ready(id);
-        s.set_controls(0, &[("k2".to_owned(), 0.5)]).unwrap();
+        s.set_controls(0, &[(knob.to_owned(), 0.5)]).unwrap();
         let first = s.play(0, 36.0, 0.8).unwrap();
         blocks(&mut s, 8);
         // A second key while the first is down: the same voice, legato.
@@ -498,7 +539,7 @@ fn overload_relief_stops_the_oldest_tails_and_never_a_held_key() {
     assert_eq!(s.relief_shed(), (3, 4), "three of the player's tails");
 }
 
-/// With a song playing, relief takes the owner's order: the song's tails on
+/// With a song playing, relief takes this order: the song's tails on
 /// the tracks the player is not playing, then the song's tails on the
 /// armed track, then the song's notes still held on the other tracks, then
 /// the player's own tails; never a key the player holds (nor one the pedal

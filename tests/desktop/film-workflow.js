@@ -1,4 +1,4 @@
-// Video export in the real app window (scripts/test-desktop-film.mjs runs it; docs/files/VIDEO.md). Silent (hard muted), a
+// Video export in the real app window (scripts/test-desktop-film.mjs runs it). Silent (hard muted), a
 // scratch data folder, the save sheet answered by NOTE_DESKTOP_QA_EXPORT_DIR. Phases (window.__noteFilmPhase):
 //   sync    File → Export video… (the menu bar's item), its options step, 1080p · 30 fps, the film made with the flash hook
 //           (each frame white when a note lights in it, else black: window.__noteFilmFlash) for the runner's sync check;
@@ -62,7 +62,7 @@
    // Signal cannot be filmed: said before any save sheet.
    await choose('signal');
    let refused='';try{await window.__noteFilmExport({kind:'video',name:'Signal'});}catch(error){refused=String(error.message||error);}
-   result.signal=refused;check(/Signal plays film clips/.test(refused),'Signal is refused before its save sheet: '+refused);
+   result.signal=refused;check(refused==='Signal uses clips or live video. Choose another visual for frame-by-frame video export.','Signal is refused before its save sheet: '+refused);
    check(!native().songs.exporting,'Nothing ran for Signal');
    window.NoteDesktop.menu('export-video');
    await until(()=>document.querySelector('[role=menu], [data-kit=menu]'),'the options step for Signal');

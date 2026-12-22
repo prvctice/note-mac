@@ -3,14 +3,14 @@
 // runs a blind "which one is the real piano?" session planned by abx.js, and shows and keeps the
 // results (localStorage, and a JSON download).
 //
-// A manifest with `"kind": "prefer"` (`piano-study release-listen`, M5)
+// A manifest with `"kind": "prefer"` (`piano-study release-listen`)
 // has no recording: each pair is two renders, and the page asks its own
 // `question` and counts how often the "engine" clip (`engine_label`) is
 // picked over the other (`recording_label`); the plan, the order and the
 // scoring are the same. Such a set may name its own groups of pairs in
 // `registers` (each item's `register` is one of them) and their heading in
-// `register_label` (the M9 A/B: the app before against the new Piano, and
-// the tested voice against it); otherwise the groups are the registers.
+// `register_label` (for an A/B: two app versions, and the tested voice against one); otherwise the
+// groups are the registers.
 //
 // Open: index.html?set=<folder of the set> (a file:// URL or a path
 // relative to this page; default "set", e.g. a symlink beside the page).
@@ -70,7 +70,7 @@
     return Array.prototype.map.call($(containerId).querySelectorAll("input:checked"), function (i) { return i.value; });
   }
 
-  // The preference mode's words (M5).
+  // The preference mode's words.
   function prefer() {
     return Boolean(manifest && manifest.kind === "prefer");
   }

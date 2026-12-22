@@ -1,11 +1,11 @@
-//! The room on the owner's song (docs/piano/LIVE.md, 13. The room): a saved
-//! song's piano track through the app's engine path at its saved controls
+//! The room on a saved song: its
+//! piano track through the app's engine path at its saved controls
 //! with the room axis (pad y) at several positions, and with the room
 //! removed (the definition without its environment), the same at the rest
 //! controls. Reads the song file, never writes it. Nothing is played.
 //! usage: room_song <song.json> <out-dir> [definition.json]
-//! Writes `his-noroom.wav`, `his-y<y>.wav` (y = his own, 0, 0.25, 0.5, 0.75,
-//! 1), `rest-noroom.wav`, `rest.wav`. `PAD_X=<x>` replaces his pad x (0.5: the
+//! Writes `his-noroom.wav`, `his-y<y>.wav` (y = its own, 0, 0.25, 0.5, 0.75,
+//! 1), `rest-noroom.wav`, `rest.wav`. `PAD_X=<x>` replaces the saved pad x (0.5: the
 //! bare piano, the felt strip out); `YS=0.5,0.6` the room positions.
 //!
 //!
@@ -67,7 +67,7 @@ fn main() -> Result<(), String> {
             .and_then(|x| x["default"].as_f64())
             .unwrap_or(0.5)
     };
-    // PAD_X in the environment replaces his pad x (the bare piano: PAD_X=0.5)
+    // PAD_X in the environment replaces the saved pad x (the bare piano: PAD_X=0.5)
     let pad_x: Option<f64> = std::env::var("PAD_X").ok().and_then(|v| v.parse().ok());
     let his: Vec<(&str, f64)> = names
         .iter()

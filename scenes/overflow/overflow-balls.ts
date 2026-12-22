@@ -4,7 +4,7 @@ import type {OverflowStage,Note,OverflowStats} from './overflow-scene.js';
 import {currentExpression} from '../../src/input/note-expression.js';
 /** A mirror ball: its mesh and contact shadow, size and inverse mass, velocity and tumble, age (seconds) and landing state. */
 interface Ball {mesh:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;shadow:THREE.Mesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;radius:number;inverseMass:number;v:THREE.Vector3;spin:THREE.Vector3;age:number;squash:number;grounded:boolean;leaving:number}
-// Note-triggered balls share Tim Overflow's lit, yielding cushion.
+// Note-triggered balls share the Overflow scene's lit, yielding cushion.
 export function buildOverflowBalls(T:typeof THREE,renderer:THREE.WebGLRenderer,getNotes:()=>Map<number,Note>,stats:OverflowStats,stage:OverflowStage){
   const {scene,camera,cushion,hits,time,energy,hue,targetHue,shadowMap,shadowGeo,followSphere}=stage;
   const colors=['#f20b12','#ffdc00','#0048f5','#08b52c'];

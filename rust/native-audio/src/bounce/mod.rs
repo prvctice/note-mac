@@ -33,6 +33,8 @@
 //! - `prepare.rs`: a fresh renderer and host load the song
 //!   ([`Bounce::prepare`]).
 //! - `render.rs`: the render itself ([`Bounce::render`]).
+//! - `finish.rs`: the mastering an export may wear ([`Finish`]: As is,
+//!   Warm, Loud) and the loudness step it shares with the assistant's tool.
 //! - `takes.rs`: the takes the song plays, linked into a private folder.
 //! - `wav.rs`: [`write_wav`] (24-bit with TPDF dither, the policy of
 //!   `src/record/note-wav.ts`, or float32).
@@ -51,6 +53,7 @@ pub mod aac;
 mod dawproject;
 mod encode;
 mod film;
+mod finish;
 mod midi;
 pub mod mp4;
 mod mp3;
@@ -65,10 +68,11 @@ mod wav;
 #[cfg(target_vendor = "apple")]
 pub use encode::M4aFile;
 pub use dawproject::write_dawproject;
-pub use encode::{write_audio, write_audio_stoppable, AiffFile, Codec, FlacFile, Stage};
+pub use encode::{write_audio, write_audio_finished, write_audio_stoppable, AiffFile, Codec, FlacFile, Stage};
+pub use finish::{limiter, previews, apply as apply_master, plan as plan_master, Excerpts, Finish, Plan, Take, CEILING_DBTP, EXCERPT_SECONDS, LOSSY_CEILING_DBTP};
 pub use film::{film_frames, render_film_sound, FilmBatch, FilmEvent, FilmFrame, FilmPicture, FilmPlan, FilmSize, FilmSound, SOUND_SHARE};
 #[cfg(target_vendor = "apple")]
-pub use film::write_film;
+pub use film::{write_film, write_film_finished};
 pub use midi::{document_midi, midi_end, song_midi};
 pub use mp3::{Mp3Addon, Mp3File, MISSING as MP3_MISSING};
 pub use publish::{file_stem, publish, publish_bytes, publish_new};
@@ -186,3 +190,5 @@ mod track_chain_tests;
 mod midi_import_tests;
 #[cfg(test)]
 mod save_sound_tests;
+#[cfg(test)]
+mod finish_tests;

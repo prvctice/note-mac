@@ -1,4 +1,4 @@
-// The first-run guide (src/ui/first-run-guide.ts; DIRECTION.md, The guide), on the real desktop page and the fake host
+// The first-run guide (src/ui/first-run-guide.ts), on the real desktop page and the fake host
 // (headless, muted, no app window). Under ?test the guide starts only with ?guide=1 (the other suites' pages are first
 // launches too); everything else is as on a first launch.
 //   - Each step advances on the real action: a key played; an instrument chosen in Sound; a pass recorded and playing
@@ -177,7 +177,7 @@ const waitStep = (page, s, what, stage) => page.waitFor(`(g => g && g.dataset.st
   finally { close(); }
 }
 {
-  // v1's 'done' (2026-12-10: it could be written unseen under the loading cover) no longer stops it.
+  // v1's 'done' (it could be written unseen under the loading cover) does not stop it.
   const {page, read, close} = await open({storage: {'note.guide.v1': 'done', 'note.first-note.v1': '1'}});
   try { check(await read(`!!document.getElementById('guide')`), 'an old v1 done or old hint: the guide shows once more'); }
   finally { close(); }
@@ -211,7 +211,11 @@ const waitStep = (page, s, what, stage) => page.waitFor(`(g => g && g.dataset.st
     const w = await openPanelWindow(launched, 'sound', {}, {}, `!!document.querySelector('#side-panel:not([hidden]) .kit-shell')`);
     await w.waitFor(`document.querySelectorAll('#side-panel #instrument-buttons .kit-row > button.main').length >= 6`, {what: 'the instruments in the window'});
     const now = await read(`__vizi.readout.sound`), pick = now === 'Organ' ? 'Bells' : 'Organ';
-    await w.eval(`document.querySelector('#side-panel #instrument-buttons button[aria-label=${J(pick)}]').scrollIntoView({block: 'nearest'}), true`); await sleep(150);
+    await w.eval(`(() => {
+      const row = document.querySelector('#side-panel #instrument-buttons button[aria-label=${J(pick)}]');
+      row.closest('.family-group')?.querySelector('.family-name[aria-expanded=false]')?.click();
+      row.scrollIntoView({block: 'nearest'});
+    })()`); await sleep(200);
     const b = await w.eval(`(r => ({x: r.left + r.width / 2, y: r.top + r.height / 2}))(document.querySelector('#side-panel #instrument-buttons button[aria-label=${J(pick)}]').getBoundingClientRect())`);
     await w.click(b.x, b.y);
     await waitStep(page, 'record', 'an instrument chosen in Sound\'s window completes step 2');

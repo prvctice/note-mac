@@ -31,7 +31,7 @@
 //! The worker's join budget is the sum of those stage limits
 //! (`session::JOIN_BUDGET`), so a slow stage never outlives the join.
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Condvar, Mutex, MutexGuard,
 };
 use std::time::Duration;
@@ -211,7 +211,7 @@ struct Shared {
     cut_at: AtomicU64,
     // Unlike cut_at, this survives a fast Stop/Play between device buffers.
     cut_revision: AtomicU64,
-    monitor_fault: AtomicU64,
+    monitor_fault: AtomicBool,
 }
 #[derive(Clone)]
 pub struct Lifecycle(Arc<Shared>);
@@ -243,7 +243,7 @@ impl Lifecycle {
             word: AtomicU64::new(phase.code()),
             cut_at: AtomicU64::new(0),
             cut_revision: AtomicU64::new(0),
-            monitor_fault: AtomicU64::new(0),
+            monitor_fault: AtomicBool::new(false),
         }))
     }
     /// Close the physical output before waiting for the transport queue.
@@ -255,18 +255,15 @@ impl Lifecycle {
     pub(crate) fn cut_revision(&self) -> u64 {
         self.0.cut_revision.load(Ordering::Acquire)
     }
-    pub(crate) fn monitor_trip(&self, late: bool) {
-        self.0.monitor_fault.store(if late { 1 } else { 2 }, Ordering::Release);
+    pub(crate) fn monitor_trip(&self) {
+        self.0.monitor_fault.store(true, Ordering::Release);
     }
     pub(crate) fn clear_monitor_trip(&self) {
-        self.0.monitor_fault.store(0, Ordering::Release);
+        self.0.monitor_fault.store(false, Ordering::Release);
     }
     pub(crate) fn monitor_notice(&self) -> Option<&'static str> {
-        match self.0.monitor_fault.load(Ordering::Acquire) {
-            1 => Some("Sound muted after a long audio delay"),
-            2 => Some("Sound muted after invalid or clipped output"),
-            _ => None,
-        }
+        self.0.monitor_fault.load(Ordering::Acquire)
+            .then_some("Sound muted after invalid or clipped output")
     }
     pub fn output_cut(&self) -> bool {
         self.0.cut_at.load(Ordering::Acquire) != 0
@@ -588,9 +585,9 @@ mod tests {
         assert_eq!(life.close_request(), None);
         assert!(life.allow(token).is_none());
     }
-    /// Discard after a failed save used to send a command that could be
-    /// refused, leaving the gate in Decision with no dialog: close and
-    /// Cmd-Q were then swallowed for good. Every decision now lands.
+    /// Every decision lands. A refused Discard after a failed save would
+    /// leave the gate in Decision with no dialog, and close and Cmd-Q would
+    /// be swallowed for good.
     #[test]
     fn every_close_decision_lands_and_is_consumed_once() {
         let life = Lifecycle::default();

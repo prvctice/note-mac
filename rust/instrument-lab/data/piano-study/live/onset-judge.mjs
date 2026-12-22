@@ -1,4 +1,4 @@
-// LIVE.md pass 11, third part: a judge of the strike's first 30 ms, which the
+// A judge of the strike's first 30 ms, which the
 // guards (from 30 ms on) do not see. Per sampled key, render and recording
 // both strike-aligned (bands.mjs strike), each octave band 63 Hz-8 kHz (the
 // song's bands: song-bands.mjs's filters, both channels):

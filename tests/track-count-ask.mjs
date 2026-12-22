@@ -1,4 +1,4 @@
-// The Tracks band's track-count request and the removal's Undo (src/ui/track-count.ts; second state-machine pass A3):
+// The Tracks band's track-count request and the removal's Undo (src/ui/track-count.ts):
 // a request ends when the engine answers its ticket (never on a timer), its outcome is what the count did, and the
 // removal toast's Undo applies only while the loop is as the removal left it.
 //   node tests/track-count-ask.mjs        (needs npm run build:ts)
@@ -19,7 +19,7 @@ r = settleTrackAsk(ask, {count: 2, pending: [], revision: 11});
 assert.deepEqual(r, {ask: NO_ASK, outcome: {kind: 'removed', word: 'Track 3', revision: 11}});
 console.log('ok a removal: requested until its ticket is answered, then removed with its revision');
 
-// ---- The toast's Undo is the removal's: after any later change (a nudge, a take) it no longer undoes (A3).
+// ---- The toast's Undo is the removal's: after any later change (a nudge, a take) it no longer undoes.
 assert.equal(removalUndoable(11, 11), true, 'still the latest change: Undo undoes the removal');
 assert.equal(removalUndoable(11, 12), false, 'a later edit published: the toast must not undo it');
 assert.equal(removalUndoable(null, 11), false);

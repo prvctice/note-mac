@@ -33,7 +33,7 @@
 
 /** Notes the player plays: the looper records these (and only these) into the armed track. */
 export type PlayerSource = 'keys' | 'computer' | 'midi' | 'canvas' | 'a11y' | 'facade';
-/** Notes a playback owner plays: the loop tracks ('demo': a score's playback, which the app no longer has). */
+/** Notes a playback owner plays: the loop tracks ('demo': a score's playback, which the app does not have). */
 export type PlaybackSource = 'demo' | 'loop';
 export type NoteSource = PlayerSource | PlaybackSource;
 export const PLAYER_SOURCES = ['keys', 'computer', 'midi', 'canvas', 'a11y', 'facade'] as const satisfies readonly PlayerSource[];

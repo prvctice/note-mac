@@ -30,7 +30,7 @@ const free = freeSlot(m), u = applyEdit(m, {kind: 'makeUnique', bar: 1});
 assert.equal(u.slot, free); assert.deepEqual(u.machine.chain, [free, free, free], 'make unique forks the whole run');
 assert.equal(applyEdit(blankMachine(), {kind: 'clearPattern', pattern: 3}), null, 'clearing a blank pattern is refused');
 assert.deepEqual([slotName(0), slotName(17), slotName(127)], ['A1', 'B2', 'H16']);
-assert.deepEqual([inkFor(0).ink, inkFor(1).ink, inkFor(2).ink, inkFor(16).ink], ['#3e9b41', '#8fc7e8', '#b01e9b', '#f3b8df'], 'the mock\'s inks: A1 grass, A2 sky, A3 magenta, B1 pink');
+assert.deepEqual([inkFor(0).ink, inkFor(1).ink, inkFor(2).ink, inkFor(16).ink], ['#3e9b41', '#8fc7e8', '#b01e9b', '#f3b8df'], 'the pattern inks: A1 grass, A2 sky, A3 magenta, B1 pink');
 assert.deepEqual([conditionName({kind: 'ratio', a: 1, b: 2}), conditionName({kind: 'notRatio', a: 3, b: 4}), conditionName(undefined)], ['1st of 2', 'Not 3rd of 4', 'Every pass']);
 console.log('ok the model applies edits as the Rust model does');
 
@@ -123,7 +123,7 @@ console.log('ok drum pulses: one per pad per 70 ms, at most 12 a second, replace
 
 // ---- The Drums lane is bounded by the song's limit (loop-format LIMITS.beats, 4,096 beats), whatever it is handed: a
 // length or a bar from a bad publish never makes it build blocks without end (the page would grow until the machine
-// swaps; the 2026-11-09 freeze review).
+// swaps).
 {
   const beat = applyEdit(null, {kind: 'paint', pattern: 0, voice: 0, steps: [0, 8], on: true}).machine;
   assert.equal(drumLaneBlocks(beat, 32, 4).length, 8, 'eight bars of a 32-beat song');

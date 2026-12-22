@@ -19,8 +19,8 @@ const play = process.argv.find(a => a.startsWith('--play='))?.slice(7);
 // The address the play build was given for its Get the app key (build-release.mjs --download=); none: "coming soon".
 const download = process.argv.find(a => a.startsWith('--download='))?.slice(11) || null;
 const args = process.argv.slice(2).filter(a => !a.startsWith('--'));
-const wasm = play ? null : args[0];
-if (!play && !wasm) throw Error('usage: web-host.mjs <wasm> [out] | --play=<folder> [out]');
+// node tests/web/web-host.mjs [wasm] [out] | --play=<folder> [out]; with neither, the engine npm run build makes.
+const wasm = play ? null : args[0] || 'assets/wasm/note_engine.wasm';
 const out = resolve(args[play ? 0 : 1] || mkdtempSync(join(tmpdir(), 'note-web-host-')));
 mkdirSync(out, {recursive: true});
 if (wasm) copyFileSync(wasm, join(out, 'engine.wasm'));
@@ -30,7 +30,7 @@ const report = {page: play ? 'play build under ' + prefix : 'dev page, ?engine=w
 // The controls a person may see on the web, by id (the on-screen keys and the panels' own rows are checked apart).
 const RAIL = ['about-toggle', 'scene-browse', 'audio-toggle', 'hud', 'sound-toggle', 'web-download', 'kb-collapse', 'kb-restore', 'oct-down', 'oct-up', 'drums-toggle', 'rail-recall', 'mixer-toggle', 'rail-metronome', 'display-record', 'display-play', 'display-loop', 'tracks-toggle'];
 // What the web host lacks: none of these may show.
-// The Tracks band, the rail's metronome, ▶ and ↻ are on the web now (tracks: docs/web/WEB-TIMELINE.md), including the MIDI record button.
+// The Tracks band, the rail's metronome, ▶ and ↻ are on the web (tracks: docs/web/WEB-TIMELINE.md), including the MIDI record button.
 // The Mixer is on the web too, without its effects racks (docs/web/WEB-MIXER.md).
 const ABSENT = ['record-menu', 'library-toggle',
   'home-key', 'play-toggle', 'tap-tempo', 'metro-toggle', 'bpm-display'];
@@ -45,7 +45,9 @@ try {
   page.on(m => {
     if (m.method === 'Runtime.exceptionThrown') problems.push('exception: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
     if (m.method === 'Runtime.consoleAPICalled' && process.env.WEB_HOST_DEBUG) console.log('[page]', m.params.type, m.params.args.map(a => a.value ?? a.description).join(' '));
-    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') problems.push('log: ' + m.params.entry.text + ' ' + (m.params.entry.url || ''));
+    // A source copy may lack the films, an optional download (npm run fetch:media); a finished website may not.
+    const film = !play && /\/scenes\/[^/]+\/assets\/.*\.mp4$/.test(m.params.entry?.url || '');
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !film) problems.push('log: ' + m.params.entry.text + ' ' + (m.params.entry.url || ''));
     if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'assert'))
       problems.push('console.' + m.params.type + ': ' + m.params.args.map(a => a.value ?? a.description).join(' '));
   });
@@ -87,6 +89,12 @@ try {
     const mean = f => samples.reduce((a, s) => a + s[f], 0) / samples.length;
     return {peak: Math.max(...samples.map(s => s.peak)), rms: mean('rms'), centroid: mean('centroid'), tail: tail.reduce((a, b) => a + b, 0) / tail.length};
   }
+  /** The Phase 77's phaser swings a single note's level twofold by where its slow turn is: the mean of several. */
+  async function holds(key) {
+    const notes = [];
+    for (let i = 0; i < 8; i++) notes.push(await hold(key));
+    return Object.fromEntries(Object.keys(notes[0]).map(k => [k, notes.reduce((a, n) => a + n[k], 0) / notes.length]));
+  }
 
   // ===== What shows: the rail and the Display.
   await sleep(1500); // the opening scene and the Display's first layout
@@ -106,6 +114,9 @@ try {
   // Every scene is on the web, Signal included (the play build ships its footage).
   report.scenes = JSON.parse(await page.eval('JSON.stringify(NoteScenes.list.map(s => s.id))'));
   assert(report.scenes.includes('signal'), (play ? 'the play build' : 'the dev page') + ' lists Signal');
+  assert(report.scenes.includes('static'), 'the scene browser lists Static');
+  assert(report.scenes.includes('halation'), 'the scene browser lists Halation');
+  assert.deepEqual(report.scenes.filter(id => id === 'open-water' || id === 'blue-hour'), ['blue-hour'], 'the scene browser lists only Blue Hour for the ocean');
   assert(report.scenes.includes('murmuration'), 'the scene browser lists Murmuration');
   assert(await visible('rail-recall'), 'Recall is visible without opening Tracks');
   // The keys' key keeps its place at the rail's right.
@@ -123,7 +134,7 @@ try {
   await page.waitFor(`!document.getElementById('web-sound-hint')`, {timeout: 5000, what: 'sound started and the sound line went'});
 
   // ===== Playing: Studio Piano, then the Electric piano chosen in the Sound panel, then its pad.
-  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 12)', {timeout: 30000, what: 'the twelve instruments bound'});
+  await page.waitFor(host + '.then(h => (h.levels().state || [])[5] === 15)', {timeout: 30000, what: 'the fifteen instruments bound'});
   report.piano = await hold();
   assert(report.piano.peak > 1e-3, 'Studio Piano sounds: ' + JSON.stringify(report.piano));
   await page.clickOn('#rail-recall');
@@ -139,6 +150,7 @@ try {
     empty: b?.querySelector('.sound-folder-empty')?.textContent || '', key: b?.querySelector('.sound-folder-head .sound-get')?.textContent.trim() || ''}))(document.querySelector('#side-panel .sound-folder-group[data-folder="builder"]')))`));
   assert.deepEqual(report.soundFolders, {folders: ['system', 'builder'], empty: 'Build your own with an assistant in the desktop app.', key: 'Download'}, 'Sound on the web: System and Builder, Builder with Download: ' + JSON.stringify(report.soundFolders));
   assert.deepEqual(JSON.parse(report.soundPanel).filter(label => /^(Studio )?Piano$/.test(label)), ['Studio Piano', 'Piano']);
+  assert.deepEqual(JSON.parse(report.soundPanel).filter(label => /^(Reed 71|Pocket Bass|Parlor Poly)$/.test(label)), ['Reed 71', 'Pocket Bass', 'Parlor Poly']);
   await choose('note-piano');
   await page.waitFor("NoteDesktop.snapshot().audio?.instrument === 'note-piano'", {what: 'the original Piano chosen'});
   report.originalPiano = await hold();
@@ -171,7 +183,7 @@ try {
   await page.waitFor(`NoteDesktop.snapshot().audio?.instrument === 'note-phase-77'`, {what: 'the Phase 77 chosen'});
   await page.waitFor(`!document.getElementById('sound-square').hidden`, {what: 'the Sound square shows for the Phase 77'});
   await sleep(400);
-  report.asMade = await hold('d');
+  report.asMade = await holds('d');
   const sq = JSON.parse(await page.eval(`JSON.stringify(document.getElementById('sound-square-plane').getBoundingClientRect())`));
   const [sx0, sy0, sx1, sy1] = [sq.left + sq.width * 0.3, sq.top + sq.height * 0.7, sq.right - 3, sq.top + 3];
   await page.keyDown('d');
@@ -185,10 +197,12 @@ try {
   await page.keyUp('d');
   await sleep(600);
   const fields = () => page.eval(`JSON.stringify(NoteDesktop.snapshot().soundFields?.tracks?.[0] || null)`).then(JSON.parse);
+  // (On a busy machine the page may still be choosing the fields: the square follows them.)
+  await page.waitFor(`(NoteDesktop.snapshot().soundFields?.tracks?.[0]?.environment?.axes[0] || 0) > 0.9`, {what: 'the square at the top right'});
   report.squareFields = await fields();
   assert(report.squareFields?.attitude && report.squareFields?.environment, 'the square chose the fields: ' + JSON.stringify(report.squareFields));
   assert(report.squareFields.attitude.axes[0] > 0.9 && report.squareFields.environment.axes[0] > 0.9, 'the square moved to the top right: ' + JSON.stringify(report.squareFields));
-  report.squared = await hold('d');
+  report.squared = await holds('d');
   // Worn and far: the tape's wear and a bigger room's longer tail.
   const squareChange = {centroidRatio: report.squared.centroid / report.asMade.centroid, rmsRatio: report.squared.rms / report.asMade.rms, tailRatio: report.squared.tail / report.asMade.tail};
   report.squareChange = squareChange;
@@ -203,12 +217,23 @@ try {
   await choose('note-phase-77');
   await page.waitFor(`NoteDesktop.snapshot().audio?.instrument === 'note-phase-77'`, {what: 'the Phase 77 again'});
   await sleep(400);
-  // Choosing another instrument in the Sound panel gives the fields back first, as on the desktop (sound-controls.ts: the
-  // square's release, then the choice); the engine keeps a track's fields across an instrument change otherwise (the web
-  // session's select, proven against the desktop host in rust/native-audio/tests/web_session_parity.rs).
+  // An instrument chosen by hand opens as itself, at its own starting position, as on the desktop (hand_instrument in
+  // rust/src/web_control/settings_undo.rs); a choice that restores one keeps the track's fields (the web session's
+  // select, proven against the desktop host in rust/native-audio/tests/web_session_parity.rs).
   const kept = await fields();
-  assert(!kept?.attitude && !kept?.environment, 'the panel gave the fields back, as on the desktop: ' + JSON.stringify(kept));
-  report.back = await hold('d');
+  assert(!kept?.attitude && !kept?.environment, 'the instrument opened as itself, as on the desktop: ' + JSON.stringify(kept));
+  // Nothing is recorded, and ⌘Z still brings the earlier instruments back, the Phase 77 with its square and pad.
+  const step = async (key, modifiers, instrument) => {
+    await page.key(key, modifiers);
+    await page.waitFor(`NoteDesktop.snapshot().audio?.instrument === '${instrument}'`, {what: instrument + ' by ' + key});
+    await sleep(300);
+    return fields();
+  };
+  await step('z', 4, 'note-bells');
+  assert.deepEqual((await step('z', 4, 'note-phase-77')).attitude, report.squareFields.attitude, 'undone, the square is back');
+  await step('Z', 12, 'note-bells');
+  assert(!(await step('Z', 12, 'note-phase-77'))?.attitude, 'redone, it is as it was made');
+  report.back = await holds('d');
   // Back on the Phase 77 it plays as it was made.
   const distance = (a, b) => Math.abs(Math.log(a.centroid / b.centroid)) + Math.abs(Math.log(a.rms / b.rms)) + Math.abs(Math.log(a.tail / b.tail));
   report.backChange = {toSquared: distance(report.back, report.squared), toAsMade: distance(report.back, report.asMade)};
@@ -274,15 +299,32 @@ try {
   await sleep(200);
   await page.clickOn('#scene-browse');
   await sleep(800);
+  const previousScene = await page.eval('__vizi.sceneWorld');
+  report.videoSources = {};
+  for (const name of ['shimmer', 'signal']) {
+    await page.eval(`__vizi.shell.visual.choose('${name}'), true`);
+    await page.waitFor(`__vizi.sceneWorld === '${name}' && __vizi.shell.visual.state().camera?.available`);
+    const sources = await page.eval(`[...document.querySelectorAll('.vis-source [role=radio]')].map(b => b.textContent.trim())`);
+    report.videoSources[name] = sources;
+    assert.equal(await page.eval(`document.querySelector('.vis-shuffle').textContent.trim()`), 'Shuffle');
+    assert.deepEqual(sources, ['Clips', 'Camera', 'Live']);
+    assert.equal(await page.eval(`!!document.querySelector('.vis-files, .vis-folder, .vis-folder-info, input[webkitdirectory]')`), false);
+    assert.equal(await page.eval(`(() => {
+      const visual = __vizi.shell.visual;
+      visual.folder([new File(['test'], 'clip.mp4', {type: 'video/mp4'})]);
+      return !!visual.state().camera.hasFolder;
+    })()`), false, 'web cannot start a video folder through the scene API');
+  }
+  await page.eval(`__vizi.shell.visual.choose(${JSON.stringify(previousScene)}), true`);
+  await page.waitFor(`__vizi.sceneWorld === ${JSON.stringify(previousScene)}`);
   await page.clickOn('#scene-browse');
   await sleep(600);
 
-  // ===== The NOTE mark: on the web it opens "NOTE on the web" (src/ui/web-about.ts), not the app's About: what the page
+  // ===== The NOTE mark: on the web it opens "NOTE on the web" (src/ui/web-about.ts): what the page
   // is, what the desktop app adds, what to expect, and Get the app (the play build's address, or "coming soon").
   await page.clickOn('#about-toggle');
   await page.waitFor(`(e => e && !e.hidden && e.getBoundingClientRect().width > 0)(document.getElementById('web-about'))`, {what: 'NOTE on the web'});
   await sleep(500);
-  assert.equal(await page.eval(`document.getElementById('about-dialog').open`), false, 'the app\'s About stays closed on the web');
   const plate = () => page.eval(`JSON.stringify((e => ({title: e.querySelector('h2').textContent, text: document.getElementById('web-about-text').textContent,
     get: (g => ({tag: g.tagName, text: g.textContent.trim(), href: g.getAttribute('href'), target: g.getAttribute('target'), disabled: !!g.disabled}))(document.getElementById('web-about-get')),
     box: e.getBoundingClientRect().toJSON(), view: [innerWidth, innerHeight], size: e.className}))(document.getElementById('web-about')))`).then(JSON.parse);

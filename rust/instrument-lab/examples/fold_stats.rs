@@ -1,5 +1,5 @@
-//! The restruck-string fold on the low-register study (docs/piano/
-//! LIVE.md, pass 10): the song through the app's engine path at its fixed
+//! The restruck-string fold on the low-register study: the song through the app's engine path at
+//! its fixed
 //! controls with the Pedal knob set, then what `Voice::absorb` did (needs
 //! note-dsp's `fold-stats`). Nothing is played.
 //!

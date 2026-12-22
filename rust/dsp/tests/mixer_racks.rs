@@ -268,6 +268,27 @@ fn bypass_returns_the_dry_path_without_a_click() {
     assert!(kink(&back) < 2.0 * steady.max(1e-3), "{} vs {steady}", kink(&back));
 }
 
+/// An off echo in a saved rack should not make every dry note reserve
+/// the mixer's entire tail budget. Re-enable it and the allowance returns.
+#[test]
+fn a_disabled_echo_does_not_extend_the_mixers_tail() {
+    let mut plain = graph();
+    let mut racked = graph();
+    let mut echo = chain(vec![block(Kind::Delay, &[("time", 2.0), ("feedback", 0.95)])]);
+    echo.set_enabled_now(0, false).unwrap();
+    racked.set_rack(RackPlace::Master, Some(echo)).unwrap();
+    for n in 0..4800 {
+        feed(&mut plain, n);
+        feed(&mut racked, n);
+    }
+    assert_eq!(racked.pending_tail_frames(), plain.pending_tail_frames());
+    racked.set_rack_enabled(RackPlace::Master, 0, true).unwrap();
+    for n in 4800..7200 {
+        feed(&mut racked, n);
+    }
+    assert!(racked.pending_tail_frames() > 59 * RATE as u64);
+}
+
 /// A reverb switched off rings out: its tail keeps sounding after the
 /// input to it has faded.
 #[test]

@@ -3,15 +3,15 @@
 import type {Instrument} from '../core/instrument.js';
 import type {Looper} from '../record/note-looper.js';
 import type {TransportApi} from '../ui/transport-ui.js';
-import type {SoundControlsHost} from '../ui/sound-controls.js';
+import {isGlide, knobWords, type SoundControlsHost} from '../ui/sound-controls.js';
 import type {NativeEvent} from '../platform/protocol.generated.js';
 import {inPass, phaseOf, runs} from '../record/transport-phase.js';
 import {serveBridge} from '../ui/panel-bridge.js';
 import {savedPositions, soundView} from '../ui/panels/sound-panel.js';
 import {responses, velocityTable} from './velocity.js';
 import {desktopSend, snapshot, subscribe, subscribeEvents} from './client.js';
-import {FADER} from '../ui/kit.js';
-import {targetLabel, controllerShortcuts, direction, isMini, binding, loadMap, saveMap, Pickup, continuous, isTarget, mackie,
+import {FADER, fmtDb, fmtPan} from '../ui/kit.js';
+import {targetLabel, controllerShortcuts, direction, relativeTicks, relativeLevel, isMini, binding, loadMap, saveMap, Pickup, continuous, isTarget, mackie,
   type Mode, type Target, type ControllerView, type Profile} from './controller-map.js';
 
 export function connectControllers(instrument: Instrument, host: SoundControlsHost, looper: Looper,
@@ -148,12 +148,13 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
   function move(target: Target, value: number, kind: Mode, source: string) {
     const active = looper.armed;
     const relative = kind === 'relative';
-    const scale = (n: number) => relative ? Math.max(0, Math.min(1, n + direction(value) / 100)) : value / 127;
-    const control = host.pad?.controls()?.find(c => c.name === target);
+    const scale = (n: number) => relative ? Math.max(0, Math.min(1, n + relativeTicks(value) / 200)) : value / 127;
+    const controls = host.pad?.controls() || [];
+    const control = controls.find(c => c.name === target) || (target === 'glide' ? controls.find(isGlide) : undefined);
     if (control && host.pad) {
       const position = scale(control.value);
-      if (position !== control.value) host.pad.set({[target]: position}, host.pad.instrument?.());
-      return control.label + ' ' + Math.round(position * 100) + '%';
+      if (position !== control.value) host.pad.set({[control.name]: position}, host.pad.instrument?.());
+      return knobWords(control.label).name + ' ' + Math.round(position * 100) + '%';
     }
     const fixed = /^(track(\d+)|master)-(level|pan|high|mid|low)$/.exec(target);
     if (!fixed && !/^(level[1-4]?|pan|master)$/.test(target)) return 'Unavailable on this sound';
@@ -174,7 +175,8 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
     // packet. Never use the last published mix as a gate on an absolute move.
     // Keep pickup for Master, the shared armed-track knob, pan and EQ.
     const direct = !master && param === 'level' && target !== 'level';
-    const n = param === 'level' ? Math.round(FADER.dbOf(position * 1000) * 10) / 10 || 0
+    const n = param === 'level'
+      ? (relative ? relativeLevel(strip.level, relativeTicks(value)) : Math.round(FADER.dbOf(position * 1000) * 10) / 10 || 0)
       : Math.abs(position - .5) < .005 ? 0 : (position * 2 - 1) * range;
     if (!relative && !direct) {
       // At unity several MIDI steps round to the same 0.0 dB. Compare the
@@ -189,7 +191,7 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
       }
     }
     if (strip[param] !== n) instrument.mixer.set(channel, {[param]: n});
-    return label + ' ' + (param === 'pan' ? Math.round(n * 100) : Math.round(n * 10) / 10 + ' dB');
+    return label + ' ' + (param === 'pan' ? fmtPan(n) : fmtDb(n) + ' dB');
   }
   function action(target: Target, value: number, kind: Mode, source: string): string {
     if (target === 'none') return '';
@@ -223,7 +225,6 @@ export function connectControllers(instrument: Instrument, host: SoundControlsHo
       browse('');
       if (id !== sound.id) {
         playing = sound.id;
-        host.square?.release();
         host.selectInstrument(sound.id);
       } else display(false, sound.name);
       say(sound.name); return sound.name;

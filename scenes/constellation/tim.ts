@@ -2,14 +2,14 @@ import * as T from '../shared-pool/vendor/three.module.js';
 import {orbLightGLSL,LIGHTS} from './orb-light.js';
 import type {OrbLight} from './orb-light.js';
 
-// Tim, small, hovering weightless at the globe's centre. The rigged cast
+// The figure ('tim'), small, hovering weightless at the globe's centre. The rigged cast
 // model (assets/walk/cast/human.glb, shared with the Dance Floor) is loaded
 // lazily and once; the scene keeps rendering while it loads, and a failed
 // load simply leaves the centre empty.
 //
-// Light: ONLY the orb (orb-light.js). His own texture is kept, but lit by
+// Light: ONLY the orb (orb-light.js). Its own texture is kept, but lit by
 // the band colours around him -- pole colour from above and below, the
-// bands wrapping his sides, a rim in the colour of whatever part of the
+// bands wrapping its sides, a rim in the colour of whatever part of the
 // globe is behind each edge -- and a tint pulse in the played notes'
 // colour. Held a little dark overall so the beads passing in front of him
 // stay the brightest thing on screen.
@@ -17,9 +17,8 @@ import type {OrbLight} from './orb-light.js';
 // Clips (the exported labels are shuffled; roles verified by eye and in
 // overflow-scene.js's CAST table): 'Wave_One_Hand' is a slow arms-out
 // sway that reads as floating; 'FunnyDancing_03' is the calm standing idle.
-// Tim asked for "just that floating animation": the arms-out drift is his
-// only loop (the standing idle is kept as a fallback), and he no longer
-// changes pose with notes.
+// The arms-out drift is the only loop (the standing idle is kept as a
+// fallback); notes do not change the pose.
 const FLOAT_CLIP='Wave_One_Hand',FALLBACK_CLIP='FunnyDancing_03';
 const HEIGHT=0.34; // standing height, in globe radii
 /** What GLTFLoader's loadAsync resolves to, as used here (the vendored loader types it only as `unknown`). */
@@ -39,7 +38,7 @@ function orbLit(material:T.MeshStandardMaterial){
     vec3 n=normalize(inverseTransformDirection(normal,viewMatrix));
     vec3 v=normalize(cameraPosition-vTimWorld);
     float ndv=clamp(dot(n,v),0.0,1.0);
-    // Key: the orb's average glow (all eight bands), soft and even, so his
+    // Key: the orb's average glow (all eight bands), soft and even, so its
     // own texture still reads; pole colour from above and below; a little
     // of the band colour each side of him faces; the note lights.
     vec3 avg=vec3(0.0);
@@ -53,8 +52,8 @@ function orbLit(material:T.MeshStandardMaterial){
     // Rim: the colour of the globe behind each edge, strongest at grazing.
     float rim=pow(1.0-ndv,2.0);
     vec3 lit=diffuseColor.rgb*irr+orbEnv(normalize(n-v*0.6),0.35)*rim*0.8;
-    // Note pulse: only a faint hint of the played notes' colour on his
-    // edges (Tim: he "reacts too much to the light").
+    // Note pulse: only a faint hint of the played notes' colour on its
+    // edges, so the figure does not react too much to the light.
     lit+=diffuseColor.rgb*uOrbPulse*0.12+uOrbPulse*rim*0.2;
     outgoingLight=orbSoftCap(lit*0.9,0.7);
    }
@@ -85,7 +84,7 @@ export function createConstellationTim(scene:T.Scene,orb:OrbLight){
      if(m.map){m.map.generateMipmaps=true;m.map.minFilter=T.LinearMipmapLinearFilter;m.map.anisotropy=4;m.map.needsUpdate=true;}
     }
    });
-   // Scale to HEIGHT and centre his body (not his feet) on the globe centre.
+   // Scale to HEIGHT and centre the body (not the feet) on the globe centre.
    mixer=new T.AnimationMixer(model);
    idle=mixer.clipAction(idleClip);idle.play();
    mixer.update(0);
@@ -107,7 +106,7 @@ export function createConstellationTim(scene:T.Scene,orb:OrbLight){
  // Weightless: the floating loop at a slowed, dreamy pace, a slow bob, and a
  // continuous slow turn all the way around (a full revolution every ~24 s)
  // with a gentle drifting tilt, like someone suspended in zero gravity.
- // Notes don't change his pose; only a faint nod as a wave crest passes.
+ // Notes don't change the pose; only a faint nod as a wave crest passes.
  function step(time:number,dt:number,heldCount:number){
   if(!api.ready)return;
   const s=orb.state;

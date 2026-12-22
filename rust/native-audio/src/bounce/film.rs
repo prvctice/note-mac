@@ -4,12 +4,13 @@
 //! visual events the song sends, as the live session's host publishes them
 //! for its page (lights on and off, voices, drum hits). Each event is placed
 //! at the song time it sounds at the `pre_master` tap, so the page can play
-//! the scene to the film's clock (`docs/files/VIDEO.md`).
+//! the scene to the film's clock.
 //!
 //! Timing: the host hears a note when its pump reaches it, after the pull
 //! that renders past it, so an event's frame is up to one pull late. Each is
 //! placed half a pull earlier, within ±half a pull (±5.3 ms at 48 kHz) of
 //! where it sounds, well inside one film frame (16.7 ms at 60 fps).
+use super::finish::{self, Finish, Scratch, LOSSY_CEILING_DBTP};
 use super::render::pull_frames;
 use super::{Bounce, Rendered, Result, Setup, Song, Stop};
 use note_dsp::mixer::Mix;
@@ -180,6 +181,23 @@ pub fn write_film(
     picture: &mut dyn FilmPicture,
     progress: &mut dyn FnMut(super::Stage),
 ) -> Result<Rendered> {
+    write_film_finished(song, setup, size, Finish::AsIs, path, stop, picture, progress)
+}
+
+/// [`write_film`] with its sound wearing `finish`, mastered as the audio
+/// export masters it before the AAC encoder.
+#[cfg(target_vendor = "apple")]
+#[allow(clippy::too_many_arguments)]
+pub fn write_film_finished(
+    song: Song,
+    setup: &Setup,
+    size: FilmSize,
+    finish: Finish,
+    path: &std::path::Path,
+    stop: Option<Stop>,
+    picture: &mut dyn FilmPicture,
+    progress: &mut dyn FnMut(super::Stage),
+) -> Result<Rendered> {
     use super::aac::{audio_specific_config, AacEncoder, BIT_RATE};
     use super::mp4::{Mp4Writer, Picture, Sound};
     use super::Stage;
@@ -198,9 +216,21 @@ pub fn write_film(
         let mut aac = AacEncoder::new(setup.rate)?;
         let sound = {
             let (aac, mp4) = (&mut aac, &mut mp4);
-            render_film_sound(song, setup, stop.clone(), &mut |frames| aac.write(frames, &mut |p| mp4.sound(p)), &mut |done| {
-                progress(Stage::Rendering(done * SOUND_SHARE))
-            })?
+            let mut raw = (finish != Finish::AsIs).then(|| Scratch::new(stop.clone())).transpose()?;
+            let sound = render_film_sound(
+                song,
+                setup,
+                stop.clone(),
+                &mut |frames| match raw.as_mut() {
+                    Some(raw) => raw.write(frames),
+                    None => aac.write(frames, &mut |p| mp4.sound(p)),
+                },
+                &mut |done| progress(Stage::Rendering(done * SOUND_SHARE)),
+            )?;
+            if let Some(raw) = raw.as_mut() {
+                finish::master(raw, finish, setup.rate, LOSSY_CEILING_DBTP, &mut |frames| aac.write(frames, &mut |p| mp4.sound(p)), &mut |_| {})?;
+            }
+            sound
         };
         let priming = aac.priming();
         let sound_frames = aac.frames();

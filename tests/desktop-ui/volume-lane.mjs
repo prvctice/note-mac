@@ -62,12 +62,29 @@ try {
   await page.mouse('mouseReleased', x+50,y+50);
   assert.equal((await edits()).length, 1);
   const hitX = await read(`(() => {const t = __vizi.timeline; return (${lane[1][0]} - t.beatAt(0))*100/(t.beatAt(100)-t.beatAt(0));})()`);
+  // A right-click opens the lane's Menu and deletes nothing by itself: Delete point is for the point under it.
+  const rightClick = async (px, py) => {
+    await page.send('Input.dispatchMouseEvent', {type:'mousePressed',x:px,y:py,button:'right',clickCount:1});
+    await page.send('Input.dispatchMouseEvent', {type:'mouseReleased',x:px,y:py,button:'right',clickCount:1});
+    await page.waitFor("!!document.querySelector('.kit-pop [data-label=\"Delete point\"]')");
+    return read("document.querySelector('.kit-pop [data-label=\"Delete point\"]').getAttribute('aria-disabled')");
+  };
+  assert.equal(await rightClick(rect.x + hitX - 60, y+dy+20), 'true', 'no point there');
+  await page.key('Escape');
+  assert.equal(await rightClick(rect.x + hitX, y+dy), null);
+  assert.equal((await points('track0')).length,3);
+  await page.key('Escape'); await sleep(200);
   await page.click(rect.x + hitX, y+dy); await sleep(200);
   await page.key('Delete'); await sleep(350);
   assert.equal((await points('track0')).length,2);
   await page.click(x, y);
   await page.waitFor("NoteDesktop.snapshot().audio.loop.document.racks.volume.track0.length === 3");
   await menu('delete');
+  await page.waitFor("NoteDesktop.snapshot().audio.loop.document.racks.volume.track0.length === 2");
+  await page.click(x, y);
+  await page.waitFor("NoteDesktop.snapshot().audio.loop.document.racks.volume.track0.length === 3");
+  await rightClick(x, y);
+  await page.clickOn('.kit-pop [data-label="Delete point"]');
   await page.waitFor("NoteDesktop.snapshot().audio.loop.document.racks.volume.track0.length === 2");
   assert.deepEqual(await notes(),original);
   await act('track1','Duck');

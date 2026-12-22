@@ -1,6 +1,6 @@
 /* Cumulus ink colour flow: travelling the colour chain (ink-deals.ts) continuously.
 
-   A look's chain gives grounds G0 (approved), G1, G2 … and cloud deals D0 (approved), D1, D2 …, where Dj was dealt on
+   A look's chain gives grounds G0 (the base), G1, G2 … and cloud deals D0 (the base), D1, D2 …, where Dj was dealt on
    G(j-1) and is allowed on Gj. A continuous colour phase c (always advancing; faster the more is played) drives both:
      clouds  each dot's local phase L = c + a broad slow wave across the frame + note pushes; it blends from its ink in
              deal floor(L) to its ink in the next deal as L crosses its own threshold (a soft stipple front);
@@ -108,5 +108,5 @@ export const smoothstep = (a: number, b: number, x: number): number => { const t
 export function wave(nx: number, ny: number, t: number, c: number, group: number, aspect: number): number {
   const lambda = 2 * aspect, a = 0.5;   // a diagonal, about one frame width long
   const arg = 2 * Math.PI * (nx * Math.cos(a) + ny * Math.sin(a)) / lambda - WAVE_OMEGA * t + group * 0.5;
-  return WAVE_AMP * Math.min(1, c / 1.5) * Math.sin(arg);   // eased in over the first 1.5 steps: the look enters approved
+  return WAVE_AMP * Math.min(1, c / 1.5) * Math.sin(arg);   // eased in over the first 1.5 steps: the look enters on its base colours
 }

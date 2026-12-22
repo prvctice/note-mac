@@ -16,7 +16,7 @@ Select **Minilab37 MIDI**. NOTE listens for Shift + pad transport controls and M
 
 | Control | Assignment |
 | --- | --- |
-| Large dial | Turn to move the blue outline and diamond in Sound. The selected instrument keeps playing until you click the dial. |
+| Large dial | Turn to move the blue outline and diamond through the instruments in the order Sound lists them. The selected instrument keeps playing until you click the dial. |
 | Shift + dial | Browse occupied preset slots for the current instrument. Shift-click recalls one. Save slots in Sound first. |
 | Knobs 1–2 | X and Y on the current instrument’s Sound pad |
 | Knobs 3–5 | The three named Sound knobs, such as Hammer, Pedal and Tape on Piano |
@@ -42,7 +42,7 @@ The desktop player and audio export follow the movements. Song MIDI export write
 
 ## MIDI Learn
 
-Option-click an instrument knob or Level in Sound, or a track or Master fader, pan or EQ in Mixer, then move a hardware control. Sound follows the armed instrument. Mixer stays with the strip you clicked.
+Option-click an instrument knob or Level in Sound, or a track or Master fader, pan or EQ in Mixer, then move a hardware control. Sound follows the armed instrument. Glide is one assignment for all four synths. Mixer stays with the strip you clicked.
 
 For other targets open Settings → MIDI → Controllers. Select an action, choose Absolute for ordinary knobs and faders or Relative for incremental encoders, press Learn and move a control within 20 seconds. Each learned binding uses the selected device ID and name, MIDI channel and CC number. If a USB port ID changes, NOTE restores the mapping by name only when exactly one connected input and one saved mapping match that name. The first message during Learn assigns the control. Forget removes learned controls for that action and restores factory behavior. Assign Unassigned to silence a factory control. Sustain, emergency reset messages and MiniLab Shift remain reserved.
 
@@ -51,3 +51,7 @@ MIDI input shows the most recent note, pad or controller and its action. Watch i
 ## Playing on the web
 
 In a browser with Web MIDI, allow MIDI access and play a key. Open Sound and choose MIDI for Soft, Normal or Hard. Normal matches the Mac app. Choose Custom to see what your keyboard sends and adjust how it plays. The browser saves the response for each keyboard on this device. With multiple keyboards, play the one you want to adjust first. Channel 10 keeps its original pad velocities.
+
+### Relative encoders
+
+On a learned relative encoder, a single tick moves Sound by half a percent of its range. Faster turns can send several ticks per message, capped at five. Relative mixer level moves in 0.1 dB steps around unity and larger steps further down. A turn that crosses 0 dB lands there first. Absolute controls, factory mappings, instrument browsing and pickup retain their existing behavior.

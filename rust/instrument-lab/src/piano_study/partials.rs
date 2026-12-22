@@ -492,7 +492,7 @@ fn points(env: &Envelope, hop: f64) -> (Vec<f64>, Vec<f64>) {
     (t, y)
 }
 
-/// The late decay read above the recording's floor (M3, beside
+/// The late decay read above the recording's floor (beside
 /// [`Life::late_slope`], which reads to 10 dB over the envelope's minimum
 /// and so bends into the room's noise on weak or long partials): a line
 /// from 2 s after the peak to the last point standing [`FLOOR_MARGIN_DB`]

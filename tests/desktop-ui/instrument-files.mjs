@@ -23,12 +23,16 @@ await withDesktopPage(async ({page, fake}) => {
   const base = {...lib.instruments[0], bundled: false, controls: [], status: 'ready', playing: true, errors: [], warnings: []};
   await fake.set({library: {revision: lib.revision + 1, instruments: [...lib.instruments,
     {...base, id: 'my-reed', name: 'My reed', origin: 'recording', description: 'A reed piano.'},
-    {...base, id: 'phase-77', name: 'Phase 77', origin: 'builder', description: 'His copy.'}]}});
+    {...base, id: 'phase-77', name: 'Phase 77', origin: 'builder', description: 'A copy.'}]}});
   // Track 1 plays My reed.
   await fake.set({loop: {version: 2, length: 8, instruments: ['my-reed'], layers: [{track: 0, notes: [{beat: 0, duration: 1, midi: 60, velocity: .7}]}]}});
   const row = id => `document.querySelector('#instrument-buttons button.main[data-value="${id}"]')?.closest('.kit-row')`;
   await page.waitFor(`!!${row('my-reed')} && !!${row('phase-77')} && window.NoteDesktop.snapshot().audio?.loop?.instruments?.[0] === 'my-reed'`, {what: 'the rows and the song'});
   const stock = lib.instruments.find(i => i.bundled).id;
+  // The stock voice and the player's copy share a name. Sound distinguishes them only on screen.
+  const label = id => read(`${row(id)}.querySelector('button.main').getAttribute('aria-label')`);
+  assert.equal(await label('note-phase-77'), 'Phase 77');
+  assert.equal(await label('phase-77'), 'Phase 77 (your copy)');
 
   const menuItems = `[...document.querySelectorAll('[data-kit=menu] [data-kit=menuitem]')].filter(e => e.getClientRects().length).map(e => ({label: e.dataset.label, danger: e.classList.contains('danger')}))`;
   const closeMenu = async () => {
@@ -45,7 +49,7 @@ await withDesktopPage(async ({page, fake}) => {
   const expected = [{label: 'Export as file…', danger: false}, {label: 'Delete…', danger: true}];
   assert.deepEqual(await rightClick('my-reed'), expected, 'right-click: exactly Export as file… and Delete… (danger, last)');
   await closeMenu();
-  assert.deepEqual(await rightClick('phase-77'), expected, 'his own copy of Phase 77 has the same Menu');
+  assert.deepEqual(await rightClick('phase-77'), expected, 'the user\'s own copy of Phase 77 has the same Menu');
   await closeMenu();
   assert.deepEqual(await rightClick(stock), [], 'a stock row opens no Menu');
   assert.equal(await read(`!!${row(stock)}.querySelector('.sound-more')`), false, 'a stock row has no ⋯');
@@ -91,10 +95,15 @@ await withDesktopPage(async ({page, fake}) => {
   assert.equal(await saidCount(), 1, 'the same notice is said once');
   console.log('ok a library notice is said once');
 
-  // An instrument no track plays: the question says only where it goes.
+  // Export identifies the chosen row, while the file keeps the original name and instrument ID.
   await choose('phase-77', 'Export as file…');
-  await page.waitFor(`(window.__noteSaid || []).some(e => e.text === 'Saved “Phase 77” as Desktop/Phase 77.noteinstrument.')`, {what: 'the export said'});
-  console.log('ok Export as file… says where the file went');
+  await page.waitFor(`(window.__noteSaid || []).some(e => e.text === 'Saved “Phase 77 (your copy)” as Desktop/Phase 77.noteinstrument.')`, {what: 'the export said'});
+  const exported = (await fake.state()).instrumentFiles.files['/Users/me/Desktop/Phase 77.noteinstrument'];
+  assert.equal(exported.id, 'phase-77');
+  assert.equal(exported.name, 'Phase 77');
+  console.log('ok Export as file… names the player’s copy and keeps its original filename');
+
+  // An instrument no track plays: the question says only where it goes.
   await fake.set({confirmAnswer: false});
   await choose('phase-77', 'Delete…'); await sleep(300);
   assert.equal((await alerts()).at(-1).detail, 'It goes to the Trash, so you can still get it back from there.');
@@ -110,7 +119,6 @@ await withDesktopPage(async ({page, fake}) => {
   await sleep(700); // the menu's repeat guard
   await read(`window.NoteDesktop.menu('import-instrument-file'), true`);
   await page.waitFor(`(window.__noteSaid || []).some(e => e.text === '“Phase 77” is in your instruments already.')`, {what: 'the second import said'});
-  const exported = (await fake.state()).instrumentFiles.files['/Users/me/Desktop/Phase 77.noteinstrument'];
   await fake.set({instrumentFiles: {files: {'/Users/me/Downloads/Tines.noteinstrument': {...exported, id: 'tines', name: 'Tines'}}, waiting: ['/Users/me/Downloads/Tines.noteinstrument']}});
   await page.waitFor(`!!${row('tines')}`, {what: 'the file from Finder imported by itself'});
   assert.equal((await fake.state()).instrumentFiles.waiting.length, 0);

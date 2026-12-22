@@ -1,5 +1,4 @@
-//! Render a saved NOTE song's piano track through the app's engine path
-//! (docs/piano/LIVE.md, pass 10: the owner's "light, twangy" verdict), at
+//! Render a saved NOTE song's piano track through the app's engine path at
 //! the song's own saved controls and variants of them. Reads the song file,
 //! never writes it. Nothing is played.
 //!
@@ -11,10 +10,10 @@
 //! Writes into `out-dir` (24-bit WAV, 48 kHz):
 //! - `his.wav`: the song at its saved controls, the whole definition;
 //! - `rest.wav`: the same notes at the definition's rest controls;
-//! - `his-stage-<i>.wav`: the definition built up in signal order at his
-//!   controls (`piano_app::stages`: voice and bus, then each attitude block,
+//! - `his-stage-<i>.wav`: the definition built up in signal order at the saved controls
+//! (`piano_app::stages`: voice and bus, then each attitude block,
 //!   then the room);
-//! - `his-<macro>-rest.wav`: his controls with one macro put back to rest
+//! - `his-<macro>-rest.wav`: the saved controls with one macro put back to rest
 //!   (pad_x: the felt side; k1: the Hammer; k3: the Tape; pad_y: the room).
 //!
 //! With ONLY_HIS_AND_REST set, only the first two.
@@ -82,7 +81,7 @@ fn main() -> Result<(), String> {
     let o = Options::default();
     write(&out.join("his.wav"), &app(&definition, &music, &his, &o)?)?;
     write(&out.join("rest.wav"), &app(&definition, &music, &rest, &o)?)?;
-    // LIVE.md pass 11: REST_Y=<list> renders the rest controls with the
+    // REST_Y=<list> renders the rest controls with the
     // room's y moved (rest-y<y>.wav: the weight index's last windows swing
     // with the room's exact timing); REST_STAGES=1 renders the definition
     // built up in signal order at the rest controls (rest-stage-<i>.wav).

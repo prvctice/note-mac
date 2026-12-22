@@ -1,5 +1,5 @@
-// LIVE.md pass 11 (the owner's "muffled should feel pretty muffled on the
-// most extreme"): the felt strip re-baked on the tables as they are now,
+// The most muffled setting is to sound clearly muffled: the felt strip re-baked on the tables as
+// they are now,
 // voicing kept. The same simulation as voicing-bake.mjs --strip (hammer-sim's
 // series layer: Stulov's hammer on the key's own string, the strip E, q,
 // thickness d, unloading exponent ratio hyst; struck at the fitted speeds of

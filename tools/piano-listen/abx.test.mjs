@@ -135,14 +135,14 @@ test("a generated set's manifest names files that exist, one recording and one r
   const m = box.PIANO_LISTEN;
   assert.equal(m.format, "note.piano-listen/1");
   assert.ok(m.items.length > 0);
-  // A preference set (M5: two renders, no recording) asks its own question
+  // A preference set (two renders, no recording) asks its own question
   // and names what each clip is.
   if (m.kind !== undefined) {
     assert.equal(m.kind, "prefer");
     assert.ok(m.question && m.engine_label && m.recording_label);
   }
   for (const it of m.items) {
-    // A set may name its own groups of pairs (`registers`, M9's A/B).
+    // A set may name its own groups of pairs (`registers`).
     const groups = m.registers || A.REGISTERS;
     assert.ok(groups.includes(it.register) && A.DYNAMICS.includes(it.dynamic), it.id);
     for (const f of [it.recording, it.engine]) {

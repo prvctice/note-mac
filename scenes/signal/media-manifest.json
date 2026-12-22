@@ -2,6 +2,46 @@
   "baseUrl": "https://prvctice.com/note/",
   "files": [
     {
+      "path": "scenes/blue-hour/assets/01.mp4",
+      "bytes": 8990940,
+      "sha256": "8afa44c6ede84ceee618ac74d7089476d363a55e4b92ce9a8ec7ed4ea6cbc75d"
+    },
+    {
+      "path": "scenes/blue-hour/assets/02.mp4",
+      "bytes": 7477250,
+      "sha256": "c0075d7da4daeb07543f1db667673cd8be362ccb40a6b8aaffeedbb64abed94a"
+    },
+    {
+      "path": "scenes/blue-hour/assets/03.mp4",
+      "bytes": 8897385,
+      "sha256": "d3bc371db6239b7da9b14481c8401d41f3d6ba6b62a4f6459317cd1d441eab89"
+    },
+    {
+      "path": "scenes/blue-hour/assets/04.mp4",
+      "bytes": 8220130,
+      "sha256": "ead3976f3b6a8cbdce60444341c669fc7d5dbdd0c11ca1bdf8a5238db68258d9"
+    },
+    {
+      "path": "scenes/blue-hour/assets/05.mp4",
+      "bytes": 9264990,
+      "sha256": "22b78d2cbb3344946c340b0e74c9e543a7723771c800ec7a9072daff23f617e2"
+    },
+    {
+      "path": "scenes/blue-hour/assets/06.mp4",
+      "bytes": 16392607,
+      "sha256": "a99474279b60987508a8e040cdee72147804e2c984eb5fc2d7b1eb7be226115a"
+    },
+    {
+      "path": "scenes/blue-hour/assets/07.mp4",
+      "bytes": 22097605,
+      "sha256": "2478b453e6f204275497acdb6250647c1bd892fd8f65775a197edc284d75f698"
+    },
+    {
+      "path": "scenes/blue-hour/assets/08.mp4",
+      "bytes": 10080998,
+      "sha256": "f116c2fb456c0179456b5667e86374848db0b82dcdecd1c802f3450c5b1c0685"
+    },
+    {
       "path": "scenes/signal/assets/collection/c01-1.mp4",
       "bytes": 22247366,
       "sha256": "95ebf09eae820eee035b94065e9076a34363b4be50b185b81961ee7358c7d7ba"

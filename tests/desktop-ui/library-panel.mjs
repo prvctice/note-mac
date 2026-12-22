@@ -1,8 +1,8 @@
-// The Library panel (src/ui/panels/library-panel.ts; docs/ui-pass/PLAN.md stage 8) on the real desktop page and the fake
+// The Library panel (src/ui/panels/library-panel.ts) on the real desktop page and the fake
 // desktop host, then on the website (no host): muted headless Chrome, its own $TMPDIR profile, no window, no sound.
-// tests/desktop-ui/songs.mjs and export.mjs walk the song actions themselves; this checks the panel as approved:
+// tests/desktop-ui/songs.mjs and export.mjs walk the song actions themselves; this checks the panel:
 //   - Its door: the rail's Library docks it (aria-expanded, aria-controls), focus on the open song's row; again, it
-//     closes. It pops out (stage H: pop-windows.mjs).
+//     closes. It pops out (pop-windows.mjs).
 //   - The tools: the Field "Find a song" and the one primary key, New song, in the deal's selection ink.
 //   - The rows: one line each, the name and when it changed (a left-aligned column), the open song lit with its lamp
 //     in the deal's ink; Export and the more key on the open and the pointed row only, keeping their room on the others;
@@ -84,7 +84,7 @@ try {
   assert.equal(await shows(), 'docked', 'the rail\'s Library docks the Library panel');
   assert.deepEqual(await read(`['aria-expanded', 'aria-controls'].map(a => document.getElementById('library-toggle').getAttribute(a))`), ['true', 'side-panel']);
   assert.equal(await read(`document.getElementById('side-panel-title').textContent`), 'Library');
-  assert.equal(await read(`document.getElementById('side-panel-pop-out').hidden`), false, 'the Library pops out (stage H)');
+  assert.equal(await read(`document.getElementById('side-panel-pop-out').hidden`), false, 'the Library pops out');
   assert.equal(await read(`document.getElementById('panel-audio')`), null, 'no older card: it is gone');
   assert.equal(await read(`document.activeElement === document.querySelector(${J(ROW + '.lit > .main')})`), true, 'focus on the open song\'s row');
   await page.clickOn('#library-toggle'); await sleep(500);
@@ -138,7 +138,7 @@ try {
   // ---- The Menus.
   await page.mouse('mouseMoved', b2.x, b2.y); await sleep(150);
   await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Options for "]').click(), true`); await sleep(200);
-  const more = {label: 'Options for ' + rows[2].name, items: ['Rename', 'Duplicate song', 'Version history…', 'Export audio…', 'Export MIDI…', 'Export universal folder…', 'Export DAWproject…', 'Export video…', '-', 'Delete song'], checked: [], keys: ['⇧⌘E', '⌥⇧⌘E'], danger: ['Delete song']};
+  const more = {label: 'Options for ' + rows[2].name, items: ['Rename…', 'Duplicate song', 'Version history…', 'Export audio…', 'Finish: As is ▶', 'Export MIDI…', 'Export universal folder…', 'Export DAWproject…', 'Export video…', '-', 'Delete song'], checked: [], keys: ['⇧⌘E', '⌥⇧⌘E'], danger: ['Delete song']};
   assert.deepEqual(await menu(), more, 'the more key: Rename, the exports with their keys, then Delete in the danger ink');
   assert.equal(await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Options for "]').getAttribute('aria-expanded')`), 'true');
   await page.key('Escape'); await sleep(150);
@@ -153,13 +153,13 @@ try {
   await read(`document.body.classList.add('keyboard-navigation'), document.querySelectorAll(${J(ROW)})[2].querySelector('.main').focus(), true`);
   await page.send('Input.dispatchKeyEvent', {type: 'rawKeyDown', key: 'F10', code: 'F10', windowsVirtualKeyCode: 121, modifiers: 8}); await page.send('Input.dispatchKeyEvent', {type: 'keyUp', key: 'F10', code: 'F10', windowsVirtualKeyCode: 121, modifiers: 8}); await sleep(200);
   assert.deepEqual(await menu(), more, '⇧F10 opens it too');
-  assert.equal(await read(`document.activeElement.textContent`), 'Rename', 'from the keyboard, on its first item');
+  assert.equal(await read(`document.activeElement.textContent`), 'Rename…', 'from the keyboard, on its first item');
   await page.key('Escape'); await sleep(150);
   // Export: the formats, a lit dot on the one used last, MIDI.
   await read(`localStorage.setItem('note.export-format.v1', 'flac'), true`);
   await page.mouse('mouseMoved', b2.x, b2.y); await sleep(150);
   await read(`document.querySelectorAll(${J(ROW)})[2].querySelector('[aria-label^="Export "]').click(), true`); await sleep(200);
-  assert.deepEqual(await menu(), {label: 'Export ' + rows[2].name + ' as', items: ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', '-', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'], checked: ['FLAC'], keys: [], danger: []}, 'Export: the formats, the last used lit, then MIDI, Stems and Video');
+  assert.deepEqual(await menu(), {label: 'Export ' + rows[2].name + ' as', items: ['WAV', 'AIFF', 'FLAC', 'M4A', 'MP3', 'Finish: As is ▶', '-', 'MIDI', 'Universal folder (stems + MIDI)', 'Editable project (.dawproject)', 'Video…'], checked: ['FLAC'], keys: [], danger: []}, 'Export: the formats, the last used lit, then MIDI, Stems and Video');
   assert.equal(await read(`document.querySelectorAll('.kit-pop [role=menuitemradio]').length`), 5, 'the formats are a choice');
   await page.key('Escape'); await sleep(150);
   ok('the Menus: more (and right-click, ⇧F10) with Rename, the two exports and Delete in the danger ink; Export with the last format lit and MIDI');

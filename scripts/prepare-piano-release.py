@@ -7,7 +7,7 @@ prepare-piano.py) recorded, besides the sustained notes:
 - rel<1-88>: the key-up noise of every key, one layer;
 - pedalD / pedalU: the sustain pedal going down and up.
 
-They are an answer key for the dampers (docs/piano/LIVE.md, problem 11),
+They are an answer key for the dampers,
 never bundled: the folder is git-ignored and outside assets/, so neither the
 web nor the desktop release can ship them. The files are kept as the source
 has them (FLAC, 48 kHz 24 bit, untrimmed).

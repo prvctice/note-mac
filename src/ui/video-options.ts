@@ -2,8 +2,7 @@
    last lit; 1080p · 30 fps until one is chosen), under a title naming the visual it films: the one on screen. Choosing one
    opens the save sheet (the export: src/desktop/export.ts exportRun, the Export window). A visual that cannot be filmed yet
    (Signal: src/core/film.ts UNFILMABLE) says so in the Menu instead, and offers nothing to choose. Opened from File →
-   Export video…, the Library's song rows (Export → Video…, ⋯ → Export video…) and the Tracks band's Song Menu.
-   docs/files/VIDEO.md. */
+   Export video…, the Library's song rows (Export → Video…, ⋯ → Export video…) and the Tracks band's Song Menu. */
 import {openMenu, type KitMenu, type MenuItem} from './kit.js';
 import {filmStage} from '../core/film.js';
 import {exportRun, FILM_CHOICES, filmWord, lastFilm, rememberFilm, type FilmChoice} from '../desktop/export.js';

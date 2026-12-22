@@ -1,4 +1,4 @@
-/* Home (src/ui/home/; docs/ui-pass/start-screen-mock/NOTES.md, approved): the page's own title strip and its Home key,
+/* Home (src/ui/home/): the page's own title strip and its Home key,
    and the plate that floats over the scene. Materials are the instrument's tokens (styles/instrument-tokens.css); inks
    reach the plate only through the kit's --deal-* properties; every dot is printed by the Display's painter. */
 
@@ -23,12 +23,14 @@
 .kit .kit-key.home-key.on .lamp { background: var(--deal-on); }
 
 /* The update notice (src/ui/update-notice.ts): one quiet line just before the Home key when a newer NOTE is out. A lamp
-   lit in the selection ink, the line in the strip's own small type, muted, then Copy and a close key at the Home key's
+   lit in the selection ink, the line in the strip's own small type, muted, then Update and a close key at the Home key's
    height (22). No casing of its own: it is part of the strip, and nothing over the scene. */
 #title-strip .kit.update-notice { display: flex; align-items: center; gap: 8px; margin-right: 14px; }
 #title-strip .kit.update-notice[hidden] { display: none; }
 .kit.update-notice > .lamp { background: var(--deal-on); }
-.update-notice-words { color: var(--note-text-muted); font: var(--note-weight-text) var(--note-text-xs)/16px var(--note-font); white-space: nowrap; }
+.update-notice-words { color: var(--note-text-muted); font: var(--note-weight-text) var(--note-text-xs)/16px var(--note-font); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kit .update-progress { width: 76px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--note-lamp); }
+.kit .update-progress > i { display: block; height: 100%; background: var(--deal-on); }
 .kit .kit-key.strip-key { height: 22px; min-width: 0; padding: 0 9px; font-size: var(--note-text-xs); line-height: 16px; }
 .kit .kit-key.strip-key.icon { width: 22px; padding: 0; }
 
@@ -54,9 +56,12 @@
 }
 .kit .home-updates:focus-visible { outline: 2px solid var(--deal-on) !important; outline-offset: 2px; }
 .kit .home-updates article + article { margin-top: 14px; border-top: 1px solid var(--note-rule); padding-top: 14px; }
-.kit .home-updates h3 { display: flex; gap: 12px; margin: 0; font: inherit; font-weight: var(--note-weight-label); }
-.kit .home-updates h3 span { color: var(--deal-on); }
-.kit .home-updates p { margin: 4px 0 0; color: var(--note-text-muted); }
+.kit .home-updates h3, .kit .home-updates h4 { margin: 0; font: inherit; font-weight: var(--note-weight-label); }
+.kit .home-updates h3 { color: var(--deal-on); }
+.kit .home-updates h4 { margin-top: 6px; }
+.kit .home-updates ul { margin: 0; padding: 0; list-style: none; color: var(--note-text-muted); }
+.kit .home-updates li { position: relative; padding-left: 14px; }
+.kit .home-updates li::before { position: absolute; top: calc(.5lh - 1.5px); left: 2px; width: 3px; height: 3px; border-radius: 50%; background: currentColor; content: ''; }
 .kit.home-plate.small .home-screen.home-updates, .kit.home-plate.narrow .home-screen.home-updates { padding: 10px 14px; line-height: 18px; }
 
 /* Two screens, separate windows parted by the frame's own gutter (the room between a docked panel and the scene): the

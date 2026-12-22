@@ -1,7 +1,7 @@
-// LIVE.md pass 10, B: how far real keys sit from a smooth law. The
+// How far real keys sit from a smooth law. The
 // reference's 29 sampled keys at layer 11, 20-520 ms after the strike:
 // third-octave band levels re the key's own total (both channels' power).
-// (pass 10: per half-octave band of the readable partials, below)
+// (per half-octave band of the readable partials, below)
 // Per band, a quadratic in key (robust) over the keys whose fundamental is
 // at or under the band; the residuals' standard deviation per band, and the
 // correlation of neighbouring bands' residuals (key by key), and of bands an

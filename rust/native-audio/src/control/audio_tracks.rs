@@ -4,18 +4,29 @@
 //! the input stream and the renderer's clip voices. Nothing here runs on an
 //! audio callback.
 use super::*;
+use crate::audio_follow::Sound;
 use crate::audio_input::{
     self, mono_ns, ns_at, ClipHandle, PlayRequest, RateEstimator, Recorder, RecorderCommand,
     RecorderEvent, Refusal, Source, TakeReport, TakeSpec,
 };
+use crate::device::timing;
 use crate::render::{AudioRoute, TrackPort};
 use note_core::loop_format::TrackKind;
+use note_core::looper::{self, ClipCount};
 use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::{
+    atomic::{AtomicBool, AtomicU64},
+    mpsc, Arc,
+};
 #[cfg(test)]
 #[path = "audio_tracks_e2e.rs"]
 mod e2e;
+#[path = "audio_tracks_follow.rs"]
+mod follow;
+#[path = "audio_tracks_import.rs"]
+mod import;
+pub use import::{ImportView, TempoAnswer, TempoOffer};
 #[path = "audio_tracks_recovery.rs"]
 mod recovery;
 pub(super) use recovery::first_sample_at;
@@ -30,7 +41,7 @@ const DRIFT_FLOOR: f64 = 2e-6;
 /// An open input that delivers only exact zeros this long is not hearing
 /// anything: on macOS, what a denied microphone permission sounds like.
 const SILENT_SECONDS: f64 = 2.0;
-/// A take the looper no longer records was stopped (README row 5).
+/// A take the looper no longer records was stopped.
 const ORPHAN: &str = "Recording stopped after a problem. The take so far was kept.";
 const SILENT: &str = "NOTE hears only silence from this input. If microphone access was denied, allow it in System Settings, Privacy & Security, Microphone.";
 /// The input peak hold: the highest peak stays this long, then falls
@@ -96,9 +107,9 @@ pub struct TakeView {
     pub rate: u32,
     pub channels: u16,
     pub peaks_revision: u64,
-    /// Its audio is in memory and plays. A `Ready` take that is not loaded
-    /// (an alternative the song does not play, unloaded to make room) is
-    /// loaded again when it is chosen.
+    /// The audio its parts play at the song's tempo is in memory. A `Ready`
+    /// take that is not loaded (an alternative the song does not play,
+    /// unloaded to make room) is loaded again when it is chosen.
     pub loaded: bool,
     /// The recorder stopped early (the disk refused audio): the take holds
     /// what was written before that. The UI words it (no notice).
@@ -108,6 +119,39 @@ pub struct TakeView {
     /// It could not load for lack of room (the take budget is full of
     /// takes the song plays); it loads once room comes back.
     pub no_room: bool,
+    /// Where its sound came from and at what tempo.
+    pub source: TakeSource,
+}
+/// What a take's sidecar says about its sound.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TakeSource {
+    /// It was brought in from a file.
+    pub imported: bool,
+    /// That file's name.
+    pub name: Option<String>,
+    /// The tempo its beats are counted at: the song's when it was recorded,
+    /// or the imported file's own; absent when unknown.
+    pub tempo: Option<f64>,
+    /// A take an earlier build made by stretching another: that one, and how
+    /// much faster this plays.
+    pub from: Option<String>,
+    pub speed: Option<f64>,
+}
+impl TakeSource {
+    /// How slow and how fast the take can follow a song: the song's tempo
+    /// over the one its beats are counted at.
+    pub fn reach(&self) -> [f64; 2] {
+        crate::audio_follow::reach(self)
+    }
+    pub(crate) fn read(notes: &Value) -> Self {
+        Self {
+            imported: !notes["imported"].is_null(),
+            name: notes["imported"]["name"].as_str().map(str::to_owned),
+            tempo: notes["tempo"].as_f64().filter(|b| b.is_finite() && *b > 0.0),
+            from: notes["from"].as_str().map(str::to_owned),
+            speed: notes["speed"].as_f64().filter(|s| s.is_finite() && *s > 0.0),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecoveredTake {
@@ -182,12 +226,15 @@ pub struct AudioTracksSnapshot {
     /// closed or crashed mid-take (found when the take folder was set).
     /// Each is a playable `take-N.wav`; a song that references it plays it.
     pub recovered: Vec<RecoveredTake>,
+    /// Files coming in, and parts catching up with the song's tempo.
+    pub imports: Vec<ImportView>,
+    /// The question about an imported file's tempo, while it can be asked.
+    pub tempo_offer: Option<TempoOffer>,
     pub revision: u64,
 }
 
-/// Where a take's audio is. `TakeState::Ready` used to hide these in three
-/// fields (a handle, a loading flag and a blocked flag) that every reader
-/// re-derived (native-audio #3).
+/// Where a take's audio is: one value, so that no reader has to re-derive it
+/// from separate fields.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Residence {
     /// Not in memory: not loaded yet, or unloaded to make room.
@@ -220,6 +267,7 @@ struct Take {
     used: u64,
     truncated: bool,
     error: Option<String>,
+    source: TakeSource,
 }
 impl Take {
     fn new(state: TakeState, rate: u32, channels: u16) -> Self {
@@ -234,6 +282,7 @@ impl Take {
             used: 0,
             truncated: false,
             error: None,
+            source: TakeSource::default(),
         }
     }
 }
@@ -241,27 +290,57 @@ impl Take {
 struct Voice {
     key: u64,
     track: usize,
+    /// The take its part names, the tempo that part counts at, and the file
+    /// that sounds.
     id: String,
+    tempo: Option<f64>,
+    sound: Sound,
     origin: i64,
     start: u64,
     end: u64,
     stopping: Option<u64>,
+    /// Frames it fades in over, and out over when it stops (0: the usual).
+    fade_in: u64,
+    fade_out: u64,
 }
 #[derive(Clone, Debug)]
 struct Waiting {
     track: usize,
     id: String,
+    tempo: Option<f64>,
+    sound: Sound,
     origin: i64,
     start: u64,
     end: u64,
+    /// Frames it fades in over where it cuts into the file (0: the usual).
+    fade_in: u64,
 }
-/// A loaded take: playback PCM at the output rate, channels, file rate,
-/// file frames, the overview, and its sidecar's word on whether the take
-/// stopped early (recovered from a crash, or the disk refused audio) and why.
-type LoadedTake = (Box<[f32]>, u16, u32, u64, Peaks, (bool, Option<String>));
-type LoadRequests = mpsc::Sender<(String, PathBuf, u32)>;
+/// A loaded take: playback PCM at the output rate (when it was asked for),
+/// channels, file rate, file frames, the overview, and its sidecar's word on
+/// whether the take stopped early (recovered from a crash, or the disk
+/// refused audio) and why.
+type LoadedTake = (
+    Option<Box<[f32]>>,
+    u16,
+    u32,
+    u64,
+    Peaks,
+    (bool, Option<String>, TakeSource),
+);
+/// A file to read. Without `audio`, only for its overview and length.
+struct LoadOrder {
+    sound: Sound,
+    wav: PathBuf,
+    sidecar: PathBuf,
+    rate: u32,
+    audio: bool,
+    /// Kept as a version (`follow`), not as a take of the song.
+    version: bool,
+}
+type LoadRequests = mpsc::Sender<LoadOrder>;
 struct Loaded {
-    id: String,
+    sound: Sound,
+    version: bool,
     result: std::result::Result<LoadedTake, String>,
 }
 enum Stream {
@@ -270,11 +349,104 @@ enum Stream {
     /// A caller drives the input lease itself (tests, other drivers).
     External,
 }
-type Opened = std::result::Result<
-    (Stream, audio_input::InputReturned),
-    (String, Option<Box<audio_input::InputProcessor>>),
->;
-/// The audio tracks' one notice (native-audio #10). Each kind has its own
+impl Stream {
+    fn close(self) {
+        match self {
+            Self::Device(stream) => drop(stream),
+            Self::Virtual(handle) => drop(handle.stop()),
+            Self::External => {}
+        }
+    }
+}
+/// An input that runs.
+struct OpenInput {
+    stream: Stream,
+    /// Hands the processor back once the stream is gone.
+    returned: audio_input::InputReturned,
+    name: String,
+    rate: u32,
+    channels: u16,
+}
+/// An input that did not open: why, and where its processor is.
+type Opened = std::result::Result<OpenInput, (String, Option<Home>)>;
+/// Where the input's processor is while no stream runs.
+enum Home {
+    Here(Box<audio_input::InputProcessor>),
+    /// A closed stream is still handing it back.
+    Returning(audio_input::InputReturned),
+    /// An opening that was called off has it, until the device answers.
+    Opening(mpsc::Receiver<Opened>),
+}
+impl Home {
+    /// The opening thread's: wait for the processor as long as it takes, or
+    /// until this opening is called off too.
+    fn reclaim(
+        self,
+        cancelled: &AtomicBool,
+    ) -> std::result::Result<audio_input::InputProcessor, (String, Option<Self>)> {
+        match self {
+            Self::Here(processor) => Ok(*processor),
+            Self::Returning(mut returned) => returned
+                .reclaim_within(RETURN_WAIT)
+                .map_err(|e| (e, Some(Self::Returning(returned)))),
+            Self::Opening(opened) => loop {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err((CALLED_OFF.into(), Some(Self::Opening(opened))));
+                }
+                match opened.recv_timeout(std::time::Duration::from_millis(20)) {
+                    Ok(result) => {
+                        break Self::called_off(result)
+                            .ok_or((LOST_INPUT.into(), None))?
+                            .reclaim(cancelled)
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err((LOST_INPUT.into(), None))
+                    }
+                }
+            },
+        }
+    }
+    /// What an opening nobody wants any more leaves: its stream closes.
+    fn called_off(result: Opened) -> Option<Self> {
+        match result {
+            Ok(OpenInput { stream, returned, .. }) => {
+                stream.close();
+                Some(Self::Returning(returned))
+            }
+            Err((_, home)) => home,
+        }
+    }
+}
+const CALLED_OFF: &str = "The audio input was turned off.";
+const LOST_INPUT: &str = "The audio input is not available. Restart NOTE to use it.";
+/// The input being opened, on its own thread. A device may take seconds to
+/// start (Bluetooth; macOS asking for microphone access), and the control
+/// thread plays the song meanwhile.
+struct Opening {
+    opened: mpsc::Receiver<Opened>,
+    cancelled: Arc<AtomicBool>,
+    /// The input that worked, when this one replaces it: it comes back if
+    /// this one does not open.
+    fallback: Option<Option<String>>,
+}
+/// What an input opens with, away from the control thread.
+struct Request {
+    simulated: bool,
+    device: Option<String>,
+    buffer: u32,
+    input: Arc<audio_input::InputShared>,
+    anchor: Arc<audio_input::AnchorCell>,
+    #[cfg(test)]
+    opener: Option<Opener>,
+}
+/// Tests: a device that opens as they say.
+#[cfg(test)]
+type Opener = Arc<dyn Fn(audio_input::InputProcessor) -> Opened + Send + Sync>;
+/// How long a Record waits for its input: later it would start a take
+/// nobody expects any more.
+const RECORD_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+/// The audio tracks' one notice. Each kind has its own
 /// rule for when it goes, instead of one string slot and a sentinel.
 #[derive(Clone, Debug, Default, PartialEq)]
 enum Notice {
@@ -304,18 +476,43 @@ impl Notice {
 }
 struct Recording {
     id: String,
+    /// The song's tempo when it began (0: not told).
+    bpm: f64,
     output: RateEstimator,
+    /// The output anchor last pushed, and how far the output has jumped
+    /// since the take began (see [`Recording::heard`]).
+    last: Option<audio_input::Anchor>,
+    jumped_ns: f64,
     /// Its stop was sent: the recorder writes until the stop is captured.
     stopped: bool,
 }
+/// An output that moves this far from its own clock between two pumps has
+/// changed its route or latency; no clock drifts so fast.
+const OUTPUT_JUMP_NS: f64 = 1e6;
+impl Recording {
+    /// Measure the output's clock for the take's drift. A jump (headphones
+    /// with another latency, a device opened again) is not drift, which
+    /// would stretch the take: it is taken out.
+    fn heard(&mut self, anchor: audio_input::OutputAnchor) {
+        let heard = anchor.playback();
+        if let Some(last) = self.last.replace(heard) {
+            let jump = heard.ns as f64 - ns_at(last, f64::from(anchor.rate), heard.frame as f64);
+            if jump.abs() > OUTPUT_JUMP_NS {
+                self.jumped_ns += jump;
+            }
+        }
+        let ns = (heard.ns as f64 - self.jumped_ns).max(0.0);
+        self.output.push(heard.frame, ns as u64);
+    }
+}
 /// How long a take start waits for the recorder to open its file: a take
 /// it cannot open never becomes a layer.
-/// Together with [`RETURN_WAIT`] it stays under the shell's 750 ms
-/// backpressure wait, so no command queued meanwhile is lost (native-audio
-/// #6: the control thread blocks inline only this long).
+/// It stays under the shell's 750 ms backpressure wait, so no command queued
+/// meanwhile is lost (the control thread blocks inline only
+/// this long).
 const START_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 /// How long opening the input waits for a closed stream to hand its
-/// processor back (closing never waits: it takes it later).
+/// processor back, on the opening thread.
 const RETURN_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 pub struct AudioTracks {
@@ -324,9 +521,16 @@ pub struct AudioTracks {
     routes: Arc<crate::render::MonitorRoutes>,
     input: Arc<audio_input::InputShared>,
     rate: u32,
-    processor: Option<audio_input::InputProcessor>,
-    returned: Option<audio_input::InputReturned>,
+    /// While closed: where the processor is.
+    home: Option<Home>,
+    opening: Option<Opening>,
+    /// A command that begins a take, waiting for the input it opened.
+    pending: Option<(looper::Command, std::time::Instant)>,
+    /// While open.
     stream: Option<Stream>,
+    returned: Option<audio_input::InputReturned>,
+    #[cfg(test)]
+    opener: Option<Opener>,
     recorder: Recorder,
     tracks: [TrackAudio; TRACKS],
     kinds: [TrackKind; TRACKS],
@@ -338,6 +542,10 @@ pub struct AudioTracks {
     looping: bool,
     /// Arm: the performer asked for the input on the audio target.
     armed: bool,
+    /// The input went away since the host last asked (`take_lost`).
+    lost: bool,
+    imports: import::Importer,
+    follow: follow::Follower,
     /// Input frames delivered when the input opened, until a non-zero
     /// sample is heard (digital silence: microphone access may be denied).
     silent_since: Option<u64>,
@@ -424,7 +632,7 @@ fn source_route(source: Source) -> AudioRoute {
 pub fn take_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.wav"))
 }
-fn sidecar_path(dir: &Path, id: &str) -> PathBuf {
+pub(crate) fn sidecar_path(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 /// Output frames per input frame for a take recorded with `drift` (the
@@ -469,6 +677,7 @@ fn load_take(
     path: &Path,
     sidecar: &Path,
     out_rate: u32,
+    audio: bool,
 ) -> std::result::Result<LoadedTake, String> {
     let wav = audio_input::read_wav(path)?;
     if !(1..=2).contains(&wav.channels) {
@@ -482,16 +691,20 @@ fn load_take(
     let ended = (
         notes["truncated"].as_bool().unwrap_or(false),
         notes["error"].as_str().map(str::to_owned),
+        TakeSource::read(&notes),
     );
     let summary = peaks(&wav.samples, wav.channels as usize, wav.rate);
     let ratio = playback_ratio(wav.rate, out_rate, drift);
-    let pcm = if ratio == 1.0 {
-        wav.samples
+    let pcm = if !audio {
+        None
+    } else if ratio == 1.0 {
+        Some(wav.samples)
     } else {
-        audio_input::resample_offline(&wav.samples, wav.channels as usize, ratio)
+        let resampled = audio_input::resample_offline(&wav.samples, wav.channels as usize, ratio);
+        Some(resampled)
     };
     Ok((
-        pcm.into_boxed_slice(),
+        pcm.map(Vec::into_boxed_slice),
         wav.channels,
         wav.rate,
         wav.frames as u64,
@@ -500,14 +713,20 @@ fn load_take(
     ))
 }
 fn spawn_loader() -> Result<(LoadRequests, mpsc::Receiver<Loaded>)> {
-    let (requests, incoming) = mpsc::channel::<(String, PathBuf, u32)>();
+    let (requests, incoming) = mpsc::channel::<LoadOrder>();
     let (results, loaded) = mpsc::channel();
     std::thread::Builder::new()
         .name("note-audio-load".into())
         .spawn(move || {
-            while let Ok((id, dir, rate)) = incoming.recv() {
-                let result = load_take(&take_path(&dir, &id), &sidecar_path(&dir, &id), rate);
-                if results.send(Loaded { id, result }).is_err() {
+            while let Ok(order) = incoming.recv() {
+                let result = load_take(&order.wav, &order.sidecar, order.rate, order.audio);
+                let (sound, version) = (order.sound, order.version);
+                let loaded = Loaded {
+                    sound,
+                    version,
+                    result,
+                };
+                if results.send(loaded).is_err() {
                     break;
                 }
             }
@@ -536,9 +755,13 @@ impl AudioTracks {
             routes,
             input,
             rate,
-            processor: Some(processor),
-            returned: None,
+            home: Some(Home::Here(Box::new(processor))),
+            opening: None,
+            pending: None,
             stream: None,
+            returned: None,
+            #[cfg(test)]
+            opener: None,
             recorder,
             tracks: [TrackAudio::default(); TRACKS],
             kinds: [TrackKind::Midi; TRACKS],
@@ -547,6 +770,9 @@ impl AudioTracks {
             target: 0,
             looping: false,
             armed: false,
+            lost: false,
+            imports: Default::default(),
+            follow: Default::default(),
             silent_since: None,
             device: None,
             devices: Vec::new(),
@@ -633,9 +859,12 @@ impl AudioTracks {
         self.kinds[self.target].is_audio()
     }
     /// The input is open only while a take records, or while the record
-    /// target is an audio track that is armed or recording.
+    /// target is an audio track that is armed or recording, or a take waits
+    /// for it.
     fn wanted(&self) -> bool {
-        self.busy() || (self.target_is_audio() && (self.armed || self.looping))
+        self.busy()
+            || self.pending.is_some()
+            || (self.target_is_audio() && (self.armed || self.looping))
     }
     /// Close the input as soon as nothing wants it (the target moved to a
     /// MIDI track, became MIDI, or a take Record opened has finished).
@@ -644,7 +873,7 @@ impl AudioTracks {
             self.armed = false;
             self.changed();
         }
-        if self.stream.is_some() && !self.wanted() {
+        if (self.stream.is_some() || self.opening.is_some()) && !self.wanted() {
             self.close();
             self.changed();
         }
@@ -683,6 +912,7 @@ impl AudioTracks {
         // (recovery.rs); `recovered` carries them once placed, and the UI
         // words the one notice.
         self.recover_from(&dir);
+        crate::audio_follow::sweep(&dir);
         self.late_recovery = Some(std::time::Instant::now());
         // Never reuse a take number already on disk.
         for entry in std::fs::read_dir(&dir)
@@ -731,8 +961,8 @@ impl AudioTracks {
             return Err("Invalid audio track.".into());
         }
         // The same checks as Record, for a take an Arm begins too: the
-        // input opens (it closes again after the take unless the track is
-        // armed) and the disk has room.
+        // input is open (see `await_input`; it closes again after the take
+        // unless the track is armed) and the disk has room.
         if let Err(why) = self.ready_for(track) {
             return Err(why.unwrap_or_else(|| {
                 self.error
@@ -802,8 +1032,11 @@ impl AudioTracks {
             ),
         );
         self.recording = Some(Recording {
+            bpm: 0.0,
             id,
             output: RateEstimator::new(),
+            last: None,
+            jumped_ns: 0.0,
             stopped: false,
         });
         // The clip latch now speaks for this take.
@@ -833,10 +1066,9 @@ impl AudioTracks {
             }
         }
     }
-    /// The Looper's open take is the one truth of what records (README pass
-    /// 3): a take of ours it does not name (its operation failed after the
-    /// take began, or it dropped the recording) is stopped now and kept,
-    /// never left running (README row 5).
+    /// The Looper's open take is the one truth of what records: a take of ours
+    /// it does not name (its operation failed after the take began, or it
+    /// dropped the recording) is stopped now and kept, never left running.
     pub(super) fn follow_take(&mut self, take: Option<&str>, when: f64) -> Result<()> {
         let orphan = self
             .recording
@@ -845,24 +1077,49 @@ impl AudioTracks {
         if !orphan {
             return Ok(());
         }
-        self.stop(when)?;
+        self.stop(when);
         self.notice = Notice::Said(ORPHAN.into());
         self.changed();
         Ok(())
     }
-    pub(super) fn stop(&mut self, when: f64) -> Result<()> {
-        if !self.recording.as_ref().is_some_and(|r| !r.stopped) {
-            return Ok(());
+    /// True once after the input went away: the host ends a pass that has
+    /// nothing left to record.
+    pub(super) fn take_lost(&mut self) -> bool {
+        std::mem::take(&mut self.lost)
+    }
+    /// End the running take at renderer time `when`. A recorder that cannot
+    /// take the stop has failed with the take: a notice, and the session
+    /// goes on.
+    pub(super) fn stop(&mut self, when: f64) {
+        let Some(recording) = self.recording.as_ref().filter(|r| !r.stopped) else {
+            return;
+        };
+        let id = recording.id.clone();
+        let frame = when * f64::from(self.rate) + self.bus_latency() as f64;
+        // An output that has just been opened again has no time of its own
+        // yet: the last one's says when that frame was to be heard.
+        let last = || {
+            let heard = recording.last?;
+            Some(ns_at(heard, f64::from(self.rate), frame).round() as i128)
+        };
+        let end = self.host_ns_of(frame).ok().or_else(last).unwrap_or(0);
+        if let Err(error) = self.recorder.send(RecorderCommand::StopAt(end)) {
+            return self.take_failed(&id, &error.to_string());
         }
-        let end = self.host_ns_of(when * f64::from(self.rate) + self.bus_latency() as f64)?;
-        self.recorder
-            .send(RecorderCommand::StopAt(end))
-            .map_err(|e| format!("Audio recorder: {e}"))?;
         if let Some(recording) = self.recording.as_mut() {
             recording.stopped = true;
         }
         self.changed();
-        Ok(())
+    }
+    /// Take `id` was not written: said, and nothing waits for it.
+    fn take_failed(&mut self, id: &str, error: &str) {
+        if let Some(take) = self.takes.get_mut(id) {
+            take.state = TakeState::Missing;
+        }
+        self.written(id);
+        self.notice = Notice::Said(format!("The take could not be recorded: {error}"));
+        self.settle();
+        self.changed();
     }
     pub(super) fn clip(
         &mut self,
@@ -871,6 +1128,7 @@ impl AudioTracks {
         when: f64,
         offset: f64,
         until: f64,
+        count: ClipCount,
     ) -> Result<()> {
         if track >= TRACKS || ![when, offset, until].iter().all(|v| v.is_finite()) {
             return Err("Invalid audio clip.".into());
@@ -878,13 +1136,20 @@ impl AudioTracks {
         let rate = f64::from(self.rate);
         let start = (when * rate).round().max(0.0) as u64;
         let end = (until * rate).round().max(0.0) as u64;
-        let origin = ((when - offset) * rate).round() as i64;
         if end <= start {
             return Ok(());
         }
+        let (sound, origin) = match self.carried(track, &id, count.tempo, start) {
+            Some(carried) => carried,
+            None => match self.sound_for(track, &id, offset, count) {
+                Some((sound, seconds)) => (sound, ((when - seconds) * rate).round() as i64),
+                None => return Ok(()),
+            },
+        };
         if let Some(voice) = self.voices.iter_mut().find(|v| {
             v.track == track
                 && v.id == id
+                && v.sound == sound
                 && (v.origin - origin).abs() <= 1
                 && v.end.abs_diff(end) <= 1
         }) {
@@ -892,36 +1157,66 @@ impl AudioTracks {
             voice.stopping = None;
             return Ok(());
         }
-        self.start_clip(Waiting {
+        let mut clip = Waiting {
             track,
             id,
+            tempo: count.tempo,
+            sound,
             origin,
             start,
             end,
-        })
+            fade_in: 0,
+        };
+        if self.follow.carry != follow::Carry::None {
+            // It takes over from the clip that sounds, far enough ahead that
+            // both change on the same frame.
+            clip.start = start + self.ahead();
+            let handover = self.handover();
+            if let Some(voice) = self.sounding(track, &clip.id, start) {
+                let voice = &mut self.voices[voice];
+                if voice.start > start {
+                    // The one it replaces was about to take over itself.
+                    clip.start = voice.start;
+                    clip.fade_in = voice.fade_in;
+                } else if clip.end <= clip.start {
+                    voice.stopping = Some(clip.end);
+                    return Ok(());
+                } else {
+                    let same = voice.sound == clip.sound && (voice.origin - origin).abs() <= 1;
+                    clip.fade_in = if same { 0 } else { handover };
+                    voice.fade_out = clip.fade_in;
+                }
+                voice.stopping = Some(clip.start);
+            }
+            if clip.start >= clip.end {
+                return Ok(());
+            }
+        }
+        self.start_clip(clip)
     }
     /// Start a clip now, or once its take has loaded. Never fails: a take
     /// that cannot play is silent and the notice says why.
     fn start_clip(&mut self, clip: Waiting) -> Result<()> {
         let pumps = self.pumps;
+        let ready = self.handle_of(&clip.sound);
         let handle = match self.takes.get_mut(&clip.id) {
             // A missing take plays silence.
             Some(take) if take.state == TakeState::Missing => return Ok(()),
             // Still being written: its file is not there yet. The clip waits
-            // and starts once the finished take loads (native-audio #3).
+            // and starts once the finished take loads.
             Some(take) if take.state == TakeState::Recording => {
                 self.waiting.push(clip);
                 return Ok(());
             }
-            Some(take) if take.residence.handle().is_some() => {
+            Some(take) if ready.is_some() => {
                 take.used = pumps;
-                take.residence.handle().unwrap()
+                ready.unwrap()
             }
             Some(take) => {
                 if take.residence != Residence::Loading {
                     // Unloaded to make room, or refused for memory: asked
                     // to play, it tries again.
-                    self.request_load(&clip.id);
+                    self.load_audio(&clip.id);
                 }
                 self.waiting.push(clip);
                 return Ok(());
@@ -941,6 +1236,7 @@ impl AudioTracks {
             origin_frame: clip.origin,
             start_frame: clip.start,
             end_frame: clip.end,
+            fade_in: clip.fade_in,
         }) {
             self.notice = Notice::Said(format!("A take could not start: {e}"));
             self.changed();
@@ -950,10 +1246,14 @@ impl AudioTracks {
             key,
             track: clip.track,
             id: clip.id,
+            tempo: clip.tempo,
+            sound: clip.sound,
             origin: clip.origin,
             start: clip.start,
             end: clip.end,
             stopping: None,
+            fade_in: clip.fade_in,
+            fade_out: 0,
         });
         Ok(())
     }
@@ -962,7 +1262,7 @@ impl AudioTracks {
     /// asks for them again.
     pub(super) fn cancel(&mut self, now: f64) -> Result<()> {
         let frame = self.now_frame(now);
-        self.waiting.retain(|w| w.start <= frame && w.end > frame);
+        self.waiting.clear();
         for voice in &mut self.voices {
             if voice.start > frame {
                 voice.stopping = Some(voice.start);
@@ -974,11 +1274,23 @@ impl AudioTracks {
     }
     pub(super) fn flush(&mut self) -> Result<()> {
         let clips = &mut self.clips;
+        let mut stopped = Vec::new();
         // A stop the command ring cannot take yet is sent again next time.
         self.voices.retain(|voice| match voice.stopping {
-            Some(at) => clips.stop(voice.key, at).is_err(),
+            Some(at) => {
+                let kept = clips.stop_over(voice.key, at, voice.fade_out).is_err();
+                if !kept {
+                    stopped.push((voice.sound.clone(), at));
+                }
+                kept
+            }
             None => true,
         });
+        // Its file stays until the fade is over, however late it begins.
+        let tail = u64::from(self.rate) / 5;
+        for (sound, at) in stopped {
+            self.fades(sound, at + tail);
+        }
         Ok(())
     }
     // ---- Controls -------------------------------------------------------
@@ -1170,9 +1482,9 @@ impl AudioTracks {
             return self.refuse("Finish recording before changing the buffer.");
         }
         self.buffer = step;
-        if matches!(self.stream, Some(Stream::Device(_))) {
+        if self.opening.is_some() || matches!(self.stream, Some(Stream::Device(_))) {
             self.close();
-            self.open()?;
+            self.open();
         }
         self.changed();
         Ok(())
@@ -1196,18 +1508,17 @@ impl AudioTracks {
             return self.refuse("Finish recording before changing the audio input.");
         }
         let previous = std::mem::replace(&mut self.device, id);
-        if self.stream.is_some() {
+        if self.stream.is_some() || self.opening.is_some() {
+            // If the new input does not open, the one that worked comes back
+            // and a notice says why.
+            let worked = match &mut self.opening {
+                Some(opening) => opening.fallback.take(),
+                None => Some(previous),
+            };
             self.close();
-            self.open()?;
-            if self.stream.is_none() {
-                // The new input did not open: the one that worked comes back
-                // (native-audio #1 bug 2), and the error says why.
-                let error = self.error.take();
-                self.device = previous;
-                self.open()?;
-                if let Some(error) = error {
-                    self.notice = Notice::Said(error);
-                }
+            self.open();
+            if let Some(opening) = &mut self.opening {
+                opening.fallback = worked;
             }
         }
         self.changed();
@@ -1238,6 +1549,7 @@ impl AudioTracks {
                 return self.refuse("Finish recording before turning the input off.");
             }
             self.armed = false;
+            self.pending = None;
             self.settle();
             self.changed();
             return Ok(());
@@ -1246,34 +1558,78 @@ impl AudioTracks {
             return self.refuse("Choose an audio track to open the input.");
         }
         self.armed = true;
-        self.open()?;
+        self.open();
         self.changed();
         Ok(())
     }
-    /// Before Record starts on the audio target: open the input. False (with
-    /// a notice) when it cannot open, so Record is refused.
-    pub(super) fn open_for_record(&mut self) -> bool {
-        match self.ready_for(self.target) {
-            Ok(()) => true,
-            Err(why) => {
+    /// A command that begins a take on audio track `begins` opens its input
+    /// first, so a missing or refused input is a notice, never a failed take.
+    /// The command to run now; None: it waits for the input (the song plays
+    /// on, `ready_command` hands it back) or is refused. Any other command
+    /// about recording calls a waiting one off, Record itself included.
+    pub(super) fn await_input(
+        &mut self,
+        command: looper::Command,
+        begins: Option<usize>,
+    ) -> Option<looper::Command> {
+        use looper::Command::*;
+        if matches!(
+            command,
+            Record | Stop(_) | Arm(_) | RecordTargets { .. } | Load(..) | Clear
+        ) {
+            if let Some((waiting, _)) = self.pending.take() {
+                self.settle();
+                self.changed();
+                if matches!((waiting, &command), (Record, Record)) {
+                    return None;
+                }
+            }
+        }
+        let Some(track) = begins else {
+            return Some(command);
+        };
+        if self.stream.is_none() {
+            self.open();
+            self.pending = Some((command, std::time::Instant::now()));
+            self.changed();
+            return None;
+        }
+        if matches!(command, Record) {
+            if let Err(why) = self.ready_for(track) {
                 // The input's error says why when it has one.
-                if let Some(why) = why.or_else(|| {
-                    self.error
-                        .is_none()
-                        .then(|| "The audio input is not available.".to_owned())
-                }) {
+                if let Some(why) = why {
                     let _ = self.refuse(why);
                 }
                 self.settle();
-                false
+                return None;
             }
         }
+        Some(command)
+    }
+    /// The command that waited for the input, once the input has answered.
+    /// Record does not start without it; an Arm still moves the target.
+    pub(super) fn ready_command(&mut self) -> Option<looper::Command> {
+        let (command, since) = self.pending.as_ref()?;
+        let record = matches!(command, looper::Command::Record);
+        let late = record && since.elapsed() > RECORD_WAIT;
+        if self.opening.is_some() && !late {
+            return None;
+        }
+        let (command, _) = self.pending.take()?;
+        if record && (late || self.stream.is_none()) {
+            if late {
+                let _ = self.refuse("The audio input took too long to open. Press Record again.");
+            }
+            self.settle();
+            self.changed();
+            return None;
+        }
+        Some(command)
     }
     /// Before any take starts on `track` (Record, or an Arm that moves the
-    /// take): the input opens and the disk has room. Why not otherwise
+    /// take): the input is open and the disk has room. Why not otherwise
     /// (`None`: the input's error says).
     fn ready_for(&mut self, track: usize) -> std::result::Result<(), Option<String>> {
-        let _ = self.open();
         if self.stream.is_none() {
             return Err(None);
         }
@@ -1293,238 +1649,116 @@ impl AudioTracks {
             .ok()
             .and_then(|dir| audio_input::free_bytes(&dir))
     }
-    /// Open the input device (no-op when open); a failure is the input's
-    /// error, shown with the input.
-    fn open(&mut self) -> Result<()> {
-        if self.stream.is_some() {
-            return Ok(());
+    /// Begin opening the input device, on its own thread (no-op when open or
+    /// opening); `opened` takes it in. A failure is the input's error, shown
+    /// with the input.
+    fn open(&mut self) {
+        if self.stream.is_some() || self.opening.is_some() {
+            return;
         }
-        let processor = match self.processor.take() {
-            Some(p) => p,
-            None => match self
-                .returned
-                .as_mut()
-                .ok_or_else(|| "The audio input is still closing.".to_owned())
-                .and_then(|r| r.reclaim_within(RETURN_WAIT))
-            {
-                Ok(p) => p,
-                Err(e) => {
-                    self.error = Some(e);
-                    self.changed();
-                    return Ok(());
+        self.changed();
+        let Some(home) = self.home.take() else {
+            self.error = Some(LOST_INPUT.into());
+            return;
+        };
+        let request = Request {
+            simulated: self.simulated,
+            device: self.device.clone(),
+            buffer: self.buffer,
+            input: self.input.clone(),
+            anchor: self.anchor.clone(),
+            #[cfg(test)]
+            opener: self.opener.clone(),
+        };
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (sender, opened) = mpsc::sync_channel(1);
+        let off = cancelled.clone();
+        let thread = std::thread::Builder::new()
+            .name("note-audio-input-open".into())
+            .spawn(move || {
+                let mut result = home.reclaim(&off).and_then(|processor| {
+                    if off.load(Ordering::Acquire) {
+                        return Err((CALLED_OFF.into(), Some(Home::Here(Box::new(processor)))));
+                    }
+                    request.open(processor)
+                });
+                if off.load(Ordering::Acquire) {
+                    result = Err((CALLED_OFF.into(), Home::called_off(result)));
                 }
-            },
+                // The session ended meanwhile: the stream closes here.
+                let _ = sender.send(result);
+            });
+        match thread {
+            Ok(_) => {
+                self.error = None;
+                self.opening = Some(Opening {
+                    opened,
+                    cancelled,
+                    fallback: None,
+                });
+            }
+            Err(e) => self.error = Some(format!("Open audio input: {e}")),
+        }
+    }
+    /// Take in what the opening thread answered, if it has.
+    fn opened(&mut self) {
+        // One called off after its last look at `cancelled` left a stream.
+        if let Some(Home::Opening(opened)) = &self.home {
+            if let Ok(result) = opened.try_recv() {
+                self.home = Home::called_off(result);
+            }
+        }
+        let Some(opening) = &self.opening else {
+            return;
         };
-        let opened = if self.simulated {
-            self.open_virtual(processor)
-        } else {
-            self.open_device(processor)
+        let result = match opening.opened.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err((LOST_INPUT.into(), None)),
         };
-        match opened {
-            Ok((stream, returned)) => {
-                self.stream = Some(stream);
-                self.returned = Some(returned);
+        let fallback = self.opening.take().and_then(|o| o.fallback);
+        match result {
+            Ok(input) => {
+                self.stream = Some(input.stream);
+                self.returned = Some(input.returned);
+                self.open_name = Some(input.name);
+                self.open_rate = Some(input.rate);
+                self.open_channels = Some(input.channels);
                 self.error = None;
                 self.silent_since = Some(self.input.frames.load(Ordering::Acquire));
             }
-            Err((error, processor)) => {
-                self.processor = processor.map(|p| *p);
-                self.error = Some(error);
+            Err((error, home)) => {
+                self.home = home;
+                if let Some(device) = fallback {
+                    self.device = device;
+                    self.notice = Notice::Said(error);
+                    self.open();
+                } else {
+                    self.error = Some(error);
+                }
             }
         }
         self.update_routes();
+        self.settle();
         self.changed();
-        Ok(())
-    }
-    fn open_virtual(&mut self, mut processor: audio_input::InputProcessor) -> Opened {
-        let path = std::env::var_os("NOTE_DESKTOP_INPUT_FILE").map(PathBuf::from);
-        let wav = match path.as_deref().map(audio_input::read_wav) {
-            Some(Ok(wav)) => wav,
-            Some(Err(e)) => return Err((format!("Test input: {e}"), Some(Box::new(processor)))),
-            None => return Err(("No test input file.".into(), Some(Box::new(processor)))),
-        };
-        let env = |key: &str, fallback: f64| {
-            std::env::var(key)
-                .ok()
-                .and_then(|v| v.parse::<f64>().ok())
-                .filter(|v| v.is_finite())
-                .unwrap_or(fallback)
-        };
-        let options = audio_input::VirtualOptions {
-            latency_ns: (env("NOTE_DESKTOP_INPUT_LATENCY_MS", 5.0).clamp(0.0, 500.0) * 1e6) as u64,
-            ppm: env("NOTE_DESKTOP_INPUT_PPM", 0.0).clamp(-1000.0, 1000.0),
-            ..Default::default()
-        };
-        let source = match audio_input::VirtualInput::new(wav, options) {
-            Ok(s) => s,
-            Err(e) => return Err((e, Some(Box::new(processor)))),
-        };
-        let (rate, channels) = (source.rate(), source.channels());
-        processor.attach(rate, channels);
-        let (lease, mut returned) = audio_input::lend(processor);
-        let anchor = self.anchor.clone();
-        let clock = move || anchor.read().map(|a| a.host_now_ns(mono_ns()));
-        match audio_input::spawn_virtual_input(source, lease, clock) {
-            Ok(handle) => {
-                self.open_name = Some("Test input".into());
-                self.open_rate = Some(rate);
-                self.open_channels = Some(channels as u16);
-                Ok((Stream::Virtual(handle), returned))
-            }
-            Err(e) => Err((e, returned.reclaim().ok().map(Box::new))),
-        }
-    }
-    fn open_device(&mut self, processor: audio_input::InputProcessor) -> Opened {
-        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-        if cfg!(test) {
-            // Unit tests never open a real microphone: they lend the input
-            // (`arm_external`) or simulate one.
-            return Err((
-                "Tests never open a real audio input.".into(),
-                Some(Box::new(processor)),
-            ));
-        }
-        let host = cpal::default_host();
-        let device = match &self.device {
-            Some(id) => id.parse().ok().and_then(|id| host.device_by_id(&id)),
-            None => host.default_input_device(),
-        };
-        let Some(device) = device else {
-            return Err((
-                "No audio input is connected.".into(),
-                Some(Box::new(processor)),
-            ));
-        };
-        let config = match device.default_input_config() {
-            Ok(c) => c,
-            Err(e) => {
-                return Err((
-                    format!("Audio input configuration: {e}"),
-                    Some(Box::new(processor)),
-                ))
-            }
-        };
-        let rate = config.sample_rate();
-        let format = config.sample_format();
-        let mut stream_config = config.config();
-        let channels = stream_config.channels as usize;
-        if channels == 0
-            || channels > 64
-            || !(8000..=384000).contains(&rate)
-            || !matches!(
-                format,
-                cpal::SampleFormat::F32
-                    | cpal::SampleFormat::I16
-                    | cpal::SampleFormat::I32
-                    | cpal::SampleFormat::U16
-            )
-        {
-            return Err((
-                "This audio input's format is not supported.".into(),
-                Some(Box::new(processor)),
-            ));
-        }
-        fn ns(t: cpal::StreamInstant) -> u64 {
-            u64::try_from(t.as_nanos()).unwrap_or(u64::MAX)
-        }
-        // The output's Buffer step (`device::buffer_frames_for`, the same
-        // milliseconds) when the device supports it, else its default; a
-        // device that refuses the size when the stream opens gets its
-        // default. Each try lends the processor; a refused stream drops its
-        // callback, which returns it for the next. Nothing downstream
-        // assumes the size: takes are placed by capture timestamps, and the
-        // monitor sizes its fill from the callbacks it sees.
-        let preferred = crate::device::buffer_size_for(config.buffer_size(), self.buffer, rate);
-        let mut sizes = vec![preferred];
-        if preferred != cpal::BufferSize::Default {
-            sizes.push(cpal::BufferSize::Default);
-        }
-        let mut processor = Some(processor);
-        let mut stream = Err(String::new());
-        let mut returned = None;
-        for size in sizes {
-            let mut lent = match processor.take() {
-                Some(p) => p,
-                None => match returned.as_mut().map(audio_input::InputReturned::reclaim) {
-                    Some(Ok(p)) => p,
-                    Some(Err(e)) => return Err((e, None)),
-                    None => break,
-                },
-            };
-            lent.attach(rate, channels);
-            let (lease, back) = audio_input::lend(lent);
-            returned = Some(back);
-            stream_config.buffer_size = size;
-            let shared = self.input.clone();
-            let errors = move |error: cpal::Error| match error.kind() {
-                cpal::ErrorKind::Xrun => shared.note_xrun(),
-                cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
-                _ => shared.note_disconnected(),
-            };
-            macro_rules! build {
-                ($t:ty) => {{
-                    let mut lease = lease;
-                    device.build_input_stream::<$t, _, _>(
-                        stream_config.clone(),
-                        move |data: &[$t], info: &cpal::InputCallbackInfo| {
-                            lease.process(data, channels, ns(info.timestamp().capture))
-                        },
-                        errors,
-                        None,
-                    )
-                }};
-            }
-            let built = match format {
-                cpal::SampleFormat::F32 => build!(f32),
-                cpal::SampleFormat::I16 => build!(i16),
-                cpal::SampleFormat::I32 => build!(i32),
-                _ => build!(u16),
-            };
-            stream = built.map_err(|e| e.to_string()).and_then(|s| {
-                s.play().map_err(|e| e.to_string())?;
-                Ok(s)
-            });
-            if stream.is_ok() {
-                break;
-            }
-        }
-        let Some(mut returned) = returned else {
-            return Err((
-                "The audio input is not available.".into(),
-                processor.map(Box::new),
-            ));
-        };
-        match stream {
-            Ok(stream) => {
-                self.open_name = Some(device.to_string());
-                self.open_rate = Some(rate);
-                self.open_channels = Some(channels as u16);
-                Ok((Stream::Device(stream), returned))
-            }
-            Err(e) => {
-                let message = if e.to_lowercase().contains("permission") {
-                    "NOTE needs microphone access. Allow it in System Settings, Privacy & Security, Microphone.".to_owned()
-                } else {
-                    format!("Open audio input: {e}")
-                };
-                Err((message, returned.reclaim().ok().map(Box::new)))
-            }
-        }
     }
     fn close(&mut self) {
-        match self.stream.take() {
-            Some(Stream::Device(stream)) => drop(stream),
-            Some(Stream::Virtual(handle)) => drop(handle.stop()),
-            Some(Stream::External) | None => {}
+        // One still opening is called off: its thread closes what it opens.
+        if let Some(opening) = self.opening.take() {
+            opening.cancelled.store(true, Ordering::Release);
+            self.home = Some(Home::Opening(opening.opened));
         }
-        // Closing never waits for the stream to hand the processor back
-        // (native-audio #6): it is taken now if it is already home, else by
-        // the next open, which waits for it at most RETURN_WAIT.
+        if let Some(stream) = self.stream.take() {
+            stream.close();
+        }
+        // Closing never waits for the stream to hand the processor back:
+        // it is taken now if it is already home, else by
+        // the next open, whose thread waits for it at most RETURN_WAIT.
         if let Some(mut returned) = self.returned.take() {
-            match returned.take() {
-                Some(p) => self.processor = Some(p),
-                None => self.returned = Some(returned),
-            }
+            self.home = Some(match returned.take() {
+                Some(p) => Home::Here(Box::new(p)),
+                None => Home::Returning(returned),
+            });
         }
         self.open_name = None;
         self.open_rate = None;
@@ -1541,6 +1775,14 @@ impl AudioTracks {
     /// Load (or load again) a take. A take that cannot be asked for is
     /// `Missing`; the session carries on.
     fn request_load(&mut self, id: &str) {
+        let audio = self.needs_audio(id);
+        self.request(id, audio);
+    }
+    /// `request_load` when the take itself is to play.
+    fn load_audio(&mut self, id: &str) {
+        self.request(id, true);
+    }
+    fn request(&mut self, id: &str, audio: bool) {
         let rate = self.rate;
         let take = self
             .takes
@@ -1556,7 +1798,14 @@ impl AudioTracks {
         }
         let sent = self.store().and_then(|dir| {
             self.loads
-                .send((id.to_owned(), dir, rate))
+                .send(LoadOrder {
+                    sound: Sound::own(id),
+                    wav: take_path(&dir, id),
+                    sidecar: sidecar_path(&dir, id),
+                    rate,
+                    audio,
+                    version: false,
+                })
                 .map_err(|_| "The audio take loader stopped.".to_owned())
         });
         let take = self.takes.get_mut(id).unwrap();
@@ -1591,7 +1840,7 @@ impl AudioTracks {
                 self.release(handle);
             }
             self.waiting.retain(|w| &w.id != id);
-            self.arrived.retain(|l| &l.id != id);
+            self.arrived.retain(|l| l.version || &l.sound.take != id);
         }
         if !gone.is_empty() || playing != self.playing {
             // Memory came back, or other takes play now and the rest may
@@ -1601,15 +1850,26 @@ impl AudioTracks {
                     take.residence = Residence::Unloaded;
                 }
             }
+            self.unblock_versions();
             self.changed();
         }
         for id in &known {
+            if !self.takes.contains_key(id) {
+                self.know(id);
+            }
+        }
+        for id in &known {
             let load = match self.takes.get(id) {
-                None => !self.playing_only || playing.contains(id),
+                None => false,
+                Some(take) if take.state == TakeState::Loading => {
+                    take.residence == Residence::Unloaded
+                        && (!self.playing_only || playing.contains(id))
+                }
                 Some(take) => {
                     playing.contains(id)
                         && take.state == TakeState::Ready
                         && take.residence == Residence::Unloaded
+                        && self.wants_own(id)
                 }
             };
             if load {
@@ -1649,8 +1909,8 @@ impl AudioTracks {
             .filter(|(other, take)| {
                 other.as_str() != id
                     && take.residence.handle().is_some()
-                    && !self.playing.contains(*other)
-                    && !self.voices.iter().any(|v| &v.id == *other)
+                    && !(self.playing.contains(*other) && self.plays_own(other))
+                    && !self.voices.iter().any(|v| v.sound == Sound::own(other))
                     && !self.waiting.iter().any(|w| &w.id == *other)
             })
             .map(|(other, take)| (take.used, other.clone()))
@@ -1673,10 +1933,17 @@ impl AudioTracks {
     /// Put a loaded take in the clip player and start the clips that were
     /// waiting for it. Returns the result when it must wait for room.
     fn install(&mut self, loaded: Loaded, frame: u64) -> Option<Loaded> {
-        let Some(take) = self.takes.get_mut(&loaded.id) else {
+        if loaded.version {
+            return self.install_version(loaded);
+        }
+        let id = loaded.sound.take.clone();
+        let Some(take) = self.takes.get_mut(&id) else {
             return None; // Forgotten while loading.
         };
-        let id = loaded.id.clone();
+        let samples = match &loaded.result {
+            Ok((pcm, ..)) => pcm.as_ref().map(|pcm| pcm.len()),
+            Err(_) => None,
+        };
         match &loaded.result {
             Err(_) => {
                 if take.residence == Residence::Loading {
@@ -1684,11 +1951,11 @@ impl AudioTracks {
                 }
                 take.state = TakeState::Missing;
             }
-            Ok((pcm, ..)) => match self.make_room(&id, pcm.len()) {
+            Ok(_) => match samples.map_or(Ok(true), |n| self.make_room(&id, n)) {
                 Ok(false) => return Some(loaded),
                 Ok(true) | Err(_) => {
-                    let room = self.clips.fits(pcm.len());
-                    let Ok((pcm, channels, rate, frames, peaks, (truncated, error))) =
+                    let room = samples.is_none_or(|n| self.clips.fits(n));
+                    let Ok((pcm, channels, rate, frames, peaks, (truncated, error, source))) =
                         loaded.result
                     else {
                         unreachable!()
@@ -1698,12 +1965,33 @@ impl AudioTracks {
                     take.channels = channels;
                     take.rate = rate;
                     take.frames = frames;
-                    take.peaks = Some(peaks);
-                    take.peaks_revision += 1;
+                    // Read again for its audio alone, it looks the same.
+                    let same = take.peaks.as_ref().is_some_and(|p| {
+                        p.seconds == peaks.seconds && p.min == peaks.min && p.max == peaks.max
+                    });
+                    if !same {
+                        take.peaks = Some(peaks);
+                        take.peaks_revision += 1;
+                    }
                     take.truncated = truncated;
                     take.error = error;
+                    // What is known of it already stands: its tempo may have
+                    // been settled since this was read (`count_take_at`).
+                    if take.source == TakeSource::default() && source.from.is_none() {
+                        take.source = source;
+                    }
                     let old = take.residence.handle();
                     take.residence = Residence::Unloaded;
+                    if pcm.is_none() {
+                        // Only looked at: a version of it plays.
+                        if let Some(old) = old {
+                            take.residence = Residence::Loaded(old);
+                        }
+                        self.follow_again();
+                        self.changed();
+                        return None;
+                    }
+                    let pcm = pcm.unwrap_or_default();
                     if room {
                         match self.clips.install(pcm, channels) {
                             Ok(handle) => {
@@ -1725,6 +2013,7 @@ impl AudioTracks {
             },
         }
         self.changed();
+        self.follow_again();
         // Clips that were asked for while loading start now if they are
         // still due.
         let mut later = Vec::new();
@@ -1759,6 +2048,12 @@ impl AudioTracks {
             .chain(&self.closing)
             .find(|r| r.id == report.id)
             .and_then(|r| r.output.frames_per_second());
+        let bpm = self
+            .recording
+            .iter()
+            .chain(&self.closing)
+            .find(|r| r.id == report.id)
+            .map_or(0.0, |r| r.bpm);
         // A refusal goes with the take it was refused during, never with an
         // older one finishing late.
         if matches!(&self.notice, Notice::Refused { during: Some(id), .. } if *id == report.id) {
@@ -1772,10 +2067,13 @@ impl AudioTracks {
             }
             _ => 1.0,
         };
-        let sidecar = json!({"version":1,"id":report.id,"rate":report.rate,"channels":report.channels,
+        let mut sidecar = json!({"version":1,"id":report.id,"rate":report.rate,"channels":report.channels,
             "frames":report.frames,"outputRate":self.rate,"drift":drift,"measuredInputRate":report.measured_rate,
             "measuredOutputRate":output,"padded":report.padded,"gapFrames":report.gap_frames,
             "disconnected":report.disconnected,"truncated":report.truncated,"error":report.error,"offsetMs":self.offset_ms});
+        if bpm > 0.0 {
+            sidecar["tempo"] = json!(bpm);
+        }
         if let Err(e) = std::fs::write(
             sidecar_path(&dir, &report.id),
             serde_json::to_vec_pretty(&sidecar).unwrap_or_default(),
@@ -1790,17 +2088,26 @@ impl AudioTracks {
             take.state = TakeState::Loading;
             take.truncated = report.truncated;
             take.error = report.error.clone();
+            take.source = TakeSource {
+                tempo: (bpm > 0.0).then_some(bpm),
+                ..TakeSource::default()
+            };
             take.frames = report.frames;
             take.rate = report.rate;
             take.channels = report.channels;
             take.residence = Residence::Loading;
         }
         self.settle();
-        if self
-            .loads
-            .send((report.id.clone(), dir, self.rate))
-            .is_err()
-        {
+        let id = &report.id;
+        let order = LoadOrder {
+            sound: Sound::own(id),
+            wav: take_path(&dir, id),
+            sidecar: sidecar_path(&dir, id),
+            rate: self.rate,
+            audio: true,
+            version: false,
+        };
+        if self.loads.send(order).is_err() {
             if let Some(take) = self.takes.get_mut(&report.id) {
                 take.residence = Residence::Unloaded;
                 take.state = TakeState::Missing;
@@ -1816,6 +2123,7 @@ impl AudioTracks {
     /// the session carries on.
     pub(super) fn pump(&mut self, now: f64) -> Result<()> {
         self.pumps += 1;
+        self.opened();
         let frame = self.now_frame(now);
         self.clips.collect();
         let clips = &mut self.clips;
@@ -1826,7 +2134,7 @@ impl AudioTracks {
         self.waiting.retain(|w| w.end > frame);
         if let Some(anchor) = self.anchor.read() {
             for recording in self.recording.iter_mut().chain(&mut self.closing) {
-                recording.output.push(anchor.frame, anchor.playback_ns);
+                recording.heard(anchor);
             }
         }
         while let Some(event) = self.held.pop_front().or_else(|| self.recorder.try_event()) {
@@ -1847,15 +2155,7 @@ impl AudioTracks {
                 RecorderEvent::Finished(report) => {
                     let _ = self.finished(report);
                 }
-                RecorderEvent::Failed { id, error } => {
-                    if let Some(take) = self.takes.get_mut(&id) {
-                        take.state = TakeState::Missing;
-                    }
-                    self.written(&id);
-                    self.notice = Notice::Said(format!("The take could not be recorded: {error}"));
-                    self.settle();
-                    self.changed();
-                }
+                RecorderEvent::Failed { id, error } => self.take_failed(&id, &error),
             }
         }
         while let Ok(loaded) = self.loaded.try_recv() {
@@ -1870,6 +2170,7 @@ impl AudioTracks {
         if self.input.disconnected.load(Ordering::Acquire) && self.stream.is_some() {
             self.close();
             self.armed = false;
+            self.lost = true;
             if matches!(self.notice, Notice::None | Notice::Silent) {
                 self.notice = Notice::Said("The audio input disconnected.".into());
             }
@@ -2005,9 +2306,10 @@ impl AudioTracks {
                     rate: t.rate,
                     channels: t.channels,
                     peaks_revision: t.peaks_revision,
-                    loaded: t.residence.handle().is_some(),
-                    no_room: t.residence == Residence::Blocked,
+                    loaded: self.in_memory(id),
+                    no_room: t.residence == Residence::Blocked || self.version_blocked(id),
                     truncated: t.truncated,
+                    source: t.source.clone(),
                     error: t.error.clone(),
                 })
                 .collect(),
@@ -2032,6 +2334,8 @@ impl AudioTracks {
                 .filter(|r| r.settled)
                 .cloned()
                 .collect(),
+            imports: self.imports.views.clone(),
+            tempo_offer: self.imports.offer.clone(),
             revision: self.revision,
         }
     }
@@ -2062,6 +2366,7 @@ impl AudioTracks {
     /// Close the input and finish any take (session end).
     pub(super) fn shutdown(&mut self) {
         let _ = self.clips.stop_all(0);
+        self.pending = None;
         self.close();
     }
     /// Open the input with a caller-driven lease instead of a device: the
@@ -2075,14 +2380,13 @@ impl AudioTracks {
         if self.stream.is_some() {
             return Err("The audio input is already open.".into());
         }
-        let mut processor = match self.processor.take() {
-            Some(p) => p,
-            None => self
-                .returned
-                .as_mut()
-                .ok_or("The audio input is still closing.")?
-                .reclaim()?,
-        };
+        let home = self.home.take().ok_or("The audio input is still opening.")?;
+        let mut processor = home
+            .reclaim(&AtomicBool::new(false))
+            .map_err(|(error, home)| {
+                self.home = home;
+                error
+            })?;
         processor.attach(rate, channels);
         let (lease, returned) = audio_input::lend(processor);
         self.stream = Some(Stream::External);
@@ -2096,6 +2400,205 @@ impl AudioTracks {
         self.update_routes();
         self.changed();
         Ok(lease)
+    }
+}
+impl Request {
+    fn open(&self, processor: audio_input::InputProcessor) -> Opened {
+        #[cfg(test)]
+        if let Some(opener) = &self.opener {
+            return opener(processor);
+        }
+        if self.simulated {
+            self.virtual_input(processor)
+        } else {
+            self.device_input(processor)
+        }
+    }
+    fn virtual_input(&self, mut processor: audio_input::InputProcessor) -> Opened {
+        let back = |processor| Some(Home::Here(Box::new(processor)));
+        let path = std::env::var_os("NOTE_DESKTOP_INPUT_FILE").map(PathBuf::from);
+        let wav = match path.as_deref().map(audio_input::read_wav) {
+            Some(Ok(wav)) => wav,
+            Some(Err(e)) => return Err((format!("Test input: {e}"), back(processor))),
+            None => return Err(("No test input file.".into(), back(processor))),
+        };
+        let env = |key: &str, fallback: f64| {
+            std::env::var(key)
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .unwrap_or(fallback)
+        };
+        let options = audio_input::VirtualOptions {
+            latency_ns: (env("NOTE_DESKTOP_INPUT_LATENCY_MS", 5.0).clamp(0.0, 500.0) * 1e6) as u64,
+            ppm: env("NOTE_DESKTOP_INPUT_PPM", 0.0).clamp(-1000.0, 1000.0),
+            ..Default::default()
+        };
+        let source = match audio_input::VirtualInput::new(wav, options) {
+            Ok(s) => s,
+            Err(e) => return Err((e, back(processor))),
+        };
+        let (rate, channels) = (source.rate(), source.channels());
+        processor.attach(rate, channels);
+        let (lease, returned) = audio_input::lend(processor);
+        let anchor = self.anchor.clone();
+        let clock = move || anchor.read().map(|a| a.host_now_ns(mono_ns()));
+        match audio_input::spawn_virtual_input(source, lease, clock) {
+            Ok(handle) => Ok(OpenInput {
+                stream: Stream::Virtual(handle),
+                returned,
+                name: "Test input".into(),
+                rate,
+                channels: channels as u16,
+            }),
+            Err(e) => Err((e, Some(Home::Returning(returned)))),
+        }
+    }
+    fn device_input(&self, processor: audio_input::InputProcessor) -> Opened {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let back = |processor| Some(Home::Here(Box::new(processor)));
+        if cfg!(test) {
+            // Unit tests never open a real microphone: they lend the input
+            // (`arm_external`) or simulate one.
+            return Err((
+                "Tests never open a real audio input.".into(),
+                back(processor),
+            ));
+        }
+        let host = cpal::default_host();
+        let device = match &self.device {
+            Some(id) => id.parse().ok().and_then(|id| host.device_by_id(&id)),
+            None => host.default_input_device(),
+        };
+        let Some(device) = device else {
+            return Err((
+                "No audio input is connected.".into(),
+                back(processor),
+            ));
+        };
+        let config = match device.default_input_config() {
+            Ok(c) => c,
+            Err(e) => {
+                return Err((
+                    format!("Audio input configuration: {e}"),
+                    back(processor),
+                ))
+            }
+        };
+        let rate = config.sample_rate();
+        let format = config.sample_format();
+        let mut stream_config = config.config();
+        let channels = stream_config.channels as usize;
+        if channels == 0
+            || channels > 64
+            || !(8000..=384000).contains(&rate)
+            || !matches!(
+                format,
+                cpal::SampleFormat::F32
+                    | cpal::SampleFormat::I16
+                    | cpal::SampleFormat::I32
+                    | cpal::SampleFormat::U16
+            )
+        {
+            return Err((
+                "This audio input's format is not supported.".into(),
+                back(processor),
+            ));
+        }
+        // Taken off every capture time. Read again once the stream runs
+        // (opening it may settle the device's rate); a rate, buffer or device
+        // change closes the input, and the next open reads it afresh.
+        let read_latency = || timing::latency_ns(&device, timing::Side::Input);
+        let latency = Arc::new(AtomicU64::new(read_latency()));
+        // The output's Buffer step (`device::buffer_frames_for`, the same
+        // milliseconds) when the device supports it, else its default; a
+        // device that refuses the size when the stream opens gets its
+        // default. Each try lends the processor; a refused stream drops its
+        // callback, which returns it for the next. Nothing downstream
+        // assumes the size: takes are placed by capture timestamps, and the
+        // monitor sizes its fill from the callbacks it sees.
+        let preferred = crate::device::buffer_size_for(config.buffer_size(), self.buffer, rate);
+        let mut sizes = vec![preferred];
+        if preferred != cpal::BufferSize::Default {
+            sizes.push(cpal::BufferSize::Default);
+        }
+        let mut processor = Some(processor);
+        let mut stream = Err(String::new());
+        let mut returned: Option<audio_input::InputReturned> = None;
+        for size in sizes {
+            let mut lent = match processor.take() {
+                Some(p) => p,
+                None => match returned.as_mut().map(audio_input::InputReturned::reclaim) {
+                    Some(Ok(p)) => p,
+                    Some(Err(e)) => return Err((e, returned.map(Home::Returning))),
+                    None => break,
+                },
+            };
+            lent.attach(rate, channels);
+            let (lease, back) = audio_input::lend(lent);
+            returned = Some(back);
+            stream_config.buffer_size = size;
+            let shared = self.input.clone();
+            let errors = move |error: cpal::Error| match error.kind() {
+                cpal::ErrorKind::Xrun => shared.note_xrun(),
+                cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied => {}
+                _ => shared.note_disconnected(),
+            };
+            let latency = latency.clone();
+            macro_rules! build {
+                ($t:ty) => {{
+                    let mut lease = lease;
+                    device.build_input_stream::<$t, _, _>(
+                        stream_config.clone(),
+                        move |data: &[$t], info: &cpal::InputCallbackInfo| {
+                            let latency = latency.load(Ordering::Relaxed);
+                            lease.process(data, channels, timing::input_stamp(info.timestamp(), latency))
+                        },
+                        errors,
+                        None,
+                    )
+                }};
+            }
+            let built = match format {
+                cpal::SampleFormat::F32 => build!(f32),
+                cpal::SampleFormat::I16 => build!(i16),
+                cpal::SampleFormat::I32 => build!(i32),
+                _ => build!(u16),
+            };
+            stream = built.map_err(|e| e.to_string()).and_then(|s| {
+                s.play().map_err(|e| e.to_string())?;
+                Ok(s)
+            });
+            if stream.is_ok() {
+                break;
+            }
+        }
+        let Some(returned) = returned else {
+            return Err((
+                "The audio input is not available.".into(),
+                processor.and_then(back),
+            ));
+        };
+        match stream {
+            Ok(stream) => {
+                latency.store(read_latency(), Ordering::Relaxed);
+                Ok(OpenInput {
+                    stream: Stream::Device(stream),
+                    returned,
+                    name: device.to_string(),
+                    rate,
+                    channels: channels as u16,
+                })
+            }
+            Err(e) => {
+                let message = if e.to_lowercase().contains("permission") {
+                    "NOTE needs microphone access. Allow it in System Settings, Privacy & Security, Microphone.".to_owned()
+                } else {
+                    format!("Open audio input: {e}")
+                };
+                Err((message, Some(Home::Returning(returned))))
+            }
+        }
     }
 }
 impl Drop for AudioTracks {
@@ -2286,14 +2789,24 @@ impl Host {
         }
         let mut playing = BTreeSet::new();
         let mut known = BTreeSet::new();
+        let mut parts = Vec::new();
         for layer in view.document.as_ref().iter().flat_map(|d| &d.layers) {
             if let Some(clip) = &layer.audio {
-                if layer.active != Some(false) {
+                let active = layer.active != Some(false);
+                if active {
                     playing.insert(clip.id.clone());
                 }
                 known.insert(clip.id.clone());
+                parts.push(follow::Part {
+                    take: clip.id.clone(),
+                    tempo: clip.tempo,
+                    track: layer.track as usize,
+                    start: layer.span.map_or(clip.at, |span| span[0]).max(0.0),
+                    active,
+                });
             }
         }
+        audio.follow_parts(parts);
         audio.follow_document(playing, known);
         for track in routes {
             self.send_mixer(crate::render::MixerControl::Input { track })?;

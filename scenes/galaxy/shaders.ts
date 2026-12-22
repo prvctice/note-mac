@@ -1,6 +1,6 @@
 /* Galaxy's GLSL: the fluid solver (advection, splats, curl, vorticity, divergence, pressure), the surface ripples, the
-   particle cloud (update and draw), the bloom chain and the camera (display). The Pop look keeps the original fc646f9
-   particle and display programs. Moved verbatim from main.js; every string is byte for byte what it was. */
+   particle cloud (update and draw), the bloom chain and the camera (display). The Pop look keeps the original
+   particle and display programs. */
 export const VERT = '#version 300 es\nlayout(location=0) in vec2 aPos;\nout vec2 vUv;\nvoid main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.,1.); }';
 
 export const FRAG_HEAD = '#version 300 es\nprecision highp float;\nprecision highp sampler2D;\nin vec2 vUv;\nout vec4 fragColor;\n';

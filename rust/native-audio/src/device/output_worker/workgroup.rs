@@ -1,97 +1,14 @@
 //! Resolve CPAL's opened Core Audio device by its UID. These HAL queries and
 //! CF objects belong to output preparation/route changes, never the callback.
+use crate::device::hal::{self, Property};
 use crate::render::{AudioWorkgroup, Renderer, TrackWorkgroupControl};
-use cpal::traits::DeviceTrait;
 use std::ffi::c_void;
 
-#[repr(C)]
-struct Property {
-    selector: u32,
-    scope: u32,
-    element: u32,
-}
-impl Property {
-    fn global(selector: &[u8; 4]) -> Self {
-        Self {
-            selector: u32::from_be_bytes(*selector),
-            scope: u32::from_be_bytes(*b"glob"),
-            element: 0,
-        }
-    }
-}
-#[link(name = "CoreAudio", kind = "framework")]
-unsafe extern "C" {
-    fn AudioObjectGetPropertyData(
-        id: u32,
-        address: *const Property,
-        qualifier_size: u32,
-        qualifier: *const c_void,
-        size: *mut u32,
-        data: *mut c_void,
-    ) -> i32;
-}
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    fn CFStringCreateWithBytes(
-        allocator: *const c_void,
-        bytes: *const u8,
-        length: isize,
-        encoding: u32,
-        external: u8,
-    ) -> *const c_void;
-    fn CFRelease(object: *const c_void);
-}
-
 fn device_group(device: &cpal::Device) -> Option<AudioWorkgroup> {
-    let uid = device.id().ok()?;
-    let text = uid.id();
-    // Core Foundation owns this +1 temporary. The HAL returns a separate
-    // owning OS object for oswg, released through AudioWorkgroup.
-    let key = unsafe {
-        CFStringCreateWithBytes(
-            std::ptr::null(),
-            text.as_ptr(),
-            text.len().try_into().ok()?,
-            0x08000100,
-            0,
-        )
-    };
-    if key.is_null() {
-        return None;
-    }
-    let mut id = 0u32;
-    let mut size = size_of_val(&id) as u32;
-    let found = unsafe {
-        AudioObjectGetPropertyData(
-            1,
-            &Property::global(b"uidd"),
-            size_of_val(&key) as u32,
-            std::ptr::from_ref(&key).cast(),
-            &mut size,
-            std::ptr::from_mut(&mut id).cast(),
-        )
-    };
-    unsafe {
-        CFRelease(key);
-    }
-    if found != 0 || id == 0 {
-        return None;
-    }
-    let mut group = std::ptr::null_mut::<c_void>();
-    let mut size = size_of_val(&group) as u32;
-    let read = unsafe {
-        AudioObjectGetPropertyData(
-            id,
-            &Property::global(b"oswg"),
-            0,
-            std::ptr::null(),
-            &mut size,
-            std::ptr::from_mut(&mut group).cast(),
-        )
-    };
-    if read != 0 {
-        return None;
-    }
+    let id = hal::device_id(device)?;
+    // The HAL returns a separate owning OS object for oswg, released
+    // through AudioWorkgroup.
+    let group = unsafe { hal::read(id, &Property::global(b"oswg"), std::ptr::null_mut::<c_void>()) }?;
     unsafe { AudioWorkgroup::from_owned(group) }
 }
 

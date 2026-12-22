@@ -1,4 +1,4 @@
-// LIVE.md pass 11, the owner's "ping" on A: what an A key has in its first
+// What an A key has in its first
 // 300 ms that its neighbours do not. Reads a render of ping-song (single
 // notes 3 s apart through the app path, song_render: his.wav at his
 // controls, rest.wav at rest), each note found from its scheduled time

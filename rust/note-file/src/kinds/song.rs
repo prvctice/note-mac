@@ -75,6 +75,14 @@ fn own(field: &Value) -> bool {
     field["own"] == Value::Bool(true)
 }
 
+/// The take a stretched take's sidecar (`notes`) says it was made from.
+/// A song keeps that original beside it, so the part can go back to it.
+pub fn source_take(notes: &[u8]) -> Option<String> {
+    let value: Value = serde_json::from_slice(notes).ok()?;
+    let from = value["from"].as_str()?;
+    note_core::loop_format::valid_audio_id(from).then(|| from.to_owned())
+}
+
 /// What `document` names outside itself.
 pub fn references(document: &Value) -> References {
     let mut refs = References::default();

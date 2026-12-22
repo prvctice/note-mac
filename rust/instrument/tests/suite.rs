@@ -24,6 +24,9 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
             "note-synth",
             "note-strings",
             "note-star-saw",
+            "note-reed-71",
+            "note-pocket-bass",
+            "note-parlor-poly",
         ]
     );
     for (id, json) in SUITE {
@@ -32,6 +35,9 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
         match id {
             "note-piano" => assert_eq!(def.metadata().name, "Piano"),
             "note-overtone" => assert_eq!(def.metadata().name, "Studio Piano"),
+            "note-reed-71" => assert_eq!(def.metadata().name, "Reed 71"),
+            "note-pocket-bass" => assert_eq!(def.metadata().name, "Pocket Bass"),
+            "note-parlor-poly" => assert_eq!(def.metadata().name, "Parlor Poly"),
             _ => {}
         }
         let controls: Vec<&str> = def
@@ -41,12 +47,14 @@ fn stock_instruments_compile_in_panel_order_with_their_controls() {
             .map(|m| m.name.as_str())
             .collect();
         // The pad and three knobs: every stock instrument built as one has
-        // them; Phase 77 (the owner's, made stock as he approved it) has
-        // none of its own: its Sound square moves its own fields.
+        // them; Phase 77 has none of its own: its Sound square moves its own fields.
+        // Three synths add Glide (the Analog synth's is its second knob).
         if id == "note-phase-77" {
             assert!(controls.is_empty(), "{id}");
-        } else {
+        } else if ["note-star-saw", "note-parlor-poly", "note-waves"].contains(&id) {
             assert_eq!(controls, CONTROL_NAMES, "{id}");
+        } else {
+            assert_eq!(controls, CONTROL_NAMES[..5], "{id}");
         }
         for m in def.macros().iter().filter(|m| m.is_player_control()) {
             assert!(!m.label.is_empty(), "{id} {}", m.name);
@@ -103,9 +111,8 @@ fn every_old_id_opens_on_the_suite() {
         migrate("lofi").unwrap().controls[0].1 < 0.5,
         "felt sits at the felt end"
     );
-    // The old Piano opens on the stock Piano at rest (the sound the owner
-    // chose blind), not at the open end with a hard hammer, which he heard
-    // as a harpsichord.
+    // The old Piano opens on the stock Piano at rest, not at the open end with a hard hammer,
+    // which sounds like a harpsichord.
     assert_eq!(migrate("piano").unwrap().to, "note-piano");
     assert!(
         migrate("piano").unwrap().controls.is_empty(),

@@ -1,4 +1,4 @@
-// LIVE.md pass 10, A: one decay estimator for the whole keyboard.
+// One decay estimator for the whole keyboard.
 //
 // Per partial of a sampled key, the power in its band (bins within +-W of
 // the recording's partial frequency, W = min(15 Hz, 0.45 spacing); Hann
@@ -68,7 +68,7 @@ export function takeBands(path, ps) {
   return { t: Float64Array.from(t), E, floor, EC, floorC };
 }
 const db = x => 10 * Math.log10(x + 1e-30);
-// three components (pass 10: a fast prompt under a beating pair, as at A6):
+// three components (a fast prompt under a beating pair, as at A6):
 // x = [ln s1, ln s2, ln s3, ln r2, ln r3, d2, d3, phi2, phi3] (component 1 has
 // amplitude 1, frequency offset 0)
 function shape3(x, t) { const [l1, l2, l3, lr2, lr3, d2, d3, p2, p3] = x, s1 = Math.exp(l1), s2 = Math.exp(l2), s3 = Math.exp(l3), r2 = Math.exp(lr2), r3 = Math.exp(lr3);
@@ -111,7 +111,7 @@ export function fitPartial(data, prior, start) {
   const c = cost(x, data, prior);
   return { x, f: c.c, As: c.As, rms: c.rms };
 }
-// pass 10: each partial's band power in one short frame from the strike
+// each partial's band power in one short frame from the strike
 // (1024-sample Hann, centre 10.7 ms at 48 kHz), per channel: what the
 // recording holds in its first milliseconds (knock included), for an upper
 // bound on a fitted prompt component's extrapolation to the strike

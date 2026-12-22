@@ -133,58 +133,64 @@ pub struct Message {
     #[serde(with = "numeric")]
     pub data2: f64,
 }
+/// Single running-status decoder for both the packet API and a native
+/// byte stream. The latter can split a message across input callbacks.
+#[derive(Clone, Debug, Default)]
+pub struct StreamParser {
+    running: f64,
+    first: Option<f64>,
+}
+impl StreamParser {
+    /// A discontinuity in note ownership must not complete an old message.
+    pub fn discard_partial(&mut self) {
+        self.first = None;
+    }
+    pub fn push(&mut self, byte: f64) -> Option<Message> {
+        if byte >= 248.0 {
+            return None;
+        }
+        if byte >= 240.0 || int32(byte) & 128 != 0 {
+            self.running = if byte >= 240.0 { 0.0 } else { byte };
+            self.first = None;
+            return None;
+        }
+        if self.running == 0.0 {
+            return None;
+        }
+        let (data1, data2) = if int32(self.running) & 224 == 192 {
+            (byte, 0.0)
+        } else if let Some(first) = self.first.take() {
+            (first, byte)
+        } else {
+            self.first = Some(byte);
+            return None;
+        };
+        Some(Message { status: self.running, data1, data2 })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct PacketParser {
-    running: f64,
-    bytes: Vec<f64>,
+    decoder: StreamParser,
     messages: Vec<Message>,
 }
 impl PacketParser {
     pub fn new(running: f64) -> Self {
         Self {
-            running: if running == 0.0 || running.is_nan() {
-                0.0
-            } else {
-                running
+            decoder: StreamParser {
+                running: if running == 0.0 || running.is_nan() { 0.0 } else { running },
+                first: None,
             },
-            bytes: vec![],
             messages: vec![],
         }
     }
     pub fn push(&mut self, byte: f64) {
-        if byte >= 248.0 {
-            return;
-        }
-        if byte >= 240.0 {
-            self.running = 0.0;
-            self.bytes.clear();
-            return;
-        }
-        if int32(byte) & 128 != 0 {
-            self.running = byte;
-            self.bytes.clear();
-            return;
-        }
-        if self.running == 0.0 {
-            return;
-        }
-        self.bytes.push(byte);
-        let size = if int32(self.running) & 224 == 192 {
-            1
-        } else {
-            2
-        };
-        if self.bytes.len() == size {
-            self.messages.push(Message {
-                status: self.running,
-                data1: self.bytes[0],
-                data2: if size > 1 { self.bytes[1] } else { 0.0 },
-            });
-            self.bytes.clear();
+        if let Some(message) = self.decoder.push(byte) {
+            self.messages.push(message);
         }
     }
     pub fn finish(self) -> (Vec<Message>, f64) {
-        (self.messages, self.running)
+        (self.messages, self.decoder.running)
     }
 }
 pub fn parse_packet(data: &[f64], running: f64) -> (Vec<Message>, f64) {

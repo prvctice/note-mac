@@ -1,5 +1,5 @@
 // What gives way first when the web's audio is strained (src/web/relief.js, src/core/scene-quality.ts,
-// docs/web/WEB-SPEED.md section 8, docs/state-machines/web-scenes.md B11): the picture, promptly; voices only if the
+// docs/web/WEB-SPEED.md, "Overload relief"; docs/architecture.md, "State and phases"): the picture, promptly; voices only if the
 // strain lasts. One owner, the worklet's relief, keeps the strain's phase ('clear' → 'strained' → 'relieving') and
 // publishes it with each state message; the web host puts it in health (`audioPressure.strain`), the picture's reader
 // turns any phase but clear into 'strained' audio, and the governor steps down on the first strained window. Relief

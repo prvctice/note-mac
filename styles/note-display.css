@@ -1,5 +1,5 @@
 /* The Display: a flat offblack screen printed in poster inks (note-display.js draws the face).
-   Flat by direction (BRIEF.md, revision 1): no bevel, inner shadow, sheen or glow. The window is
+   Flat by design: no bevel, inner shadow, sheen or glow. The window is
    spans, so its host may be a <button>; the canvas never takes the pointer. Height sets the
    dot pitch: 52px on desktop, 44px on phones; a host may set any height from 44 to 64px. */
 .note-display {

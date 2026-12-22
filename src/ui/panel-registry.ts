@@ -1,9 +1,9 @@
 /* Every side panel (side-panel.ts), one table for both windows. The main window (src/app.ts) registers every row with
    its host except Drums (registered with its rail key by registerDrumsPanel, only when the host has drum kits) and any
    panel whose capability the host lacks (app.ts panelNeeds: Settings, Library, Mixer); a floating panel window
-   (src/panel-app.ts) registers the one its address names. Append-only (docs/ui-pass/PLAN.md, Order and parallel work).
+   (src/panel-app.ts) registers the one its address names. Append-only.
    A row: the panel's id, whether it is desktopOnly (absent from the hostless website page; the web host's play page
-   runs the desktop path and has them as its capabilities allow: DIRECTION.md, Desktop and web) or webOnly (absent
+   runs the desktop path and has them as its capabilities allow) or webOnly (absent
    wherever a desktop or web host runs the page: Recordings, Audio & MIDI), and its factory. A panel's door and its
    main-window wiring stay in its own module. */
 import type {SidePanel} from './side-panel.js';
@@ -58,9 +58,9 @@ export const PANELS = {
   library: {id: 'library', desktopOnly: true, make: (p: PanelParts) => libraryPanel(p.document)},
   recordings: {id: 'recordings', desktopOnly: false, webOnly: true, make: (p: PanelParts) => recordingsPanel(p.document, p.takes!)},
   'audio-midi': {id: 'audio-midi', desktopOnly: false, webOnly: true, make: (p: PanelParts) => audioMidiPanel(p.document)},
-  // The scenes and their looks (the scene tray before 2026-11-13): the main window's scene shell, or its bridge.
+  // The scenes and their looks: the main window's scene shell, or its bridge.
   visual: {id: 'visual', desktopOnly: false, make: (p: PanelParts) => visualPanel(p.document, p.visual || remoteVisual())},
-  // How the chord player plays (Play → Chords before 2026-12-10): wherever the host has chords and tracks (app.ts panelNeeds).
+  // How the chord player plays: wherever the host has chords and tracks (app.ts panelNeeds).
   chords: {id: 'chords', desktopOnly: false, make: (p: PanelParts) => chordsPanel(p.document)},
 } as const satisfies Record<string, PanelEntry>;
 

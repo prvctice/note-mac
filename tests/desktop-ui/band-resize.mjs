@@ -1,4 +1,4 @@
-// The band's height (docs/ui-pass/DIRECTION.md, The band's height; src/ui/tracks-height.ts; styles/instrument-tokens.css),
+// The band's height (src/ui/tracks-height.ts; styles/instrument-tokens.css),
 // headless on the real desktop page and the fake desktop host (muted, no app window), at every real page
 // (tests/lib/page-sizes.mjs), with a four-track song and its Drums lane:
 //   - The handle: the band's top edge, a separator in the rail's air over the ruler (at least 8 px to hit, none of the

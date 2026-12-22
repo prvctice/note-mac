@@ -1,4 +1,4 @@
-//! The resonator piano as an engine family (M8): a compiled definition's
+//! The resonator piano as an engine family: a compiled definition's
 //! note plays one [`resonator_piano::Voice`] through a stereo voice chain
 //! (an optional lowpass, then an optional low shelf), under the shared
 //! controller's output envelope.
@@ -74,6 +74,9 @@ pub struct ResonatorProfile {
     /// The plain damper's T60 at the key up (seconds), for keys whose
     /// tables carry no damper.
     pub damper: f64,
+    /// Time scale for the fitted damper's loss. One keeps the original
+    /// key-specific response. The strike and free decay never use it.
+    pub damper_time: f64,
     /// How far the damper is lifted off the strings at the key up (0..1:
     /// the sustain pedal's travel; 1 lets them ring on).
     pub lift: f64,
@@ -121,6 +124,7 @@ impl ResonatorProfile {
             && self.release > 0.0
             && (0.0..=1.0).contains(&self.velocity)
             && self.damper > 0.0
+            && (0.5..=2.0).contains(&self.damper_time)
             && (0.0..=1.0).contains(&self.lift)
             && (0.0..=1.0).contains(&self.felt)
             && (0.0..=resonator_piano::MAX_CENTRE_HZ).contains(&self.centre)
@@ -412,7 +416,7 @@ pub(crate) struct State {
     pub bank: u8,
     pub key: u8,
     pub touch: ChordTouch,
-    /// A restruck string (LIVE.md problem 2): the voice whose strike now
+    /// A restruck string: the voice whose strike now
     /// owns this string's damper (0: none). Its own key up is ignored; the
     /// owner's lands it.
     pub follows: u32,
@@ -551,6 +555,7 @@ impl Pool {
         hardness: f64,
         felt: f64,
         centre: f64,
+        damper_time: f64,
         seed: u32,
         chain: &Chain,
     ) -> bool {
@@ -573,7 +578,7 @@ impl Pool {
         slot.has_tone = chain.tone.is_some();
         slot.has_body = chain.body.is_some();
         match key {
-            Some(key) => slot.voice.start_with(
+            Some(key) => slot.voice.start_with_return(
                 tables,
                 key,
                 velocity as f32,
@@ -583,6 +588,7 @@ impl Pool {
                     centre_hz: centre as f32,
                 },
                 Some(seed),
+                damper_time,
             ),
             None => {
                 slot.voice.stop();
@@ -595,8 +601,8 @@ impl Pool {
         self.settle(index);
         self.slots[index].voice.relift();
     }
-    /// Fold slot `older`'s strings into slot `index`'s (the same key struck
-    /// again, LIVE.md 16), `scale` times, when `index` has settled and both
+    /// Fold slot `older`'s strings into slot `index`'s (the same key struck again), `scale` times,
+    /// when `index` has settled and both
     /// voice chains filter alike; then `older` is silent. False (nothing
     /// done) otherwise. No allocation.
     pub(crate) fn absorb(&mut self, index: usize, older: usize, scale: f32) -> bool {
@@ -643,7 +649,10 @@ impl Slot {
         }
         let start = r.key_up.max(up).saturating_add(self.voice.contact_delay());
         let duration = at.saturating_sub(start);
-        self.damped_frames += (duration as f64 * (1.0 - r.lift as f64)) as u64;
+        // The moving-string prediction must lose as much motion as the
+        // actual strings did between the previous lift and this strike.
+        let time = self.voice.damper_time();
+        self.damped_frames += (duration as f64 * (1.0 - r.lift as f64) / time) as u64;
     }
 
     pub(crate) fn absorb(a: &mut Slot, b: &mut Slot, scale: f32) -> bool {

@@ -1,4 +1,4 @@
-// LIVE.md pass 3, problem 8: the hammer's brightness with velocity is too
+// The hammer's brightness with velocity is too
 // weak. A harder strike's shorter felt contact reaches higher partials; the
 // recordings' energy above 2 kHz (re below, first 120 ms) grows by 19-38 dB
 // from layer 3 to 15 over A0-C6 where the engine's grew by 4-28. The

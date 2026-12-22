@@ -3,7 +3,8 @@
 //! operations share state, but no state borrow is held across a host callback.
 use crate::drum_machine::{self, DrumEdit, DrumMachine, DrumView, HitSound, Playback};
 use crate::loop_format::{
-    self, AudioClip, Layer, LoopData, LoopNote, TrackKind, WheelPoint, MAX_BEATS, MAX_NOTES,
+    self, AudioClip, Layer, LoopData, LoopNote, MoveLane, TrackKind, WheelPoint, MAX_BEATS,
+    MAX_NOTES,
 };
 use crate::transport::TIMING;
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,7 @@ pub const HISTORY_STEPS: usize = 100;
 pub const MAX_REGION_REPEATS: usize = loop_format::MAX_REPEATS;
 pub const HISTORY_NOTES: usize = 200_000;
 const MAX_SAFE_TAKE: f64 = 9_007_199_254_740_991.0;
-/// Said when Record would run with nothing capturing (README row 4).
+/// Said when Record would run with nothing capturing.
 pub const TAKE_REFUSED: &str = "The audio input didn\u{2019}t start, so nothing was recorded.";
 
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -33,13 +34,18 @@ pub enum Mode {
     Paused,
 }
 /// The looper's edit batch: closed, or open with whether it took its one undo
-/// step and whether it has changes to publish when it ends.
+/// step, whether it has changes to publish when it ends, and whether it took
+/// the last of the music out (it may put some back before it ends).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Batch {
     Closed,
-    Open { stepped: bool, dirty: bool },
+    Open {
+        stepped: bool,
+        dirty: bool,
+        emptied: bool,
+    },
 }
-/// The looper's phase as it publishes it (README pass 3): the one value
+/// The looper's phase as it publishes it: the one value
 /// every host and the UI read to know what the transport is doing.
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS), ts(rename = "LoopPhase"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -154,6 +160,8 @@ impl Serialize for Document {
             notes: &'a [LoopNote],
             #[serde(skip_serializing_if = "<[WheelPoint]>::is_empty")]
             wheels: &'a [WheelPoint],
+            #[serde(skip_serializing_if = "<[MoveLane]>::is_empty")]
+            moves: &'a [MoveLane],
             #[serde(skip_serializing_if = "Option::is_none")]
             span: Option<[f64; 2]>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -211,6 +219,7 @@ impl Serialize for Document {
                         active: group.map(|_| l.active == Some(true)),
                         notes: &l.notes,
                         wheels: &l.wheels,
+                        moves: &l.moves,
                         span: l.span,
                         trimmed: l.trimmed,
                         audio: l.audio.as_ref(),
@@ -338,7 +347,7 @@ impl Document {
     /// Where the song ends for an export, in beats (at most its length).
     ///
     /// A song whose end was set by hand ([`Self::end_set`]) ends there, at
-    /// its length, whatever its music does: the owner's end, kept.
+    /// its length, whatever its music does: the end set by hand is kept.
     ///
     /// Otherwise where its music ends: the furthest any part that plays
     /// reaches (its last repeat, the end of every note it sounds) and the
@@ -664,6 +673,10 @@ pub struct Region {
     #[cfg_attr(feature = "typescript", ts(optional))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub loop_end: Option<f64>,
+    /// The part has recorded knob movement (Clear movement takes it off).
+    #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional))]
+    #[serde(skip_serializing_if = "loop_format::is_false")]
+    pub movement: bool,
 }
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[derive(Clone, Debug, Serialize)]
@@ -718,6 +731,8 @@ mod drum_tests;
 #[cfg(test)]
 mod editor_tests;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod music_end_tests;
 #[cfg(test)]
 mod phase_tests;
@@ -727,6 +742,11 @@ mod recording_tests;
 mod track_count_tests;
 #[cfg(test)]
 mod rack_tests;
+mod bass;
+mod movement;
+mod settings;
+pub use settings::{Change, Setting};
+mod pass_copy;
 mod region_clip;
 pub use region_clip::{Clip, ClipRegion, PastedClip, PastedRegion, RegionClipNote};
 #[derive(Clone, Copy, Debug)]
@@ -758,7 +778,7 @@ pub enum Query {
     /// Play has something to play ([`playable`]).
     Playable,
     /// The audio take the current recording writes, if any: the host stops
-    /// any take of its own the looper does not name (README row 5).
+    /// any take of its own the looper does not name.
     AudioTake,
     /// The song's drum machine, if it has one.
     Drums,
@@ -766,6 +786,30 @@ pub enum Query {
     /// (an empty song keeps the fields chosen for it, and a cleared song's
     /// are what Clear left), so a host's live fields can follow them.
     Sound,
+    /// The song holds nothing and no step of its history brings anything
+    /// back.
+    Untouched,
+}
+/// One file to bring onto a track (`Command::ImportAudio`): a take already
+/// in the audio folder, `beats` long at the song's tempo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImportedPart {
+    pub track: usize,
+    pub take: String,
+    pub beats: f64,
+    /// The tempo it counts at (`AudioClip::tempo`).
+    pub tempo: Option<f64>,
+}
+/// Audio part `index` of the song counts its take's beats at `tempo`
+/// (`AudioClip::tempo`), which makes it `scale` times as long in beats
+/// (`Command::RetimeAudio`). `beats`: how long the whole take then is, when
+/// known; the part ends with it at the latest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Retime {
+    pub index: usize,
+    pub tempo: Option<f64>,
+    pub scale: f64,
+    pub beats: Option<f64>,
 }
 #[derive(Clone, Debug)]
 pub enum Command {
@@ -788,7 +832,19 @@ pub enum Command {
     Stop(String),
     Undo,
     Redo,
+    /// Keep a hand's change of settings as an undo step (`gesture`: a drag
+    /// still under way; `at`: seconds).
+    RememberSettings {
+        changes: Vec<Change>,
+        gesture: Option<u64>,
+        at: f64,
+    },
+    /// What the last Undo or Redo left to apply.
+    TakeSettings,
+    /// Take everything out of the song, as one undo step.
     Clear,
+    /// An empty song in place of the one open, with a new history.
+    NewSong,
     /// A played note starts (`on`) or ends. `at` is the renderer-clock
     /// seconds of the musical moment (a timestamped MIDI event): the note is
     /// placed at beat = current beat − (now − at) × tempo / 60 without moving
@@ -853,6 +909,22 @@ pub enum Command {
     AddNote(f64, AddedNote),
     BatchBegin,
     BatchEnd,
+    /// Files brought onto tracks, as one step: each part's take plays from
+    /// song beat `at`. Replies how many parts were placed.
+    ImportAudio {
+        at: f64,
+        parts: Vec<ImportedPart>,
+    },
+    /// Audio parts counted at another tempo, or at none. Each keeps its
+    /// start and the sound it starts with. `step`: an undo step of its own.
+    RetimeAudio {
+        parts: Vec<Retime>,
+        step: bool,
+    },
+    /// Audio may sound differently from here (the tempo changed, or the file
+    /// a part plays did): ask again for what sounds now and what was asked
+    /// for ahead. The song does not change. Replies whether it was running.
+    Resync,
     SetCycle(Option<f64>, Option<f64>),
     RegionMove {
         index: f64,
@@ -867,6 +939,9 @@ pub enum Command {
     },
     RegionSplit(f64, f64),
     RegionLoop(f64, f64),
+    /// Take the recorded knob movement off a part (every take of it). One
+    /// undo step. Answers `Bool`: false when it had none.
+    RegionClearMovement(f64),
     /// Set a region's sounding span (trim either edge). A MIDI region
     /// keeps the notes outside it, silent, until it is trimmed back out.
     RegionTrim {
@@ -891,6 +966,22 @@ pub enum Command {
     SetSound(Option<loop_format::SongSound>),
     /// One validated edit, including the destination if a new track is needed.
     KeepPhrase { region: ClipRegion, track: usize, at: f64, instrument: InstrumentId },
+    /// Keep one performed phrase with its original voice and expression.
+    /// An alternate never replaces the currently sounding take.
+    KeepPerformance {
+        region: ClipRegion,
+        track: usize,
+        at: f64,
+        instrument: InstrumentId,
+        alternative: bool,
+        /// The track it was played on: a new track starts with a copy of
+        /// that track's character and room.
+        source: Option<usize>,
+        controls: Option<loop_format::TrackControls>,
+        wheels: Vec<WheelPoint>,
+        /// Knob movement during the phrase, in beats from its start.
+        moves: Vec<MoveLane>,
+    },
     RegionsCopy(Vec<f64>),
     RegionsPaste {
         clip: Option<PastedClip>,
@@ -961,6 +1052,7 @@ pub enum Response {
     Take(Option<String>),
     Drums(Option<Box<DrumMachine>>),
     Sound(Option<Box<loop_format::SongSound>>),
+    Settings(Vec<(Option<usize>, Setting)>),
 }
 #[derive(Clone, Debug, Serialize)]
 pub enum Effect {
@@ -1022,6 +1114,8 @@ pub enum Effect {
         when: f64,
         offset: f64,
         until: f64,
+        #[serde(skip)]
+        count: ClipCount,
     },
     /// A drum hit at audio-clock `when`: voice `voice` (0–11, pad order),
     /// General MIDI note `pad`, `velocity` 0–1 with the accent applied, at
@@ -1227,7 +1321,6 @@ struct Saved {
     end_set: bool,
     quant: Vec<f64>,
     cycle: Option<Cycle>,
-    has_cycle: bool,
     kinds: Vec<TrackKind>,
     drums: Option<Box<DrumMachine>>,
     /// The tracks in use.
@@ -1246,8 +1339,28 @@ struct Saved {
     /// place on): undo and redo put the tracks' own settings back from here
     /// on, and the record target with them.
     shifted: Option<usize>,
+    recall_voice: Option<Box<region_clip::RecallVoice>>,
     armed: usize,
     with_audio: Option<usize>,
+    /// The drums had yet to set the song's length (a take still recording,
+    /// a pattern still waiting for its bar line).
+    unfitted: bool,
+}
+impl Saved {
+    /// What it weighs in the history, in notes: the notes, the drum
+    /// machine's steps, and recorded movement (three of its points take the
+    /// room of a note).
+    fn size(&self) -> usize {
+        let layers: usize = self
+            .layers
+            .iter()
+            .map(|l| {
+                let points: usize = l.moves.iter().map(|m| m.points.len()).sum();
+                l.notes.len() + (l.wheels.len() + points).div_ceil(3)
+            })
+            .sum();
+        layers + self.drums.as_ref().map_or(0, |d| d.step_count())
+    }
 }
 /// A track's settings that are not its parts: what a removed track takes
 /// with it and its undo brings back.
@@ -1264,7 +1377,7 @@ type HitId = (usize, u16, u8, u8, u64);
 /// the transport. Transport beats, so every move of the transport goes
 /// through [`DrumSwitch::step`]: a locate or a stop ends a switch (the
 /// selected pattern plays from song beat 0), a rebase that keeps playing
-/// moves it with the transport (C1, second audit).
+/// moves it with the transport.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DrumSwitch {
     /// The selected pattern plays from song beat 0, as saved.
@@ -1413,6 +1526,17 @@ struct Run {
     group: f64,
     takes: f64,
 }
+/// Where a clip starts in its take, in beats, for a host that plays the take
+/// at another speed than its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClipCount {
+    /// The tempo the part counts at (`AudioClip::tempo`).
+    pub tempo: Option<f64>,
+    /// Beats from the take's first sample to this clip's start.
+    pub beat: f64,
+    /// Beats from the take's first sample to where the part starts.
+    pub lead: f64,
+}
 /// One audio layer's sounding window inside the loop cycle.
 #[derive(Clone, Debug)]
 struct ClipEvent {
@@ -1422,12 +1546,40 @@ struct ClipEvent {
     id: String,
     /// The take's first sample, in cycle-relative beats.
     at: f64,
+    tempo: Option<f64>,
+    /// Beats of the take before the part starts.
+    lead: f64,
+}
+impl ClipEvent {
+    fn count(&self, phase: f64) -> ClipCount {
+        ClipCount {
+            tempo: self.tempo,
+            beat: phase - self.at,
+            lead: self.lead,
+        }
+    }
 }
 #[derive(Clone, Debug)]
 struct History {
     kind: &'static str,
-    state: Saved,
+    /// The song to put back. `None`: a step of settings alone.
+    state: Option<Saved>,
     size: usize,
+    /// When [`State::remember`] made it (0: an undo or redo's own).
+    serial: u64,
+    /// The settings it changed, which the host puts back.
+    setting: Option<Box<settings::Step>>,
+}
+impl History {
+    fn new(kind: &'static str, state: Option<Saved>) -> Self {
+        Self {
+            kind,
+            size: state.as_ref().map_or(0, Saved::size),
+            state,
+            serial: 0,
+            setting: None,
+        }
+    }
 }
 /// How a recording's music begins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1441,13 +1593,29 @@ enum Cue {
     /// It records from where the transport is.
     Now,
 }
+/// Where the transport was before the song's shape changed
+/// ([`Worker::leave_place`]).
+struct Place {
+    beat: f64,
+    tape: bool,
+}
 /// A recording in progress: everything that lives exactly as long as it
 /// does. It lives inside [`Transport::Recording`] or
 /// [`Transport::Overdubbing`], so leaving the recording drops all of it at
 /// once (the one reset list).
 #[derive(Clone, Debug)]
 struct Pass {
+    /// The first history step this recording could make.
+    mark: u64,
     wheels: Vec<WheelPoint>,
+    /// Knob movement this pass has taken and no part holds yet.
+    moves: Vec<movement::Captured>,
+    /// Set once this recording wrote movement into a part.
+    moves_before: Option<movement::Before>,
+    /// Undo ends this recording: its notes and movement come off as one step.
+    undone: bool,
+    /// Controls whose movement no part has taken so far.
+    left: Vec<movement::Left>,
     cue: Cue,
     /// The audio take this recording writes, once the host started it.
     audio: Option<RecAudio>,
@@ -1458,6 +1626,8 @@ struct Pass {
     merge: f64,
     /// A pass of this recording has been kept as its own undo step.
     stepped: bool,
+    /// An earlier pass of this recording kept notes or audio.
+    noted: bool,
     /// This recording has run through the cycle's wrap.
     cycled: bool,
     /// The cycle (loop repeat) the current pass is in.
@@ -1469,25 +1639,34 @@ struct Pass {
     bar: f64,
     /// A first take over drums that were playing: they play on into it.
     lead: Option<Lead>,
+    /// What the bass under the chords has played.
+    bass: bass::Take,
 }
 impl Pass {
     fn new(tracks: usize, cue: Cue, bar: f64) -> Self {
         Self {
+            mark: 0,
             cue,
             wheels: vec![],
+            moves: vec![],
+            moves_before: None,
+            undone: false,
+            left: vec![],
             audio: None,
             runs: vec![Run::default(); tracks],
             merge: 0.0,
             stepped: false,
+            noted: false,
             cycled: false,
             cycle: 0.0,
             start: 0.0,
             bar,
             lead: None,
+            bass: bass::Take::default(),
         }
     }
 }
-/// What the transport is doing: the looper's one phase (README pass 3).
+/// What the transport is doing: the looper's one phase.
 /// Every other reading (`recording()`, `counting()`, the published
 /// [`Phase`], the host's input) derives from it. [`State::enter`] is its
 /// only writer.
@@ -1582,6 +1761,8 @@ struct State {
     input: Ordered<Input>,
     sched: Schedule,
     wheel_layers: Vec<usize>,
+    move_layers: Vec<usize>,
+    next_serial: u64,
     events: Vec<Event>,
     length: f64,
     /// The song's end was set by hand ([`Document::end_set`]): by
@@ -1608,7 +1789,7 @@ struct State {
     /// Each track place's identity ([`Publication::track_ids`]): it moves
     /// with its track when a track before it is removed; every place the
     /// song stops using takes a new one ([`State::use_tracks`]), so no
-    /// identity ever names two tracks (C2, second audit).
+    /// identity ever names two tracks.
     ids: Vec<u64>,
     next_track_id: u64,
     kinds: Vec<TrackKind>,
@@ -1626,6 +1807,8 @@ struct State {
     next_id: f64,
     undos: Vec<History>,
     redos: Vec<History>,
+    /// What the last Undo or Redo of a setting left for the host to apply.
+    to_apply: Vec<(Option<usize>, Setting)>,
     batch: Batch,
     transport: Transport,
     beat: f64,
@@ -1653,6 +1836,8 @@ struct State {
     /// the player's pad already sounded them, so this pass does not play
     /// them again.
     drum_played: Vec<(usize, u16, u8, f64)>,
+    /// Said with the next publication that says nothing itself.
+    unsaid: Option<&'static str>,
 }
 #[derive(Clone, Copy)]
 struct Launch {
@@ -1674,6 +1859,8 @@ impl State {
             input: Ordered::default(),
             sched: Schedule::default(),
             wheel_layers: vec![],
+            move_layers: vec![],
+            next_serial: 1,
             events: vec![],
             length: 0.0,
             end_set: false,
@@ -1701,6 +1888,7 @@ impl State {
             next_id: 1.0,
             undos: vec![],
             redos: vec![],
+            to_apply: vec![],
             batch: Batch::Closed,
             transport: Transport::Empty,
             beat: 0.0,
@@ -1719,11 +1907,18 @@ impl State {
             drum_fill: false,
             drum_gesture: None,
             drum_played: vec![],
+            unsaid: None,
         }
     }
     /// The song has music: layers, or a drum machine.
     fn has_content(&self) -> bool {
         !self.layers.is_empty() || self.drums.is_some()
+    }
+    /// Something was recorded, drawn or placed: a part, or a drum step in any
+    /// pattern. Drums without one (a kit picked, every step taken out) are
+    /// still the song's, but they give it no length: it is as an empty song.
+    fn has_music(&self) -> bool {
+        !self.layers.is_empty() || self.drums.as_ref().is_some_and(|d| !d.is_blank())
     }
     /// Play has something to play ([`playable`]).
     fn playable(&self) -> bool {
@@ -1864,7 +2059,11 @@ impl State {
             self.launch = None;
             self.rate_trim = 0.0;
         }
+        let mark = self.transport.pass().map_or(self.next_serial, |p| p.mark);
         self.transport = to;
+        if let Some(pass) = self.transport.pass_mut() {
+            pass.mark = mark;
+        }
     }
     /// Stopped: Paused, or Empty without music.
     /// The transport's beats moved by `by` while the music plays on: the
@@ -1876,7 +2075,7 @@ impl State {
         }
     }
     fn enter_stopped(&mut self) {
-        // Stopped, the selected pattern is the one that plays (C1).
+        // Stopped, the selected pattern is the one that plays.
         self.drum_switch.step(SwitchEvent::Settle);
         self.enter(if !self.has_content() {
             Transport::Empty
@@ -2102,7 +2301,7 @@ impl State {
             max(start, min(length, (hi / bar - 1e-9).ceil() * bar)),
         ]
     }
-    /// A stored span for a part that has none (D5): its derived bounds, or,
+    /// A stored span for a part that has none: its derived bounds, or,
     /// when those are empty (notes past the song's end), its notes' own
     /// bars.
     fn backfill_spans(&mut self, bar: f64) {
@@ -2143,7 +2342,7 @@ impl State {
             }
         }
     }
-    /// A recorded MIDI part's span (D1, as amended): from the bar where
+    /// A recorded MIDI part's span: from the bar where
     /// recording started to its last note's release rounded up to the next
     /// beat (at least a beat long), so the empty tail before the stop is
     /// clipped away. A pass that ran to the cycle's wrap (`cycle`: the
@@ -2163,6 +2362,12 @@ impl State {
         let release = notes
             .iter()
             .fold(f64::NEG_INFINITY, |end, n| max(end, n.beat + n.duration));
+        // A knob turned after the last note is part of the take.
+        let release = if notes.is_empty() {
+            release
+        } else {
+            max(release, self.moves_reach())
+        };
         let to = match cycle {
             Some(end) => min(MAX_BEATS, end),
             None => max(start + 1.0, (release - 1e-9).ceil()),
@@ -2211,6 +2416,7 @@ impl State {
                 made.push(Layer {
                     track: source.track,
                     wheels: source.shifted_wheels(offset, false),
+                    moves: source.shifted_moves(offset, false),
                     notes,
                     group,
                     take: group.and(source.take),
@@ -2345,7 +2551,6 @@ impl State {
             end_set: self.end_set,
             quant: self.quant.clone(),
             cycle: self.cycle,
-            has_cycle: true,
             kinds: self.kinds.clone(),
             drums: self.drums.clone(),
             tracks: self.tracks_in_use(),
@@ -2354,8 +2559,10 @@ impl State {
             racks: self.racks.clone(),
             ids: self.ids.clone(),
             shifted: None,
+            recall_voice: None,
             armed: self.armed,
             with_audio: self.with_audio,
+            unfitted: self.recording() || matches!(self.drum_switch, DrumSwitch::Queued { .. }),
         }
     }
     /// Every track's [`Strip`] (only tracks in use have one to keep).
@@ -2406,8 +2613,9 @@ impl State {
         let n = n.min(self.config.tracks);
         if self.config.variable_tracks && n > self.in_use {
             self.in_use = n;
-            for h in self.undos.iter_mut().chain(self.redos.iter_mut()) {
-                h.state.tracks = h.state.tracks.max(n);
+            let steps = self.undos.iter_mut().chain(self.redos.iter_mut());
+            for state in steps.filter_map(|h| h.state.as_mut()) {
+                state.tracks = state.tracks.max(n);
             }
         }
     }
@@ -2470,32 +2678,64 @@ impl State {
         self.with_audio = self.with_audio.filter(|&t| t < n);
         self.fix_targets();
     }
-    fn history(kind: &'static str, state: Saved) -> History {
-        // A drum machine's steps count toward the history's note budget.
-        let size = state.layers.iter().map(|l| l.notes.len()).sum::<usize>()
-            + state.drums.as_ref().map_or(0, |d| d.step_count());
-        History { kind, state, size }
-    }
     fn trim(&mut self) {
         let mut kept: usize = self.undos.iter().chain(&self.redos).map(|e| e.size).sum();
-        while self.undos.len() > 1 && (self.undos.len() > HISTORY_STEPS || kept > HISTORY_NOTES) {
-            kept -= self.undos.remove(0).size;
+        let mut recorded = self.undos.iter().filter(|h| h.state.is_some()).count();
+        while self.undos.len() > 1 && (recorded > HISTORY_STEPS || kept > HISTORY_NOTES) {
+            let oldest = self.undos.remove(0);
+            kept -= oldest.size;
+            recorded -= usize::from(oldest.state.is_some());
         }
     }
     fn remember(&mut self, kind: &'static str, before: Option<Saved>) {
         // Any other step ends a drum gesture's (and a rack gesture's).
         self.drum_gesture = None;
         self.rack_gesture = None;
-        if let Batch::Open { stepped, .. } = &mut self.batch {
-            if *stepped {
-                return;
-            }
-            *stepped = true;
+        let joins = self.joins_batch();
+        if joins && self.undos.last().is_some_and(|h| h.state.is_some()) {
+            return;
         }
         let saved = before.unwrap_or_else(|| self.save());
-        self.redos.clear();
-        self.undos.push(Self::history(kind, saved));
+        let mut step = History::new(kind, Some(saved));
+        if joins {
+            // The batch began with a setting: one step holds both.
+            step.setting = self.undos.pop().and_then(|h| h.setting);
+        }
+        self.push_step(step);
         self.trim();
+    }
+    /// Another song is here: nothing done before it can be undone.
+    fn forget_history(&mut self) {
+        self.undos.clear();
+        self.redos.clear();
+        self.to_apply.clear();
+        self.unsaid = None;
+    }
+    /// Nothing is left for [`Worker::clear`] to take out.
+    fn is_clear(&self) -> bool {
+        !self.has_content()
+            && self.length == 0.0
+            && self.cycle.is_none()
+            && (!self.config.variable_tracks || self.tracks_in_use() == 1)
+            && !self.muted.iter().chain(&self.soloed).any(|&on| on)
+            && self.quant.iter().all(|&q| q == 0.0)
+            && self.names.iter().all(Option::is_none)
+            && self.racks.is_empty()
+    }
+    /// Whether the step on top is this batch's own, so what changes next is
+    /// more of it. The batch has its step from here on.
+    fn joins_batch(&mut self) -> bool {
+        match &mut self.batch {
+            Batch::Open { stepped, .. } => std::mem::replace(stepped, true),
+            Batch::Closed => false,
+        }
+    }
+    /// A new step: what was undone before it cannot come back.
+    fn push_step(&mut self, mut step: History) {
+        self.redos.clear();
+        step.serial = self.next_serial;
+        self.next_serial += 1;
+        self.undos.push(step);
     }
     fn step_once(&mut self, before: Option<Saved>) {
         match self.transport.pass_mut() {
@@ -2511,13 +2751,23 @@ impl State {
         let recording = self.run_groups();
         loop_format::tidy_except(&mut self.layers, &recording);
         self.adopt_keys();
-        self.wheel_layers = self.layers.iter().enumerate()
-            .filter_map(|(i, l)| (!l.wheels.is_empty()).then_some(i)).collect();
+        self.wheel_layers = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (!l.wheels.is_empty()).then_some(i))
+            .collect();
+        self.move_layers = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| (!l.moves.is_empty()).then_some(i))
+            .collect();
         self.events.clear();
         self.invalidate();
         let lo = self.loop_lo();
         let len = self.loop_len();
-        // A live loop's repeats sound as the part does now (D3), within the
+        // A live loop's repeats sound as the part does now, within the
         // song's note limit.
         let mut budget = loop_format::repeat_budget(&self.layers);
         for l in &self.layers {
@@ -2568,6 +2818,7 @@ impl State {
                 };
                 // A repeat plays the take from the same place in the part.
                 let at = audio.at + offset;
+                let lead = l.span.map_or(0.0, |span| span[0] - audio.at);
                 for [start, end] in sounding {
                     let from = max(start, lo) - lo;
                     let to = min(end, lo + len) - lo;
@@ -2580,6 +2831,8 @@ impl State {
                         track: l.track as usize,
                         id: audio.id.clone(),
                         at: at - lo,
+                        tempo: audio.tempo,
+                        lead,
                     });
                 }
             }
@@ -2640,6 +2893,8 @@ impl State {
             Self::snap_list(&mut l.notes, grid, self.length, self.looping);
         }
         l.set_span(self.recorded_span(&l.notes, cycle));
+        let end = cycle.unwrap_or(MAX_BEATS);
+        self.lay_moves(&mut l, end);
         self.layers.push(l);
     }
     /// Whether to merge MIDI cycle passes from one recording into a layer.
@@ -2681,6 +2936,9 @@ impl State {
                     let at = layer.notes.len() - 1;
                     Self::include_note_in_span(layer, at);
                 }
+                let mut layer = std::mem::take(&mut self.layers[index]);
+                self.lay_moves(&mut layer, cycle.unwrap_or(MAX_BEATS));
+                self.layers[index] = layer;
             }
             None => {
                 self.add_layer(notes, false, cycle);
@@ -2723,7 +2981,7 @@ impl State {
         let mut l = Layer {
             track: rec.track as f64,
             span: Some([start, end]),
-            audio: Some(AudioClip { id: rec.id, at }),
+            audio: Some(AudioClip::new(rec.id, at)),
             ..Layer::default()
         };
         if take {
@@ -3354,6 +3612,11 @@ impl Worker {
             s.keep_tracks_in_use();
             (s.mode(), s.layers.len(), s.length)
         };
+        let message = if message.is_empty() {
+            self.state.borrow_mut().unsaid.take().map_or(message, str::to_owned)
+        } else {
+            message
+        };
         let position = self.position().await?;
         let bar = if self.state.borrow().drums.is_some() {
             Some(self.bar().await?)
@@ -3539,6 +3802,7 @@ impl Worker {
         when: f64,
         offset: f64,
         until: f64,
+        count: ClipCount,
     ) -> Result<()> {
         {
             let mut s = self.state.borrow_mut();
@@ -3550,6 +3814,7 @@ impl Worker {
             when,
             offset,
             until,
+            count,
         })
         .await
     }
@@ -3565,12 +3830,14 @@ impl Worker {
         let spb = 60.0 / self.tempo().await?;
         for c in clips {
             if ph >= c.beat && ph < c.end {
+                let count = c.count(ph);
                 self.clip(
                     c.track,
                     c.id,
                     when,
                     (ph - c.at) * spb,
                     when + (c.end - ph) * spb,
+                    count,
                 )
                 .await?;
             }
@@ -3959,12 +4226,14 @@ impl Worker {
                 if at > from && at <= to {
                     let beat = self.state.borrow().beat;
                     let when = now + (at - beat) * spb;
+                    let count = c.count(c.beat);
                     self.clip(
                         c.track,
                         c.id,
                         when,
                         (c.beat - c.at) * spb,
                         when + (c.end - c.beat) * spb,
+                        count,
                     )
                     .await?;
                 }
@@ -4373,12 +4642,10 @@ impl Worker {
             s.input.clear();
         }
         let armed = self.state.borrow().armed;
-        if self.state.borrow().muted[armed] {
-            self.mute(armed as f64, false).await?;
-        }
+        self.unmute(armed).await?;
         let with = self.state.borrow().audio_target().filter(|&t| t != armed);
-        if let Some(with) = with.filter(|&t| self.state.borrow().muted[t]) {
-            self.mute(with as f64, false).await?;
+        if let Some(with) = with {
+            self.unmute(with).await?;
         }
         let count = self.number(Effect::CountIn).await?;
         let count = if count == 0.0 || count.is_nan() {
@@ -4405,7 +4672,11 @@ impl Worker {
         let tracks = self.state.borrow().config.tracks;
         let over_drums = {
             let s = self.state.borrow();
-            !s.defines_length() && s.drums.is_some()
+            // Drums without a step play nothing to record over: the take
+            // begins as in an empty song.
+            !s.defines_length()
+                && s.drums.is_some()
+                && (s.has_music() || s.mode() == Mode::Playing)
         };
         if self.state.borrow().defines_length() {
             let from;
@@ -4477,7 +4748,7 @@ impl Worker {
         }
         if !self.begin_audio().await? && self.state.borrow().midi_target().is_none() {
             // Nothing would capture: an audio-only take whose input did not
-            // start never runs (README row 4). Back to where it was.
+            // start never runs. Back to where it was.
             return self.refuse_take(before.0, before.1).await;
         }
         self.publish(String::new()).await
@@ -4599,8 +4870,10 @@ impl Worker {
                 return Ok(false);
             };
             if s.layers.is_empty() && !s.end_set {
-                // A pattern still playing until the loop's end keeps its length.
+                let stopped = matches!(s.mode(), Mode::Empty | Mode::Paused);
                 let drums = match s.drum_switch {
+                    _ if stopped && m.is_blank() => 0.0,
+                    // A pattern still playing until the loop's end keeps its length.
                     DrumSwitch::Queued {
                         from, resize: true, ..
                     } => {
@@ -4620,27 +4893,11 @@ impl Worker {
         if target == self.state.borrow().length {
             return Ok(false);
         }
-        self.catch_up().await?;
-        let tape = self.state.borrow().linear();
-        let at = if tape {
-            self.state.borrow().beat
-        } else {
-            self.position().await?
-        };
+        let place = self.leave_place().await?;
         self.state.borrow_mut().length = target;
         self.fix_cycle().await?;
         self.state.borrow_mut().rebuild();
-        let to = {
-            let s = self.state.borrow();
-            if tape {
-                at
-            } else if s.looping {
-                s.in_cycle(at)
-            } else {
-                min(at, s.length)
-            }
-        };
-        self.jump(to).await?;
+        self.take_place(place).await?;
         self.state.borrow_mut().last_published = -1.0;
         Ok(true)
     }
@@ -4945,6 +5202,8 @@ impl Worker {
             s.close_input_at(boundary);
             let before = s.save();
             let end = s.loop_lo() + length;
+            let held = s.held_moves(s.loop_lo());
+            let mut moved = s.pass().is_some_and(|p| !p.moves.is_empty());
             // Audio always becomes a take. MIDI follows the cycle policy.
             let audio = s.add_audio_layer(end, ended, true);
             let draft = std::mem::take(&mut s.draft);
@@ -4956,13 +5215,18 @@ impl Worker {
                 } else {
                     s.add_layer(draft, true, Some(end));
                 }
+            } else {
+                moved = s.lay_moves_on_parts(end);
             }
+            s.keep_bass(boundary, notes, Some(end), !merges);
             let lo = s.loop_lo();
             if let Some(pass) = s.transport.pass_mut() {
                 pass.wheels.clear();
                 if let Some(p) = last_wheel { pass.wheels.push(WheelPoint {beat: lo, ..p}); }
+                pass.moves = held;
+                pass.noted |= audio || notes;
             }
-            if audio || notes {
+            if audio || notes || moved {
                 if s.steps_per_pass() {
                     s.remember("pass", Some(before));
                 } else {
@@ -4970,7 +5234,7 @@ impl Worker {
                 }
                 s.rebuild();
             }
-            (audio || notes, notes && merges)
+            (audio || notes || moved, notes && merges)
         };
         // Merged notes sound from this pass on.
         if merged && self.state.borrow().running() {
@@ -5006,8 +5270,9 @@ impl Worker {
             } else {
                 s.real(s.beat)
             };
+            let moved = s.pass().is_some_and(|p| !p.moves.is_empty());
             (
-                (!s.draft.is_empty() || tape || audio)
+                (!s.draft.is_empty() || tape || audio || moved)
                     .then(|| (!s.pass().is_some_and(|p| p.stepped)).then(|| s.save()))
                     .flatten(),
                 s.length,
@@ -5096,6 +5361,7 @@ impl Worker {
                     }
                 }
             }
+            s.keep_bass(held_end, added, part_end, false);
             if let Some(end) = audio_end {
                 let track = s
                     .pass()
@@ -5106,12 +5372,20 @@ impl Worker {
                     added |= s.add_audio_layer(end, pass_cycle, take);
                 }
             }
+            let noted = added || s.pass().is_some_and(|p| p.noted);
+            // A pass that only turned knobs (or one a part did not take
+            // them from) moves the parts already there.
+            if !sliver && s.lay_moves_on_parts(pass_end) {
+                added = true;
+            }
             if added || s.length != was {
                 s.step_once(before);
             }
             let takes = s.settle();
+            s.step_moves(noted);
+            let left = s.leave_controls();
             s.draft.clear();
-            (added, takes)
+            (added || left, takes)
         };
         self.end_audio().await?;
         Ok(added || takes)
@@ -5133,8 +5407,8 @@ impl Worker {
         };
         let was = self.state.borrow().length;
         let added = self.commit().await?;
-        if !self.state.borrow().has_content() {
-            return self.empty(message).await;
+        if !self.state.borrow().has_music() {
+            return self.empty(message, true).await;
         }
         if counting {
             self.catch_up().await?;
@@ -5221,7 +5495,7 @@ impl Worker {
             !s.has_content() && s.length != 0.0
         };
         if empty {
-            return self.empty(message).await;
+            return self.empty(message, true).await;
         }
         {
             let mut s = self.state.borrow_mut();
@@ -5246,6 +5520,16 @@ impl Worker {
         Ok(())
     }
     async fn restore(&self, saved: Saved, message: String) -> Result<()> {
+        let resized = {
+            let s = self.state.borrow();
+            (saved.length, saved.cycle) != (s.length, s.cycle)
+        };
+        let unfitted = saved.unfitted;
+        let from = if resized {
+            Some(self.leave_place().await?)
+        } else {
+            None
+        };
         {
             let mut s = self.state.borrow_mut();
             s.layers = saved.layers;
@@ -5275,7 +5559,7 @@ impl Worker {
                     s.muted[t] = strip.muted;
                     s.soloed[t] = strip.soloed;
                     s.inst[t] = strip.inst;
-                    if !strip.sound.is_empty() {
+                    if !strip.sound.is_empty() || s.sound.is_some() {
                         let tracks = s.config.tracks;
                         let sound = s.sound.get_or_insert_with(Default::default);
                         sound.tracks.resize(tracks, loop_format::TrackSound::default());
@@ -5284,14 +5568,15 @@ impl Worker {
                 }
                 s.use_tracks(saved.tracks);
             }
+            if let Some(voice) = saved.recall_voice {
+                s.set_recall_voice(*voice);
+            }
             // The step's identities, after use_tracks: an undo brings a
             // removed track back as itself, a redo its replacement.
             if saved.ids.len() == s.ids.len() {
                 s.ids = saved.ids;
             }
-            if saved.has_cycle {
-                s.cycle = saved.cycle;
-            }
+            s.cycle = saved.cycle;
             // The drums' Mute and Solo stay as they are, as a track's do (they are
             // no undo step: Command::Drum SetStrip).
             let latches = s.drums.as_ref().map(|m| (m.strip.mute, m.strip.solo));
@@ -5304,15 +5589,20 @@ impl Worker {
             s.drum_gesture = None;
         }
         self.fix_cycle().await?;
-        if !self.state.borrow().has_content() {
-            return self.empty(message).await;
+        if !self.state.borrow().has_music() {
+            return self.empty(message, true).await;
         }
         {
             let mut s = self.state.borrow_mut();
             s.enter_paused_if_empty();
             s.rebuild();
         }
-        self.fit_drums().await?;
+        if let Some(place) = from {
+            self.take_place(place).await?;
+        }
+        if unfitted {
+            self.fit_drums().await?;
+        }
         if self.state.borrow().running() {
             self.sync_held(None, None).await?;
         }
@@ -5320,111 +5610,92 @@ impl Worker {
         self.publish(message).await?;
         self.changed_notice().await
     }
+    /// Undo the step on top; without one, nothing changes. During a
+    /// recording the pass ends as Stop would end it and what it kept is
+    /// undone at once, so Redo brings the take back.
     async fn undo(&self) -> Result<()> {
-        let mode = self.state.borrow().mode();
-        if mode == Mode::Overdubbing {
-            if self.state.borrow().counting() {
-                self.catch_up().await?;
-                let at = self.state.borrow().count_to().unwrap();
-                self.jump(at).await?;
-            }
-            {
-                let mut s = self.state.borrow_mut();
-                s.draft.clear();
-                s.input.clear();
-            }
-            self.end_audio().await?;
-            let kept = self.state.borrow_mut().settle();
-            if kept {
-                self.state.borrow_mut().rebuild();
-                if self.state.borrow().running() {
-                    self.sync_held(None, None).await?;
-                }
-                self.changed_notice().await?;
-            }
-            if !self.state.borrow().has_content() {
-                return self.empty("Overdub undone.".into()).await;
-            }
-            self.state.borrow_mut().enter(Transport::Playing);
-            return self.publish("Overdub undone.".into()).await;
-        }
-        if mode == Mode::Recording {
-            return self.empty("Take undone.".into()).await;
-        }
-        let last = self.state.borrow_mut().undos.pop();
-        if let Some(last) = last {
-            {
-                let mut s = self.state.borrow_mut();
-                let mut saved = s.save();
-                saved.shifted = last.state.shifted;
-                s.redos.push(State::history(last.kind, saved));
-                s.trim();
-            }
-            return self
-                .restore(
-                    last.state,
-                    if last.kind == "pass" {
-                        "Last layer undone."
-                    } else {
-                        "Undone."
-                    }
-                    .into(),
-                )
-                .await;
-        }
-        if self.state.borrow().layers.is_empty() {
-            return Ok(());
-        }
-        let saved = {
+        let recording = {
             let mut s = self.state.borrow_mut();
-            let current = s.save();
-            s.redos.push(State::history("pass", current));
-            s.trim();
-            let mut layers = s.layers.clone();
-            layers.pop();
-            Saved {
-                layers,
-                length: s.length,
-                end_set: s.end_set,
-                quant: s.quant.clone(),
-                cycle: None,
-                has_cycle: false,
-                kinds: s.kinds.clone(),
-                drums: s.drums.clone(),
-                tracks: s.tracks_in_use(),
-                strips: s.strips(),
-                names: s.names.clone(),
-                racks: s.racks.clone(),
-                ids: s.ids.clone(),
-                shifted: None,
-                armed: s.armed,
-                with_audio: s.with_audio,
-            }
+            let first = s.mode() == Mode::Recording;
+            s.transport.pass_mut().map(|pass| {
+                pass.undone = true;
+                (first, pass.mark)
+            })
         };
-        self.restore(saved, "Last layer undone.".into()).await
+        let Some((first, mark)) = recording else {
+            return self.step_history(false, None).await;
+        };
+        let said = if first {
+            self.stop(String::new()).await?;
+            "Take undone."
+        } else {
+            // The song plays on under an undone overdub.
+            self.finish(String::new()).await?;
+            "Overdub undone."
+        };
+        // The take's step, and whatever was changed after it as it recorded.
+        let steps = {
+            let s = self.state.borrow();
+            let take = |h: &History| matches!(h.kind, "pass" | "turn") && h.serial >= mark;
+            s.undos.iter().rev().position(take).map_or(0, |i| i + 1)
+        };
+        for _ in 0..steps {
+            self.step_history(false, Some(said)).await?;
+        }
+        if steps == 0 {
+            self.publish(said.into()).await?;
+        }
+        if first && !self.state.borrow().running() {
+            self.state.borrow_mut().beat = 0.0;
+            self.publish(said.into()).await?;
+        }
+        Ok(())
     }
     async fn redo(&self) -> Result<()> {
-        if self.state.borrow().recording() || self.state.borrow().redos.is_empty() {
+        if self.state.borrow().recording() {
             return Ok(());
         }
-        let next = self.state.borrow_mut().redos.pop().unwrap();
-        {
+        self.step_history(true, None).await
+    }
+    /// Take the step on top of the history (`redo`: of what was undone) back:
+    /// the song as the step holds it, the settings it changed left for the
+    /// host to apply, and the step itself kept the other way round.
+    async fn step_history(&self, redo: bool, said: Option<&str>) -> Result<()> {
+        let (state, kind) = {
             let mut s = self.state.borrow_mut();
-            let mut saved = s.save();
-            saved.shifted = next.state.shifted;
-            s.undos.push(State::history(next.kind, saved));
-            s.trim();
-        }
-        self.restore(
-            next.state,
-            if next.kind == "pass" {
-                "Layer redone."
-            } else {
-                "Redone."
+            // What was still to be said was about the song before this.
+            s.unsaid = None;
+            let from = if redo { &mut s.redos } else { &mut s.undos };
+            let Some(step) = from.pop() else {
+                return Ok(());
+            };
+            if let Some(setting) = &step.setting {
+                let settings = s.settings_of(setting, redo);
+                s.to_apply.extend(settings);
             }
-            .into(),
-        )
-        .await
+            let now = step.state.as_ref().map(|state| {
+                let mut now = s.save();
+                now.shifted = state.shifted;
+                now.recall_voice = state.recall_voice.as_ref().map(|v| s.recall_voice(v.track));
+                now
+            });
+            let mut back = History::new(step.kind, now);
+            back.setting = step.setting;
+            let to = if redo { &mut s.undos } else { &mut s.redos };
+            to.push(back);
+            s.trim();
+            (step.state, step.kind)
+        };
+        let said = said.unwrap_or(match (kind, redo) {
+            ("pass", false) => "Last layer undone.",
+            ("pass", true) => "Layer redone.",
+            (_, false) => "Undone.",
+            (_, true) => "Redone.",
+        });
+        match state {
+            Some(state) => self.restore(state, said.into()).await,
+            None => self.publish(said.into()).await,
+        }
     }
     async fn wipe(&self, keep_ruler_range: bool) -> Result<()> {
         self.end_audio().await?;
@@ -5436,10 +5707,6 @@ impl Worker {
         s.input.clear();
         s.events.clear();
         s.invalidate();
-        let tracks = s.config.tracks;
-        s.muted = vec![false; tracks];
-        s.soloed = vec![false; tracks];
-        s.quant = vec![0.0; tracks];
         if !keep_ruler_range || !s.has_ruler_range() {
             s.length = 0.0;
             s.end_set = false;
@@ -5452,14 +5719,23 @@ impl Worker {
         s.drum_played.clear();
         Ok(())
     }
-    async fn empty(&self, message: String) -> Result<()> {
-        let quant = self.state.borrow().quant.clone();
-        // Cancelling or undoing a take leaves the ruler ready for another pass.
-        self.wipe(true).await?;
+    /// The song has no music left: it stops at its start. Cancelling or
+    /// undoing a take keeps the end or loop set on the ruler, ready for
+    /// another pass (`keep_ruler_range`). Deleting the last of the music
+    /// takes them with it (at a batch's end, when nothing came back by then);
+    /// Undo brings both back.
+    async fn empty(&self, message: String, keep_ruler_range: bool) -> Result<()> {
+        let batched = match &mut self.state.borrow_mut().batch {
+            Batch::Open { emptied, .. } => {
+                *emptied |= !keep_ruler_range;
+                true
+            }
+            Batch::Closed => false,
+        };
+        self.wipe(keep_ruler_range || batched).await?;
         self.fit_drums().await?;
         {
             let mut s = self.state.borrow_mut();
-            s.quant = quant;
             if let Batch::Open { dirty, .. } = &mut s.batch {
                 *dirty = true;
                 return Ok(());
@@ -5468,8 +5744,46 @@ impl Worker {
         self.publish(message).await?;
         self.changed_notice().await
     }
+    /// Take everything out of the song, as one step: its parts and drums,
+    /// its tracks but the first (which keeps its instrument and sound), their
+    /// names, effects, Mute and Solo. A take still recording is kept first,
+    /// so undo reaches it too.
     async fn clear(&self) -> Result<()> {
+        if self.state.borrow().recording() {
+            self.stop(String::new()).await?;
+        }
+        if self.state.borrow().is_clear() {
+            return self.publish(String::new()).await;
+        }
+        {
+            let mut s = self.state.borrow_mut();
+            let mut before = s.save();
+            // Every track comes back with its own settings.
+            before.shifted = Some(0);
+            s.remember("clear", Some(before));
+        }
+        self.clear_out().await?;
+        self.publish("Song cleared.".into()).await?;
+        self.changed_notice().await
+    }
+    /// An empty song with a history of its own: nothing before it can be
+    /// undone.
+    async fn new_song(&self) -> Result<()> {
         let had = self.state.borrow().has_content();
+        self.clear_out().await?;
+        {
+            let mut s = self.state.borrow_mut();
+            s.kinds[0] = TrackKind::Midi;
+            s.fix_targets();
+            s.forget_history();
+        }
+        self.publish(String::new()).await?;
+        if had {
+            self.changed_notice().await?;
+        }
+        Ok(())
+    }
+    async fn clear_out(&self) -> Result<()> {
         {
             let mut s = self.state.borrow_mut();
             s.drums = None;
@@ -5477,29 +5791,21 @@ impl Worker {
             s.drum_gesture = None;
         }
         self.wipe(false).await?;
-        {
-            // A new song starts with one track, named by default.
-            let mut s = self.state.borrow_mut();
-            if s.config.variable_tracks {
-                s.use_tracks(1);
-            }
-            s.names.iter_mut().for_each(|n| *n = None);
-            let tracks = s.config.tracks;
-            s.racks = loop_format::SongRacks {
-                tracks: vec![None; tracks],
-                ..Default::default()
-            };
-            s.rack_gesture = None;
+        let mut s = self.state.borrow_mut();
+        // One track is left, named by default.
+        if s.config.variable_tracks {
+            s.use_tracks(1);
         }
-        {
-            let mut s = self.state.borrow_mut();
-            s.undos.clear();
-            s.redos.clear();
-        }
-        self.publish(String::new()).await?;
-        if had {
-            self.changed_notice().await?;
-        }
+        let tracks = s.config.tracks;
+        s.muted = vec![false; tracks];
+        s.soloed = vec![false; tracks];
+        s.quant = vec![0.0; tracks];
+        s.names.iter_mut().for_each(|n| *n = None);
+        s.racks = loop_format::SongRacks {
+            tracks: vec![None; tracks],
+            ..Default::default()
+        };
+        s.rack_gesture = None;
         Ok(())
     }
     async fn record_targets(&self, midi: Option<f64>, audio: Option<f64>) -> Result<bool> {
@@ -5524,9 +5830,7 @@ impl Worker {
             s.with_audio = midi.and(audio);
         }
         for track in [midi, audio].into_iter().flatten() {
-            if self.state.borrow().muted[track] {
-                self.mute(track as f64, false).await?;
-            }
+            self.unmute(track).await?;
         }
         self.publish(String::new()).await?;
         Ok(true)
@@ -5541,7 +5845,7 @@ impl Worker {
             track != s.armed || s.with_audio_target().is_some()
         };
         // Arming another track while a first take counts in or waits for
-        // its first note moves the input target with it (README row 18):
+        // its first note moves the input target with it:
         // when audio is recorded before or after, the lead-in starts again
         // on the new targets, so its take is the new track's, never left
         // open on the old one.
@@ -5563,9 +5867,7 @@ impl Worker {
                 s.armed = track;
                 s.with_audio = None;
             }
-            if self.state.borrow().muted[track] {
-                self.mute(track as f64, false).await?;
-            }
+            self.unmute(track).await?;
             return self.record().await;
         }
         let first_pass = {
@@ -5606,9 +5908,7 @@ impl Worker {
             s.armed = track;
             s.with_audio = None;
         }
-        if self.state.borrow().muted[track] {
-            self.mute(track as f64, false).await?;
-        }
+        self.unmute(track).await?;
         if first_pass && self.state.borrow().mode() == Mode::Overdubbing {
             self.begin_audio().await?;
         }
@@ -5624,6 +5924,21 @@ impl Worker {
             }
             Ok(())
         }
+    }
+    /// A track about to record is heard: an undo step, as a hand's own
+    /// unmute is.
+    async fn unmute(&self, track: usize) -> Result<()> {
+        if !self.state.borrow().muted[track] {
+            return Ok(());
+        }
+        let change = Change {
+            track: Some(track),
+            before: Setting::Mute(true),
+            after: Setting::Mute(false),
+        };
+        let at = f64::NEG_INFINITY;
+        self.state.borrow_mut().remember_settings(vec![change], None, at);
+        self.mute(track as f64, false).await
     }
     async fn mute(&self, track: f64, on: bool) -> Result<()> {
         let Some(track) = self.state.borrow().track(track) else {
@@ -5693,18 +6008,22 @@ impl Worker {
             s.remember("clearTrack", None);
             s.layers = keep;
         }
+        self.parts_removed().await
+    }
+    /// Parts were deleted: the song plays on with what is left, its drums
+    /// alone perhaps. With nothing left it is empty, and stops.
+    async fn parts_removed(&self) -> Result<()> {
         let empty = {
             let s = self.state.borrow();
-            !s.has_content() && s.mode() != Mode::Overdubbing
+            !s.has_music() && s.mode() != Mode::Overdubbing
         };
         if empty {
-            self.empty(String::new()).await
-        } else {
-            if self.state.borrow().layers.is_empty() {
-                self.fit_drums().await?;
-            }
-            self.changed().await
+            return self.empty(String::new(), false).await;
         }
+        if self.state.borrow().layers.is_empty() {
+            self.fit_drums().await?;
+        }
+        self.changed().await
     }
     async fn add_track(&self) -> Result<bool> {
         {
@@ -5895,10 +6214,9 @@ impl Worker {
             (had, n)
         };
         debug_assert_eq!(self.state.borrow().tracks_in_use(), n - 1);
-        let empty = !self.state.borrow().has_content();
-        if had_parts && empty {
-            self.empty(String::new()).await?;
-        } else if !empty {
+        if had_parts && !self.state.borrow().has_music() {
+            self.empty(String::new(), false).await?;
+        } else if self.state.borrow().has_content() {
             if self.state.borrow().layers.is_empty() {
                 self.fit_drums().await?;
             }
@@ -5934,12 +6252,8 @@ impl Worker {
             (s.layers.len() != before, n)
         };
         debug_assert_eq!(self.state.borrow().tracks_in_use(), n - 1);
-        let empty = {
-            let s = self.state.borrow();
-            !s.has_content()
-        };
-        if had_parts && empty {
-            self.empty(String::new()).await?;
+        if had_parts && !self.state.borrow().has_music() {
+            self.empty(String::new(), false).await?;
         } else if had_parts {
             if self.state.borrow().layers.is_empty() {
                 self.fit_drums().await?;
@@ -5985,22 +6299,25 @@ impl Worker {
         s.batch = Batch::Open {
             stepped: false,
             dirty: false,
+            emptied: false,
         };
         true
     }
     async fn batch_end(&self) -> Result<()> {
-        let dirty = {
-            let mut s = self.state.borrow_mut();
-            let dirty = matches!(
-                std::mem::replace(&mut s.batch, Batch::Closed),
-                Batch::Open { dirty: true, .. }
-            );
-            if dirty {
-                s.rebuild();
-            }
-            dirty
+        let batch = std::mem::replace(&mut self.state.borrow_mut().batch, Batch::Closed);
+        let Batch::Open { dirty, emptied, .. } = batch else {
+            return Ok(());
         };
+        let left_empty = {
+            let s = self.state.borrow();
+            emptied && !s.has_music() && !s.recording()
+        };
+        if left_empty {
+            self.wipe(false).await?;
+            self.fit_drums().await?;
+        }
         if dirty {
+            self.state.borrow_mut().rebuild();
             if self.state.borrow().running() {
                 self.sync_held(None, None).await?;
             }
@@ -6087,15 +6404,7 @@ impl Worker {
                 s.layers.remove(layer);
             }
         }
-        let empty = {
-            let s = self.state.borrow();
-            s.layers.is_empty() && s.mode() != Mode::Overdubbing
-        };
-        if empty {
-            self.empty(String::new()).await?;
-        } else {
-            self.changed().await?;
-        }
+        self.parts_removed().await?;
         Ok(true)
     }
     async fn delete_notes(&self, ids: Vec<f64>) -> Result<f64> {
@@ -6287,13 +6596,7 @@ impl Worker {
             return Ok(());
         }
         self.state.borrow_mut().remember("length", None);
-        self.catch_up().await?;
-        let tape = self.state.borrow().linear();
-        let at = if tape {
-            self.state.borrow().beat
-        } else {
-            self.position().await?
-        };
+        let place = self.leave_place().await?;
         {
             let mut s = self.state.borrow_mut();
             // A cycle over the whole song stays over the whole song (the
@@ -6302,25 +6605,42 @@ impl Worker {
                 s.cycle = None;
             }
             s.length = next;
-            // The owner set the song's end: exports end here.
+            // The song's end was set by hand: exports end here.
             s.end_set = true;
         }
         self.fix_cycle().await?;
         self.state.borrow_mut().rebuild();
-        let to = {
-            let s = self.state.borrow();
-            if tape {
-                at
-            } else if s.looping {
-                s.in_cycle(at)
-            } else {
-                min(at, s.length)
-            }
-        };
-        self.jump(to).await?;
+        self.take_place(place).await?;
         self.state.borrow_mut().last_published = -1.0;
         self.publish(String::new()).await?;
         self.changed_notice().await
+    }
+    /// Where the transport is before the song's length or cycle changes, as
+    /// a song beat (on tape, `linear`: the transport's own beat).
+    async fn leave_place(&self) -> Result<Place> {
+        self.catch_up().await?;
+        let tape = self.state.borrow().linear();
+        let beat = if tape {
+            self.state.borrow().beat
+        } else {
+            self.position().await?
+        };
+        Ok(Place { beat, tape })
+    }
+    /// Go on from the same song beat once the length or cycle has changed
+    /// (from the cycle's start when that beat is outside it).
+    async fn take_place(&self, from: Place) -> Result<()> {
+        let to = {
+            let s = self.state.borrow();
+            if from.tape {
+                from.beat
+            } else if s.looping {
+                s.in_cycle(from.beat)
+            } else {
+                min(from.beat, s.length)
+            }
+        };
+        self.jump(to).await
     }
     async fn locate(&self, at: f64) -> Result<()> {
         let cannot_locate = {
@@ -6382,6 +6702,7 @@ impl Worker {
         };
         {
             let mut s = self.state.borrow_mut();
+            s.remember("cycle", None);
             s.cycle = next;
             if let Some(cycle) = s.cycle {
                 if cycle.end > s.length {
@@ -6594,8 +6915,14 @@ impl Worker {
                 start: c[0],
                 end: c[1],
             });
+            if !s.has_music() {
+                // A loop left on the ruler after its music was deleted.
+                s.length = 0.0;
+                s.end_set = false;
+                s.cycle = None;
+            }
             s.fix_targets();
-            // Every part keeps its span (D5): an older song's are its
+            // Every part keeps its span: an older song's are its
             // derived bounds, written on its next save.
             s.backfill_spans(bar);
             s.rebuild();
@@ -6604,8 +6931,7 @@ impl Worker {
                 .iter()
                 .flat_map(|l| l.notes.iter())
                 .fold(1.0, |top, n| max(top, n.id + 1.0));
-            s.undos.clear();
-            s.redos.clear();
+            s.forget_history();
             s.next_group = s
                 .layers
                 .iter()
@@ -6715,15 +7041,6 @@ impl Worker {
             .map(|l| l.notes.len())
             .sum()
     }
-    /// Every note the song sounds, live loops' repeats included.
-    fn expanded_total(&self) -> usize {
-        self.state
-            .borrow()
-            .layers
-            .iter()
-            .map(loop_format::expanded_len)
-            .sum()
-    }
     fn fits(layer: &Layer, delta: f64) -> bool {
         layer.notes.iter().all(|n| {
             let first = if layer.before_trim(n) { -MAX_BEATS } else { 0.0 };
@@ -6786,6 +7103,7 @@ impl Worker {
                     take: group.and(original.take),
                     active: group.and(original.active),
                     span: Some([at, end]),
+                    moves: original.moves.clone(),
                     audio: original.audio.clone(),
                     ..Layer::default()
                 };
@@ -6855,6 +7173,132 @@ impl Worker {
         self.state.borrow_mut().punch = range;
         Ok(true)
     }
+    /// See `Command::ImportAudio`. A part whose track holds notes goes to
+    /// the first empty track instead; one with nowhere to go is left out.
+    async fn import_audio(&self, at: f64, parts: Vec<ImportedPart>) -> Result<usize> {
+        let mut end = 0.0;
+        let placed = {
+            let mut s = self.state.borrow_mut();
+            if !s.config.audio || s.recording() || !at.is_finite() {
+                return Ok(0);
+            }
+            let at = at.clamp(0.0, MAX_BEATS - 1.0);
+            let before = s.save();
+            let mut used = vec![false; s.config.tracks];
+            let mut placed = 0;
+            for part in parts {
+                if !loop_format::valid_audio_id(&part.take) || !(part.beats > 0.0) {
+                    continue;
+                }
+                let holds_notes = |t: usize| {
+                    s.layers
+                        .iter()
+                        .any(|l| l.track == t as f64 && l.audio.is_none())
+                };
+                let empty = |t: usize| !s.layers.iter().any(|l| l.track == t as f64);
+                let tracks = s.config.tracks;
+                let asked = Some(part.track)
+                    .filter(|&t| t < tracks && !used[t] && !holds_notes(t));
+                let Some(t) = asked.or_else(|| (0..tracks).find(|&t| !used[t] && empty(t)))
+                else {
+                    continue;
+                };
+                let in_use = s.tracks_in_use();
+                if t >= in_use {
+                    // New tracks come in empty, as an added one does.
+                    for new in in_use..=t {
+                        s.reset_track(new);
+                    }
+                    s.use_tracks(t + 1);
+                }
+                used[t] = true;
+                s.kinds[t] = TrackKind::Audio;
+                let to = (at + part.beats).min(MAX_BEATS);
+                end = max(end, to);
+                s.layers.push(Layer {
+                    track: t as f64,
+                    span: Some([at, to]),
+                    audio: Some(AudioClip {
+                        id: part.take,
+                        at,
+                        tempo: part.tempo,
+                    }),
+                    ..Layer::default()
+                });
+                placed += 1;
+            }
+            if placed > 0 {
+                s.fix_targets();
+                s.remember("import", Some(before));
+            }
+            placed
+        };
+        if placed > 0 {
+            self.cover(&[], end).await?;
+            self.fix_cycle().await?;
+            self.changed().await?;
+        }
+        Ok(placed)
+    }
+    /// See `Command::RetimeAudio`.
+    async fn retime_audio(&self, parts: Vec<Retime>, step: bool) -> Result<bool> {
+        let mut end = 0.0;
+        {
+            let mut s = self.state.borrow_mut();
+            if s.recording() {
+                return Ok(false);
+            }
+            let found: Vec<Retime> = parts
+                .into_iter()
+                .filter(|p| p.scale.is_finite() && p.scale > 0.0)
+                .filter(|p| p.tempo.is_none_or(loop_format::valid_audio_tempo))
+                .filter(|p| s.layers.get(p.index).is_some_and(|l| l.audio.is_some()))
+                .collect();
+            if found.is_empty() {
+                return Ok(false);
+            }
+            if step {
+                s.remember("retime", None);
+            }
+            for p in found {
+                let layer = &mut s.layers[p.index];
+                let Some(clip) = layer.audio.clone() else {
+                    continue;
+                };
+                let [start, old_end] = layer.span.unwrap_or([clip.at.max(0.0), MAX_BEATS]);
+                let at = start - (start - clip.at) * p.scale;
+                let mut to = (start + (old_end - start) * p.scale).min(MAX_BEATS);
+                // Never past the take's end, unless nothing else is left.
+                if let Some(end) = p.beats.map(|b| at + b).filter(|&b| b - start >= 1.0 / 64.0) {
+                    to = to.min(end);
+                }
+                let loop_end = layer
+                    .loop_end
+                    .map(|l| start + (l - start) * p.scale)
+                    .filter(|&l| loop_format::valid_loop([start, to], l));
+                layer.set_span(Some([start, to]));
+                layer.loop_end = loop_end;
+                layer.audio = Some(AudioClip {
+                    id: clip.id,
+                    at,
+                    tempo: p.tempo,
+                });
+                end = max(end, loop_end.unwrap_or(to));
+            }
+        }
+        self.cover(&[], end).await?;
+        self.fix_cycle().await?;
+        self.changed().await?;
+        Ok(true)
+    }
+    /// See `Command::Resync`.
+    async fn resync(&self) -> Result<bool> {
+        let running = self.state.borrow().running();
+        if running {
+            self.sync_held(None, None).await?;
+        }
+        Ok(running)
+    }
     async fn set_kind(&self, track: f64, kind: TrackKind) -> Result<bool> {
         let Some(t) = self.state.borrow().track(track) else {
             return Ok(false);
@@ -6871,6 +7315,7 @@ impl Worker {
             if other || (s.recording() && (s.armed == t || s.targets(t))) {
                 return Ok(false);
             }
+            s.remember("kind", None);
             s.kinds[t] = kind;
             s.fix_targets();
             s.rebuild();
@@ -6929,6 +7374,7 @@ impl Worker {
                 layer.track = track as f64;
                 // Takes share their part's envelope.
                 layer.wheels = layer.shifted_wheels(delta, layer.trimmed == Some(true));
+                layer.moves = layer.shifted_moves(delta, layer.trimmed == Some(true));
                 let loop_end = layer.loop_end.map(|end| end + delta);
                 layer.set_span_and_loop(Some([bounds.start + delta, bounds.end + delta]), loop_end);
                 if let Some(audio) = &mut layer.audio {
@@ -6970,20 +7416,13 @@ impl Worker {
                 keep
             });
         }
-        let empty = {
-            let s = self.state.borrow();
-            s.layers.is_empty() && s.mode() != Mode::Overdubbing
-        };
-        if empty {
-            self.empty(String::new()).await?;
-        } else {
-            self.changed().await?;
-        }
+        self.parts_removed().await?;
         Ok(true)
     }
-    /// An independent copy of a part (D3: not a loop), audio included,
-    /// placed at song beat `to` exactly, else butted against the part's end
-    /// (after its repeats), on `track` if given.
+    /// An independent copy of a part (not a loop) with everything it
+    /// holds: its takes, audio, and recorded wheels and knobs. Placed at song
+    /// beat `to` exactly, else butted against the part's end (after its
+    /// repeats), on `track` if given.
     async fn region_duplicate(
         &self,
         index: f64,
@@ -6993,84 +7432,87 @@ impl Worker {
         let Some(members) = self.members(index) else {
             return Ok(None);
         };
-        let Some(bounds) = self.bounds(&members).await? else {
-            return Ok(None);
-        };
-        let at = {
+        let revision = self.state.borrow().notes_revision;
+        let bar = self.bar().await?;
+        let mut reach: f64 = 0.0;
+        let mut copies = Vec::with_capacity(members.len());
+        let (delta, track) = {
             let s = self.state.borrow();
-            finite(to)
+            if s.notes_revision != revision {
+                return Ok(None);
+            }
+            let bounds = s.region_bounds(members[0], bar);
+            let at = finite(to)
                 .map(|n| max(0.0, n))
-                .unwrap_or_else(|| s.extent(members[0], bounds))
-        };
-        if members.len() > 1 {
-            let revision = self.state.borrow().notes_revision;
-            let bar = self.bar().await?;
-            let clip = {
-                let s = self.state.borrow();
-                if s.notes_revision != revision {
+                .unwrap_or_else(|| s.extent(members[0], bounds));
+            let delta = at - bounds.start;
+            let track = track
+                .and_then(|t| s.track(t))
+                .unwrap_or(s.layers[members[0]].track as usize);
+            let mut count: usize = s.layers.iter().map(loop_format::expanded_len).sum();
+            for &i in &members {
+                let source = &s.layers[i];
+                let own = s.layer_bounds(i, bar);
+                let hidden = source.trimmed == Some(true);
+                let mut copy = Layer {
+                    track: track as f64,
+                    wheels: source.shifted_wheels(delta, hidden),
+                    moves: source.shifted_moves(delta, hidden),
+                    trimmed: source.trimmed,
+                    audio: source.audio.clone().map(|mut audio| {
+                        audio.at += delta;
+                        audio
+                    }),
+                    ..Layer::default()
+                };
+                if members.len() > 1 {
+                    copy.group = source.group;
+                    copy.take = source.take;
+                    copy.active = source.active;
+                }
+                copy.set_span_and_loop(
+                    Some([own.start + delta, own.end + delta]),
+                    source.loop_end.map(|end| end + delta),
+                );
+                reach = max(reach, copy.loop_end.unwrap_or(own.end + delta));
+                count += loop_format::expanded_len(source);
+                if reach > MAX_BEATS
+                    || count > MAX_NOTES
+                    || own.end <= own.start
+                    || copy.audio.is_some() != s.kinds[track].is_audio()
+                    || copy
+                        .audio
+                        .as_ref()
+                        .is_some_and(|a| !loop_format::valid_audio_at(a.at))
+                    || !Self::fits(source, delta)
+                {
                     return Ok(None);
                 }
-                s.copy_regions(&[index], bar)
-            };
-            let Some(clip) = clip else {
-                return Ok(None);
-            };
-            let track = track.and_then(|t| self.state.borrow().track(t));
-            return Ok(self
-                .paste_complete(clip, track, at, bar, "duplicate", None)
-                .await?
-                .and_then(|v| v.first().map(|&i| i as f64)));
-        }
-        let Some(src) = self.lead_layer(&members) else {
-            return Ok(None);
+                copies.push(copy);
+            }
+            (delta, track)
         };
-        let source = self.state.borrow().layers[src].clone();
-        let delta = at - bounds.start;
-        let track = {
-            let s = self.state.borrow();
-            track
-                .and_then(|t| s.track(t))
-                .unwrap_or(source.track as usize)
-        };
-        let audio = source.audio.clone().map(|mut audio| {
-            audio.at += delta;
-            audio
-        });
-        let mut copy = Layer::default();
-        copy.set_span_and_loop(
-            Some([at, at + bounds.end - bounds.start]),
-            source.loop_end.map(|end| end + delta),
-        );
-        let loop_end = copy.loop_end;
-        let reach = loop_end.unwrap_or(at + bounds.end - bounds.start);
-        if reach > MAX_BEATS
-            || bounds.end <= bounds.start
-            || audio.is_some() != self.state.borrow().kinds[track].is_audio()
-            || audio
-                .as_ref()
-                .is_some_and(|a| !loop_format::valid_audio_at(a.at))
-            || !Self::fits(&source, delta)
-            || self.expanded_total() + loop_format::expanded_len(&source) > MAX_NOTES
-        {
-            return Ok(None);
-        }
         self.state.borrow_mut().remember("duplicate", None);
-        let notes = self.copies(&source.notes, delta);
-        let added = self.state.borrow().layers.len();
-        self.state.borrow_mut().layers.push(Layer {
-            track: track as f64,
-            notes: notes.clone(),
-            wheels: source.shifted_wheels(delta, source.trimmed == Some(true)),
-            span: Some([at, at + bounds.end - bounds.start]),
-            trimmed: source.trimmed,
-            audio,
-            loop_end,
-            ..Layer::default()
+        let group = (members.len() > 1).then(|| {
+            let mut s = self.state.borrow_mut();
+            s.next_group += 1.0;
+            s.next_group - 1.0
         });
+        let first = self.state.borrow().layers.len();
+        let mut notes = vec![];
+        for (&i, mut copy) in members.iter().zip(copies) {
+            let source = self.state.borrow().layers[i].notes.clone();
+            copy.notes = self.copies(&source, delta);
+            copy.group = group;
+            notes.extend(copy.notes.iter().cloned());
+            self.state.borrow_mut().layers.push(copy);
+        }
         self.cover(&notes, reach).await?;
-        self.retarget_layers(&[added], Some(track));
+        let added: Vec<usize> = (first..first + members.len()).collect();
+        self.retarget_layers(&added, Some(track));
+        let lead = self.lead_layer(&added);
         self.changed().await?;
-        Ok(Some((self.state.borrow().layers.len() - 1) as f64))
+        Ok(lead.map(|i| i as f64))
     }
     /// Split a part at song beat `at`: one undo step. A live loop first
     /// becomes parts of its own, one per repeat, as GarageBand does; a cut
@@ -7171,6 +7613,7 @@ impl Worker {
                     track: original.track,
                     notes: right,
                     wheels: original.wheels.clone(),
+                    moves: original.moves.clone(),
                     group,
                     take: if group.is_some() { original.take } else { None },
                     active: if group.is_some() {
@@ -7189,7 +7632,7 @@ impl Worker {
         self.changed().await?;
         Ok(true)
     }
-    /// Loop a part live (D3): it repeats `times` more times after itself
+    /// Loop a part live: it repeats `times` more times after itself
     /// (a fraction plays part of the last repeat), and each repeat plays
     /// the part as it is now. 0 ends the loop. Notes and audio alike; a
     /// take group loops when its takes share one span. Refused past the
@@ -7659,6 +8102,10 @@ impl Worker {
                         audio: l.audio.clone(),
                         key: l.key as f64,
                         loop_end: l.loop_end,
+                        movement: s
+                            .group_members(layer)
+                            .iter()
+                            .any(|&i| !s.layers[i].moves.is_empty()),
                     });
                 }
                 s.regions_cache = Some(regions);
@@ -7699,7 +8146,7 @@ impl Worker {
             regions.push(Region {
                 track,
                 layer: s.layers.len(),
-                // Where the part will start (D1): an audio take where it
+                // Where the part will start: an audio take where it
                 // began, notes at the bar where recording started.
                 start: if s.length == 0.0 {
                     0.0
@@ -7723,15 +8170,16 @@ impl Worker {
                     .audio
                     .as_ref()
                     .filter(|rec| rec.track == track)
-                    .map(|rec| AudioClip {
-                        id: rec.id.clone(),
-                        at: if s.length == 0.0 || !s.looping {
+                    .map(|rec| {
+                        let at = if s.length == 0.0 || !s.looping {
                             rec.beat
                         } else {
                             rec.beat + s.loop_lo() - pass.cycle * s.loop_len()
-                        },
+                        };
+                        AudioClip::new(rec.id.clone(), at)
                     }),
                 key: 0.0,
+                movement: false,
                 loop_end: None,
             });
         }
@@ -7766,11 +8214,20 @@ impl Worker {
             }
             Query::CanUndo => {
                 let s = self.state.borrow();
-                Response::Bool(s.recording() || !s.undos.is_empty() || !s.layers.is_empty())
+                Response::Bool(s.recording() || !s.undos.is_empty())
             }
             Query::CanRedo => {
                 let s = self.state.borrow();
                 Response::Bool(!s.redos.is_empty() && !s.recording())
+            }
+            Query::Untouched => {
+                let s = self.state.borrow();
+                let mut steps = s.undos.iter().chain(&s.redos).flat_map(|h| &h.state);
+                Response::Bool(
+                    s.layers.is_empty()
+                        && s.drums.is_none()
+                        && steps.all(|s| s.layers.is_empty() && s.drums.is_none()),
+                )
             }
             Query::Loop => Response::Bool(self.state.borrow().looping),
             Query::Position => Response::Number(self.position().await?),
@@ -7910,8 +8367,30 @@ impl Worker {
                 self.redo().await?;
                 Response::Unit
             }
+            Command::RememberSettings {
+                changes,
+                gesture,
+                at,
+            } => {
+                let new = self
+                    .state
+                    .borrow_mut()
+                    .remember_settings(changes, gesture, at);
+                self.publish(String::new()).await?;
+                // A new step is a change: whatever offered to undo the one
+                // before it (a removed track's notice) is out of date.
+                if new && self.state.borrow().has_content() {
+                    self.changed_notice().await?;
+                }
+                Response::Unit
+            }
+            Command::TakeSettings => self.state.borrow_mut().take_settings(),
             Command::Clear => {
                 self.clear().await?;
+                Response::Unit
+            }
+            Command::NewSong => {
+                self.new_song().await?;
                 Response::Unit
             }
             Command::Capture {
@@ -7942,6 +8421,13 @@ impl Worker {
                 Response::Unit
             }
             Command::AddTrack => Response::Bool(self.add_track().await?),
+            Command::ImportAudio { at, parts } => {
+                Response::Number(self.import_audio(at, parts).await? as f64)
+            }
+            Command::RetimeAudio { parts, step } => {
+                Response::Bool(self.retime_audio(parts, step).await?)
+            }
+            Command::Resync => Response::Bool(self.resync().await?),
             Command::DuplicateTrack { track, content } => Response::Bool(self.duplicate_track(track, content).await?),
             Command::RemoveTrack => Response::Bool(self.remove_track().await?),
             Command::RemoveTrackAt(track) => Response::Bool(self.remove_track_at(track).await?),
@@ -7997,6 +8483,9 @@ impl Worker {
                 Response::OptionalNumber(self.region_duplicate(index, to, track).await?)
             }
             Command::RegionSplit(index, at) => Response::Bool(self.region_split(index, at).await?),
+            Command::RegionClearMovement(index) => {
+                Response::Bool(self.region_clear_movement(index).await?)
+            }
             Command::RegionLoop(index, times) => {
                 Response::Bool(self.region_loop(index, times).await?)
             }
@@ -8015,7 +8504,17 @@ impl Worker {
             Command::KeepPhrase { region, track, at, instrument } => {
                 let bar = self.bar().await?;
                 let clip = Clip { kind: "note-regions".into(), version: 2, regions: vec![region] };
-                Response::Indexes(self.paste_complete(clip, Some(track), at, bar, "recall", Some(instrument)).await?)
+                let keep = region_clip::Keep { instrument, performance: None };
+                Response::Indexes(self.paste_complete(clip, Some(track), at, bar, "recall", Some(keep)).await?)
+            }
+            Command::KeepPerformance { region, track, at, instrument, alternative, source, controls, wheels, moves } => {
+                let bar = self.bar().await?;
+                let clip = Clip { kind: "note-regions".into(), version: 2, regions: vec![region] };
+                let keep = region_clip::Keep {
+                    instrument,
+                    performance: Some(region_clip::Performance { alternative, source, controls, wheels, moves }),
+                };
+                Response::Indexes(self.paste_complete(clip, Some(track), at, bar, "recall", Some(keep)).await?)
             }
             Command::RegionsCopy(indexes) => Response::Clip(self.regions_copy(indexes).await?),
             Command::RegionsPaste { clip, track, beat } => {
@@ -8164,6 +8663,7 @@ fn effect_wire(effect: Effect) -> WireState {
             when,
             offset,
             until,
+            ..
         } => {
             w.kind = 15;
             w.fields = [track as f64, when, offset, until, 0.0, 0.0];
@@ -8192,7 +8692,8 @@ fn response_wire(response: Response) -> WireState {
         ..WireState::default()
     };
     match response {
-        Response::Unit => {}
+        // Only the desktop host records settings, and it has no wire here.
+        Response::Unit | Response::Settings(_) => {}
         Response::Bool(v) => {
             w.kind = 1;
             w.fields[0] = v as u8 as f64;
@@ -8476,6 +8977,7 @@ fn command(kind: u32, a: f64, b: f64, c: f64, flags: u32, payload: &[u8]) -> Opt
         55 => Command::RemoveTrack,
         56 => Command::RenameTrack(a, value.as_str().map(str::to_owned)),
         57 => Command::RemoveTrackAt(a),
+        59 => Command::RegionClearMovement(a),
         58 if a >= 0.0 && a.fract() == 0.0 => Command::DuplicateTrack { track: a as usize, content: b != 0.0 },
         _ => return None,
     })
@@ -8774,6 +9276,7 @@ mod tests {
                     when,
                     offset,
                     until,
+                    ..
                 } => Some((*track, id.clone(), *when, *offset, *until)),
                 _ => None,
             })
@@ -9134,6 +9637,116 @@ mod tests {
             host.run(&looper, Command::ChooseTake(group, takes[0].take.unwrap())),
             Response::Bool(true)
         ));
+    }
+    #[test]
+    fn imported_files_take_free_tracks_and_retiming_keeps_their_start() {
+        let looper = Looper::new(audio_config());
+        let mut host = Host {
+            time: 0.0,
+            events: vec![],
+        };
+        let doc = Document::from(
+            loop_format::sanitize(
+                &serde_json::json!({"version":2,"length":4,"layers":[{"track":0,"notes":[{"id":1,"midi":60,"velocity":0.7,"beat":0,"duration":1}]}],
+                    "muted":[false,false],"soloed":[false,false],"quantize":[0,0],"instruments":["glass","glass"]}),
+                2,
+            )
+            .unwrap(),
+        );
+        host.run(&looper, Command::Load(doc, String::new()));
+        let part = |track, take: &str, beats| ImportedPart {
+            track,
+            take: take.into(),
+            beats,
+            tempo: None,
+        };
+        // Aimed at the track that holds notes: the first empty one instead.
+        let placed = host.run(
+            &looper,
+            Command::ImportAudio {
+                at: 2.0,
+                parts: vec![part(0, "take-1", 6.0)],
+            },
+        );
+        assert!(matches!(placed, Response::Number(n) if n == 1.0), "{placed:?}");
+        let audio = |host: &mut Host| {
+            let doc = document(&looper, host);
+            let l = doc.layers.iter().find(|l| l.audio.is_some())?.clone();
+            Some((l.track, l.span.unwrap(), l.audio.unwrap(), doc.length))
+        };
+        let (track, span, clip, length) = audio(&mut host).unwrap();
+        assert_eq!((track, span, clip.at), (1.0, [2.0, 8.0], 2.0));
+        assert_eq!(length, 8.0, "the song reaches the file's end");
+        host.run(
+            &looper,
+            Command::RetimeAudio {
+                parts: vec![Retime {
+                    index: 1,
+                    tempo: Some(90.0),
+                    scale: 0.5,
+                    beats: Some(2.5),
+                }],
+                step: true,
+            },
+        );
+        let (_, span, clip, _) = audio(&mut host).unwrap();
+        assert_eq!((span, clip.at, clip.tempo), ([2.0, 4.5], 2.0, Some(90.0)));
+        host.run(&looper, Command::Undo);
+        let (_, span, clip, _) = audio(&mut host).unwrap();
+        assert_eq!((span, clip.tempo), ([2.0, 8.0], None));
+        host.run(&looper, Command::Undo);
+        assert!(audio(&mut host).is_none());
+        assert!(matches!(
+            host.run(&looper, Command::Redo),
+            Response::Unit | Response::Bool(true)
+        ));
+        assert_eq!(audio(&mut host).unwrap().2.id, "take-1");
+    }
+    #[test]
+    fn a_clip_says_where_it_and_its_part_start_in_the_take() {
+        let looper = Looper::new(audio_config());
+        let mut host = Host {
+            time: 0.0,
+            events: vec![],
+        };
+        // Trimmed: the part starts half a beat into its take, and repeats.
+        let doc = Document::from(
+            loop_format::sanitize_audio(
+                &serde_json::json!({"version":9,"length":9,"kinds":["audio","midi"],"layers":[{"track":0,"notes":[],"span":[1,5],"loopEnd":9,"audio":{"id":"take-1","at":0.5,"tempo":90}}]}),
+                2,
+            )
+            .unwrap(),
+        );
+        host.run(&looper, Command::Load(doc, String::new()));
+        assert!(matches!(host.run(&looper, Command::Resync), Response::Bool(false)));
+        let counts = |host: &mut Host| {
+            let counts: Vec<_> = host
+                .events
+                .iter()
+                .filter_map(|e| match e {
+                    Effect::Clip { count, .. } => Some((count.tempo, count.beat, count.lead)),
+                    _ => None,
+                })
+                .collect();
+            host.events.clear();
+            counts
+        };
+        host.run(&looper, Command::Locate(3.0));
+        host.events.clear();
+        host.run(&looper, Command::Play);
+        assert_eq!(counts(&mut host), [(Some(90.0), 2.5, 0.5)]);
+        // Four beats at 120.
+        tick_to(&mut host, &looper, 2.0);
+        // The repeat starts where the part does.
+        assert_eq!(counts(&mut host), [(Some(90.0), 0.5, 0.5)]);
+        // Asked again in place, and the song is as it was.
+        let before = document(&looper, &mut host);
+        assert!(matches!(host.run(&looper, Command::Resync), Response::Bool(true)));
+        assert!(host.events.iter().any(|e| matches!(e, Effect::Cancel(_))));
+        let again = counts(&mut host);
+        assert_eq!(again.len(), 1);
+        assert!((again[0].1 - 2.5).abs() < 0.1 && again[0].2 == 0.5, "{again:?}");
+        assert_eq!(document(&looper, &mut host).layers, before.layers);
     }
     #[test]
     fn audio_parts_move_split_trim_and_refuse_note_tools() {

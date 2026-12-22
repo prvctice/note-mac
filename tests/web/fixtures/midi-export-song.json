@@ -50,6 +50,6 @@
   ],
   "instruments": {"note-overtone": "Studio Piano", "note-piano": "Piano", "note-electric-piano": "Electric piano", "note-organ": "Organ", "note-clav": "Clav",
     "note-bells": "Bells", "note-waves": "Waves", "note-bass": "Bass", "note-synth": "Analog synth", "note-strings": "Strings", "note-star-saw": "Star Saw",
-    "note-phase-77": "Phase 77"},
+    "note-phase-77": "Phase 77", "note-reed-71": "Reed 71", "note-pocket-bass": "Pocket Bass", "note-parlor-poly": "Parlor Poly"},
   "kits": {"note-kit-basement": "Basement", "note-kit-boom": "Boom", "note-kit-tight": "Tight", "note-kit-dust": "Dust"}
 }

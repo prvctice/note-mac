@@ -1,5 +1,5 @@
 //! The stock Piano's loudness along the pad's felt-to-bright axis
-//! (docs/piano/LIVE.md, pass 10, `piano_felt`): every standard phrase
+//! (`piano_felt`): every standard phrase
 //! (`piano_app::phrases`) rendered through the app's engine path at a row of
 //! pad x positions, the other controls at rest; prints the integrated
 //! loudness (LUFS, BS.1770) and the master's sample peak. Nothing is played.

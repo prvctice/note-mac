@@ -1,4 +1,4 @@
-//! How a note arrives (ATTACK.md): the order and pace of its first
+//! How a note arrives: the order and pace of its first
 //! milliseconds.
 //!
 //! A bass string struck by its hammer is heard first as a light, bright

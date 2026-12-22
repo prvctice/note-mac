@@ -1,7 +1,7 @@
 // Audio-part waveform geometry (src/ui/audio-waveform.ts): beats to take buckets, and clipping to the part, the view
 // and the audio the take holds. Pure; no WASM, browser or audio.
 import assert from 'node:assert/strict';
-import {waveformColumns, takeSeconds, bucketAt, takeEnd} from '../src/ui/audio-waveform.js';
+import {waveformColumns, takeSeconds, bucketAt, takeEnd, takeClock, followTempo} from '../src/ui/audio-waveform.js';
 
 // 120 bpm: a beat is half a second. 10 buckets a second: a beat is 5 buckets.
 const bpm = 120, bps = 10;
@@ -65,6 +65,24 @@ assert.equal(cols[0].max, 0); assert.equal(cols[9].max, 0); assert.equal(cols[10
 // A coarser step: columns step px wide.
 cols = waveformColumns(ramp(40), {start: 4, end: 12, at: 4}, bpm, view, 2);
 assert.equal(cols.length, 20); assert.equal(cols[1].x, 22); assert.equal(cols[1].max, 3 / 40);
+
+// A part that follows the song's tempo counts its take's beats at the take's own, whatever the song's; one told to keep
+// its speed, or whose take's tempo is not known, reads by the song's.
+const take = {tempo: 120, reach: [.75, 4 / 3]};
+for (const song of [90, 120, 150, 160]) assert.deepEqual(takeClock({at: 4}, 6, take, song), {bpm: 120, at: 4});
+assert.deepEqual(takeClock({at: 4, tempo: 60}, 6, take, 70), {bpm: 60, at: 4}, 'counted at half time');
+assert.deepEqual(takeClock({at: 4, tempo: 0}, 6, take, 150), {bpm: 150, at: 4});
+assert.deepEqual(takeClock({at: 4}, 6, {tempo: null, reach: [.75, 4 / 3]}, 150), {bpm: 150, at: 4});
+assert.deepEqual(takeClock({at: 4}, 6, null, 150), {bpm: 150, at: 4});
+assert.deepEqual([followTempo({at: 4}, take), followTempo({at: 4, tempo: 0}, take), followTempo({at: 4, tempo: 60}, take), followTempo({at: 4}, null)], [120, null, 60, null]);
+// The same picture at another tempo.
+assert.deepEqual(waveformColumns(ramp(40), {start: 6, end: 8, at: 4}, takeClock({at: 4}, 6, take, 150).bpm, view),
+  waveformColumns(ramp(40), {start: 6, end: 8, at: 4}, bpm, view));
+// Too far to follow: from the same sample (two beats in, one second), at the take's own speed.
+const far = takeClock({at: 4}, 6, take, 240);
+assert.deepEqual(far, {bpm: 240, at: 2});
+assert.equal(takeSeconds(6, far.at, far.bpm), 1);
+assert.equal(takeSeconds(10, far.at, far.bpm), 2);
 
 // Samples outside −1…1 are clipped; non-finite buckets are skipped; bad input draws nothing.
 cols = waveformColumns({bucketsPerSecond: bps, seconds: .2, min: [-3, NaN], max: [2, NaN]}, {start: 0, end: 1, at: 0}, bpm, view);

@@ -1,5 +1,6 @@
-/* NOTE on the web (docs/web/WEB-HOST.md, "About this web version"): on a host that is not the desktop app itself
-   (desktopCapabilities.desktopApp false: the play-only website), the NOTE mark opens this plate instead of About. It
+/* NOTE on the web (docs/web/WEB-HOST.md, "NOTE on the web")
+: on a host that is not the desktop app itself
+   (desktopCapabilities.desktopApp false: the website), the NOTE mark opens this plate. It
    says plainly how close the page is to the app: the same instruments and sound engine; what the desktop app adds; what
    to expect here; and a key to get the app. Built as the Home plate is (src/ui/home/: a kit casing floating centred over
    the scene, its head the title and the kit's close key, the NOTE mark alive on its own screen, the rest of what it says
@@ -169,9 +170,16 @@ export interface WebAbout {
   toggle(): void;
 }
 
-/** The plate, opened by the NOTE mark (`opener`); `help` opens the Help panel (its Help key). */
-export function connectWebAbout(o: {document: Document; window: Window; bus: NoteBus; opener: HTMLElement; help?: (() => void) | null}): WebAbout {
+/** The plate, opened by the NOTE mark on the web rail; `help` opens the Help panel (its Help key). */
+export function connectWebAbout(o: {document: Document; window: Window; bus: NoteBus; rail: HTMLElement; help?: (() => void) | null}): WebAbout {
   const doc = o.document, win = o.window, address = downloadAddress(doc);
+  const logo = h('img');
+  logo.src = 'assets/note-logo.svg'; logo.alt = ''; logo.width = logo.height = 26;
+  const opener = h('button', 'rail-brand', logo, h('span', null, 'NOTE'));
+  opener.type = 'button'; opener.id = 'about-toggle'; opener.title = 'About NOTE';
+  opener.setAttribute('aria-label', opener.title);
+  opener.setAttribute('aria-haspopup', 'dialog');
+  o.rail.prepend(opener);
   let current: Plate | null = null, isOpen = false;
   /** The plate for the window's size: one in the page at a time (its ids are the page's), made again at another size. */
   const plateFor = (): Plate => {
@@ -204,7 +212,7 @@ export function connectWebAbout(o: {document: Document; window: Window; bus: Not
     open() {
       if (isOpen) return;
       isOpen = true; show(); current!.mark.greet();
-      o.opener.setAttribute('aria-expanded', 'true');
+      opener.setAttribute('aria-expanded', 'true');
     },
     close() {
       if (!isOpen) return;
@@ -212,20 +220,20 @@ export function connectWebAbout(o: {document: Document; window: Window; bus: Not
       if (current) {
         const inside = current.el.contains(doc.activeElement);
         current.el.hidden = true; current.mark.stop();
-        if (inside) o.opener.focus({preventScroll: true});
+        if (inside) opener.focus({preventScroll: true});
       }
-      o.opener.setAttribute('aria-expanded', 'false');
+      opener.setAttribute('aria-expanded', 'false');
     },
     toggle() { if (isOpen) about.close(); else about.open(); },
   };
-  o.opener.setAttribute('aria-controls', 'web-about');
-  o.opener.setAttribute('aria-expanded', 'false');
-  o.opener.addEventListener('click', () => about.toggle());
+  opener.setAttribute('aria-controls', 'web-about');
+  opener.setAttribute('aria-expanded', 'false');
+  opener.addEventListener('click', () => about.toggle());
   doc.addEventListener('keydown', event => { if (isOpen && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); about.close(); } });
   doc.addEventListener('pointerdown', event => {
     if (!isOpen || !current) return;
     const at = event.target as Node | null;
-    if (at && (current.el.contains(at) || o.opener.contains(at))) return;
+    if (at && (current.el.contains(at) || opener.contains(at))) return;
     about.close();
   }, true);
   o.bus.subscribe({name: 'web-about', press: note => { if (note.player && isOpen) about.close(); }});

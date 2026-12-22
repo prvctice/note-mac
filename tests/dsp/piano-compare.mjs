@@ -1,7 +1,8 @@
 import {writePianoBank} from '../fixtures/piano-bank.mjs';
 // Complete frozen Piano/Felt voice graphs against the common Rust engine.
 import assert from'node:assert/strict';import{readFileSync,writeFileSync,mkdirSync,mkdtempSync,rmSync}from'node:fs';import{spawnSync}from'node:child_process';import{createHash}from'node:crypto';import{resolve,join,relative}from'node:path';import{fileURLToPath}from'node:url';import{launch}from'../lib/browser.mjs';import{dspTarget}from'../../scripts/rust-target.mjs';
-const root=resolve(fileURLToPath(new URL('../../',import.meta.url))),out=resolve(process.argv[2]||'artifacts/piano-graph-v1');mkdirSync(out,{recursive:false});const inputs=relative(root,out).startsWith('..')?mkdtempSync(join(root,'artifacts/piano-graph-input-')):out;
+const root=resolve(fileURLToPath(new URL('../../',import.meta.url))),out=resolve(process.argv[2]||'artifacts/piano-graph-v1');mkdirSync(out,{recursive:false});mkdirSync(join(root,'artifacts'),{recursive:true});
+const inputs=relative(root,out).startsWith('..')?mkdtempSync(join(root,'artifacts/piano-graph-input-')):out;
 const binary=join(dspTarget,'release/note-glass-render'),wasm=join(dspTarget,'wasm32-unknown-unknown/release/note_dsp.wasm'),hash=b=>createHash('sha256').update(b).digest('hex');
 const report={kind:'piano-felt-graph-comparison',accepted:false,thresholds:{maxAbsoluteError:1e-5,minSnrDb:80,nativeWasmMaxError:1e-6},sources:{native:hash(readFileSync(binary)),wasm:hash(readFileSync(wasm)),reference:hash(readFileSync(join(root,'tests/reference/audio-suite.mjs')))},cases:[],diagnosticStereoOverride:!!process.env.NOTE_PIANO_KEEP_STEREO,scope:'Complete dry prepared Piano/Felt graphs from identical PCM, including original observed source-clean callbacks. Decoding/resampling, loading/cache ownership and application activation are separate.'};
 const rates=(process.env.NOTE_PIANO_RATES||'44100,48000').split(',').map(Number),cases=[];

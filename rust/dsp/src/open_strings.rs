@@ -1,5 +1,4 @@
-//! The piano's open strings: sympathetic resonance through the bridge
-//! (docs/piano/LIVE.md, open problem 1).
+//! The piano's open strings: sympathetic resonance through the bridge.
 //!
 //! **The physics.** Every string of a grand leans on one bridge and one
 //! soundboard. A sounding string moves the bridge at its partials'
@@ -217,7 +216,7 @@ impl Bank {
     /// Set every resonator's pole from the keys' states. No allocation.
     pub fn update(&mut self) {
         // An open string's motion is far under a felt's grip depth: it
-        // feels the felt's grip for a quiet string (LIVE.md problem 12).
+        // feels the felt's grip for a quiet string.
         let grip = crate::resonator_piano::felt_grip(self.lift.clamp(0.0, 1.0), 0.0);
         // Stock tables use the original per-mode recurrence. Overtone
         // projects only between control edges at the supported rates.

@@ -1,4 +1,4 @@
-// LIVE.md pass 11: the law's own bias, learnt from the fitted keys and taken
+// The law's own bias, learnt from the fitted keys and taken
 // out of every key.
 //
 // The keyboard's law (the law keys' modes; at the fitted keys, even-law.mjs)

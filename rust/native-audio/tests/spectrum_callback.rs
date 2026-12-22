@@ -1,4 +1,4 @@
-//! The Mixer display's live spectrum (docs/ui-pass/DIRECTION.md, The Mixer's live levels) through the real renderer
+//! The Mixer display's live spectrum through the real renderer
 //! and host: a strip asked for is analysed while metering and published with the meters; another strip, master, and
 //! none follow; the callback never allocates or frees doing it; and the analyser is a tap: the sound is bit-identical
 //! with and without it. No audio device is opened.

@@ -1,5 +1,4 @@
-// The main window's voice for an export, from the state lane alone (src/desktop/export.ts ExportCarry; second
-// state-machine pass A4): an export started in a popped-out Library is carried by the main window once its Export
+// The main window's voice for an export, from the state lane alone (src/desktop/export.ts ExportCarry): an export started in a popped-out Library is carried by the main window once its Export
 // window has been seen and closed, and how it ended is said once. Headless: the real client on a fake bridge.
 //   node tests/export-voice.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
@@ -24,7 +23,7 @@ assert.deepEqual(said, [], 'its save sheet and its first moments, before its win
 await songs(progress(.2, {exportWindow: true}));
 assert.deepEqual(said, [], 'its window open speaks for it');
 await songs(progress(.3));
-assert.equal(said.length, 1, 'its window closed mid-bounce: the main window carries it (A4)');
+assert.equal(said.length, 1, 'its window closed mid-bounce: the main window carries it');
 assert.match(said[0][0], /^Exporting/); assert.equal(said[0][1], true, 'held while it runs');
 await songs(progress(.6));
 assert.match(said.at(-1)[0], /60%/, 'the carried line follows the percent');

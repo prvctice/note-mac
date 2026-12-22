@@ -2072,6 +2072,7 @@ dependencies = [
  "note-file",
  "note-instrument",
  "note-sound-core",
+ "objc2 0.6.5",
  "objc2-audio-toolbox",
  "objc2-core-audio-types",
  "objc2-core-foundation",
@@ -2084,6 +2085,7 @@ dependencies = [
 name = "note-native-window"
 version = "0.1.0"
 dependencies = [
+ "coremidi",
  "eframe",
  "midir",
  "note-core",

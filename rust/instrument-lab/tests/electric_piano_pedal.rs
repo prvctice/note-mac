@@ -85,10 +85,9 @@ fn fast_repeats_at_full_pedal_neither_pile_up_nor_grow() {
 /// voice controllers and their cleanup timers, the bus, attitude and room).
 /// A D4 at 0.7 held 1 s and let go: after the key up no 10 ms window falls
 /// more than 4 dB below the one before while the tail is above -70 dBFS,
-/// and the tail reaches the floor (-100 dBFS). Before, the release's cleanup
-/// timer (the key up's fade, about 0.55 s) cut the ringing tine: at Pedal 1
-/// a 9.8 dB step from -31 dBFS, 0.59 s after the key up, the owner's "harsh
-/// cut off ... at around the same length of time".
+/// and the tail reaches the floor (-100 dBFS). A release cleanup timer (the key up's fade, about
+/// 0.55 s) that cuts the ringing tine fails this: at Pedal 1 a 9.8 dB step from -31 dBFS, 0.59 s
+/// after the key up, an audible harsh cut off.
 #[test]
 fn a_released_note_never_stops_with_a_step_at_any_pedal() {
     let rate = 48000.0;

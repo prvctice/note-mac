@@ -1,7 +1,7 @@
 // Make your own, in the packaged app, silently. The runner wrote a recording of plucked single notes
 // (porch_pluck.wav); this drops it through the call a real drop on the window makes (desktop_qa_drop → Maker::dropped,
-// as WindowEvent::DragDrop does). One quiet line says it is capturing, then "Captured · Porch pluck"; the new
-// instrument is selected for the armed track (the Sound panel shows it chosen), and plays (the runner checks its pitch in the
+// as WindowEvent::DragDrop does). The capture's own window shows "Capturing Porch pluck…", then "Captured · Porch pluck";
+// the new instrument is selected for the armed track (the Sound panel shows it chosen), and plays (the runner checks its pitch in the
 // diagnostic capture). Then the square: dragged to Worn · Far and to Clean · Close through its own pointer handlers,
 // the same note each time (the runner checks the rendered sound changed), and the song saves it. The reopen restores
 // the instrument, the track's sound and the square's point.
@@ -19,9 +19,10 @@
   const sound=()=>native().soundFields;
   const capture=()=>native().instrumentCapture;
   const entry=id=>native().library?.instruments.find(e=>e.id===id);
+  const shown=()=>app().sidePanel.shows('sound')==='docked';
   const openSound=async()=>{
-    if(!$('#panel-audio').classList.contains('open'))$('#audio-toggle').click();
-    await until(()=>$('#panel-audio').classList.contains('open')&&$('#instrument-buttons button'),'the Sound panel');};
+    if(!shown())$('#audio-toggle').click();
+    await until(()=>shown()&&$('#side-panel #instrument-buttons button.main[data-value]'),'the Sound panel');};
   const square=()=>$('#sound-square'),plane=()=>$('#sound-square-plane');
   // Where the square's point is drawn ([worn, far]).
   const point=()=>{const d=plane().querySelector('.sound-dot');return [parseFloat(d.style.left)/100,1-parseFloat(d.style.top)/100];};
@@ -56,34 +57,33 @@
       await until(()=>!$('#sound-pad').hidden&&square()&&square().hidden,'A suite instrument shows its pad, not the square');
       check(!$('#sound-page')&&!document.querySelector('#tracks-band .sound-plane'),'No sound page without the pro flag');
       check(!sound().tracks[0].attitude&&!sound().tracks[0].environment,'Untouched, the track has no sound of its own');
-      $('#sound-close').click();await until(()=>!$('#panel-audio').classList.contains('open'),'the panel closes');
+      $('#audio-toggle').click();await until(()=>!shown(),'the panel closes');
       result.stages.push({name:'pad-shown'});
       // Drop the recording.
       const before=capture()?.revision||0;
       await window.__TAURI__.core.invoke('desktop_qa_drop',{paths:[window.__noteMakeRecording]});
       await until(()=>capture()?.revision>before&&capture().working,'the capture starts');
       check(capture().line==='Capturing Porch pluck…','The working line: '+capture().line);
-      await until(()=>$('#scene-status')?.textContent===capture().line,'the line on the scene');
       result.stages.push({name:'capturing',line:capture().line});
       await until(()=>!capture().working,'the capture finishes',150000);
       check(capture().line==='Captured · Porch pluck'&&capture().instrument==='porch-pluck','The result: '+JSON.stringify(capture()));
-      await until(()=>$('#scene-status')?.textContent==='Captured · Porch pluck','the result on the scene');
       const made=entry('porch-pluck');
-      check(made&&made.status==='ready'&&made.playing&&made.family==='sampled'&&made.zones>=3,'Listed and playing: '+JSON.stringify(made));
+      check(made&&made.status==='ready'&&made.playing&&made.family==='sampled','Listed and playing: '+JSON.stringify(made));
       check(native().library.characters.some(c=>c.id==='porch-pluck-attitude'),'Its attitude is a library character');
       // Selected for the track you play, and the Sound panel shows it.
       await until(()=>native().audio.instrument==='porch-pluck'&&native().audio.loop.instruments[0]==='porch-pluck','selected for track 1',20000);
-      check(!$('#panel-audio').classList.contains('open'),'Nothing opens over the scene');
+      await until(()=>entry('porch-pluck').zones>=3,'chosen, its recordings load');
+      check(!shown(),'Nothing opens over the scene');
       await openSound();
-      await until(()=>$('#instrument-buttons button.active')?.textContent.includes('Porch pluck'),'the Sound panel shows it chosen');
+      await until(()=>$('#side-panel #instrument-buttons button.main[aria-pressed="true"]')?.textContent.includes('Porch pluck'),'the Sound panel shows it chosen');
       check($('#instrument-description').textContent==='Made from porch_pluck.wav, sampled from 5 notes.','Its line: '+$('#instrument-description').textContent);
-      check($('#panel-audio .instrument-editor .space-subtitle').textContent==='Porch pluck','The panel names it');
+      check($('#side-panel .instrument-editor .space-subtitle').textContent==='Porch pluck','The panel names it');
       // A capture has no player controls: the square is there, under the instrument, with its four words and one point.
       await until(()=>square()&&!square().hidden&&$('#sound-pad').hidden,'The square shows under the instrument');
       const words=[...square().querySelectorAll('.sound-pole')].map(w=>w.textContent.trim()).sort();
       check(JSON.stringify(words)===JSON.stringify(['Clean','Close','Far','Worn']),'Four pole words: '+words);
       check(square().querySelectorAll('.sound-dot').length===1,'One point');
-      check(!sound().tracks[0].environment&&!$('#set-reverb').closest('.panel-row').hidden,'Reverb shows while the track plays into the song room');
+      check(!sound().tracks[0].environment&&$('#set-reverb').closest('.panel-row').hidden,'The recording has its own room in it, so the song\'s Reverb steps aside');
       result.stages.push({name:'captured',entry:made,line:capture().line});
       // It plays at pitch: on two of its zones' roots and between them.
       for(const midi of [60,67,62])await play(midi,'pitch');
@@ -93,7 +93,7 @@
       check(own&&near(point()[0],own.axes[0],.01),'The point starts where its own attitude does: '+point()+' '+JSON.stringify(own?.axes));
       await drag([.5,.5],[.95,.95]);
       await until(()=>sound().tracks[0].attitude&&sound().tracks[0].environment&&near(sound().tracks[0].attitude.axes[0],.95)&&near(sound().tracks[0].environment.axes[0],.95),'the drag reaches the engine',8000);
-      check(sound().tracks[0].attitude.character==='porch-pluck-attitude','The square moves the instrument\'s own attitude: '+sound().tracks[0].attitude.character);
+      check(sound().tracks[0].attitude.own&&sound().tracks[0].attitude.character==='porch-pluck','The square moves the instrument\'s own attitude: '+JSON.stringify(sound().tracks[0].attitude));
       await until(()=>near(point()[0],.95)&&near(point()[1],.95),'the point stays where it was let go');
       check($('#set-reverb').closest('.panel-row').hidden,'In a room of its own, the track no longer hears the Reverb knob, so it steps aside');
       await play(64,'worn-far',900);

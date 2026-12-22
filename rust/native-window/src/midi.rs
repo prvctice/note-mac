@@ -124,6 +124,29 @@ fn played(stamp: u64, received: u64, lead: Option<i128>) -> u64 {
         .filter(|played| *played >= received_ns - MAX_DELIVERY_NS)
         .map_or(received, |played| played.clamp(0, received_ns) as u64)
 }
+// A fast replug can replace the endpoint between scans while preserving
+// its public ID. Keep the actual source the subscription was opened on.
+#[cfg(target_os = "macos")]
+fn online_source(id: &str) -> Option<coremidi::Source> {
+    let source = coremidi::Source::from_unique_id(id.parse().ok()?)?;
+    let offline = source.get_property(&coremidi::Properties::offline()).unwrap_or(false);
+    (!offline).then_some(source)
+}
+
+struct InputPort {
+    _connection: MidiInputConnection<()>,
+    #[cfg(target_os = "macos")]
+    source: coremidi::Source,
+}
+impl InputPort {
+    fn current(&self, id: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        { online_source(id).as_ref() == Some(&self.source) }
+        #[cfg(not(target_os = "macos"))]
+        { let _ = id; true }
+    }
+}
+
 /// The keyboard link: the only record of whether MIDI is on and which
 /// keyboard is open. `NativeState.enabled`, `input` and the "waiting"
 /// status are read from it.
@@ -141,7 +164,7 @@ enum Link {
     /// Playing from `device`.
     Connected {
         device: NativeDevice,
-        _connection: MidiInputConnection<()>,
+        port: InputPort,
     },
 }
 /// The longest wait before opening a keyboard that would not open again.
@@ -151,11 +174,11 @@ pub struct Midi {
     player: MidiPlayer,
     state: NativeState,
     link: Link,
-    daw: Option<(String, MidiInputConnection<()>)>,
+    daw: Option<(String, InputPort)>,
     display: Option<midir::MidiOutputConnection>,
     daw_generation: u64,
     daw_down: std::collections::BTreeSet<u8>,
-    daw_status: f64,
+    daw_decoder: note_core::midi_input::StreamParser,
     enumerator: Option<MidiInput>,
     sender: SyncSender<Packet>,
     receiver: Receiver<Packet>,
@@ -182,7 +205,7 @@ impl Default for Midi {
             display: None,
             daw_generation: 0,
             daw_down: Default::default(),
-            daw_status: 0.0,
+            daw_decoder: Default::default(),
             enumerator: None,
             sender,
             receiver,
@@ -196,7 +219,12 @@ impl Default for Midi {
 }
 impl Midi {
     /// Packets wake the control thread through `waker`.
-    pub(crate) fn waking(mut self, waker: crate::session::Waker) -> Self {
+    pub(crate) fn waking(
+        mut self,
+        waker: crate::session::Waker,
+        discovery: Option<MidiInput>,
+    ) -> Self {
+        self.enumerator = discovery;
         self.waker = waker;
         self
     }
@@ -254,7 +282,7 @@ impl Midi {
         Ok(())
     }
     fn clear_packets(&mut self) {
-        self.daw_status = 0.0;
+        self.daw_decoder = Default::default();
         for _ in 0..PACKETS {
             if self.receiver.try_recv().is_err() {
                 break;
@@ -280,7 +308,8 @@ impl Midi {
                 self.player.observe(host, &packet.bytes[..packet.len])?;
             }
         }
-        self.overflow.store(false, Ordering::Release);
+        // The producer can overflow again as we drain. Only pump consumes
+        // that flag, before the recovery pass, never after it.
         Ok(())
     }
     pub fn panic(&mut self, host: &mut Host) -> Result<(), String> {
@@ -301,9 +330,16 @@ impl Midi {
         self.clear_packets();
         self.player.release(host)
     }
+    fn reset_discovery(&mut self) {
+        // CoreMIDI's list is process-wide. Keep the main-loop client alive,
+        // including when a scan finds no devices or MIDI is turned off.
+        if !cfg!(target_os = "macos") {
+            self.enumerator = None;
+        }
+    }
     pub fn disconnect(&mut self, host: &mut Host) -> Result<(), String> {
         self.close_port(host, Link::Disabled)?;
-        self.enumerator = None;
+        self.reset_discovery();
         self.state.devices.clear();
         self.state.error = None;
         self.state.status = "MIDI disconnected.".into();
@@ -320,9 +356,8 @@ impl Midi {
         self.rescan(host)
     }
     /// An explicit Look again must retry now, even after an open error.
-    /// Replace the discovery client independently of the live note/DAW ports.
     pub fn rescan(&mut self, host: &mut Host) -> Result<(), String> {
-        self.enumerator = None;
+        self.reset_discovery();
         if let Link::Waiting { retry_at, .. } = &mut self.link {
             *retry_at = host.wall;
         }
@@ -358,7 +393,9 @@ impl Midi {
         &self,
         device: &NativeDevice,
         daw: bool,
-    ) -> Result<MidiInputConnection<()>, String> {
+    ) -> Result<InputPort, String> {
+        #[cfg(target_os = "macos")]
+        let source = online_source(&device.id).ok_or("The MIDI keyboard is offline.")?;
         let mut input = MidiInput::new("NOTE keyboard").map_err(|e| e.to_string())?;
         input.ignore(midir::Ignore::None);
         let port = input
@@ -372,12 +409,17 @@ impl Midi {
         } else {
             self.generation
         };
-        input
+        let connection = input
             .connect(
                 &port,
                 "NOTE input",
                 move |stamp, bytes, _| {
                     // Never allocate, parse or call the musical owner in this callback.
+                    // Clock and Active Sensing carry no note or controller
+                    // data. Do not let them consume slots needed by releases.
+                    if bytes.iter().all(|&b| b >= 248) {
+                        return;
+                    }
                     let received = mono_ns();
                     if bytes.len() > PACKET_BYTES {
                         overflow.store(true, Ordering::Release);
@@ -399,13 +441,21 @@ impl Midi {
                 },
                 (),
             )
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        Ok(InputPort {
+            _connection: connection,
+            #[cfg(target_os = "macos")]
+            source,
+        })
     }
     fn drop_daw(&mut self, host: &mut Host) {
         self.display = None;
         self.daw = None;
         self.daw_generation = self.daw_generation.wrapping_add(1);
-        self.daw_status = 0.0;
+        self.release_daw_buttons(host);
+    }
+    fn release_daw_buttons(&mut self, host: &mut Host) {
+        self.daw_decoder = Default::default();
         // A release packet may have gone missing with the port. Unlatch
         // only those transport buttons, leaving the piano and pedal alone.
         for number in std::mem::take(&mut self.daw_down) {
@@ -422,7 +472,9 @@ impl Midi {
                 && candidates.next().is_none()
                 && ports.iter().filter(|p| mini_port(&p.name, "midi")).count() == 1
         });
-        if self.daw.as_ref().map(|d| &d.0) != desired.map(|d| &d.id) {
+        if self.daw.as_ref().map(|d| &d.0) != desired.map(|d| &d.id)
+            || self.daw.as_ref().is_some_and(|(id, port)| !port.current(id))
+        {
             let desired = desired.cloned();
             self.drop_daw(host);
             if let Some(port) = desired {
@@ -450,7 +502,7 @@ impl Midi {
                 self.state.error = None;
                 self.link = Link::Connected {
                     device,
-                    _connection: connection,
+                    port: connection,
                 };
             }
             Err(error) => {
@@ -495,8 +547,11 @@ impl Midi {
                     .map(|name| NativeDevice { id: p.id(), name })
             })
             .collect();
-        if let Link::Connected { device, .. } = &self.link {
-            if self.state.devices.iter().any(|p| p.id == device.id) {
+        #[cfg(target_os = "macos")]
+        self.state.devices.retain(|d| online_source(&d.id).is_some());
+        if let Link::Connected { device, port } = &self.link {
+            let listed = self.state.devices.iter().any(|p| p.id == device.id);
+            if listed && port.current(&device.id) {
                 let device = device.clone();
                 self.sync_daw(host, &device);
                 return Ok(());
@@ -508,11 +563,17 @@ impl Midi {
                     failures: 0,
                 },
             )?;
+            if listed {
+                // Publish the disconnect before reopening the same ID so
+                // controller bindings and velocity settings are reapplied.
+                self.state.status = "Reconnecting MIDI keyboard…".into();
+                return Ok(());
+            }
         }
         // A failed or empty enumeration (e.g. after sleep) must not
         // leave the next automatic scan bound to a stale system client.
         if self.state.devices.is_empty() {
-            self.enumerator = None;
+            self.reset_discovery();
         }
         if let Link::Waiting { retry_at, .. } = self.link {
             if host.wall < retry_at {
@@ -549,15 +610,20 @@ impl Midi {
             // already queued are read below for their pedal moves only.
             self.player.forget(host, Forget::Notes)?;
         }
+        if self.paused != paused {
+            self.daw_decoder = Default::default();
+        }
         self.paused = paused;
         if !matches!(self.link, Link::Disabled) && host.wall - self.last_refresh >= 0.5 {
             self.refresh(host)?;
         }
         if self.overflow.swap(false, Ordering::AcqRel) {
             self.state.overflows = self.state.overflows.saturating_add(1);
-            self.clear_packets();
-            // Lost packets may have held note-offs, never the pedal's state
-            // (it is still down until a CC64 says otherwise).
+            // A discarded backlog can contain the only pedal lift or
+            // wheel return. Read those controls in order, never sounding
+            // strikes. Packet loss breaks running status on both ports.
+            self.release_daw_buttons(host);
+            self.observe_queued(host)?;
             self.player.forget(host, Forget::Notes)?;
             self.state.error = Some(
                 "MIDI input was too busy. Held MIDI notes were released; playback continues."
@@ -574,15 +640,8 @@ impl Midi {
                     continue;
                 }
                 if !paused {
-                    let data: Vec<_> = packet.bytes[..packet.len]
-                        .iter()
-                        .copied()
-                        .map(f64::from)
-                        .collect();
-                    let (messages, status) =
-                        note_core::midi_input::parse_packet(&data, self.daw_status);
-                    self.daw_status = status;
-                    for m in messages {
+                    for &byte in &packet.bytes[..packet.len] {
+                        let Some(m) = self.daw_decoder.push(f64::from(byte)) else { continue };
                         if let Some((button, pressed)) =
                             daw_button(m.status as u8, m.data1 as u8, m.data2 as u8)
                         {
@@ -1069,6 +1128,39 @@ mod tests {
         m.pump(&mut h, false).unwrap();
         assert_eq!(h.snapshot().held, 2);
         h.release_player().unwrap();
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn overflow_hears_the_queued_pedal_lift_and_wheel_without_playing_the_backlog() {
+        let (mut r, mut h, mut m) = fixture();
+        let gate = note_native_audio::lifecycle::Lifecycle::default();
+        m.output_gate = Some(gate.clone());
+        packet(&m, &[0xb0, 64, 127, 0x90, 60, 90, 60, 0, 0xe0, 127, 127]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(m.snapshot().pedalled, vec![60]);
+        assert_eq!(m.snapshot().wheel, 2.0);
+        gate.cut_output();
+        m.daw_down.insert(46);
+        for _ in 0..PACKETS - 4 {
+            packet(&m, &[0x90, 65, 100]);
+        }
+        packet(&m, &[0xb0, 64]);
+        packet(&m, &[0xf8, 0, 0xe0, 0, 64]);
+        packet_from(&m, m.generation.wrapping_sub(1), &[0xb0, 64, 127]);
+        packet(&m, &[0x90, 61]);
+        m.overflow.store(true, Ordering::Release);
+        m.pump(&mut h, false).unwrap();
+        assert!(!m.snapshot().sustain);
+        assert_eq!(m.snapshot().wheel, 0.0);
+        assert_eq!(h.snapshot().held, 0);
+        assert!(gate.output_cut(), "backlogged strikes must not undo Stop");
+        assert!(m.daw_down.is_empty(), "a lost button-up must not leave a latch");
+        packet(&m, &[127, 65, 127]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 0, "do not reuse status across packet loss");
+        packet(&m, &[0x90, 62, 90, 62, 0]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 0, "a new note ends at its own key-up");
         close(&mut r, &mut h, &mut m);
     }
     #[test]

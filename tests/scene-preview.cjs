@@ -48,7 +48,7 @@ host.applySceneSettings('sketch',host.getSceneSettings('sketch'));
 assert.equal(JSON.stringify(context.settings),beforeRetired,'retired Paper and Impression worlds are not applied');
 console.log('PASS retired Paper and Impression worlds are rejected');
 
-// Living Garden has no choices (the owner, 2026-11-14): its look is fixed at Breeze whatever is applied.
+// Living Garden has no choices: its look is fixed at Breeze whatever is applied.
 host.applySceneSettings('garden',{...host.getSceneSettings('garden'),gardenRain:.48,gardenSoftness:.9,gardenBreeze:.2});
 assert.equal(host.sceneWorld,'garden');
 host.applySceneSettings('pool',host.getSceneSettings('pool'));
@@ -72,7 +72,7 @@ console.log('PASS Aquarium isolated settings and unchanged instrument.');
 host.applySceneSettings('signal',{...host.getSceneSettings('signal'),signalBreakup:.95,signalMemory:.9,signalTape:.85,signalMode:'terminal'});
 assert.equal(host.sceneWorld,'signal');
 host.applySceneSettings('pool',host.getSceneSettings('pool'));
-// Signal has no choices (the owner, 2026-11-14): its look stays Liquid whatever is applied.
+// Signal has no choices: its look stays Liquid whatever is applied.
 assert.equal(host.getSceneSettings('signal').signalBreakup,.78);
 assert.equal(host.getSceneSettings('signal').signalMode,'flow');
 assert.equal(host.getSceneSettings('signal').signalTape,.6);

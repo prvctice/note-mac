@@ -8,10 +8,9 @@ use std::f64::consts::TAU;
 const CLAV: &str = include_str!("../suite/note-clav.json");
 
 /// A held E4: after the strike the partials above 2 kHz die faster than the
-/// lowest four, as a steel string's do (the D6 study: "T60 decreases with
-/// increasing partial number"; the loss law's b3 from a steel piano
-/// string). Before, every partial fell at one rate after 0.3 s: h8-h12
-/// 2 dB/s faster than h1-h4; now about 8.
+/// lowest four, as a steel string's do (the D6 study: "T60 decreases with increasing partial
+/// number"; the loss law's b3 from a steel piano string). With one rate for every partial after
+/// 0.3 s, h8-h12 fall only 2 dB/s faster than h1-h4; with the loss law, about 8.
 #[test]
 fn a_held_note_darkens_as_its_upper_partials_die_first() {
     let def = compile(CLAV).unwrap();

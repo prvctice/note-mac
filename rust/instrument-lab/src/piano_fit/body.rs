@@ -2,8 +2,7 @@
 //! no string partial (under the fundamental, and between partials in the
 //! treble). It is the soundboard and case answering the strike, decaying
 //! over a few hundred milliseconds; a note of strings alone is 20-40 dB
-//! short there between 50 and 500 ms (milestone M3 models the knock
-//! itself; this is its ring).
+//! short there between 50 and 500 ms (the knock is modelled separately; this is its ring).
 //!
 //! Per take and band: the level over 50-500 ms and over 0.5-3 s after the
 //! onset, kept when 3 dB (6 dB for the late one) over the recording's
@@ -25,7 +24,7 @@ use std::collections::BTreeMap;
 /// Bands the body is measured and played in: 25 Hz to 5 kHz.
 pub const BANDS: usize = 24;
 pub const MODES_PER_BAND: usize = 3;
-/// The ring's build (M3): the share of it missing at the strike, and how
+/// The ring's build: the share of it missing at the strike, and how
 /// fast that share goes (T60, s).
 pub const BUILD_GAIN: f64 = 0.9;
 pub const BUILD_T60: f64 = 0.06;
@@ -284,7 +283,7 @@ pub fn bake_key(
             if near_partial(hz, partials) {
                 continue;
             }
-            // The ring builds as the strings feed the board (M3): a second
+            // The ring builds as the strings feed the board: a second
             // mode of opposite sign that dies within tens of milliseconds
             // leaves the ring a tenth of its level at the strike and whole
             // by 50 ms, where it was measured.

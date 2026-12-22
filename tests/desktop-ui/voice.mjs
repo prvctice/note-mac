@@ -1,4 +1,4 @@
-// Alerts and toasts (docs/ui-pass/DIRECTION.md, Alerts and toasts; usability stage H): on the real desktop page and the
+// Alerts and toasts: on the real desktop page and the
 // fake desktop host, muted headless Chrome. With the Tracks band open and with it closed:
 //   - a refusal is a native alert (desktop_alert) attached to the window that asked, its sentence and what to do next:
 //     File → Export audio… with nothing recorded; Arm with the input in use by another app;

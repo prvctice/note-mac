@@ -1,4 +1,4 @@
-// One setting the native engine owns, as the page shows it (docs/state-machines/README.md pass 4: one owner per
+// One setting the native engine owns, as the page shows it (docs/architecture.md, "State and phases": one owner per
 // setting). The engine's published value is the truth; the page keeps no copy of its own. A change the player makes is
 // a request: it shows at once, goes to the engine (the latest wins: the command lanes coalesce a drag's moves), and
 // stands in for the engine's value until the engine publishes it, or until REQUEST_MS pass (the engine refused it or

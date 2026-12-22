@@ -1,4 +1,4 @@
-/* The Tracks band's request for one track more or fewer, and the removal's Undo (second state-machine pass A3).
+/* The Tracks band's request for one track more or fewer, and the removal's Undo.
 
    The engine owns the track count and answers each loop command's ticket (TransportIntent, record/transport-phase.ts)
    in the same state that shows what the command did. The band asks (TrackAsk 'adding' / 'removing', with the ticket

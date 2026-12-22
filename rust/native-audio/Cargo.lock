@@ -427,6 +427,7 @@ dependencies = [
  "note-instrument",
  "note-sound-core",
  "note-web-session",
+ "objc2",
  "objc2-audio-toolbox",
  "objc2-core-audio-types",
  "objc2-core-foundation",
