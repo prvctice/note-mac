@@ -5,7 +5,7 @@
   "compiled": "src/ui/note-timeline.js",
   "compiledSha256": "6af60ed778b13dbb08d4e6b129b27e9cd2fd7e815387863d433ec20e511d5bd1",
   "reference": "tests/reference/note-timeline-before-notes.mjs",
-  "referenceSha256": "6af60ed778b13dbb08d4e6b129b27e9cd2fd7e815387863d433ec20e511d5bd1",
+  "referenceSha256": "7d82d2be529f0982a961d3d0e6533b4a200b6c9221508d9c546364f01c80788f",
   "baselineRelease": "3e538798a25a0d00",
   "runtimeFallback": false
 }

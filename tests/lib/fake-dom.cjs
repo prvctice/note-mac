@@ -61,6 +61,7 @@ function fakeDom({hidden = false} = {}) {
     appendChild(k) { this.append(k); return k; }
     prepend(...kids) { for (const k of kids.reverse()) this.children.unshift(this.adopt(k)); }
     replaceChildren(...kids) { this.children.forEach(c => { c.parent = null; }); this.children = []; this.append(...kids); }
+    before(...kids) { const p = this.parent; if (!p) return; for (const k of kids) { p.adopt(k); p.children.splice(p.children.indexOf(this), 0, k); } }
     replaceWith(other) { const p = this.parent; if (!p) return; const i = p.children.indexOf(this); p.adopt(other); p.children.splice(i, 1, other); this.parent = null; }
     remove() { if (this.parent) { this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; } }
     setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'id') byId.set(String(v), this); }

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const fakeDom = require('./lib/fake-dom.cjs');
 const NoteInstruments = require('../src/audio/audio-instruments.js');
 const {ROOT_NAMES, SCALE_LABELS} = require('../src/core/music.js');
-const {createSoundControls, levelFromText, readoutText, readoutValue} = require('../src/ui/sound-controls.js');
+const {createSoundControls, knobWords, levelFromText, readoutText, readoutValue} = require('../src/ui/sound-controls.js');
 
 const SUITE = ['note-overtone', 'note-piano', 'note-phase-77', 'note-electric-piano', 'note-organ', 'note-clav', 'note-bells', 'note-waves', 'note-bass', 'note-synth', 'note-strings', 'note-star-saw',
   'note-reed-71', 'note-pocket-bass', 'note-parlor-poly'];
@@ -117,7 +117,7 @@ for (const id of SUITE) {
   assert.ok(shown('set-volume'), 'Level stays');
   ['k1', 'k2', 'k3'].forEach((k, i) => {
     assert.ok(shown('set-' + k));
-    assert.equal(el('set-' + k).closest('.panel-row').querySelector('label').textContent, c[2 + i].label);
+    assert.equal(el('set-' + k).closest('.panel-row').querySelector('label').textContent, knobWords(c[2 + i].label).name);
     assert.equal(el('set-' + k + '-val').textContent, readoutText({...c[2 + i], value: c[2 + i].default}));
   });
   assert.ok(character.classList.contains('is-played'));
