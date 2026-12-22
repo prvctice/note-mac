@@ -427,7 +427,7 @@ async function buildPlay(COLLECTION){
  const html=output.get('index.html').toString();
  const hashes=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter(m=>m[1].trim()).map(m=>"'sha256-"+crypto.createHash('sha256').update(m[1]).digest('base64')+"'");
  const headers={
-  'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: " + STREET_HOSTS + "; media-src 'self' blob: https://kamera.vegvesen.no; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
+  'Content-Security-Policy':"default-src 'self'; script-src 'self' "+hashes.join(' ')+" 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:" + (playLive ? ' ' + STREET_HOSTS : '') + "; media-src 'self' blob:" + (playLive ? ' https://kamera.vegvesen.no' : '') + "; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'",
   'X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Permissions-Policy':'camera=(self), geolocation=(), microphone=(), midi=(self)','Cache-Control':'public, max-age=0, must-revalidate'};
  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify({id,kind:'play',download:playDownload?new URL(process.argv.find(arg=>arg.startsWith('--download=')).slice(11)).href:null,files:entries,total,classes},null,2)+'\n');
  fs.writeFileSync(path.join(out,'headers.json'),JSON.stringify(headers,null,2)+'\n');
@@ -448,14 +448,20 @@ const playDownload=(()=>{
 // --base=<path> (as the release build): the page's <base>, for a host that serves the one page at two addresses
 // (prvctice.com/ and /note/ both answer with /note/index.html). Without it every URL stays relative.
 const playBase=(()=>{const v=process.argv.find(arg=>arg.startsWith('--base='))?.slice(7)||'/';if(!/^\/(?:[a-zA-Z0-9_-]+\/)*$/.test(v))throw Error('Base must be an absolute directory path ending in /');return v;})();
+// --no-live-cameras: a website without Signal and Shimmer's Live source, for a host whose policy blocks its providers.
+const playLive=!process.argv.includes('--no-live-cameras');
 // help.html ships in both. A paragraph true of one says which: data-web-only or data-desktop-only.
 function helpWithout(kind,data){return Buffer.from(data.toString().replace(new RegExp('<p data-'+kind+'-only>[^]*?</p>\\n?','g'),''));}
 function playSource(file,data){
  data=transformSource(file,data,playBase,true);
- if(file==='help.html')data=helpWithout('desktop',data);
+ if(file==='help.html'){
+  data=helpWithout('desktop',data);
+  if(!playLive)data=Buffer.from(data.toString().replace(/<(p|span) data-live-only>[^]*?<\/\1>\n?/g,''));
+ }
  if(file==='index.html'){
   const download=playDownload?'\n<meta name="note-download" content="'+playDownload+'">':'';
-  const html=data.toString(),next=html.replace('<head>','<head>\n<meta name="note-engine" content="web">'+download);
+  const live=playLive?'':'\n<meta name="note-live-cameras" content="off">';
+  const html=data.toString(),next=html.replace('<head>','<head>\n<meta name="note-engine" content="web">'+download+live);
   if(next===html)throw Error('index.html has no <head>');
   data=Buffer.from(next);
  }

@@ -21,6 +21,7 @@ node scripts/serve-play.mjs dist/play/site --base=/note/
 ```
 
 The `--download` URL sets the web player’s **Get the app** link. Omit it to hide the link.
+`--no-live-cameras` leaves out Signal and Shimmer’s **Live** source, for a site whose content security policy does not allow the camera providers.
 The builder checks the desktop protocol, compiles TypeScript and WebAssembly, and generates
 any missing Cumulus cloud templates. TypeScript compiles to JavaScript beside each source file.
 Only the compiled scripts ship. The builder uses the nearest `node_modules/typescript` or the

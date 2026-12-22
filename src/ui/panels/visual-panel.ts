@@ -337,7 +337,8 @@ export function buildVisualView(source: VisualSource): VisualView {
   if (folder) sources.push({value: 'folder', label: 'Folder'});
   const hls = document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
   const locations = ROADS.filter(r => 'mjpeg' in r || hls);
-  sources.push({value: 'live', label: 'Live'});
+  // A website whose host blocks the camera providers leaves Live out (build-release.mjs --play --no-live-cameras).
+  if (document.querySelector<HTMLMetaElement>('meta[name="note-live-cameras"]')?.content !== 'off') sources.push({value: 'live', label: 'Live'});
   function folderControls() {
     // The chooser must be opened by the click in this window, including when
     // popped out. Cancelling it leaves the previous source playing.

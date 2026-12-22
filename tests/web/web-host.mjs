@@ -307,7 +307,8 @@ try {
     const sources = await page.eval(`[...document.querySelectorAll('.vis-source [role=radio]')].map(b => b.textContent.trim())`);
     report.videoSources[name] = sources;
     assert.equal(await page.eval(`document.querySelector('.vis-shuffle').textContent.trim()`), 'Shuffle');
-    assert.deepEqual(sources, ['Clips', 'Camera', 'Live']);
+    const live = await page.eval(`document.querySelector('meta[name="note-live-cameras"]')?.content !== 'off'`);
+    assert.deepEqual(sources, live ? ['Clips', 'Camera', 'Live'] : ['Clips', 'Camera']);
     assert.equal(await page.eval(`!!document.querySelector('.vis-files, .vis-folder, .vis-folder-info, input[webkitdirectory]')`), false);
     assert.equal(await page.eval(`(() => {
       const visual = __vizi.shell.visual;
