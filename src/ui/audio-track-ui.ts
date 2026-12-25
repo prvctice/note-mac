@@ -33,6 +33,7 @@
    that is armed or recording: selecting a MIDI track closes it. While a take records, Arm and the input's device
    cannot change (the engine would refuse; the controls are disabled instead). Monitor refuses the built-in microphone
    through the built-in speakers (audio-feedback.ts). */
+import {NoteDeal} from './note-deal.js';
 import type {AudioState, AudioTake, AudioPeaks, AudioSource, AudioRecoveredTake, AudioTempoAnswer, TrackKind, MeterReading} from '../platform/protocol.generated.js';
 import type {FileDrag, DropLane} from '../desktop/client.js';
 import {h, key, latch, picker, selector, windowed, section, labelled} from './kit.js';
@@ -435,7 +436,7 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     const c = h.canvas, w = Math.round(h.meter.clientWidth), dpr = window.devicePixelRatio || 1;
     if (!w) return;
     const pitch = 3, cols = Math.max(4, Math.floor((w + 1) / pitch)), on = live ? Math.round(level * cols) : 0, at = live && hold != null ? Math.min(cols - 1, Math.round(hold * (cols - 1))) : -1;
-    const key = [w, dpr, cols, on, at].join('|');
+    const key = [w, dpr, cols, on, at, NoteDeal.current.id].join('|');
     if (key === h.painted) return;
     h.painted = key;
     // What it shows, for tests and the curious: the share of columns lit, the hold's share (or none).

@@ -119,7 +119,7 @@ async function openHome(page, read) {
     check(await read(`document.querySelectorAll('.home-scrim, #home ~ .scrim').length === 0 && document.getElementById('home').getAttribute('aria-modal') !== 'true'`), 'no scrim; not modal');
     // Two separate screens with the plate between them.
     const m = await box(read, '#home .home-mark'), s = await box(read, '#home .home-songs');
-    check(m && s && s.l - m.r === 14 && m.t === s.t && m.h === s.h, 'the mark and the songs are two screens, 14 apart ' + J({m, s}));
+    check(m && s && s.l - m.r === 8 && m.t === s.t && m.h === s.h, 'the mark and the songs are two screens, 8 apart ' + J({m, s}));
 
     // The close key, Escape, a press outside, a note: computer keys, on-screen keys, MIDI.
     await page.clickOn('#home .home-close'); await sleep(200);
@@ -298,7 +298,7 @@ for (const songs of [5, 12, 0]) {
     check(g.plate.l >= 8 && g.plate.r <= 952 && g.plate.t >= 40 && g.plate.b <= 672, 'the plate is inside the page under the strip ' + J(g.plate));
     check(!g.over.length && !g.out.length, 'nothing overflows ' + J({over: g.over, out: g.out}));
     const m = await box(read, '#home .home-mark'), s = await box(read, '#home .home-songs');
-    check(m.w === m.h && s.l - m.r === 14, 'two screens, the mark\'s square ' + J({m, s}));
+    check(m.w === m.h && s.l - m.r === 8, 'two screens, the mark\'s square ' + J({m, s}));
     check(!errors.length, 'no page errors: ' + errors.join('; '));
   } finally { close(); }
 }

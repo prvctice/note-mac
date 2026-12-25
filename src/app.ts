@@ -11,7 +11,7 @@
    4. The interface hands the instrument what its own events reach (connectInterface), and under ?test the page
       publishes the test facade, window.__vizi (src/core/test-facade.ts).
 
-   Before this entry, two classic <head> scripts (src/core/startup.js: recovery; src/core/scene-catalog.js:
+   Before this entry, three classic <head> scripts (src/core/case.js: the case's color; src/core/startup.js: recovery; src/core/scene-catalog.js:
    window.NoteScenes, which index.html's inline loading line reads during parse).
    src/globals.d.ts lists the globals that remain. */
 
@@ -31,6 +31,7 @@ import './input/note-expression.js';
 import {FOLDER_CHANNEL} from './input/video-folder.js';
 import './record/note-looper.js';
 import {NoteDeal} from './ui/note-deal.js';
+import {BLACK_CASING} from './ui/cases.js';
 // The desktop bridge and what its host can do (src/desktop/capabilities.ts): the timeline reads the host's capabilities,
 // so both evaluate here, ahead of it (and of the Sound panel, which imports them too).
 import {desktop, onMenu, subscribe as onDesktopState, subscribeEvents as onDesktopEvents, snapshot as desktopSnapshot, webExportMidi, webSongFileBridge, desktopSend, desktopEnsure, desktopEditMenu, desktopCanPlay, fail as desktopFail} from './desktop/client.js';
@@ -104,7 +105,7 @@ import {importKit, importChain} from './desktop/library-files.js';
 import {connectSongScene} from './desktop/song-scene.js';
 import {createDrumLane} from './ui/drum-lane.js';
 import {installFrameMotion} from './ui/frame-motion.js';
-import {panelWindows} from './desktop/panels.js';
+import {panelWindows, paintPanelWindows} from './desktop/panels.js';
 import {startIntro} from './ui/note-intro.js';
 import {connectGuide} from './ui/first-run-guide.js';
 import type {DrumClient} from './drums/drum-client.js';
@@ -183,6 +184,11 @@ if (desktop && desktopCapabilities.desktopApp && transport) connectControllers(i
 // The opening's travel (the side panel, Tracks, Hide keys): the scene canvases are held while it moves (frame-motion.ts).
 (window as Window & {__frameMotion?: unknown}).__frameMotion = installFrameMotion(document, window);
 const sidePanel: SidePanelHost = createSidePanelHost({document, window, windows: desktop && desktopCapabilities.popOut ? panelWindows() : null});
+// The panel windows' title bars wear the panels' ground (Settings → Look).
+if (desktop && desktopCapabilities.popOut) {
+  const paint = () => { const {panel} = NoteDeal.current; paintPanelWindows(panel?.casing ?? BLACK_CASING, !!panel); };
+  paint(); NoteDeal.subscribe(paint);
+}
 const doors = connectDoors({host: sidePanel, display: transport ? transport.display : null});
 // The Mixer's strips (src/ui/panels/mixer-panel.ts), made before the panels register (a stored docked Mixer mounts then).
 connectMixer({instrument, looperHost: parts.looperHost, host: sidePanel});

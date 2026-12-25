@@ -27,7 +27,7 @@ the picture can be adjusted.
 
 | Zone | What it is | Where |
 | --- | --- | --- |
-| Scene glass | The live canvas, the size of the frame's rounded opening (`--note-radius-frame`, 28px): every scene renders into the opening itself (its canvas sized from it, at its own pixel ratio), and a touch is a fraction of it. Sound never resizes it; the Tracks band and Hide keys change its height, and the side panel its left edge (`--scene-l`). | `#light-canvas`, `instrument-frame.css` |
+| Scene glass | The live canvas, the size of the frame's rounded opening (`--note-radius-frame`, 14px): every scene renders into the opening itself (its canvas sized from it, at its own pixel ratio), and a touch is a fraction of it. Sound never resizes it; the Tracks band and Hide keys change its height, and the side panel its left edge (`--scene-l`). | `#light-canvas`, `instrument-frame.css` |
 | Side panel | `#side-panel`, the split view (`src/ui/side-panel.ts`): one panel docked left of the scene, from the top of the frame to the rail, in the solid casing with the frame's corner; the scene keeps the rest, never covered. Docked it has Pop out and Close, and a divider in the gutter (drag, or arrows on it; 320 px panel and 280 px scene at least); popped out it is its own window (`panel.html`) with Put back. A mode, not a layer: opening Sound or a menu leaves it open and Esc never closes it. Its panels are listed under Panels; the Drums cap on the rail and ⌘B open the drums. On a phone it takes the whole frame, the one exception to "never covered". | `side-panel.ts`, `panel-registry.ts`, `panel-doors.ts`, `side-panel.css`, `panels.css`, `src-tauri/src/panels.rs` |
 | Picture | The scene carries no type of its own: no scene name, no Note/BPM. Only `#scene-status` sits at its top left (`#scene-readout`), and a scene's could-not-load notice (`#scene-howto`) at its foot. | `scene-shell.js` |
 | Rail | `#instrument-rail`, above the keys: the Display from the frame's left edge, then the Mixer, Tracks, Drums (desktop), Library and Hide/Show keys as icons on the Display's caps (`display.icon`). The Display's parts are the ways into About, the Visual panel, Sound and Play and the metronome's switch, so those have no words of their own, and its caps are the loop's record, play and loop. ≤960px: the Display takes its own row, the frame's width, over one row of caps; at ≤700px that row runs 5px past the frame each side so the outer faces line up with the Display's edges and seven 44px targets fit at 320. | `design-system.js`, `panel-doors.ts`, `scene-shell.js`, `transport-ui.js`, `instrument-frame.css`, `transport-ui.css` |
@@ -37,7 +37,8 @@ the picture can be adjusted.
 
 Safe areas: the casing absorbs notches, the status bar and the home indicator. Position anything that
 touches the frame's top or sides with `--frame-t`, `--frame-l` and `--frame-r` (the `--frame-edge`
-plus `env(safe-area-inset-*)`, all equal to `--frame-edge` on desktop), and the bottom band with
+plus `env(safe-area-inset-*)`). On desktop `--frame-edge` is 8px, the room between the blocks and under the last
+one, so the border is even all round and the bottom corners follow the window's; the website keeps 14px. The bottom band uses
 `--key-space`/`--visual-bottom`, which already include the bottom inset. All of these, with `--kb-h`,
 `--rail-h`, `--tracks-h`, `--display-h`, are defined once in `instrument-tokens.css`.
 
@@ -57,6 +58,28 @@ All values live in `instrument-tokens.css`, color, type, space, motion and layou
 file, not copies of it, and never add a fallback (`var(--note-text, #fff)`): every token is always
 defined, so a fallback can only go stale. There are no alias names.
 
+- **Case:** black, or white, yellow, orange, red, pink, blue or green, worn dark (the default) or light. Both are chosen in
+  Settings → Look (the desktop app only). The values below are the black case's.
+  - `<html data-case data-shade>` names a colored one. Its materials are the `[data-case=…]` blocks of
+    `instrument-tokens.css` (`src/core/case.ts` sets it before the first paint). Its inks are `src/ui/cases.ts`.
+    `src/ui/look.ts` keeps the choice. Black has no light shade.
+  - There are three kinds of surface.
+
+    | Surface | Dark | Light |
+    | --- | --- | --- |
+    | The case: the title strip, the rail's right keys, the keyboard | the color | the color |
+    | The Tracks band | black, one rounded container | the color |
+    | Panels: the side panels, everything that pops up, every panel's own window | black | the color's pale paper (`--paper-…`) |
+    | Screens: dot-matrix windows and menus, type over the scene | black | black |
+
+  - The `:is(…)` lists at the top of `instrument-tokens.css` give a black surface the black case's materials and inks. A
+    new panel or screen joins its list. The panels' list is written three times: there twice, and in `kit.css`
+    (`.kit-inked`).
+  - A panel in a window of its own (`panel.html`, `data-page=panel`) has no `data-case` in dark. Its Mac title bar takes
+    the panels' color too (`src-tauri/src/panels.rs` `Paint`, sent by `src/desktop/panels.ts`).
+  - A color that is not a token is written `var(--case-…, <the black case's value>)`: the `--case-…` names are unset in
+    black and on every black surface.
+  - Changing the case turns everything in one frame (`<html data-recolor>` stops transitions for it).
 - **Casing:** `--note-casing` `#0d0d0c`. Panels and popovers are that solid color, the
   same as the frame. There is no translucency, backdrop filter or scene tint. The only edge is a
   hairline, `--note-edge` (8% white). There are no drop shadows.
@@ -64,8 +87,11 @@ defined, so a fallback can only go stale. There are no alias names.
   `--note-key-hover`, `--note-key-press` (plus a 1px drop) and `--note-key-off` (disabled).
   `--note-window` `#141414` is anything that shows a value (the Display's screen color).
   `--note-lamp` `#3b3a37` is an unlit lamp and every track (a knob's ring, a fader's slot).
-- **Corners:** panels use `--note-radius-panel`, which equals `--note-radius-frame` (28px).
-  Posters use 6px, and the focus ring uses 2px.
+- **Corners:** two sizes. `--note-radius-frame` (14px; `--note-radius-panel` is the same) is every big block: the scene,
+  panels, the Tracks band, the Display, menus, pop-ups and notices. `--note-radius-key` (6px) is everything inside one:
+  keys, windows, a panel's screens, track headers, clips. 14 is a key's 6 and the 8px around it in the Display. Keys that
+  join keep 2px where they meet, the focus ring uses 2px, a ring round something follows that thing, lights and knobs
+  are round, and the piano's keys keep their rounded ends. A one-line message (`.note-toast`) is as slim as a key and takes the key's corner. No other corner.
 - **Text:** `--note-text` `#f2efe8`; `--note-text-muted` `#bdbab3` (labels, secondary);
   `--note-text-faint` `#a19e98` (unselected options, ≥4.5:1); `--note-text-disabled` `#5e5c58`;
   `--note-danger` `#ff6b5e` (destructive words, recording).
@@ -75,6 +101,14 @@ defined, so a fallback can only go stale. There are no alias names.
   machine readings white. Labels stay muted paper, never colored. Lit is solid: a block of the ink with its
   pair ink for the letters. `--scene-accent` is set per scene from the catalog `accent`, at runtime by
   `scene-shell.js`; with `--note-dot` (6px) and `--note-glow` it is only the scene's point of light, and never reaches a panel.
+- **An ink where it stands:** in a colored case an ink differs from surface to surface. CSS takes `--deal-<role>` and
+  `--kit-ink`, which already follow the surface they are used on. Code that paints asks the deal,
+  `NoteDeal.current.on[surface]`, with `case`, `band` (Tracks), `panel` or `screen`: `ink(hex)` (3:1 on the color, 4.5:1 on
+  black), or `block(hex, pair)` for a solid block, its letters, and the same ink for words (4.5:1). In black each returns the
+  ink it was given. `band` and `panel` on the deal itself are the surface's colors, or null where it is black.
+- **When the colors change:** `NoteDeal.subscribe(fn)` is the one notice, in every window. The kit re-inks and repaints
+  what it dealt, then sends each dealt root the `COLORS` event. Read `NoteDeal.current` when painting and never keep it;
+  subscribe only for a color set outside a paint.
 - **Rules:** `--note-rule` (12% paper) for hairlines between sections; `--note-track` for sliders.
 - **Space:** `--note-pad` 24px (20px ≤600px wide), `--note-label-gap` 4px, `--note-row-gap` 12px,
   `--note-target` 44px.
@@ -139,6 +173,8 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     at least 4.5:1 contrast against its block. Each block has at least 3:1 contrast against the band.
     [Palette rules](src/ui/palette.ts) keep the colors distinct and reserve vermilion for recording.
     [Palette tests](tests/note-deal.cjs) cover all eight presets.
+    A colored case brings its own three screen inks and its track inks, six for dark and six for light. Black keeps the page's random deal.
+    [Case tests](tests/case-colors.cjs) hold each case's contrast.
 
   | Part | Shows | Opens (the real button laid over it) |
   | --- | --- | --- |
@@ -275,7 +311,9 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
     again, the channels picker, Stereo / Left only / Right only, the Monitor latch and the latency trim window).
   - The tools, in the ruler's row (phones: none; pinch zooms). Over the headers, zoom: **−**, the house slider (a
     1px track, a 2px thumb; log scale, ¼× to 4×) and **+**; the caps and ⌘= ⌘− zoom about the playhead, ⌘0 fits the
-    song (bar 1 to its end and a bar), ctrl/cmd + wheel and a pinch about the pointer. At the lanes' top right,
+    song (bar 1 to its end and a bar), ctrl/cmd + wheel and a pinch about the pointer. At the lanes' right, in a
+    column that starts level with the first lane (the ruler's row above it stays empty, so it never joins the rail's
+    keys; a short band slides it up only as far as its keys need),
     **Count-in –/1/2** (a cap cycling the bars of clicks before a recording from a stop: `__vizi.countIn`; the value
     full strength when on) and **Follow** (lit while the view follows the playhead; remembered in
     `note.tracks-follow.v1`). Beside them the toast: a line of 12 muted on the caps' grey that says what a key did
@@ -382,7 +420,7 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   | Mixer (`mixer-panel.ts`) | both | the channel strips, above |
   | Drums (`drums-panel.ts`) | desktop | pages Pattern and Song; the pattern name, numbers and the step grid of ink blocks; the "Keys play" switch (the keys play the instrument unless drums are chosen) |
   | Library (`library-panel.ts`) | desktop | the songs: Field "Find a song", the primary key "New song", rows (open song lit), more Menu (Rename…, Export…, Delete song) |
-  | Settings (`settings-panel.ts`) | desktop | pages Audio, MIDI, Export, Claude, General |
+  | Settings (`settings-panel.ts`) | desktop | pages Audio, MIDI, DAW, Video Out, Export, Assistant, Skills, Look, General |
   | Help (`help-panel.ts`) | desktop | pages Playing and Keyboard shortcuts; it has no display |
   | Recordings (`recordings-panel.ts`) | website | the takes as kit rows with a Play latch, a more Menu (Rename…, Download formats, Delete) and a Select latch with Download and Delete keys |
   | Audio & MIDI (`audio-midi-panel.ts`) | website | the browser's input, output test and MIDI keyboard; opened from Sound's head key or the rail's "Input on" indicator |
@@ -505,6 +543,7 @@ There is no other place to register a scene.
 | Concern | File |
 | --- | --- |
 | Tokens | `instrument-tokens.css` |
+| The case's color and shade: its inks, the choice, before the first paint, its Settings page | `src/ui/cases.ts`, `src/ui/look.ts`, `src/core/case.ts`, `src/ui/panels/look-settings.ts` |
 | Markup, stylesheet and script order | `index.html` (every stylesheet is a static `<link>` in `<head>`; no script injects CSS) |
 | Base styles (reset, loader, corners) | `base.css` |
 | Keyboard band and key lighting | `keyboard.css` |

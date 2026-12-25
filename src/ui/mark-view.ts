@@ -13,7 +13,7 @@
    regroup into two beamed notes and back: about 3.4 s); play(name or names) a named sequence or one at random (never the
    last; its owner plays one at random when the pointer comes onto it); at rest one plays every idle[0]–idle[1] ms.
    Frames run only while a sequence plays. Reduced motion (as the foot Display): it holds still and plays nothing. */
-import {dotGrid, selectionInk} from './kit.js';
+import {dotGrid, selectionInk, whiteAt, hexAt} from './kit.js';
 import {mark} from './display-glyphs.js';
 import {paint, paintField, logoFrame, logoMs, LOGO, LOGO_IDLE, UNLIT} from './display-motion.js';
 import {NoteDeal} from './note-deal.js';
@@ -100,7 +100,9 @@ export function markView(o: MarkViewOptions): MarkView {
   // The mark's place on its screen, in dots.
   const dx = Math.round((cols - geo.w) / 2), dy = Math.round((rows - o.rows) / 2);
   function draw(ctx: CanvasRenderingContext2D, p: number): void {
-    const inks = o.inks(), now = held || layers, printed = inks ? twoInks(now, geo, inks) : now;
+    // On a colored case itself (the Home key) its white is the case's word color and its inks read on the case.
+    const inks = o.inks(), now = held || layers, white = whiteAt(ctx.canvas as HTMLCanvasElement), own = (ink: string) => hexAt(ctx.canvas as HTMLCanvasElement, ink);
+    const printed = inks ? twoInks(now, geo, {box: own(inks.box), ring: own(inks.ring)}) : now.map(l => ({...l, ink: l.ink === NoteDeal.INK.white ? white : l.ink}));
     if (o.field) paintField(ctx, cols, rows, printed.flatMap(l => l.dots.map((v, i) => v + (i % 2 ? dy : dx))), NoteDeal.INK.white, UNLIT, 0, 0, p);
     paint(ctx, printed, dx * p, dy * p, p, inks ? 1 : o.rest ?? 1);
   }

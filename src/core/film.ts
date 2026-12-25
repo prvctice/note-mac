@@ -8,6 +8,8 @@
    - the scene starts fresh (a scene that can be reloaded is; Galaxy and Pool, the page's own, go on from where they are),
      in a 16:9 stage of STAGE css px (the app's own width), at the pixel ratio that makes the film's height, its quality
      governors held at full scale.
+   - a scene's footage is held and moved to each frame's own picture (prepareFilmFrame, film-media.ts). A camera or a stream
+     has no past to go back to: the visual's own clips are filmed instead (note).
    - time is the film's: performance.now reads the film clock, Math.random is seeded, and Galaxy's held-note timers run on
      the film clock (filmTimers). Each frame n plays the song's events up to the middle of the frame (n + ½) / fps, then the
      main loop's own frame runs once with dt = 1 / fps, then the frame is captured (draw: in the same task, before the
@@ -20,11 +22,6 @@ import type {AppSettings} from './app-settings.js';
 
 /** The stage the scene films in, in css px: 16:9 at the app's own width. */
 export const STAGE = {width: 1440, height: 810} as const;
-/** Visuals that cannot be filmed yet, and why (in the options step's words). */
-export const UNFILMABLE: Readonly<Record<string, string>> = {
-  signal: 'Signal uses clips or live video. Choose another visual for frame-by-frame video export.',
-  shimmer: 'Shimmer uses clips or live video. Choose another visual for frame-by-frame video export.',
-};
 /** A film's event: the events lane's own (src/platform/protocol.generated.ts Event), at the song time it sounds. */
 export interface FilmEvent { type: string; audioTime: number; [field: string]: unknown }
 /** The film to make. */
@@ -51,6 +48,10 @@ export interface FilmStageHost {
   presentation(): FilmPresentation | null;
   /** Hold the scenes' render-scale governors at full scale (scenes.ts, scene-quality.ts). */
   holdQuality(on: boolean): void;
+  /** What is filmed in place of a visual's live source (in the options step's words), or null. */
+  note?(id: string): string | null;
+  /** The film is over: the live sources it kept open go with a visual that is no longer showing. */
+  settle?(): void;
   /** The page's background, behind a scene with transparency. */
   background(): string;
 }
@@ -61,8 +62,8 @@ export interface FilmStage {
   readonly driving: boolean;
   /** The main loop drew a live frame (main.ts after()): the still is taken from it. */
   afterFrame(): void;
-  /** The visual on screen: its id, name, and why it cannot be filmed (null: it can). */
-  visual(): {id: string; name: string; why: string | null};
+  /** The visual on screen: its id, name, and what its film shows instead of a live source (null: what is on screen). */
+  visual(): {id: string; name: string; note: string | null};
   /** Film `plan` into `sink`. Rejects with the reason it could not (abort: `signal`). */
   run(plan: FilmPlan, sink: FilmSink, signal?: AbortSignal): Promise<void>;
 }
@@ -126,7 +127,7 @@ export function createFilmStage(o: FilmStageHost): FilmStage {
   function visual() {
     const id = o.settings().ground as string;
     const name = (globalThis.NoteScenes?.byId(id)?.name as string | undefined) || o.sceneHost.active()?.label || 'The visual';
-    return {id, name, why: UNFILMABLE[id] ?? null};
+    return {id, name, note: o.note?.(id) ?? null};
   }
   /** A still of the live visual over its place, taken from the next live frame (or the page's background). */
   async function cover(): Promise<HTMLCanvasElement> {
@@ -175,7 +176,6 @@ export function createFilmStage(o: FilmStageHost): FilmStage {
     const presentation = o.presentation();
     if (!presentation) throw Error('Films are made in the desktop app.');
     const v = visual();
-    if (v.why) throw Error(v.why);
     const stopped = () => { if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : Error('Stopped.'); };
     const loop = o.frameLoop();
     busy = true;
@@ -255,6 +255,7 @@ export function createFilmStage(o: FilmStageHost): FilmStage {
       try { presentation.end(); } catch (error) { console.warn('The film could not hand the scenes back.', error); }
       const held = active;
       active = false; busy = false;
+      o.settle?.();
       if (held) loop.release();
       // The still goes once the live visual has drawn again.
       const s = still;
@@ -276,6 +277,10 @@ export function createFilmStage(o: FilmStageHost): FilmStage {
 // ===== The page's one stage and presentation (main.ts installs the stage; the desktop bus provides its presentation).
 let installed: FilmStage | null = null, provided: FilmPresentation | null = null;
 export function installFilmStage(stage: FilmStage): void { installed = stage; }
+
+/** What lies behind a scene in a film or a video output: the black case, whatever color the instrument's own case is. */
+export const sceneGround = (): string => document.documentElement?.dataset?.case ? '#0d0d0c' : getComputedStyle(document.body).backgroundColor || '#000';
+
 /** The page's film stage (null: this page films nothing, e.g. a panel window). */
 export function filmStage(): FilmStage | null { return installed; }
 export function provideFilmPresentation(presentation: FilmPresentation): void { provided = presentation; }

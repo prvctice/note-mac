@@ -44,11 +44,12 @@ export const placeOf = (all: readonly SkillSummary[], name: string): number => M
 
 /** A pictogram on its tile: the key face with the glyph's dots in `ink`, or (solid) a block of the ink with the dots in
     its pair. Never a picture: the Display's dots. */
-export function tile(glyph: Bitmap, ink: string, pair: string, {solid = false, size = 36} = {}): HTMLSpanElement {
-  const grid = dotGrid(glyph.w, glyph.h, 2, (ctx, p) => paint(ctx, [{dots: glyph.dots, ink: solid ? pair : ink, alpha: 1, quiet: false}], 0, 0, p, 1));
+export function tile(glyph: Bitmap, ink: string | (() => string), pair: string, {solid = false, size = 36} = {}): HTMLSpanElement {
+  const own = typeof ink === 'function' ? ink : () => ink;
+  const grid = dotGrid(glyph.w, glyph.h, 2, (ctx, p) => paint(ctx, [{dots: glyph.dots, ink: solid ? pair : own(), alpha: 1, quiet: false}], 0, 0, p, 1));
   const t = h('span', 'skill-tile' + (solid ? ' solid' : ''), grid.canvas);
   t.setAttribute('aria-hidden', 'true');
-  t.style.setProperty('--tile-ink', ink); t.style.width = t.style.height = size + 'px';
+  t.style.setProperty('--tile-ink', own()); t.style.width = t.style.height = size + 'px';
   return t;
 }
 /** The text colour as a dot ink (the Assistant page's pictograms: printed, not dealt). */
@@ -61,7 +62,7 @@ export function paperInk(): string {
 export function stepNumber(n: number, ink: string): HTMLSpanElement {
   const fig = textDots(FACE_S, String(n));
   const no = h('span', 'step-no');
-  no.append(dotGrid(Math.max(1, fig.w), 8, 2, (ctx, p) => paint(ctx, [{dots: fig.dots, ink, alpha: 1, quiet: false}], 0, 0, p, 1)).canvas);
+  no.append(dotGrid(Math.max(1, fig.w), 8, 2, (ctx, p) => paint(ctx, [{dots: fig.dots, ink: NoteDeal.current.on.screen.ink(ink), alpha: 1, quiet: false}], 0, 0, p, 1)).canvas);
   no.setAttribute('aria-hidden', 'true');
   return no;
 }

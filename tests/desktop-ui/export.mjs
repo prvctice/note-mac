@@ -135,7 +135,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await page.waitFor(`(s => { const r = s.getBoundingClientRect(); return !!r.width && s.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })(document.getElementById('library-toggle'))`, {what: 'Library on screen'});
   await page.clickOn('#library-toggle');
   await page.waitFor(`document.querySelector('#library-toggle').getAttribute('aria-expanded') === 'true'`, {what: 'the Library'});
-  await page.waitFor(`(p => Math.abs(p.getBoundingClientRect().left - 14) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
+  await page.waitFor(`(p => Math.abs(p.getBoundingClientRect().left - 8) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
   await waitRows(`rows.length === 1`, 'the first song');
   assert.equal(await read(`document.querySelector(${J(ROW + ' ' + EXPORT)}).getAttribute('aria-disabled')`), null, 'Export is connected');
   // The Menu hangs under the Export key, clear of New song and the tools, inside the 1440 px window; opened from the

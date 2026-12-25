@@ -24,6 +24,7 @@
                            lines kept as text: the description is the display's hint; the status is message-line's.
    The display reads out `sound` and the instrument, then each of its knobs by name; a touched control names itself
    (the pad reads both axes). */
+import {NoteDeal} from '../note-deal.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
 import {webKeyResponse} from './controller-settings.js';
 import {h, key, iconKey, latch, selector, knobForRange, section, row, scroller, reports, openMenu} from '../kit.js';
@@ -314,6 +315,7 @@ export function buildSoundView(_doc: Document): SoundView {
 
   // ===== The instrument: a list of rows in a column of its own, scrolling inside it.
   let families: FamilyMenu | undefined;
+  NoteDeal.subscribe(() => families?.recolor());
   const list = scroller({lines: '.kit-row, .family-name, .family-art, .sound-folder-head, .sound-folder-empty'});
   const rows = h('div', 'kit-list sound-list'); rows.setAttribute('role', 'list'); rows.setAttribute('aria-label', 'Instruments'); rows.dataset.kit = 'list';
   const instruments = h('div', 'sound-instruments', rows) as ChoiceHost; instruments.id = 'instrument-buttons';

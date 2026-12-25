@@ -14,7 +14,7 @@
 .title-strip-lights { flex: none; width: 78px; height: 100%; }
 .title-strip-name { color: var(--note-text); font: var(--note-weight-label) var(--note-text-sm)/16px var(--note-font); }
 .title-strip-room { flex: 1 1 auto; align-self: stretch; }
-#title-strip .home-key-root { display: flex; align-items: center; padding-right: 10px; }
+#title-strip .home-key-root { display: flex; align-items: center; padding-right: 8px; }
 
 /* The Home key (home-key.ts): a faced key a step down from the compact key (22 high, 12 px word), as the Add track key
    steps down; the mark, its word and a latch's lamp, lit in the selection ink while the plate is open. */
@@ -39,7 +39,7 @@
 .kit.home-plate {
   position: fixed; z-index: 60; box-sizing: border-box; width: max-content; padding: 24px;
   display: flex; flex-direction: column; gap: 20px;
-  border-radius: 20px; background: var(--note-casing); box-shadow: 0 0 0 1px var(--note-rule), 0 10px 32px rgba(0, 0, 0, .55);
+  border-radius: var(--note-radius-panel); background: var(--note-casing); box-shadow: 0 0 0 1px var(--note-rule), 0 10px 32px rgba(0, 0, 0, .55);
 }
 .kit.home-plate[hidden] { display: none; }
 .kit.home-plate > .home-head { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: -8px -10px -4px 0; }
@@ -65,9 +65,9 @@
 .kit.home-plate.small .home-screen.home-updates, .kit.home-plate.narrow .home-screen.home-updates { padding: 10px 14px; line-height: 18px; }
 
 /* Two screens, separate windows parted by the frame's own gutter (the room between a docked panel and the scene): the
-   mark's, about square, and the songs'. A screen is the Display's window (#141414, radius 10), exactly its dots. */
+   mark's, about square, and the songs'. A screen is the Display's window (#141414, radius 6), exactly its dots. */
 .kit.home-plate > .home-screens { display: flex; gap: var(--frame-edge, 14px); }
-.kit .home-screen { position: relative; flex: none; line-height: 0; border-radius: 10px; background: var(--note-window); overflow: hidden; }
+.kit .home-screen { position: relative; flex: none; line-height: 0; border-radius: var(--note-radius-key); background: var(--note-window); overflow: hidden; }
 .kit .home-screen > canvas { display: block; }
 .kit .home-song { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; }
 .kit .home-song:focus { outline: none; }
@@ -117,6 +117,6 @@
 /* The first-visit line (soundStartHint): one screen in a casing, floating at the top of the scene like a toast; it takes
    no pointer and goes at the first gesture. */
 .kit.web-sound-hint {
-  position: fixed; z-index: 55; top: 16px; left: 50%; translate: -50% 0; padding: 6px; border-radius: 16px;
+  position: fixed; z-index: 55; top: 16px; left: 50%; translate: -50% 0; padding: 6px; border-radius: var(--note-radius-panel);
   background: var(--note-casing); box-shadow: 0 0 0 1px var(--note-rule), 0 8px 24px rgba(0, 0, 0, .5); pointer-events: none;
 }

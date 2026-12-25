@@ -60,9 +60,11 @@ write('README.md', audio ? guide : guide.replace(/^\| .*audio\/.*$/m, ''));
 for (const f of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) copyFileSync(join(root, f), join(dest, f));
 // Only the shared design tokens belong in the kit. Never ship the app's
 // keyboard, body or window geometry to a third-party page.
-const tokens = read('styles/instrument-tokens.css').match(/^:root\s*\{[^}]*\}/m);
-if (!tokens) throw Error('The shared token block is missing');
-const css = (await transform(tokens[0].replace(':root', '.kit') + '\n' + read('styles/kit.css'), {loader: 'css'})).code;
+// The first two :root blocks: the black case's materials, without what only the app's colored cases use, and the rest.
+const tokens = [...read('styles/instrument-tokens.css').matchAll(/^:root(?:,[^{]*)?\s*\{([^}]*)\}/gm)].slice(0, 2)
+  .map(m => '.kit {' + m[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/^.*--(?:case|screen)-.*$/gm, '') + '}');
+if (tokens.length < 2 || !tokens[0].includes('--note-casing')) throw Error('The shared token blocks are missing');
+const css = (await transform(tokens.join('\n') + '\n' + read('styles/kit.css'), {loader: 'css'})).code;
 write('ui/style.css', css);
 
 if (audio) {

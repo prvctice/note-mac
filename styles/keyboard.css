@@ -135,3 +135,18 @@ body.field-ui #keyboard .white-key.pressed .key-label{color:#24324a;transition-d
 body.field-ui #keyboard .key-label{transition:color 90ms ease-out}
 @media(prefers-reduced-motion:reduce){body.field-ui #keyboard .key::after,body.field-ui #keyboard .key-label{transition:none}}
 
+/* ---- a colored case: the keys are its own two colors, flat, over any scene. A played one is lit solid in its ink. ---- */
+:root[data-case] #keyboard .key{backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+:root[data-case] #keyboard .key::after{content:none}
+:root[data-case] body.instrument-ui.paper-world #console{background:var(--note-casing);border-color:var(--note-rule)}
+:root[data-case] body #keyboard .key.key.white-key{background:var(--key-long);border-color:var(--note-rule);box-shadow:none}
+:root[data-case] body #keyboard .key.key.black-key{background:var(--key-short);border-color:var(--key-long);box-shadow:none}
+:root[data-case] body #keyboard .key.key.white-key.out{background:color-mix(in srgb,var(--key-long) 45%,var(--note-casing))}
+:root[data-case] body #keyboard .key.key.white-key.pressed{background:var(--case-on);border-color:var(--case-on)}
+:root[data-case] body #keyboard .key.key.black-key.pressed{background:var(--key-short-lit);border-color:var(--note-casing);opacity:1}
+:root[data-case] body #keyboard .key .key-label:not(.chord-name){color:var(--key-label)}
+:root[data-case] body #keyboard .key.pressed .key-label{color:var(--case-on-text)}
+:root[data-case] body #keyboard .key.black-key.pressed .key-label{color:var(--key-short)}
+:root[data-case] body #console{background:var(--note-casing);border-color:var(--note-rule)}
+:root[data-case] body #keyboard .octave-btn{background:var(--note-key);border-color:transparent;color:var(--note-text-muted);backdrop-filter:none;-webkit-backdrop-filter:none}
+:root[data-case] body #keyboard .octave-btn:active{background:var(--note-key-press);color:var(--note-text)}

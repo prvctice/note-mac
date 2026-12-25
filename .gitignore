@@ -177,9 +177,11 @@ node_modules/
 /src/audio/rust-rhodes-control.js
 /src/audio/rust-transport.js
 /src/core/app-settings.js
+/src/core/case.js
 /src/core/drum-pulses.js
 /src/core/events.js
 /src/core/families.js
+/src/core/film-media.js
 /src/core/film.js
 /src/core/frame-loop.js
 /src/core/host.js
@@ -308,6 +310,7 @@ node_modules/
 /src/ui/audio-track-ui.js
 /src/ui/audio-waveform.js
 /src/ui/canvas-size.js
+/src/ui/cases.js
 /src/ui/chords.js
 /src/ui/copy-text.js
 /src/ui/design-system.js
@@ -341,6 +344,7 @@ node_modules/
 /src/ui/layer.js
 /src/ui/list-folder.js
 /src/ui/list-glide.js
+/src/ui/look.js
 /src/ui/mark-view.js
 /src/ui/matrix-text.js
 /src/ui/menu-actions.js
@@ -365,6 +369,7 @@ node_modules/
 /src/ui/panels/foot-live.js
 /src/ui/panels/help-panel.js
 /src/ui/panels/library-panel.js
+/src/ui/panels/look-settings.js
 /src/ui/panels/mixer-panel.js
 /src/ui/panels/mixer-rack.js
 /src/ui/panels/play-panel.js

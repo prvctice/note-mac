@@ -1033,6 +1033,8 @@ export function create(host: SceneRegistryLoadHost, options: SkySceneOptions = {
       render();
     },
     ready,
+    /** A film draws faster than the cloud files load: no frame is drawn before all four are here. */
+    prepareFilmFrame: async () => { await ready; await Promise.allSettled(FORMATIONS.map(k => requestTemplate(k))); },
     noteOn,
     noteOff,
     setActive(on: boolean) {

@@ -50,9 +50,9 @@ await withDesktopPage(async ({page, errors}) => {
   const lefts = [...new Set(open.map(f => f.rim[0]))];
   assert.ok(lefts.length >= 6, 'the opening\'s edge travels over several frames, never a snap: ' + lefts.length + ' positions');
   const end = open.at(-1).rim[0], mid = open.find(f => f.t >= 150 && f.t <= 300);
-  assert.ok(mid && mid.rim[0] > 14 + 2 && mid.rim[0] < end - 2, 'halfway, the edge is between: ' + mid?.rim[0]);
+  assert.ok(mid && mid.rim[0] > 8 + 2 && mid.rim[0] < end - 2, 'halfway, the edge is between: ' + mid?.rim[0]);
   assert.ok(open.filter(f => f.t > 250 && f.t < 380).every(f => f.rim[0] < end - .5), 'still travelling at 380 ms (400 ms in all)');
-  assert.ok(mid.panel && Math.abs(mid.panel[2] - (mid.rim[0] - 14)) <= 2, 'the casing\'s right edge rides with the opening, a gutter before it');
+  assert.ok(mid.panel && Math.abs(mid.panel[2] - (mid.rim[0] - 8)) <= 2, 'the casing\'s right edge rides with the opening, a gutter before it');
   const early = open.find(f => f.t > 30 && f.t < 120);
   assert.ok(early && early.contents < .2, 'the contents wait (160 ms) before they fade in: ' + early?.contents);
   assert.equal(open.at(-1).contents, 1);
@@ -70,7 +70,7 @@ await withDesktopPage(async ({page, errors}) => {
   assert.ok(fade.contents < 1 && fade.mounted, 'the contents are fading, the panel still mounted');
   const travel = [...new Set(close.map(f => f.rim[0]))];
   assert.ok(travel.length >= 6, 'then the opening travels back: ' + travel.length + ' positions');
-  assert.equal(close.at(-1).rim[0], 14, 'whole again');
+  assert.equal(close.at(-1).rim[0], 8, 'whole again');
   assert.equal(close.at(-1).mounted, false, 'and the panel unmounted at the end');
   follows(close, 'closing');
   await rest();

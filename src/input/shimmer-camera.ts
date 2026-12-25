@@ -2,7 +2,7 @@
    over the panel bridge. Never save the source in a song or start capture on scene load. */
 import {ROADS, ShimmerRoads} from './shimmer-roads.js';
 import {desktopVideoFolders} from '../desktop/capabilities.js';
-import {FolderPlayer, videoFiles, videoLibrary, type FolderState} from './video-folder.js';
+import {FilmFeed, FolderPlayer, videoFiles, videoLibrary, type FolderState} from './video-folder.js';
 
 export interface CameraState {
   folder?: FolderState;
@@ -73,6 +73,11 @@ export class ShimmerCamera {
   private listeners = new Set<() => void>();
 
   get feed() { return this.folder?.feed ?? this.roads?.feed ?? this.current; }
+  /** The source for a video export: the folder's clips from their files. Null for a camera or a stream, whose past
+      pictures are gone (the visual's own clips are filmed instead), and with no live source. */
+  filmFeed(): FilmFeed | null { return this.folder ? new FilmFeed() : null; }
+  /** A camera or a stream is chosen: a video export cannot replay it. */
+  get unrepeatable(): boolean { return !!this.current || !!this.roads?.feed; }
   // Keep the road camera's telemetry strip outside the picture, at any stage aspect.
   get frameScale(): number {
     const road = this.roads?.feed;

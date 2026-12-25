@@ -7,8 +7,7 @@
 //     time and focused; Esc closes it and nothing is asked. A choice asks desktop_export for a video of the open song at
 //     that picture, through the Export window (asked for once its file is chosen), the window naming it Video; the choice
 //     is lit next time.
-//   - A visual that cannot be filmed (Signal) says so in the step and offers nothing; asked anyway, the export is refused
-//     in words before any save sheet.
+//   - Signal and Shimmer, made of footage, film: their clips are held and moved one frame at a time, then play on.
 //   - The Tracks band's Song Menu has Export video… (it opens the same step); the Library's open song offers Video… on its
 //     Export Menu and Export video… on its more Menu; another song's are there, disabled (open it to film it).
 //   - The Export window's words: a video's phase reads Filming the visual once its sound is bounced; finished, Filmed “…”.
@@ -18,6 +17,7 @@ import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {launch, sleep} from '../lib/browser.mjs';
 import {installFakeDesktop} from '../lib/fake-desktop.mjs';
+import {filmFrames} from '../lib/film-page.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const ok = text => console.log('ok', text);
@@ -92,21 +92,28 @@ try {
     running: 'Exporting the video of “Song” · Filming the visual 50%'});
   ok('the window\'s words: Rendering the sound, then Filming the visual; Video; Filmed “Song” · 1:01 · Desktop/Song.mp4');
 
-  // ---- A visual that cannot be filmed: Signal.
-  await read(`__vizi.shell.visual.choose('signal'), true`); await sleep(800);
-  await fake.clearCommands();
-  await read(`window.NoteDesktop.menu('export-video'), true`);
-  await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the step on Signal'});
-  m = await menu();
-  assert.deepEqual([m.items, m.disabled], [['Choose another visual'], ['Choose another visual']], 'Signal offers nothing to choose');
-  assert.match(await read(`document.querySelector('.kit-pop').textContent`), /Signal cannot be filmed yet/);
-  assert.match(await read(`document.querySelector('.kit-pop [role^=menuitem]').getAttribute('aria-description')`), /uses clips or live video/, 'and says why');
-  await page.key('Escape'); await sleep(200);
-  const refused = await read(`window.__noteFilmExport({kind: 'video', name: 'Song'}).then(() => 'ran', e => String(e.message || e))`);
-  assert.match(refused, /^Signal uses clips or live video/, 'asked anyway, it is refused in words');
-  assert.deepEqual(await exports(fake), [], 'before any save sheet');
+  // ---- The visuals made of footage: every frame shows its own picture of the clip, and the clips play on afterwards.
+  await read(`(() => { const make = document.createElement.bind(document); window.clips = [];
+    document.createElement = (tag, ...rest) => { const el = make(tag, ...rest); if (tag === 'video') clips.push(el); return el; }; return true; })()`);
+  for (const [id, name] of [['signal', 'Signal'], ['shimmer', 'Shimmer']]) {
+    await read(`__vizi.shell.visual.choose('${id}'), true`);
+    await page.waitFor(`__vizi.sceneWorld === '${id}'`, {what: name, timeout: 20000}); await sleep(500);
+    await read(`window.NoteDesktop.menu('export-video'), true`);
+    await page.waitFor(`!!document.querySelector('.kit-pop [role=menu]')`, {what: 'the step on ' + name});
+    assert.deepEqual((await menu()).items, CHOICES, name + ' offers the four pictures');
+    await page.key('Escape'); await sleep(200);
+    await read('clips.length = 0');   // the film opens its own
+    const rows = await filmFrames(page, 2, "clips.filter(v => v.src.startsWith('blob:')).map(v => [v.currentTime, v.paused])");
+    assert.equal(rows.length, 60);
+    assert.ok(rows.every(r => r.at.length && r.at.every(([, paused]) => paused)), name + ': the clips are held while it films');
+    for (let i = 1; i < rows.length; i++) {
+      const step = rows[i].at[0][0] - rows[i - 1].at[0][0];
+      assert.ok(Math.abs(step - 1 / 30) < .002, `${name}: frame ${i} moved the clip ${step.toFixed(3)} s`);
+    }
+    await page.waitFor(`clips.some(v => v.src && !v.paused && v.currentTime > 2) && !document.getElementById('film-still')`, {what: name + ' plays on after its film'});
+  }
   await read(`__vizi.shell.visual.choose('cloud'), true`); await sleep(800);
-  ok('Signal: the step says it cannot be filmed yet and why; an export is refused before the save sheet');
+  ok('Signal and Shimmer film: each frame moves the clip one frame on, and the clips play on afterwards');
 
   // ---- The Tracks band's Song Menu.
   if (!await read(`document.body.classList.contains('tracks-open')`)) { await read(`window.NoteDesktop.menu('view-tracks'), true`); await sleep(900); }

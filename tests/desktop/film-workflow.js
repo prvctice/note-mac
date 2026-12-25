@@ -2,8 +2,8 @@
 // scratch data folder, the save sheet answered by NOTE_DESKTOP_QA_EXPORT_DIR. Phases (window.__noteFilmPhase):
 //   sync    File → Export video… (the menu bar's item), its options step, 1080p · 30 fps, the film made with the flash hook
 //           (each frame white when a note lights in it, else black: window.__noteFilmFlash) for the runner's sync check;
-//           then the refusals: a second export while one runs, Signal before its save sheet; then Stop leaves nothing.
-//   scenes  every visual that can be filmed, filmed at 720p · 30 fps under its own name ("Film <id>"), timed.
+//           then the refusal of a second export while one runs; then Stop leaves nothing.
+//   scenes  every visual, filmed at 720p · 30 fps under its own name ("Film <id>"), timed.
 //   speed   the three-minute song at 1080p · 30 fps on the visual named by window.__noteFilmScene, timed.
 (async()=>{
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),native=()=>window.NoteDesktop?.snapshot();
@@ -59,16 +59,6 @@
    check(e.outcome==='finished','The film finished: '+(e.message||e.outcome));
    await until(()=>!document.getElementById('film-still'),'the live visual back',5000);
    window.__noteFilmFlash=false;
-   // Signal cannot be filmed: said before any save sheet.
-   await choose('signal');
-   let refused='';try{await window.__noteFilmExport({kind:'video',name:'Signal'});}catch(error){refused=String(error.message||error);}
-   result.signal=refused;check(refused==='Signal uses clips or live video. Choose another visual for frame-by-frame video export.','Signal is refused before its save sheet: '+refused);
-   check(!native().songs.exporting,'Nothing ran for Signal');
-   window.NoteDesktop.menu('export-video');
-   await until(()=>document.querySelector('[role=menu], [data-kit=menu]'),'the options step for Signal');
-   result.signalMenu=document.querySelector('[data-kit=menuitem]')?.dataset.label;
-   check(result.signalMenu==='Choose another visual'&&document.querySelector('[data-kit=menuitem]').getAttribute('aria-disabled')==='true','Signal offers no choice');
-   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
    // Stop while it films: stopped, nothing saved (the runner checks the folder).
    await choose('prism');
    const b2=endedId(),s2=Date.now();
@@ -80,7 +70,7 @@
    check(e2.outcome==='stopped','Stopped: '+e2.outcome);
    await until(()=>!document.getElementById('film-still'),'the live visual back after Stop',5000);
   } else if(phase==='scenes'){
-   const scenes=NoteScenes.list.map(s=>s.id).filter(id=>id!=='signal'&&id!=='shimmer');// both play film clips (src/core/film.ts UNFILMABLE)
+   const scenes=NoteScenes.list.map(s=>s.id);
    result.catalog=scenes;
    for(const id of scenes){
     await choose(id);

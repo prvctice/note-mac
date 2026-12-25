@@ -4,7 +4,7 @@
 // ffmpeg (Homebrew's; the checks that need them are skipped, said, when they are missing):
 //   sync    one H.264 track 1920 × 1080 at 30 fps, one AAC track, the picture as long as the sound to a frame; with the
 //           flash hook every note's white frame within one frame of where its attack is heard; Stop left nothing.
-//   scenes  each filmable visual's film at 1280 × 720, 30 fps; a still from its middle (<out>/stills) to look at.
+//   scenes  each visual's film at 1280 × 720, 30 fps; a still from its middle (<out>/stills) to look at.
 //   speed   the three-minute song at 1080p · 30 fps: how long it took (--scene=<id>, default constellation).
 //   node scripts/test-desktop-film.mjs --app=<NOTE QA.app> [--phase=sync|scenes|speed|all] [--scene=<id>] [--out=<dir>]
 // The bundle: node scripts/package-desktop.mjs --qa (a bundle outside artifacts/ works the same).

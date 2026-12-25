@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 import {sleep} from '../lib/browser.mjs';
 import {openPanelWindow} from '../lib/fake-desktop.mjs';
+import {filmFrames} from '../lib/film-page.mjs';
 
 async function selectFolder(page, control, path) {
   assert.ok(await page.eval("document.querySelector('.vis-files').webkitdirectory"));
@@ -128,6 +129,12 @@ try {
     await scrub(page, page, 8);
     await page.waitFor(`${state}.folder.position === 1`, {what: 'automatic wrap'});
     await colour('red');
+    // A video export films the folder from its files: the red clip (blue from 6 s, 12 s long), then the blue one, 8 s, then round.
+    const film = await filmFrames(page, 21, stats + '.clip', {fps: 5});
+    assert.ok(film.every(f => f.at === 'folder'), 'the film shows the folder');
+    assert.deepEqual([1, 5.6, 6.4, 13, 19.6, 20.6].map(t => film[Math.round(t * 5)].colour), ['red', 'red', 'blue', 'blue', 'blue', 'red'], 'each clip through once, in order');
+    await page.waitFor(`${stats}.clip === 'folder' && ${state}.phase === 'live'`, {what: 'the folder live again'});
+    console.log('PASS Shimmer folder film from the files');
     console.log('PASS Shimmer folder, numeric sort, unreadable skip, drag, Next, scrubber reset and automatic loop');
 
     await page.clickOn('#side-panel .vis-row[data-scene-id=signal] > button.main');

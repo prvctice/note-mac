@@ -37,15 +37,15 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await page.clickOn('#drums-toggle'); await sleep(300); await rest();
   const s = await state();
   assert.equal(s.kind, 'docked'); assert.equal(s.panel, 'drums');
-  assert.equal(s.width, Math.round(.46 * (1440 - 42)), 'the default split at 1440');
+  assert.equal(s.width, Math.round(.46 * (1440 - 24)), 'the default split at 1440');
   assert.equal(await read(`document.body.classList.contains('side-open')`), true);
   assert.equal(await read(`document.getElementById('drums-toggle').getAttribute('aria-expanded')`), 'true');
   const panel = await box('#side-panel'), rim = await box('#instrument-rim'), surface = await box('#light-canvas'), scene = await box('#passage-canvas');
   // The frame's top edge on the desktop is 6 under the page's 32 px title strip (the strip parts the page from the screen).
   assert.equal(full[1], STRIP + 6, 'the desktop frame\'s top edge');
-  assert.deepEqual([panel[0], panel[1], panel[3]], [14, full[1], full[3]], 'the panel runs from the top of the frame to the rail');
+  assert.deepEqual([panel[0], panel[1], panel[3]], [8, full[1], full[3]], 'the panel runs from the top of the frame to the rail');
   assert.equal(panel[2], s.width);
-  assert.equal(rim[0], 14 + s.width + 14, 'the opening starts after the panel and the gutter');
+  assert.equal(rim[0], 8 + s.width + 8, 'the opening starts after the panel and the gutter');
   assert.equal(rim[0] + rim[2], full[0] + full[2], 'and still ends at the frame');
   assert.deepEqual(surface, rim, 'the playing surface is the opening');
   assert.deepEqual(scene, rim, 'the scene canvas is the opening');
@@ -142,7 +142,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await drag(-2000);
   assert.equal((await state()).width, 480, 'the panel keeps its minimum');
   await drag(900); // to x 1400: past the scene's minimum, inside the window (moves outside it are not delivered)
-  assert.equal((await state()).width, 1398 - 400, 'the scene keeps its minimum');
+  assert.equal((await state()).width, 1416 - 400, 'the scene keeps its minimum');
   assert.equal((await box('#instrument-rim'))[2], 400);
   await page.eval(`document.getElementById('side-panel-divider').focus()`); await page.key('Home'); await sleep(100);
   assert.equal((await state()).width, 480, 'Home on the divider: the narrowest panel');
@@ -209,7 +209,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   // The stored drag first goes (a double-click on the divider: the default again).
   await read(`document.getElementById('side-panel-divider').dispatchEvent(new MouseEvent('dblclick', {bubbles: true})), true`); await sleep(200);
   assert.equal(await read(`__vizi.storage.readText('sidePanelWidth') || ''`), '', 'a double-click on the divider forgets the dragged width');
-  for (const [width, want] of [[960, 960 - 42 - 400], [1100, 620]]) {
+  for (const [width, want] of [[960, 960 - 24 - 400], [1100, 620]]) {
     await page.send('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: false});
     await sleep(500); await rest();
     const st = await state(), r = await box('#instrument-rim'), p = await box('#side-panel');

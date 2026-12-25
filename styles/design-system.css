@@ -11,7 +11,7 @@ body.field-ui #instrument-rail #record-menu.field-utility{
 /* ================= Shared type and control reset ================= */
 body.field-ui :is(#record-menu,#tracks-band){
  font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);font-variant-numeric:var(--note-numeric);
- color:var(--note-text);color-scheme:dark;letter-spacing:0;-webkit-font-smoothing:antialiased;
+ color:var(--note-text);color-scheme:var(--case-scheme,dark);letter-spacing:0;-webkit-font-smoothing:antialiased;
 }
 /* (Kit controls placed in the band, the sound page's input, keep their own faces.) */
 body.field-ui :is(#record-menu,#tracks-band) :is(button,summary,select,input,a):where(:not(.kit *)){

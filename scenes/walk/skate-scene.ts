@@ -7,7 +7,7 @@ type Three=typeof import('../shared-pool/vendor/three.module.js');
 export interface WalkSettings {ground?:string;walkMode?:string;overflowContent?:string}
 type Mode='overflow'|'balls';
 /** A built stage (buildOverflow, with or without the balls) as the walk drives it. */
-interface Engine {activate?():void;noteOn?(midi:number,note:Note):void;release():void;frame(dt:number):void}
+interface Engine {ready?:Promise<unknown>;activate?():void;noteOn?(midi:number,note:Note):void;release():void;frame(dt:number):void}
 type BuildArgs=[three:Three,renderer:THREE.WebGLRenderer,getNotes:()=>Map<number,Note>,stats:OverflowStats,getSettings:(()=>WalkSettings)|undefined];
   function create(canvas:HTMLCanvasElement,getNotes:()=>Map<number,Note>,getSettings?:()=>WalkSettings){
     let active=false,engine:Engine|null=null,error:string|null=null,three:Three|null=null,builders:Record<Mode,(...args:BuildArgs)=>Engine>|null=null,renderer:THREE.WebGLRenderer|null=null,disposed=false;
@@ -25,15 +25,22 @@ type BuildArgs=[three:Three,renderer:THREE.WebGLRenderer,getNotes:()=>Map<number
       renderer.outputColorSpace=T.SRGBColorSpace;stats.ready=true;
     }).catch(e=>{error=String(e);throw e;});
     ready.catch(()=>{});
-    return {ready,noteOn(midi:number,note:Note){if(active){pendingAttacks.push([midi,note]);if(pendingAttacks.length>64)pendingAttacks.shift();}},setActive(v:boolean){active=v;if(!v)pendingAttacks.length=0;canvas.style.display=v?'block':'none';if(!v&&engine)engine.release();},frame(dt:number){
-      if(!active||!three)return;
-      const settings=getSettings?.();
-      const mode=settings?.overflowContent==='balls'?'balls':'overflow';
+    // The stage the settings ask for, made on first use.
+    const stage=()=>{
+      const mode=getSettings?.()?.overflowContent==='balls'?'balls':'overflow';
       if(engine!==engines[mode]||!engine){
         engine?.release();
-        if(!engines[mode])engines[mode]=builders![mode](three,renderer!,getNotes,stats,getSettings);
+        if(!engines[mode])engines[mode]=builders![mode](three!,renderer!,getNotes,stats,getSettings);
         engine=engines[mode]!;engine.activate?.();applyScale();
       }
+      return engine;
+    };
+    return {ready,
+    // A film draws faster than the dancers load: no frame is drawn before they are here.
+    async prepareFilmFrame(){await ready;if(active&&three)await stage().ready;},
+    noteOn(midi:number,note:Note){if(active){pendingAttacks.push([midi,note]);if(pendingAttacks.length>64)pendingAttacks.shift();}},setActive(v:boolean){active=v;if(!v)pendingAttacks.length=0;canvas.style.display=v?'block':'none';if(!v&&engine)engine.release();},frame(dt:number){
+      if(!active||!three)return;
+      const engine=stage();
       for(const [midi,note] of pendingAttacks)engine.noteOn?.(midi,note);pendingAttacks.length=0;
       engine.frame(Math.min(Math.max(dt,0),.05));
     },

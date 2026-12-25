@@ -216,6 +216,7 @@ export function legacy(make: (host: SceneRegistryLoadHost) => unknown, o?: Scene
         dispose: function () { if (old.dispose) old.dispose(); },
         get stats() { return (old as {stats?: unknown}).stats; }
       };
+      if (old.prepareFilmFrame) s.prepareFilmFrame = function (seconds) { return old.prepareFilmFrame(seconds) as Promise<void>; };
       if (old.move) s.move = function (id, x, y) { old.move(id, x, y); };
       if (old.setRenderScale) s.setRenderScale = function (scale) { old.setRenderScale(scale); };
       if (o!.filmFrame) s.filmFrame = function () { return o!.filmFrame!(old, canvas); };

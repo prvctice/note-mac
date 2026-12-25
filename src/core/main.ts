@@ -21,6 +21,7 @@ import {attachCanvas, canvasInputBackend} from '../input/canvas-touch.js';
 import {midiInputBackend} from '../input/midi.js';
 export {platform} from '../platform/index.js';
 import {guardZoom} from '../input/zoom-guard.js';
+import {videoInput} from '../input/shimmer-camera.js';
 // Audio, recording and the keyboard's own UI: created and wired here.
 import {windowEmitter} from './host.js';
 import {ROOT_NAMES, SCALE_LABELS, keyName, musicBackend} from './music.js';
@@ -92,7 +93,7 @@ import type {NoteExpressionState} from '../input/note-expression.js';
 import type {RestorableGalaxy} from '../../scenes/galaxy/app-scene.js';
 import type {FrameLoop} from './frame-loop.js';
 import {sceneSender} from '../desktop/video-out.js';
-import {createFilmStage, filmPresentation, filmTimers, installFilmStage} from './film.js';
+import {createFilmStage, filmPresentation, filmTimers, installFilmStage, sceneGround} from './film.js';
 import {holdSceneQuality, pictureQuality} from './scene-quality.js';
 
 // ===== MADE BELOW (see the header): declared here, assigned where each is made.
@@ -588,7 +589,10 @@ function updateStats(dtMs: number) {
 // A video export's film (src/core/film.ts) holds the live loop and runs its frames itself, one per film frame.
 const film = createFilmStage({frameLoop: () => frameLoop, sceneHost, settings: () => settings,
   canvasOf: id => id === 'cloud' ? canvas : sceneHost.canvas(id), presentation: filmPresentation,
-  holdQuality: holdSceneQuality, background: () => getComputedStyle(document.body).backgroundColor || '#000'});
+  holdQuality: holdSceneQuality,
+  note: id => videoInput(id)?.unrepeatable ? 'Uses clips, not live video' : null,
+  settle: () => { for (const id of ['signal', 'shimmer']) videoInput(id)!.setActive(sceneHost.drawing()?.id === id); },
+  background: sceneGround});
 installFilmStage(film);
 // Capture in the render task while the WebGL drawing buffer is valid. Never send the offline export.
 const project = sceneSender(() => {

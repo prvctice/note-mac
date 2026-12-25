@@ -234,7 +234,7 @@ export function sceneModules(){
 // follows everything else from these).
 function releaseSeeds(COLLECTION){
 const files=new Set([
- 'index.html','help.html','styles/help.css','styles/release.css','src/core/startup.js','sw.js','manifest.webmanifest',
+ 'index.html','help.html','styles/help.css','styles/release.css','src/core/startup.js','src/core/case.js','sw.js','manifest.webmanifest',
  'assets/icons/icon-192.png','assets/icons/icon-512.png','assets/icons/icon-maskable-512.png','assets/icons/apple-touch-icon.png','src/ui/release-ui.js','src/ui/note-intro.js',
  'src/ui/welcome-scenes.js','src/input/note-expression.js','src/record/note-looper.js','src/record/note-library.js','src/record/note-zip.js','src/record/note-session.js','src/core/scene-registry.js','src/core/main.js','src/input/device-setup.js','src/audio/audio-suite.js','src/audio/pcm-recorder.js','scenes/prism/prism-scene.js','scenes/systems/water.js','scenes/walk/skate-scene.js','scenes/overflow/overflow-scene.js','scenes/overflow/overflow-balls.js','scenes/overflow/overflow-disco.js','scenes/overflow/overflow-physics.js',
  'styles/instrument-console.css',

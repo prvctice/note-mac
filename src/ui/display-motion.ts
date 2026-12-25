@@ -403,17 +403,18 @@ export const ANIMATORS: Animators = {
   icon: {
     moving: (t, s) => clickLive(s) || (!s.still && (t - s.since < PRESS_IN || hovering(s.p))),
     frame(t, s, level, g) {
-      const p = !s.still && hovering(s.p) ? s.p : 0, dim = p && ICON_DIM[s.name], base = s.on ? 1 : REST, role = ICON_INK[s.name] || 'on';
-      const ink = s.alert ? ATTENTION : s.on ? s.inks[role] : INK.white;
+      const p = !s.still && hovering(s.p) ? s.p : 0, dim = p && ICON_DIM[s.name], skin = s.skin, base = s.on || skin ? 1 : REST, role = ICON_INK[s.name] || 'on';
+      const ink = skin ? s.on ? skin.onText : s.alert ? skin.alert : s.hover ? skin.hover : skin.quiet : s.alert ? ATTENTION : s.on ? s.inks[role] : INK.white;
+      const own = skin && (s.on ? skin.on : skin.cap);
       if (s.name === 'click') {
         // A swing in time (or its hover's), the weight its own layer so it can flip ink on the beat under reduced motion.
         const live = clickLive(s), c = clickIcon(live && !s.still ? clickAngle(s) : p ? METRO.swing * Math.sin(2 * Math.PI * p) : 0);
         const flip = live && s.still && Math.floor(s.clock.click!) % 2 === 1;
-        const layers = [{dots: c.body, ink, alpha: base, quiet: !s.on}, {dots: c.weight, ink: flip ? s.inks.flip : ink, alpha: base, quiet: !s.on}];
-        return {w: c.w, h: c.h, face: s.on ? Deal.face(ink) : null, layers: pressIn(layers, t, s.since, c.w, c.h, s.still)};
+        const layers = [{dots: c.body, ink, alpha: base, quiet: !s.on}, {dots: c.weight, ink: flip && !skin ? s.inks.flip : ink, alpha: flip && skin ? .5 : base, quiet: !s.on}];
+        return {w: c.w, h: c.h, face: own ? own : s.on ? Deal.face(ink) : null, layers: pressIn(layers, t, s.since, c.w, c.h, s.still)};
       }
       // In the attention ink the glyph prints whole; open, the face keeps its own ink, else it is the attention's too.
-      const full = s.alert ? 1 : base, face = s.on ? Deal.face(s.inks[role]) : s.alert ? Deal.face(ATTENTION) : null;
+      const full = s.alert ? 1 : base, face = own ? own : s.on ? Deal.face(s.inks[role]) : s.alert ? Deal.face(ATTENTION) : null;
       let alpha: number | number[] = full;
       if (dim) { alpha = buffer(ICON_A, g.dots.length / 2, full); for (let i = 0; i < g.dots.length; i += 2) alpha[i / 2] = full * dim(g.dots[i], g.dots[i + 1], p); }
       const dots = p ? ICON_HOVER[s.name](g, p) : g.dots, layers: Layer[] = [{dots, ink, alpha, quiet: !s.on && !s.alert}];
@@ -424,7 +425,7 @@ export const ANIMATORS: Animators = {
         const sup = VALUE_SUP.has(s.name), gap = sup ? 1 : 2;
         const v = valueDots(s.value.text, g.w + gap, sup ? 0 : Math.floor((g.h - VALUE.rows) / 2)), lit = s.on || s.value.lit;
         w = g.w + gap + Math.max(measure(VALUE, s.reserve || ''), measure(VALUE, s.value.text));
-        layers.push({dots: v, ink, alpha: lit ? 1 : REST, quiet: !lit});
+        layers.push({dots: v, ink, alpha: lit || skin ? 1 : REST, quiet: !lit});
       }
       return {w, h: g.h, face, layers: pressIn(layers, t, s.since, w, g.h, s.still)};
     }

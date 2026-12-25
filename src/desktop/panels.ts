@@ -9,7 +9,8 @@ type Request =
   | {action: 'open'; panel: string; title: string; bounds: PanelBounds | null}
   | {action: 'focus'; panel: string}
   | {action: 'close'; panel: string; dock: boolean}
-  | {action: 'status'};
+  | {action: 'status'}
+  | {action: 'paint'; color: readonly number[]; light: boolean};
 
 /** desktop_panel's status as the native side answers it: every window that ended since the last status, oldest first
     (several can end between two polls), each once. */
@@ -40,8 +41,16 @@ export function desktopPanelWindows(invoke: Invoke): PanelWindows {
   };
 }
 
+const native = (): Invoke | undefined => (globalThis as {__TAURI__?: {core?: {invoke?: Invoke}}}).__TAURI__?.core?.invoke;
 /** The app's (null on the website: panels only dock there). */
 export function panelWindows(): PanelWindows | null {
-  const invoke = (globalThis as {__TAURI__?: {core?: {invoke?: Invoke}}}).__TAURI__?.core?.invoke;
+  const invoke = native();
   return invoke ? desktopPanelWindows(invoke) : null;
+}
+/** The panel windows' title bars, which macOS draws: the panels' own ground (black, or a light case's paper), for the
+    windows open now and every later one. The main window says it as it starts; whichever window's page sees the color
+    change says it again. */
+export function paintPanelWindows(ground: string, light: boolean): void {
+  const color = [1, 3, 5].map(i => parseInt(ground.slice(i, i + 2), 16));
+  void native()?.<void>('desktop_panel', {version: DESKTOP_BRIDGE_VERSION, request: {action: 'paint', color, light} satisfies Request}).catch(() => { /* the bar keeps its color */ });
 }

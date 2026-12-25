@@ -250,7 +250,7 @@ export function connectRack(host: RackHost): RackView {
     onKey.append(turn, remove); box.append(onKey);
     syncs.push(() => { const now = unitNow(strip, u.id); if (now) turn.querySelector('.kit-label')!.textContent = now.on ? 'Turn off' : 'Turn on'; });
     const pop = h('div', 'kit kit-pop rk-sheet', box);
-    inked(pop, info.ink); pop.style.setProperty('--kit-ink-pair', info.pair);
+    inked(pop, info.ink, info.pair);
     pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', info.name + ' ' + u.name); pop.setAttribute('popover', 'manual'); pop.tabIndex = -1;
     // The deal's tokens as the panel's (the sheet lives in the page's top layer, outside the panel).
     const shellRoot = opener.closest<HTMLElement>('.kit');
@@ -429,7 +429,7 @@ export function connectRack(host: RackHost): RackView {
       if (k === listKey) return; listKey = k;
       const rows = infos.map(i => {
         const r = row({name: i.name, lit: () => same(i.strip, host.chosen().strip), choose: () => host.choose(i.strip)});
-        inked(r.el, i.ink); r.el.style.setProperty('--kit-ink-pair', i.pair); r.el.dataset.strip = stripKey(i.strip);
+        inked(r.el, i.ink, i.pair); r.el.dataset.strip = stripKey(i.strip);
         const us = rackOf(i.strip)?.units ?? [], lamps = h('span', 'rk-lamps', ...us.map(u => h('i', 'lamp' + (u.on ? ' on' : ''))));
         lamps.setAttribute('aria-hidden', 'true');
         const main = r.el.querySelector('.main')!; main.append(lamps);
@@ -441,7 +441,7 @@ export function connectRack(host: RackHost): RackView {
 
     function draw() {
       const st = racks(), info = host.chosen(), r = rackOf(info.strip);
-      inked(z, info.ink); z.style.setProperty('--kit-ink-pair', info.pair);
+      inked(z, info.ink, info.pair);
       const master = info.strip.kind === 'master';
       lab.textContent = big ? 'Chain' : info.name + ' · effects';
       syncStrips();

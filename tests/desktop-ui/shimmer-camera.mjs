@@ -7,6 +7,7 @@ import {resolve} from 'node:path';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 import {sleep} from '../lib/browser.mjs';
 import {openPanelWindow} from '../lib/fake-desktop.mjs';
+import {filmFrames} from '../lib/film-page.mjs';
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? resolve(process.argv[at + 1]) : null;
@@ -119,6 +120,16 @@ await withDesktopPage(async ({page, errors, launched}) => {
   await colours('blue');
   await read("cameraTest.firstColour = '#f54024'");
   await colours('red');
+  // A video export cannot replay a camera: it says so, films the clips, and the camera is still live afterwards.
+  await read(`window.NoteDesktop.menu('export-video'), true`);
+  await page.waitFor(`document.querySelector('.kit-pop [data-kit=menuitem]')?.dataset.label === 'Uses clips, not live video'`, {what: 'the export step names the clips'});
+  await shot('export-step');
+  await page.key('Escape'); await sleep(200);
+  const filmed = await filmFrames(page, .5, stats + '.clip');
+  assert.ok(filmed.every(f => f.at === 'c03-1'), 'the film shows the clips: ' + filmed[0].at);
+  await live();
+  await colours('red');
+  assert.equal(await read('cameraTest.calls.length'), 1, 'the camera stayed open under the film');
   await page.waitFor(`${state}.devices.some(d => d.label === 'Studio USB')`);
   await choose('Studio USB');
   await page.waitFor(`cameraTest.tracks.length === 2 && cameraTest.tracks[0].readyState === 'ended'`);

@@ -184,14 +184,14 @@ const quota = () => Object.assign(new Error('The quota has been exceeded.'), {na
     assert.doesNotThrow(() => k.fallback(), id);
   }
   for (const [id, r] of Object.entries(STORAGE_RECORDS)) assert.ok(r.where && r.key && r.holds && r.writer, id);
-  // The app's sources use no Web Storage outside the layer, except the loading line in loading-scene.ts (it runs before any
-  // module, read only). Signal imports the layer too (its harness pages included).
+  // The app's sources use no Web Storage outside the layer, except the loading line in loading-scene.ts and the case's color in
+  // case.ts (they run before any module, read only). Signal imports the layer too (its harness pages included).
   const fs = require('node:fs'), path = require('node:path'), root = path.join(__dirname, '..');
   const walk = d => fs.readdirSync(path.join(root, d), {withFileTypes: true}).flatMap(e => e.name.startsWith('.') || e.name === 'assets' ? [] : e.isDirectory() ? walk(d + '/' + e.name) : /\.(js|ts)$/.test(e.name) ? [d + '/' + e.name] : []);
   const emitted = new Set([...walk('src'), ...walk('scenes')].filter(f => f.endsWith('.ts')).map(f => f.replace(/\.ts$/, '.js')));
   const users = [...walk('src'), ...walk('scenes')].filter(f => !emitted.has(f) && /\b(localStorage|sessionStorage)\b/.test(fs.readFileSync(path.join(root, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')));
-  assert.deepEqual(users.sort(), ['scenes/aquarium/study.js', 'src/core/loading-scene.ts', 'src/core/storage.ts'],
-    'Only the loading label and Aquarium study page may read Web Storage directly');
+  assert.deepEqual(users.sort(), ['scenes/aquarium/study.js', 'src/core/case.ts', 'src/core/loading-scene.ts', 'src/core/storage.ts'],
+    'Only the loading label, the case (before the first paint) and Aquarium study page may read Web Storage directly');
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   assert.ok(html.includes('src/core/loading-scene.js'), 'the loading line runs before modules');
   const loader = fs.readFileSync(path.join(root, 'src/core/loading-scene.ts'), 'utf8');

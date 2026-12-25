@@ -732,11 +732,13 @@ async fn desktop_panel(
                 }
                 None => builder.center(),
             };
+            builder = dressed(builder, book().paint);
             // A skill's window is not: it stays when Settings closes (panels.rs dialog_child).
             if let Some(parent) = parent.as_ref().filter(|_| panels::dialog_child(&panel)) {
                 builder = builder.parent(parent).map_err(|e| e.to_string())?;
             }
             let window = builder.build().map_err(|e| e.to_string())?;
+            title_appearance(&window, book().paint.light);
             if panel == panels::EXPORT {
                 app.state::<songs::State>().exports.window(true);
             }
@@ -767,7 +769,8 @@ async fn desktop_panel(
                 Some(b) => builder.position(b.x, b.y),
                 None => builder.center(),
             };
-            let window = builder.build().map_err(|e| e.to_string())?;
+            let window = dressed(builder, book().paint).build().map_err(|e| e.to_string())?;
+            title_appearance(&window, book().paint.light);
             book().opened(&panel, bounds);
             let _ = window.set_focus();
             Ok(Value::Null)
@@ -785,8 +788,51 @@ async fn desktop_panel(
             }
             Ok(Value::Null)
         }
+        // Any of the app's pages: the color changed in it.
+        Request::Paint { color, light } => {
+            let paint = panels::Paint { color, light };
+            book().paint = paint;
+            for (label, window) in app.webview_windows() {
+                if panels::panel_of(&label).is_some() {
+                    let _ = window.set_background_color(Some(paint.ground()));
+                    title_appearance(&window, light);
+                }
+            }
+            Ok(Value::Null)
+        }
         _ => Err("Only the main window manages panel windows.".into()),
     }
+}
+
+/// A panel window's ground behind its page and, through a clear title bar, in the bar (panels.rs Paint).
+fn dressed<'a>(
+    builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+    paint: panels::Paint,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    let builder = builder.background_color(paint.ground());
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Transparent);
+    builder
+}
+/// Its title and buttons drawn for a light or a dark bar. The window's own appearance: tauri's `set_theme` turns the
+/// whole app on macOS.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn title_appearance(window: &tauri::WebviewWindow, light: bool) {
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(move |webview| {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        let name = if light { c"NSAppearanceNameAqua" } else { c"NSAppearanceNameDarkAqua" };
+        // SAFETY: tauri hands over the live NSWindow on the main thread, and it outlives this closure. The two class
+        // methods return autoreleased objects, which setAppearance: keeps for itself.
+        unsafe {
+            if let Some(ns_window) = (webview.ns_window() as *const AnyObject).as_ref() {
+                let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
+                let look: *mut AnyObject = msg_send![class!(NSAppearance), appearanceNamed: name];
+                let _: () = msg_send![ns_window, setAppearance: look];
+            }
+        }
+    });
 }
 
 /// The main window's place on screen in logical px: its outer position and size (a dialog centres over it).

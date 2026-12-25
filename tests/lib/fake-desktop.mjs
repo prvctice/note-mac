@@ -1398,7 +1398,7 @@ function runtime(config) {
       if (data?.type !== 'invoke') return;
       try {
         // The window may close only itself, as main.rs allows a panel window's own close.
-        if (data.name === 'desktop_panel' && !(data.args?.request?.action === 'close' && data.args.request.panel === data.from) && !(data.args?.request?.action === 'open' && data.args.request.kind === 'dialog')) throw Error('Only the main window manages panel windows.');
+        if (data.name === 'desktop_panel' && data.args?.request?.action !== 'paint' && !(data.args?.request?.action === 'close' && data.args.request.panel === data.from) && !(data.args?.request?.action === 'open' && data.args.request.kind === 'dialog')) throw Error('Only the main window manages panel windows.');
         channel.postMessage({type: 'answer', to: data.from, id: data.id, value: clone(await invoke(data.name, data.args, data.from)) ?? null}); post(false);
       } catch (error) { channel.postMessage({type: 'answer', to: data.from, id: data.id, error: String(error?.message ?? error)}); }
     };
@@ -1671,6 +1671,7 @@ function runtime(config) {
       case 'desktop_panel': {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
         const r = args.request, P = S.panels;
+        if (r.action === 'paint') { P.paint = {color: r.color, light: r.light}; return null; }
         if (!/^[a-z][a-z0-9-]{0,31}$/.test(r.panel ?? 'status') && r.action !== 'status') throw Error('Unknown panel.');
         // A dialog (panels.rs Kind::Dialog): the Export window, at its own fixed size, over the main window; not in the
         // panels' book. Its open and close reach the state lane (songs.exportWindow).

@@ -15,9 +15,10 @@ const css = fs.readFileSync(cssPath, 'utf8');
 
 // ---- parse :root { --token: value; } declarations ----
 function parseRootTokens(source) {
-  const rootBlockMatch = source.match(/:root\s*\{([^}]*)\}/);
-  assert(rootBlockMatch, 'styles/instrument-tokens.css must define a :root block');
-  const body = rootBlockMatch[1];
+  // The materials (the black case's, with every black surface in a colored one), then the rest.
+  const blocks = [...source.matchAll(/^:root(?:,[^{]*)?\s*\{([^}]*)\}/gm)].slice(0, 2);
+  assert.equal(blocks.length, 2, 'styles/instrument-tokens.css must define its two :root blocks');
+  const body = blocks.map(m => m[1]).join('\n');
   const tokens = {};
   const re = /--([\w-]+)\s*:\s*([^;]+);/g;
   let m;

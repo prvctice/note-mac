@@ -25,22 +25,44 @@
    NoteDeal.current          this page's deal: {id, ink(role), tracks: [{bg, fg} × 6], roles}. ?deal=<id
                              or index> pins one; otherwise a load never repeats the previous load's deal
                              (sessionStorage note.display-deal.v1).
-   NoteDeal.deal(pin)        a deal by id or index, resolved the same way (the current one when pin is null).
+   NoteDeal.deal(pin)        a deal by id or index, resolved the same way (the page's own when pin is null).
    NoteDeal.share()          the main window's: writes this page's deal for its pop-out windows (storage.ts panelDeal).
    NoteDeal.pin(id)          makes a deal this page's (before anything paints): a floating panel window wears its main
                              window's deal (the shared id); an id no holding deal has changes nothing.
+   NoteDeal.wear(dress)      what this page makes of its deal from now on (a case's inks, look.ts; null: the deal as it
+                             is). Tells the subscribers.
+   NoteDeal.subscribe(fn)    fn(deal) after the colors changed: every part that keeps a color takes it again there. Returns
+                             the unsubscribe. The one seam for a live change of color.
    NoteDeal.INK, PAIRS, DEALS, ROLES, PANEL, BAND, CAP, TRACK_INKS, contrast(a, b), labelTint(hex), face(ink) (a lit cap's face),
    holds(deal) -> [broken rules] */
 import type {NoteStorageApi} from '../core/storage.js';
+import type {CaseInks, Ground} from './cases.js';
 export type Role = 'labels' | 'visual' | 'sound' | 'time' | 'tempo' | 'metronome' | 'loop' | 'flip' | 'on';
 /** A deal as curated: an ink name per Display role, and six track pairs [block, letters]. */
 export type DealSpec = {id: string; tracks: string[][]} & Record<Role, string>;
+/** Where an ink stands: the case itself, the Tracks band, a panel (or a pop-up), a dot-matrix screen. In the black case
+    they are all black; a colored one is worn dark or light (cases.ts). */
+export type SurfaceName = 'case' | 'band' | 'panel' | 'screen';
+export interface SurfaceReading {
+  /** Any ink as it reads there (the ink itself in the black case). */
+  ink(ink: string): string;
+  /** A solid block of an ink there, with its letters, and the ink for words beside it (as given in the black case). */
+  block(ink: string, pair: string): {ink: string; pair: string; word: string};
+}
 /** A deal resolved to colours: ink(role) and the tracks' #rrggbb pairs. */
 export interface ResolvedDeal {
   id: string;
   roles: DealSpec;
+  /** A role's ink on the black screens. */
   ink(role: Role): string;
-  tracks: {bg: string; fg: string; name: string}[];
+  /** Only on a colored band: screen, the track's ink on a black screen (else bg); part, the block behind the notes (else
+      the band's tint of bg); mark, what is drawn over it; pop, a sounding note. */
+  tracks: {bg: string; fg: string; name: string; screen?: string; part?: string; mark?: string; pop?: string}[];
+  /** The color each surface wears (cases.ts); null where it is black: all three in the black case, the band and the
+      panels in a dark one. */
+  case: CaseInks | null; band: CaseInks | null; panel: Ground | null;
+  /** The inks as they read on each surface. */
+  on: Record<SurfaceName, SurfaceReading>;
 }
 export interface NoteDealApi {
   INK: Record<string, string>; PAIRS: Record<string, string[]>; DEALS: DealSpec[]; ROLES: Role[]; NEIGHBOURS: Role[]; TEXT: string[];
@@ -52,6 +74,8 @@ export interface NoteDealApi {
   deal(pin?: string | number | null): ResolvedDeal;
   pin(id: string | null | undefined): ResolvedDeal;
   share(): void;
+  wear(dress: ((dealt: ResolvedDeal) => ResolvedDeal) | null): void;
+  subscribe(fn: (deal: ResolvedDeal) => void): () => void;
   readonly current: ResolvedDeal;
 }
 /** What a deal reads from its page: ?deal= and this tab's last deal (the storage layer's displayDeal). */
@@ -155,7 +179,8 @@ export function createPaletteModel(root: DealPage, trackCount?: number): NoteDea
   }
   for (const d of DEALS) { const b = holds(d); if (b.length) console.warn('NoteDeal: ' + d.id + ' breaks: ' + b.join('; ')); }
 
-  const resolve = (d: DealSpec): ResolvedDeal => ({id: d.id, roles: d, ink: (role: Role) => INK[d[role]], tracks: d.tracks.map(([bg, fg]) => ({bg: INK[bg], fg: INK[fg], name: bg + '/' + fg}))});
+  const given: SurfaceReading = {ink: ink => ink, block: (ink, pair) => ({ink, pair, word: ink})}, black = {case: given, band: given, panel: given, screen: given};
+  const resolve = (d: DealSpec): ResolvedDeal => ({id: d.id, roles: d, case: null, band: null, panel: null, on: black, ink: (role: Role) => INK[d[role]], tracks: d.tracks.map(([bg, fg]) => ({bg: INK[bg], fg: INK[fg], name: bg + '/' + fg}))});
   let current: ResolvedDeal | null = null;
   // A deal by id or index; with no pin, this page's: ?deal=, else at random from the holding deals, never the
   // previous load's.
@@ -177,12 +202,18 @@ export function createPaletteModel(root: DealPage, trackCount?: number): NoteDea
   // Make a holding deal this page's (a pop-out window's: its main window's), before anything has painted.
   function pin(id: string | null | undefined): ResolvedDeal {
     const d = id ? DEALS.filter(x => !holds(x).length).find(x => x.id === id) : null;
-    if (d) current = resolve(d);
-    return deal();
+    if (d) { current = resolve(d); worn = null; }
+    return wearing();
   }
   // This page's deal, for the windows it pops panels out into (they pin it).
   function share(): void { root.NoteStorage?.write('panelDeal', deal().id); }
 
-  return {INK, PAIRS, DEALS, ROLES, NEIGHBOURS, TEXT, PANEL, BAND, CAP, ON_TINT, LABEL_MAX, TRACK_INKS, contrast, labelTint, face, holds, deal, pin, share,
-    get current() { return deal(); }};
+  const followers = new Set<(deal: ResolvedDeal) => void>();
+  let dress: ((dealt: ResolvedDeal) => ResolvedDeal) | null = null, worn: ResolvedDeal | null = null;
+  const wearing = (): ResolvedDeal => worn ||= dress ? dress(deal()) : deal();
+  function wear(next: ((dealt: ResolvedDeal) => ResolvedDeal) | null): void { dress = next; worn = null; for (const fn of [...followers]) fn(wearing()); }
+  function subscribe(fn: (deal: ResolvedDeal) => void): () => void { followers.add(fn); return () => { followers.delete(fn); }; }
+
+  return {INK, PAIRS, DEALS, ROLES, NEIGHBOURS, TEXT, PANEL, BAND, CAP, ON_TINT, LABEL_MAX, TRACK_INKS, contrast, labelTint, face, holds, deal, pin, share, wear, subscribe,
+    get current() { return wearing(); }};
 }

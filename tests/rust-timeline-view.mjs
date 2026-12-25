@@ -129,7 +129,7 @@ function factory(fault=null){
  const root={...target('root'),devicePixelRatio:1},motion={...target('motion'),matches:false};
  const element={classList:{add(){},remove(){hit('class:remove');}},appendChild(){},getBoundingClientRect:()=>({width:320,height:200}),hasAttribute:()=>false,contains:()=>false,focus(){}};
  const deal={get tracks(){hit('deal:tracks');return Array.from({length:3},()=>({bg:'#123456',fg:'#abcdef'}));},ink:()=> '#123456'};
- const NoteDeal={INK:{cream:'#eeeeee',vermilion:'#ff0000',sunny:'#ffff00',white:'#ffffff'},current:deal};
+ const NoteDeal={INK:{cream:'#eeeeee',vermilion:'#ff0000',sunny:'#ffff00',white:'#ffffff'},current:deal,subscribe(f){held.add(f);return()=>{held.delete(f);};}};
  class ResizeObserver {constructor(f){observer=f;}observe(){hit('observer:observe');}disconnect(){observer=null;hit('observer:disconnect');}}
  const requestAnimationFrame=f=>{const n=next++;raf.set(n,f);return n;},cancelAnimationFrame=n=>{raf.delete(n);hit('raf:cancel');};
  const source=actual.replace(/^import .*;\n/gm,'').replace('export const NoteTimeline','const NoteTimeline');

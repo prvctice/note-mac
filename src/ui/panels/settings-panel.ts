@@ -25,6 +25,7 @@
               row is a skill's pictogram in its pair, its name and one line; the chosen row has Open (its own window,
               src/ui/skill-window.ts) and ⋯. The screen says what to say to your assistant to use it, in lamps in its
               ink, which connected assistants can run it, and when it last ran.
+     Look     The case's color, eight flat blocks (look-settings.ts; the choice itself: src/ui/look.ts).
      General  The instrument library's folder and the songs'; the version, and Updates: Check for updates and Download
               updates (latches, on by default: src/ui/update-notice.ts), when it last checked and what is happening.
 
@@ -37,8 +38,10 @@
 import {controllerSettings} from './controller-settings.js';
 import {dawSetup} from './daw-setup.js';
 import {videoSettings} from './video-settings.js';
+import {lookSettings} from './look-settings.js';
+import {NoteDeal} from '../note-deal.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
-import {h, key, iconKey, picker, selector, latch, row, list, reading, path, section, setting, openMenu} from '../kit.js';
+import {h, key, iconKey, inked, picker, selector, latch, row, list, reading, path, section, setting, openMenu} from '../kit.js';
 import type {DisplayPart, Option, Words, GraphicDraw, MenuItem} from '../kit.js';
 import {snapshot, subscribe, desktopSend, desktopEnsure, desktopSelectOutput, desktopSetBuffer, desktopTestOutput, desktopCanOpenDevice, fail} from '../../desktop/client.js';
 import {BUFFER_STEPS, DEFAULT_BUFFER, bufferFrames} from '../../desktop/output-choice.js';
@@ -93,7 +96,7 @@ declare module '../side-panel.js' {
 }
 
 export const SETTINGS_PAGES = [{id: 'audio', title: 'Audio'}, {id: 'midi', title: 'MIDI'}, {id: 'daw', title: 'DAW'}, {id: 'video', title: 'Video Out'}, {id: 'export', title: 'Export'},
-  {id: 'assistant', title: 'Assistant'}, {id: 'skills', title: 'Skills'}, {id: 'general', title: 'General'}] as const;
+  {id: 'assistant', title: 'Assistant'}, {id: 'skills', title: 'Skills'}, {id: 'look', title: 'Look'}, {id: 'general', title: 'General'}] as const;
 export type SettingsPage = typeof SETTINGS_PAGES[number]['id'];
 
 /** The MIDI page with no keyboard: what to do, in plain words. */
@@ -372,12 +375,12 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   // job went). The screen is the proof it is truly connected: who last used NOTE, when, and the skill it ran (the record
   // note-mcp leaves each time an assistant starts it or reads a skill).
   let assistant: SettingsAssistant | null = null, busy = false, reopen = false, paths: SettingsPaths | null = null, about: SettingsAbout | null = null;
-  const paper = paperInk();
+  const paper = paperInk;
   /** A row of the Assistant page (a Setting): the assistant's pictogram on its tile (a blank where none), its name over
       one line, its one key. */
   const asstRow = (glyph: string | null, name: string, help: HTMLElement, ctl: HTMLElement): HTMLDivElement => {
     help.classList.add('help');
-    const who = h('div', 'who', glyph ? tile(GLYPH[glyph], paper, paper) : h('span', 'skill-tile blank'), h('div', 'txt', h('span', 'lab', name), help));
+    const who = h('div', 'who', glyph ? tile(GLYPH[glyph], paper, '') : h('span', 'skill-tile blank'), h('div', 'txt', h('span', 'lab', name), help));
     const r = h('div', 'kit-setting asst-row', who, h('div', 'ctl', ctl)); r.dataset.kit = 'setting';
     return r;
   };
@@ -564,7 +567,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
     const r = h('div', 'kit-row skill-row' + (lit ? ' lit' : ''), main, h('div', 'row-keys', open, more));
     r.setAttribute('role', 'listitem'); r.dataset.kit = 'row'; r.dataset.skill = s.name;
     // A lit skill row wears its own ink (as a strip or a pattern does): its name, and the phrase on the screen.
-    if (lit) { r.style.setProperty('--kit-ink', ink.bg); r.style.setProperty('--kit-ink-pair', ink.fg); }
+    if (lit) inked(r, ink.bg, ink.fg);
     r.addEventListener('contextmenu', e => { e.preventDefault(); menuAt(s, {x: e.clientX, y: e.clientY}, e.button !== 2); });
     r.addEventListener('keydown', e => {
       if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
@@ -653,7 +656,9 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
 
   const video = videoSettings(changed);
   offs.push(() => video.dispose());
-  const pages: Record<SettingsPage, HTMLElement[]> = {audio, midi, daw, video: video.body, export: exportPage, assistant: assistantPage, skills: [skillsView], general};
+  const look = lookSettings(changed);
+  offs.push(() => look.dispose(), NoteDeal.subscribe(() => { drawSkills(true); changed(); }));
+  const pages: Record<SettingsPage, HTMLElement[]> = {audio, midi, daw, video: video.body, export: exportPage, assistant: assistantPage, skills: [skillsView], look: look.body, general};
   const el = h('div', 'settings-view');
   const PAGE_CLASS: Partial<Record<SettingsPage, string>> = {assistant: ' asst-page', skills: ' skills-page'};
   for (const [id, body] of Object.entries(pages)) { const pg = h('div', 'pg settings-page' + (PAGE_CLASS[id as SettingsPage] ?? ''), ...body); pg.dataset.page = id; el.append(pg); }
@@ -677,6 +682,7 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
         case 'export': return [{label: 'format', value: formatWord(lastAudioFormat())}, {label: 'rate', value: rateWord(exportRate())}, {label: 'depth', value: DEPTHS.find(d => d.value === wavDepth())!.label}];
         case 'assistant': return assistant ? [{label: 'connected', value: links.filter(l => l.on()).length + ' of ' + links.length}, ...(skills ? [{label: 'skills', value: String(skills.length)}] : [])] : [];
         case 'skills': { const c = chosen(); return c ? [{label: 'ready in', value: ready()}, {label: 'last run', value: ranWords(c.lastRun)}] : []; }
+        case 'look': return look.rest();
         case 'general': return [{label: 'version', value: about?.version || '…'}, {label: 'songs', value: paths?.songs || '…'}];
         default: return outputRest();
       }

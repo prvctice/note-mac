@@ -1,5 +1,7 @@
 /* Local footage. File references stay in memory for this session so the same folder can
    be played in either visual. A scene owns only its two decoders and their object URLs. */
+import {closeClip, holdAt} from '../core/film-media.js';
+
 export interface FolderState {
   clipId: number;
   position: number;
@@ -91,6 +93,51 @@ export function followFolderClip(id: number, show: (time: ClipTime) => void) {
   channel.onmessage = ({data}) => { if (data && typeof data === 'object') show(data); };
   channel.postMessage('read');
   return {close() { channel.postMessage('close'); channel.close(); }, seek: (seconds: number) => channel.postMessage(seconds)};
+}
+
+/** The folder in a video export (src/core/film.ts): from the start of the clip on screen, each clip through once, in order
+    and round again, held at the picture each film frame needs. The live player is left as it is. */
+export class FilmFeed {
+  /** What a scene reads as its live source; no frame count (-1): it goes by the video's time. */
+  feed: {video: HTMLVideoElement; frames: number} | null = null;
+  private readonly files = [...videoLibrary.files];
+  private index = videoLibrary.index;
+  private at = 0;
+  private url = '';
+  /** Move on by `step` seconds; false once no file here plays. */
+  async prepare(step: number): Promise<boolean> {
+    if (this.feed) this.at += step;
+    while (this.files.length) {
+      const video = this.feed?.video ?? this.open();
+      if (!await holdAt(video, this.at) || !video.videoWidth) {
+        this.close();
+        this.files.splice(this.index, 1);
+        this.index = this.files.length ? this.index % this.files.length : 0;
+        continue;
+      }
+      const length = video.duration;
+      if (!Number.isFinite(length) || length <= 0 || this.at < length) return true;
+      this.at %= length;
+      if (this.files.length === 1) continue;
+      this.close();
+      this.index = (this.index + 1) % this.files.length;
+    }
+    return false;
+  }
+  private open(): HTMLVideoElement {
+    const video = document.createElement('video');
+    video.muted = true; video.playsInline = true; video.preload = 'auto';
+    this.at = 0;
+    this.url = URL.createObjectURL(this.files[this.index]);
+    video.src = this.url;
+    this.feed = {video, frames: -1};
+    return video;
+  }
+  close(): void {
+    if (this.feed) closeClip(this.feed.video);
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.feed = null; this.url = '';
+  }
 }
 
 export class FolderPlayer {

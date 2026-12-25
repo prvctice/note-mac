@@ -6,7 +6,7 @@
 // (src-tauri/src/export/video.rs). Stop, a failure or the end of the export ends the film; whatever ends it, the live visual
 // comes back.
 import {DESKTOP_BRIDGE_VERSION} from './protocol.js';
-import {filmStage, type FilmEvent} from '../core/film.js';
+import {filmStage, sceneGround, type FilmEvent} from '../core/film.js';
 import type {FilmJob} from '../platform/protocol.generated.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown> | Uint8Array) => Promise<T>;
@@ -52,7 +52,7 @@ export async function filmJob(job: FilmJob): Promise<void> {
     out.width = job.width; out.height = job.height;
     const g = out.getContext('2d', {alpha: false});
     if (!g) { await fail('The film has no canvas to draw on.'); return; }
-    const background = getComputedStyle(document.body).backgroundColor || '#000';
+    const background = sceneGround();
     const pending: Encoded[] = [];
     let description: Uint8Array | null = null, failure: Error | null = null, pendingBytes = 0, sent = 0;
     const abort = new AbortController();

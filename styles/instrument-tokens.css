@@ -4,8 +4,23 @@
    dark casing. One typeface, five sizes, three weights, no tracked caps.
    The single source of truth: colour, type, space, motion and layout. Linked in <head>
    right after release.css; nothing else defines a token. */
-:root {
-  /* Colour: ink, paper, one light */
+/* Where a color goes. The case is black, or the color <html data-case> names, worn dark or light (data-shade; Settings →
+   Look; src/ui/look.ts, src/core/case.ts). There are three kinds of surface:
+   - the case: the title strip, the rail's keys, the keyboard, and in light the Tracks band. It wears the color.
+   - the panels: the side panels and everything that pops up. Dark: black, and the Tracks band is black with them.
+     Light: the color's pale paper (below).
+   - the screens: the dot-matrix windows and the type over the scene. Black in every case.
+   What is black takes the black case's materials back here, all of it, in this one place. A new panel or screen joins its
+   list (the panels' is written three times: here, with the paper, and in kit.css .kit-inked); nothing inside it needs a
+   rule of its own. A panel in a window of its own (panel.html, data-page=panel) is a panel as a page: in dark it has no
+   data-case at all. */
+:root,
+:root[data-case] :is(
+  .note-display, .kit-win, .kit-screen:not(.printed), .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .chords-page .fall,
+  .daw-steps, .step-no, .sound-pad-surface, .sound-plane, .am-meter, .vis-screen, .home-screen, .response-chart svg, .response-legend,
+  #scene-readout, .scene-howto, #note-tag, #audio-status, #pitch-guide
+),
+:root[data-shade=dark] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, #tracks-band) {
   --note-casing: #0d0d0c;          /* the instrument body */
   --note-text: #f2efe8;            /* 100% */
   --note-text-muted: #bdbab3;      /* labels and secondary text */
@@ -14,10 +29,6 @@
   --note-rule: #f2efe81f;          /* hairline between sections */
   --note-track: #f2efe840;         /* slider track */
   --note-danger: #ff6b5e;
-  --scene-accent: #7fd3c4;         /* set per scene at runtime; a point of light only */
-  --scene-accent-ink: #0d0d0c;
-  --note-glow: 0 0 10px 1px var(--scene-accent); /* the selection light */
-  --note-legibility: 0 0 12px #0008; /* type set straight on the scene */
 
   /* The faceplate's materials (styles/kit.css). No ink lives here: a kit root's
      inks are its page's deal, set at run time by kit.ts dealKit() as --deal-<role> and --deal-<role>-pair (and a
@@ -32,10 +43,110 @@
   /* Material: panels and popovers are the instrument casing itself — solid, the frame's
      colour (no translucency, no blur, no shadow). Their only edge is this hairline. */
   --note-edge: rgb(255 255 255 / .08);
-  --note-radius-panel: var(--note-radius-frame); /* panels share the frame's corner */
-  --note-radius-poster: 6px;
+
+  /* A colored case's own (below). Unset in black and on every black surface: var(--case-…, what black has). */
+  --case-lane: initial; --case-on: initial; --case-on-text: initial; --case-white: initial; --case-muted: initial; --case-key: initial;
+  --case-key-hover: initial; --case-scrim: initial; --case-rule: initial; --case-record: initial; --note-lamp-rest: initial;
+  --case-scheme: initial; --case-mark-filter: initial; --case-surface: initial;
+  /* The inks on a black surface are the deal's: kit.ts dealKit() sets both readings on a kit root, inked() a part's own.
+     (In the black case nothing sets a --screen-…, and these are as if they were not here.) */
+  --deal-labels: var(--screen-labels); --deal-labels-pair: var(--screen-labels-pair); --deal-visual: var(--screen-visual); --deal-visual-pair: var(--screen-visual-pair); --deal-sound: var(--screen-sound); --deal-sound-pair: var(--screen-sound-pair);
+  --deal-time: var(--screen-time); --deal-time-pair: var(--screen-time-pair); --deal-tempo: var(--screen-tempo); --deal-tempo-pair: var(--screen-tempo-pair); --deal-metronome: var(--screen-metronome); --deal-metronome-pair: var(--screen-metronome-pair);
+  --deal-loop: var(--screen-loop); --deal-loop-pair: var(--screen-loop-pair); --deal-flip: var(--screen-flip); --deal-flip-pair: var(--screen-flip-pair); --deal-on: var(--screen-on); --deal-on-pair: var(--screen-on-pair);
+  --deal-plate: var(--screen-plate); --deal-plate-pair: var(--screen-plate-pair);
+  --kit-ink: var(--kit-ink-screen, var(--screen-on)); --kit-ink-word: initial; --kit-ink-pair: var(--kit-ink-screen-pair, var(--screen-on-pair));
+}
+/* The colored cases. --note-casing the body, --note-key a key at rest, --case-lane timeline lanes and fields, --case-on
+   and its letters what is lit or chosen on the case, --key-long and --key-short the keyboard, --paper-… the same materials
+   for a light panel. The inks that go with them are src/ui/cases.ts. */
+[data-case=black] { --note-casing: #0d0d0c; }   /* its swatch in Settings → Look */
+[data-case=white] {
+  --note-casing: #f4f4f1; --note-key: #e4e4df; --note-text: #141414; --note-text-muted: #5c5c57; --note-rule: #d3d3cd;
+  --case-lane: #ebebe7; --case-on: #2242c8; --case-on-text: #ffffff;
+  --key-long: #ffffff; --key-short: #141414; --key-short-lit: #f5e345; --key-label: #141414; --note-danger: #b5202a; --case-record: #e44a1f;
+  --paper: #ffffff; --paper-key: #ebebe7; --paper-text: #141414; --paper-muted: #5c5c57; --paper-rule: #dcdcd6; --paper-lane: #f4f4f1; --paper-on: #2242c8; --paper-on-text: #ffffff;
+}
+[data-case=yellow] {
+  --note-casing: #f5e345; --note-key: #e6d22b; --note-text: #141414; --note-text-muted: #544d12; --note-rule: #cdba1c;
+  --case-lane: #eed93a; --case-on: #2242c8; --case-on-text: #f5e345;
+  --key-long: #fbf08a; --key-short: #2242c8; --key-short-lit: #fbf08a; --key-label: #141414; --note-danger: #a8201a; --case-record: #c8330f;
+  --paper: #fcf5b4; --paper-key: #f3e78a; --paper-text: #141414; --paper-muted: #5a5216; --paper-rule: #e0d272; --paper-lane: #f7eea0; --paper-on: #2242c8; --paper-on-text: #f5e345;
+}
+[data-case=orange] {
+  --note-casing: #e9822d; --note-key: #df7a25; --note-text: #141414; --note-text-muted: #3f210a; --note-rule: #c0631a;
+  --case-lane: #e07825; --case-on: #17206b; --case-on-text: #f2e9d8;
+  --key-long: #f3a35f; --key-short: #17206b; --key-short-lit: #f2e9d8; --key-label: #141414; --note-danger: #5e0f1e; --case-record: #8e1a2e;
+  --paper: #fbdcbc; --paper-key: #f5c598; --paper-text: #141414; --paper-muted: #5e3512; --paper-rule: #e3ae7c; --paper-lane: #f7d0a9; --paper-on: #17206b; --paper-on-text: #f2e9d8;
+}
+[data-case=red] {
+  --note-casing: #b3283e; --note-key: #9c1d32; --note-text: #f2e9d8; --note-text-muted: #f0c3c4; --note-rule: #cb5364;
+  --case-lane: #a72238; --case-on: #f3b8df; --case-on-text: #8e1a2e;
+  --key-long: #c63c52; --key-short: #5e0f1e; --key-short-lit: #f3b8df; --key-label: #ffffff; --note-danger: #f5e345; --case-record: #ffffff;
+  --paper: #f8dcdc; --paper-key: #efc3c5; --paper-text: #3d0912; --paper-muted: #7a2a38; --paper-rule: #dfa6ab; --paper-lane: #f3cfd1; --paper-on: #b3283e; --paper-on-text: #ffffff;
+}
+[data-case=pink] {
+  --note-casing: #f3b8df; --note-key: #e6a3cf; --note-text: #141414; --note-text-muted: #5e3551; --note-rule: #d28fbb;
+  --case-lane: #ecadd6; --case-on: #8e1a2e; --case-on-text: #ffffff;
+  --key-long: #fad6ec; --key-short: #8e1a2e; --key-short-lit: #f3b8df; --key-label: #141414; --note-danger: #8e1a2e; --case-record: #b8340f;
+  --paper: #fdeaf6; --paper-key: #f7d3ea; --paper-text: #141414; --paper-muted: #6b3f5e; --paper-rule: #e9b9d8; --paper-lane: #fadff1; --paper-on: #8e1a2e; --paper-on-text: #ffffff;
+}
+[data-case=blue] {
+  --note-casing: #2242c8; --note-key: #1935ab; --note-text: #ffffff; --note-text-muted: #c3cdf5; --note-rule: #4a66db;
+  --case-lane: #1e3cba; --case-on: #f5e345; --case-on-text: #2242c8;
+  --key-long: #3454dc; --key-short: #17206b; --key-short-lit: #f5e345; --key-label: #ffffff; --note-danger: #ffb3a8; --case-record: #ff9a7a;
+  --paper: #dfe6fd; --paper-key: #c6d1fa; --paper-text: #10184f; --paper-muted: #3f4d92; --paper-rule: #a9b8f0; --paper-lane: #d2dbfb; --paper-on: #2242c8; --paper-on-text: #ffffff;
+}
+[data-case=green] {
+  --note-casing: #1f5e46; --note-key: #174c38; --note-text: #f2e9d8; --note-text-muted: #b9d0c1; --note-rule: #3c7a61;
+  --case-lane: #1b5540; --case-on: #f3b8df; --case-on-text: #1f5e46;
+  --key-long: #2a7257; --key-short: #0f3527; --key-short-lit: #f3b8df; --key-label: #f2e9d8; --note-danger: #ffb09f; --case-record: #ff8f6b;
+  --paper: #dcebe0; --paper-key: #c3dbca; --paper-text: #0f3527; --paper-muted: #3c6450; --paper-rule: #a5c6b0; --paper-lane: #cfe3d5; --paper-on: #1f5e46; --paper-on-text: #f2e9d8;
+}
+[data-case]:not([data-case=black]) { --case-surface: case; --case-body: var(--note-casing); }   /* the body's color, for a black surface that lies on it */
+/* Light: the panels, and the windows and wells in them that are not dot-matrix screens, wear the color's paper. */
+:root[data-shade=light][data-page=panel],
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu),
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
+  --case-surface: panel; --case-scheme: light; --case-mark-filter: brightness(0); color-scheme: light; color: var(--note-text);
+  --note-casing: var(--paper); --note-key: var(--paper-key); --note-text: var(--paper-text); --note-text-muted: var(--paper-muted); --note-rule: var(--paper-rule);
+  --note-window: var(--paper-lane); --note-danger: #a8201a; --case-record: #c8330f;
+  --case-lane: var(--paper-lane); --case-on: var(--paper-on); --case-on-text: var(--paper-on-text);
+  --deal-labels: var(--case-on); --deal-labels-pair: var(--case-on-text); --deal-visual: var(--case-on); --deal-visual-pair: var(--case-on-text); --deal-sound: var(--case-on); --deal-sound-pair: var(--case-on-text); --deal-time: var(--case-on); --deal-time-pair: var(--case-on-text); --deal-tempo: var(--case-on); --deal-tempo-pair: var(--case-on-text); --deal-metronome: var(--case-on); --deal-metronome-pair: var(--case-on-text); --deal-loop: var(--case-on); --deal-loop-pair: var(--case-on-text); --deal-flip: var(--case-on); --deal-flip-pair: var(--case-on-text); --deal-on: var(--case-on); --deal-on-pair: var(--case-on-text); --deal-plate: var(--case-on); --deal-plate-pair: var(--case-on-text);
+  --kit-ink: var(--kit-ink-panel, var(--case-on)); --kit-ink-pair: var(--kit-ink-panel-pair, var(--case-on-text)); --kit-ink-word: var(--kit-ink-panel-word);
+}
+/* What follows from those in any color. */
+[data-case]:not([data-case=black]),
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu),
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
+  --note-text-faint: var(--note-text-muted);
+  --note-text-disabled: color-mix(in srgb, var(--note-text-muted) 55%, var(--note-casing));
+  --note-track: color-mix(in srgb, var(--note-text) 30%, var(--note-casing));
+  --note-key-hover: color-mix(in srgb, var(--note-text) 9%, var(--note-key));
+  --note-key-press: color-mix(in srgb, var(--note-text) 16%, var(--note-key));
+  --note-key-off: color-mix(in srgb, var(--note-key) 45%, var(--note-casing));
+  --note-lamp: color-mix(in srgb, var(--note-text) 32%, var(--note-key));
+  --note-edge: var(--note-rule);
+  --note-glow: 0 0 #0000;          /* a chosen point is a flat dot on a color */
+  /* The same materials under names the black case leaves unset, for a rule whose black value is its own: var(--case-key, #212120). */
+  --case-rule: var(--note-rule); --note-lamp-rest: var(--note-lamp);
+  --case-white: var(--note-text); --case-muted: var(--note-text-muted); --case-key: var(--note-key); --case-key-hover: var(--note-key-hover);
+  --case-scrim: color-mix(in srgb, var(--case-lane) 60%, transparent);   /* over the notes, under a volume curve */
+}
+/* While the case changes (src/ui/look.ts): every part takes its new color in the same frame. */
+:root[data-recolor] *, :root[data-recolor] *::before, :root[data-recolor] *::after { transition: none !important; }
+/* The light cases: native controls, and marks drawn in white. */
+:root:is([data-case=white], [data-case=yellow], [data-case=orange], [data-case=pink]) { --case-scheme: light; --case-mark-filter: brightness(0); }
+
+:root {
+  --scene-accent: #7fd3c4;         /* set per scene at runtime; a point of light only */
+  --scene-accent-ink: #0d0d0c;
+  --note-glow: 0 0 10px 1px var(--scene-accent); /* the selection light */
+  --note-legibility: 0 0 12px #0008; /* type set straight on the scene */
+
+  --note-radius-panel: var(--note-radius-frame); /* every big block shares the frame's corner: panels, Tracks, the Display, menus, pop-ups */
+  --note-radius-key: 6px;          /* everything inside a block: keys, windows, screens, headers */
   --note-radius-focus: 2px;
-  --note-radius-frame: 28px;       /* the display glass */
+  --note-radius-frame: 14px;       /* the display glass; a key's 6 and the 8 around it in the Display */
 
   /* Type: one family, three weights, five sizes, sentence case */
   --note-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -90,7 +201,8 @@
      --tracks-n is the song's count (transport-ui.ts sets it on the desktop; the website keeps two). */
   --tracks-n: 2;
   --lane-more: clamp(0px, var(--page-h) * .19 - 142px, 72px);
-  --tracks-natural: calc(clamp(276px, var(--page-h) * .36, 340px) + max(0, var(--tracks-n) - 2) * var(--lane-more));
+  --tracks-air: 0px;                     /* what the dark shade's black container adds round the lanes (transport-ui.css) */
+  --tracks-natural: calc(clamp(276px, var(--page-h) * .36, 340px) + max(0, var(--tracks-n) - 2) * var(--lane-more) + var(--tracks-air));
   --kb-h: var(--kb-natural);
   --tracks-h: var(--tracks-natural);
   --display-h: 52px;                     /* the Display in the rail; its height sets the dot pitch */
@@ -109,6 +221,8 @@ body.instrument-frame {
   --frame-t: calc(var(--frame-edge) + var(--safe-t) + var(--strip-h));
   --frame-r: max(var(--frame-edge), var(--safe-r));
   --frame-l: max(var(--frame-edge), var(--safe-l));
+  --inset-r: max(26px, calc(var(--safe-r) + 12px));       /* where the rail's and the band's own contents start */
+  --inset-l: max(26px, calc(var(--safe-l) + 12px));
   --rail-h: 64px;                                         /* one line of words around the Display */
   --key-space: calc(var(--kb-h) + var(--safe-b));        /* the keyboard band */
   --tracks-space: 0px;                                    /* the Tracks band's share: --tracks-h (and its Drums lane) while open */
@@ -117,7 +231,7 @@ body.instrument-frame {
   --tracks-pad-t: 8px;                                    /* the band's padding: the air between the rail and the ruler, and above the keys */
   --tracks-pad-b: 14px;
   --tracks-tool-h: 40px;                                  /* a key of the band's right column (count-in, snap, follow, ⋯): 44 wide, this tall */
-  --tracks-tools-n: 4;                                    /* how many stand in it, top to bottom from the ruler's row */
+  --tracks-tools-n: 4;                                    /* how many stand in it, top to bottom from the first lane */
   --visual-bottom: calc(var(--key-space) + var(--tracks-space) + var(--rail-h)); /* where the scene's opening ends */
   --side-space: 0px;                                      /* the side panel's share and its gutter: open, --side-w + --frame-edge */
   --scene-l: calc(var(--frame-l) + var(--side-space));    /* where the scene's opening starts */
@@ -161,12 +275,13 @@ body.instrument-frame {
   --lane-min: 64px;
   --tracks-chrome: calc(var(--tracks-pad-t) + var(--tracks-pad-b) + 44px); /* the band's padding, the ruler (36), the air between two lanes (8) */
   --tracks-min: calc(var(--tracks-chrome) + 2 * var(--lane-min));
-  --panel-claim: calc(var(--page-h) * .6);
+  --panel-claim: calc(var(--page-h) * .6 - var(--tracks-air)); /* the lanes are as tall in both shades */
 }
 /* The desktop app's page (under its title strip, which already parts the page from the screen's edge): the frame's top
-   edge and the band's air come in to 6, 4 and 6 (the website keeps 14, 8 and 14). The instrument has the window less the
-   32 px strip: a 1440 x 900 window leaves 1440 x 868. */
-body.instrument-frame.note-desktop { --frame-t: calc(6px + var(--safe-t) + var(--strip-h)); --tracks-pad-t: 4px; --tracks-pad-b: 6px; }
+   edge and the band's air come in to 6, 4 and 6 (the website keeps 14, 8 and 14), and its sides to the 8 px that part the
+   blocks from each other and from the window's foot: one even border, so the bottom corners follow the window's own (16 px
+   on macOS). The instrument has the window less the 32 px strip: a 1440 x 900 window leaves 1440 x 868. */
+body.instrument-frame.note-desktop { --frame-edge: 8px; --inset-r: calc(var(--frame-r) + 12px); --inset-l: calc(var(--frame-l) + 12px); --frame-t: calc(6px + var(--safe-t) + var(--strip-h)); --tracks-pad-t: 4px; --tracks-pad-b: 6px; }
 /* A page under 900 high with a panel docked and the band open: the keys' compact form is 48 (their C labels stay), and
    the band holds at most two lanes' height: the Drums lane does not grow it but stands at the lanes' foot, and the lanes
    scroll inside it, the armed lane kept in view (note-timeline.ts). */
@@ -203,8 +318,8 @@ body.instrument-frame {
   --tracks-auto-h: calc(var(--tracks-h) + var(--tracks-drums-grow));
   --tracks-band-h: var(--tracks-auto-h);
   --row-least: 160px;
-  /* The right column's keys whole: it starts 8 above the band's top padding (the ruler's row) and the band's foot air
-     stays under it (transport-ui.css, The timeline's own column). */
+  /* The right column's keys whole: in the shortest band it starts 8 above the band's top padding (the ruler's row), and
+     the band's foot air stays under it (transport-ui.css, The timeline's own column). */
   --tracks-tools-least: calc(var(--tracks-pad-t) - 8px + var(--tracks-tools-n) * var(--tracks-tool-h) + var(--tracks-pad-b));
   --tracks-least: max(var(--tracks-pad-t) + var(--tracks-pad-b) + 36px + var(--lane-min) + var(--tracks-drums), var(--tracks-tools-least));
   --tracks-most: max(var(--tracks-auto-h), 100vh - var(--frame-t) - var(--rail-h) - var(--key-space) - var(--row-least));

@@ -31,6 +31,7 @@ The Mac app can record microphone and interface inputs ([audio tracks](rust/AUDI
 [`index.html`](../index.html) loads in this order. The `<head>` and inline scripts are classic scripts, because they run during parse, before any module.
 
 1. [Startup recovery](../src/core/startup.ts) is armed before the first paint. It catches errors from the app's files and shows a recovery screen. A lost WebGL context that the app can restore itself does not interrupt.
+   Before it, [the case's color](../src/core/case.ts) is put on the page (the Mac app only).
 2. [The scene catalog](../src/core/scene-catalog.ts) defines `window.NoteScenes`, which the inline loading line reads.
 3. [The web host hook](../src/web/host-hook.js) does nothing in the Mac app.
 4. [`src/rust-app.ts`](../src/rust-app.ts) loads and validates the Rust WebAssembly, installs the Rust systems, then imports [`src/app.ts`](../src/app.ts). A missing backend opens recovery. There is no TypeScript fallback implementation.

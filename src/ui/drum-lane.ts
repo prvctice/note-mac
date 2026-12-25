@@ -17,6 +17,7 @@
    latch() sets one (the engine's setStrip; like a track's, no undo step of its own). */
 import type {DrumMachine} from '../platform/protocol.generated.js';
 import type {DrumClient} from '../drums/drum-client.js';
+import {NoteDeal} from './note-deal.js';
 import {hasBeat, patternOf, patternLabel, inkFor, fillAt, playbackFor, stripOf, FILL_INK, POP_INK} from '../drums/drum-model.js';
 import {fail} from '../desktop/client.js';
 import type {TimelineFoot, TimelineFootBlock} from './note-timeline.js';
@@ -80,9 +81,18 @@ export function createDrumLane(o: DrumLaneOptions): DrumLane {
       made = {machine: m, length, bar, held, blocks: drumLaneBlocks(m, length, bar, held)};
     return made.blocks;
   };
+  // On a colored band the blocks are the patterns' inks as they read on it.
+  let dressed: {of: DrumLaneBlock[]; deal: unknown; blocks: DrumLaneBlock[]} | null = null;
+  const worn = (): DrumLaneBlock[] | null => {
+    const of = blocks(), deal = NoteDeal.current;
+    if (!of || !deal.band) return of;
+    if (dressed?.of !== of || dressed.deal !== deal) dressed = {of, deal, blocks: of.map(b => ({...b, ...deal.on.band.block(b.ink, b.pair)}))};
+    return dressed.blocks;
+  };
   return {
-    blocks,
-    pop: POP_INK,
+    blocks: worn,
+    get pop() { return NoteDeal.current.band?.text ?? POP_INK; },
+    get popPair() { return NoteDeal.current.band?.casing; },
     pick(b) {
       const lane = b as DrumLaneBlock, m = client.machine;
       o.open(m?.mode === 'song' ? {bar: lane.bar} : {pattern: lane.slot});

@@ -3,6 +3,7 @@
 import {fmtDb, openMenu, type KitMenu} from './kit.js';
 import {snapshot, desktopRack} from '../desktop/client.js';
 import type {RackStrip} from '../platform/protocol.generated.js';
+import {NoteDeal} from './note-deal.js';
 import type {TimelineView, TimelineLooper} from './note-timeline.js';
 
 type Point = [number, number];
@@ -77,8 +78,8 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     menu?.close(false);
     const inks = timeline.trackInks();
     const labels = names().map((label,i) => ({...label, strip:'track'+i, ink:inks[i].bg}));
-    labels.push({name:'Drums', instrument:kit(), strip:'drums', ink:'#62cc64'},
-      {name:'Master', instrument:'Full mix', strip:'master', ink:'#f9df52'});
+    labels.push({name:'Drums', instrument:kit(), strip:'drums', ink:NoteDeal.current.on.band.ink('#62cc64')},
+      {name:'Master', instrument:'Full mix', strip:'master', ink:NoteDeal.current.band?.text ?? '#f9df52'});
     if (!labels.some(l => l.strip === key)) key = labels[0].strip;
     for (const [strip,lane] of lanes) if (!labels.some(l => l.strip === strip)) {
       lane.row.remove(); lanes.delete(strip);
@@ -88,7 +89,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       lanes.set(strip,lane);
       if (lane.row !== rows.children[i]) rows.insertBefore(lane.row,rows.children[i] ?? null);
       lane.ink = ink;
-      lane.row.style.setProperty('--volume-ink',ink);
+      lane.row.style.setProperty('--volume-ink',ink); lane.row.style.setProperty('--volume-word',NoteDeal.current.on.band.block(ink,ink).word);
       lane.name.textContent = name;
       lane.instrument.textContent = instrument;
       lane.identity.title = name + ' · ' + instrument;
@@ -279,6 +280,14 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       paint(lane,curve,index,geo,dpr);
     }
   }
+  // The curve's own surfaces: today's on a black band, the case's lanes and words on a colored one.
+  function surface() {
+    const css = getComputedStyle(band), of = (name: string, black: string) => css.getPropertyValue(name).trim() || black, worn = !!NoteDeal.current.band;
+    const lane = of('--case-lane','#171612'), text = of('--case-white','#fff');
+    return {grid: worn ? of('--note-rule','#ffffff12') + '88' : '#ffffff12', halo: worn ? lane + 'bb' : '#090909bb', chosen: text, edge: lane, label: worn ? of('--note-casing','#10100f') : '#10100f', words: text};
+  }
+  let faces: ReturnType<typeof surface> | null = null;
+  NoteDeal.subscribe(() => { faces = null; revision = -1; for (const lane of lanes.values()) lane.lastDraw = ''; });
   function paint({canvas,ctx,ink}: ReturnType<typeof makeRow>, curve: Point[], index: number, geo: ReturnType<typeof geometry>, dpr: number) {
     const {w,h,start,scale,x,y} = geo;
     if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
@@ -287,29 +296,30 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,w,h);
     const bar = meter(), every = bar * Math.max(1, Math.ceil(16 / (bar * scale)));
-    ctx.fillStyle = '#ffffff12';
+    const face = faces ??= surface();
+    ctx.fillStyle = face.grid;
     for (let b = Math.ceil(start / every) * every; b <= Math.min(length(), start + w / scale); b += every) ctx.fillRect(Math.round(x(b)),0,1,h);
     for (const gain of [0,.5,1]) ctx.fillRect(0,Math.round(y(gain)),w,1);
     ctx.beginPath(); ctx.moveTo(x(0),y(curve[0]?.[1] ?? 1));
     for (const [beat,gain] of curve) ctx.lineTo(x(beat), y(gain));
     ctx.lineTo(x(length()), y(gainAt(curve,length())));
     if (!curve.length) { ctx.setLineDash([5,4]); ctx.globalAlpha = .65; }
-    ctx.strokeStyle = '#090909bb'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.strokeStyle = face.halo; ctx.lineWidth = 4; ctx.stroke();
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
     ctx.setLineDash([]); ctx.globalAlpha = 1;
     curve.forEach(([beat,gain],i) => {
       if (x(beat) < -6 || x(beat) > w+6) return;
       ctx.beginPath(); ctx.arc(x(beat),y(gain),i === index ? 5.5 : 4.5,0,2*Math.PI);
-      ctx.fillStyle = i === index ? '#fff' : ink; ctx.fill();
-      ctx.strokeStyle = '#171612'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = i === index ? face.chosen : ink; ctx.fill();
+      ctx.strokeStyle = face.edge; ctx.lineWidth = 1.5; ctx.stroke();
     });
     const point = curve[index];
     if (point && drag && x(point[0]) >= 0 && x(point[0]) <= w) {
       const [b,g] = point, text = 'Bar ' + (1+Math.floor(b/bar)) + ' · ' + (1+b%bar).toFixed(2) + '   ' + level(g);
       ctx.font = '500 12px system-ui'; const tw = ctx.measureText(text).width + 16;
       const left = x(b)+tw+12 < w ? x(b)+10 : Math.max(1,x(b)-tw-10), top = clamp(y(g)-12,1,h-25);
-      ctx.fillStyle = '#10100f'; ctx.beginPath(); ctx.roundRect(left,top,tw,24,6); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(text,left+8,top+16);
+      ctx.fillStyle = face.label; ctx.beginPath(); ctx.roundRect(left,top,tw,24,6); ctx.fill();
+      ctx.fillStyle = face.words; ctx.fillText(text,left+8,top+16);
     }
   }
   function time(x: number, alt: boolean) {

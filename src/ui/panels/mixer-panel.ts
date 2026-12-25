@@ -524,8 +524,7 @@ export function connectMixer(o: MixerOptions): MixerView {
         what = o.instrumentName ? o.instrumentName(t) : NoteInstruments.resolve(host.trackInstrument(t)).name;
       }
       if (s.ink !== ink || s.el.style.getPropertyValue('--mx-ink') !== ink) {
-        s.ink = ink; s.el.style.setProperty('--mx-ink', ink); inked(s.el, ink);
-        if (pair) s.el.style.setProperty('--kit-ink-pair', pair);
+        s.ink = ink; s.el.style.setProperty('--mx-ink', ink); inked(s.el, ink, pair ?? undefined);
       }
       if (s.what.textContent !== what) s.what.textContent = what;
     }
@@ -552,6 +551,7 @@ export function connectMixer(o: MixerOptions): MixerView {
   // A track added or removed (an undo, a song opened): the strips again.
   o.looperHost?.subscribe(() => { if (inUse() !== counted) { sync(); return; } for (const s of strips) if (s.ch.track != null) syncStrip(s); dress(); changed(); });
   window.addEventListener('note-readout', () => dress());
+  NoteDeal.subscribe(() => sync());
 
   // ===== Live (desktop): the shown strip's spectrum under its curve and its level in the readout. The engine analyses
   // the strip asked for while metering (Message spectrum; asked again each second, so a window put back or popped out

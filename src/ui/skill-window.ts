@@ -14,11 +14,12 @@
 
    Read again when the window comes back to the front (an edit in a text editor shows at once). Escape closes it (no
    Menu open); ⌘R is never the webview's reload. The hooks the tests read: #skill-window (data-skill, data-state). */
-import {h, key, section, shell, MORE_H} from './kit.js';
+import {h, key, section, shell, inked, MORE_H} from './kit.js';
 import type {DisplayPart, KitShell} from './kit.js';
 import {skillsBridge, skillWindow, skillsChanged, reason, type SkillFull, type SkillSummary} from '../desktop/skills.js';
 import {settingsBridge, type SettingsAssistant} from '../desktop/settings.js';
 import {NoteStorage} from '../core/storage.js';
+import {NoteDeal} from './note-deal.js';
 import {alert, confirm} from './notify.js';
 import {glyphOf, tile, skillInk, placeOf, sayGraphic, stepNumber, ranWords, typeset} from './skills-ui.js';
 
@@ -52,7 +53,7 @@ export function mountSkillWindow(doc: Document): {element: HTMLElement} {
     const next = shell({title: s ? typeset(s.title) : 'Skill', tools: keys, display: true});
     next.root.classList.add('skill-window'); next.root.id = 'skill-window';
     next.root.dataset.skill = s?.name ?? ''; next.root.dataset.state = s ? (s.builtIn ? 'built-in' : 'yours') : 'missing';
-    next.root.style.setProperty('--kit-ink', ink.bg); next.root.style.setProperty('--kit-ink-pair', ink.fg);
+    inked(next.root, ink.bg, ink.fg);
     if (s) next.head.querySelector('.title')!.before(tile(glyphOf(s.icon), ink.bg, ink.fg, {solid: true, size: 28}));
     const pg = h('div', 'pg skill-page');
     if (s) {
@@ -111,6 +112,7 @@ export function mountSkillWindow(doc: Document): {element: HTMLElement} {
       build(s, all, assistant);
     } catch (e) { drawn = ''; shown = name; build(null, [], null, reason(e)); }
   }
+  NoteDeal.subscribe(() => { void load(true); });
   const fault = (e: unknown) => { void alert(reason(e), {kind: 'error'}); };
   async function copyIt(s: SkillFull): Promise<void> {
     if (!store || busy) return; busy = true;

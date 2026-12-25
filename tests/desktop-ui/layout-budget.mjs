@@ -11,7 +11,7 @@
 //     300 tall from 1280 up; the keys and the lanes give way in that order (keys first, to 64, or 48 on a page under 900
 //     high; lanes no shorter than 64); every control in a track's header has a hit area of 28 x 28 or more and none
 //     overlaps another.
-//   - The desktop's own margins: the frame's top edge 6 under the strip (the strip parts the page from the screen), the band's air 4
+//   - The desktop's own margins: the frame's sides 8 (the room under the last block too), its top edge 6 under the strip (the strip parts the page from the screen), the band's air 4
 //     over the ruler and 6 over the keys.
 //   - More lanes than the room: three (two tracks and a Drums lane), and four tracks with the Drums lane, on a page under
 //     900 high with a panel docked: the band is no taller than with two tracks, its lanes scroll inside it, whole and
@@ -100,7 +100,7 @@ for (const [width, height, floor, pg] of SIZES) {
     // ---- A panel docked and the band open.
     await read(`__vizi.sidePanel.show('play'), true`); await page.waitFor(`__vizi.sidePanel.state.docked?.panel === 'play'`); await sleep(1200);
     const m = await read(MEASURE), hits = await read(HITS);
-    const room = width - 3 * 14, wantPanel = Math.round(Math.max(480, Math.min(room - 400, clamp(.46 * room, 620, 760))));
+    const room = width - 3 * 8, wantPanel = Math.round(Math.max(480, Math.min(room - 400, clamp(.46 * room, 620, 760))));
     const row = {size: pg.window + ' window', page: width + 'x' + height, body: Math.round(m.body.h), panelW: Math.round(m.panel.w), scene: Math.round(m.rim.w) + 'x' + Math.round(m.rim.h),
       lanes: m.heads.map(Math.round).join('/'), keys: Math.round(m.keys.h), band: Math.round(m.band.h)};
     rows.push(row);
@@ -111,9 +111,9 @@ for (const [width, height, floor, pg] of SIZES) {
     const kbLeast = inner < 900 ? 48 : 64;
     assert.ok(near(m.keys.h, kbLeast) && near(m.plate.h, kbLeast) && m.plateFit === 'compact', tag + ': docked keys and chords stay compact');
     assert.ok(m.heads.every(h => h >= 64 - 1), `${tag}: lanes at least 64: ${J(row)}`);
-    // The desktop's margins: the frame's top edge 6; the band's air 4 over its ruler, 6 over the keys.
-    const air = await read(`(() => { const s = getComputedStyle(document.getElementById('tracks-band')); return {top: Math.round(document.getElementById('side-panel').getBoundingClientRect().top), t: s.paddingTop, b: s.paddingBottom}; })()`);
-    assert.deepEqual(air, {top: STRIP + 6, t: '4px', b: '6px'}, `${tag}: the desktop's margins`);
+    // The desktop's margins: the frame's sides 8, its top edge 6; the band's air 4 over its ruler, 6 over the keys.
+    const air = await read(`(() => { const s = getComputedStyle(document.getElementById('tracks-band')); return {top: Math.round(document.getElementById('side-panel').getBoundingClientRect().top), t: s.paddingTop, b: s.paddingBottom, left: Math.round(document.getElementById('side-panel').getBoundingClientRect().left), right: Math.round(innerWidth - document.getElementById('instrument-rim').getBoundingClientRect().right)}; })()`);
+    assert.deepEqual(air, {top: STRIP + 6, t: '4px', b: '6px', left: 8, right: 8}, `${tag}: the desktop's margins`);
     assert.deepEqual([hits.small, hits.overlaps, hits.outside], [[], [], []], `${tag}: every header control 28 x 28 or more, in its header, none overlapping: ${J(hits)}`);
     assert.ok(hits.count >= 12, `${tag}: the headers keep every control (${hits.count})`);
     assert.equal(m.lanes?.max, 0, `${tag}: two lanes fit, no scroll`);

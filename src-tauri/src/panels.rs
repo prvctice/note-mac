@@ -140,6 +140,27 @@ pub enum Request {
     Focus { panel: String },
     Close { panel: String, dock: bool },
     Status,
+    /// The panels' ground (black, or a light case's paper: Settings → Look), for the windows' title bars.
+    Paint { color: [u8; 3], light: bool },
+}
+
+/// A panel window's title bar: the page's ground carried up through it, and its title and buttons drawn for a light or a
+/// dark one. The main window's page says it as it starts, so a window opens in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paint {
+    pub color: [u8; 3],
+    pub light: bool,
+}
+impl Default for Paint {
+    fn default() -> Self {
+        Self { color: [0x0d, 0x0d, 0x0c], light: false }
+    }
+}
+impl Paint {
+    pub fn ground(self) -> tauri::window::Color {
+        let [r, g, b] = self.color;
+        tauri::window::Color(r, g, b, 255)
+    }
 }
 
 /// A panel id as a window label and an address: lowercase letters, digits and dashes, starting with a letter.
@@ -176,6 +197,7 @@ pub struct Panels {
     open: BTreeMap<String, Option<Bounds>>,
     docking: BTreeMap<String, bool>,
     ended: Vec<Ended>,
+    pub paint: Paint,
 }
 impl Panels {
     /// A window for the panel exists now: an older ending of it no longer applies (a stale Put back must not dock the
@@ -299,6 +321,14 @@ mod tests {
     fn the_drum_panel_lets_fill_go_when_its_window_ends() {
         assert!(holds_fill("drums"));
         assert!(!holds_fill("settings"));
+    }
+
+    #[test]
+    fn the_panels_are_black_until_a_page_paints_them() {
+        assert_eq!(Panels::default().paint, Paint { color: [0x0d, 0x0d, 0x0c], light: false });
+        let paint: Request = serde_json::from_value(serde_json::json!({"action": "paint", "color": [252, 245, 180], "light": true})).unwrap();
+        assert!(matches!(paint, Request::Paint { color: [252, 245, 180], light: true }));
+        assert!(serde_json::from_value::<Request>(serde_json::json!({"action": "paint", "color": [300, 0, 0], "light": true})).is_err());
     }
 
     #[test]

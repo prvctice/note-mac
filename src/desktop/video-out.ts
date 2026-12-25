@@ -1,4 +1,6 @@
 // The only source of pixels is the active scene. No screen capture, audio, transport or second renderer.
+import {sceneGround} from '../core/film.js';
+
 export interface VideoOptions {fill: boolean; high: boolean; black: boolean}
 export interface VideoStatus {displays: [string, string][]; active: string | null; options: VideoOptions}
 export type VideoRequest = {action: 'status' | 'stop'} | {action: 'start'; target: string; options: VideoOptions} |
@@ -55,7 +57,7 @@ export function sceneSender(source: () => HTMLCanvasElement | null): (() => void
         if (surface.width !== w || surface.height !== h) { surface.width = w; surface.height = h; }
         ctx ??= surface.getContext('2d', {alpha: false, willReadFrequently: true});
         if (ctx) {
-          ctx.fillStyle = getComputedStyle(document.body).backgroundColor || 'black';
+          ctx.fillStyle = sceneGround();
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(input, 0, 0, w, h);
           image = ctx.getImageData(0, 0, w, h);

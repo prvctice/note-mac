@@ -23,7 +23,7 @@
    (remoteChords). The Chords panel, the plate and Play's Mode selector read it through chordsModel(), wherever they are
    built. */
 import type {ChordSettings, ChordReadout, ChordButton, ChordPerformance, ChordRate, BassMode, BassSound} from '../platform/protocol.generated.js';
-import {h, section, selector, latch, picker, dotGrid, labelled, icon, openMenu, contextMenu} from './kit.js';
+import {h, section, selector, latch, picker, dotGrid, repaintAll, labelled, icon, openMenu, contextMenu} from './kit.js';
 import type {MenuItem} from './kit.js';
 import type {DisplayPart} from './kit.js';
 import {NoteDeal} from './note-deal.js';
@@ -184,11 +184,14 @@ export function remoteChords(): void {
 // ===== Inks by role, never written in: the chord types in the deal's `on`, the voicing figures in `time` (the Display's
 // big figures' ink), the extensions in the first readable role that is neither.
 const mix = (a: string, b: string, t: number) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * t + parseInt(b.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0')).join('');
-const inks = (() => {
+const takeInks = () => {
   const deal = NoteDeal.current, type = deal.ink('on'), time = deal.ink('time');
   const ext = (['visual', 'labels', 'sound', 'metronome', 'tempo'] as const).map(r => deal.ink(r)).find(i => i !== type && i !== time && i !== NoteDeal.INK.white) || NoteDeal.INK.white;
   return {type, ext, time, sound: deal.ink('sound'), labels: deal.ink('labels'), face: (ink: string) => mix(ink, '#1c1c1b', .2)};
-})();
+};
+/** This deal's (or this case's), worked out once for each. */
+let inksOf: unknown = null, inksNow: ReturnType<typeof takeInks>;
+const inks = () => { if (inksOf !== NoteDeal.current) { inksOf = NoteDeal.current; inksNow = takeInks(); } return inksNow; };
 
 // ===== The plate: four chord types over four extensions, and Voicing's window over − and +.
 /** Which design of the Chords key the plate is built with:
@@ -208,7 +211,14 @@ function mountPlate(host: ChordsHost): void {
   const keyboard = document.getElementById('keyboard');
   if (!keyboard) return;
   const plate = h('div', null); plate.id = 'chord-plate'; plate.setAttribute('role', 'group'); plate.setAttribute('aria-label', 'Chords');
-  for (const [k, v] of Object.entries({'--cp-type': inks.type, '--cp-type-face': inks.face(inks.type), '--cp-ext': inks.ext, '--cp-ext-face': inks.face(inks.ext)})) plate.style.setProperty(k, v);
+  // The colors changed: the inks again, on the plate and in its windows (the page's screens reprint with the kit's).
+  const inkPlate = () => {
+    const worn = NoteDeal.current.case, faces = worn ? {'--cp-type': worn.on, '--cp-type-face': worn.on, '--cp-ext': worn.on, '--cp-ext-face': worn.on, '--cp-lit': worn.onText}
+      : {'--cp-type': inks().type, '--cp-type-face': inks().face(inks().type), '--cp-ext': inks().ext, '--cp-ext-face': inks().face(inks().ext), '--cp-lit': ''};
+    for (const [k, v] of Object.entries(faces)) plate.style.setProperty(k, v);
+    repaintAll(plate);
+  };
+  inkPlate(); NoteDeal.subscribe(inkPlate);
   const plateKey = (id: ChordButton, word: string, legend: string, kind: 'type' | 'ext') => {
     const b = h('button', 'cp-key ' + kind, h('i', 'lamp'), h('span', 'word', word), h('span', 'legend', legend));
     b.type = 'button'; b.dataset.k = id; b.setAttribute('aria-pressed', 'false');
@@ -223,8 +233,8 @@ function mountPlate(host: ChordsHost): void {
   let compact = false, voicingCols = 34, styleCols = STYLE_COLS;
   const voicingGrid = dotGrid(34, 22, 2, (ctx, p) => {
     const v = voicing(), fig = textDots(FACE_B, v > 0 ? '+' + v : v < 0 ? '-' + -v : '0'), cols = compact ? 16 : voicingCols;
-    if (!compact) { const label = textDots(FACE_L, 'voicing'); paint(ctx, [{dots: label.dots, ink: inks.labels, alpha: .62, quiet: false}], Math.round((cols - label.w) / 2) * p, 0, p, 1); }
-    paint(ctx, [{dots: fig.dots, ink: inks.time, alpha: 1, quiet: false}], Math.round((cols - fig.w) / 2) * p, (compact ? 0 : 10) * p, p, 1);
+    if (!compact) { const label = textDots(FACE_L, 'voicing'); paint(ctx, [{dots: label.dots, ink: inks().labels, alpha: .62, quiet: false}], Math.round((cols - label.w) / 2) * p, 0, p, 1); }
+    paint(ctx, [{dots: fig.dots, ink: inks().time, alpha: 1, quiet: false}], Math.round((cols - fig.w) / 2) * p, (compact ? 0 : 10) * p, p, 1);
   });
   const win = h('div', 'cp-win', voicingGrid.canvas); win.setAttribute('aria-live', 'polite'); win.setAttribute('aria-label', 'Voicing');
   const step = (dir: 1 | -1, legend: string) => {
@@ -238,8 +248,8 @@ function mountPlate(host: ChordsHost): void {
   const performance = () => model.state().settings.performance;
   const styleGrid = dotGrid(STYLE_COLS, 22, 2, (ctx, p) => {
     const word = textDots(FACE_S, performance()), cols = styleCols;
-    if (!compact) { const label = textDots(FACE_L, 'style'); paint(ctx, [{dots: label.dots, ink: inks.labels, alpha: .62, quiet: false}], Math.round((cols - label.w) / 2) * p, 0, p, 1); }
-    paint(ctx, [{dots: word.dots, ink: inks.type, alpha: 1, quiet: false}], Math.round((cols - word.w) / 2) * p, (compact ? 0 : 11) * p, p, 1);
+    if (!compact) { const label = textDots(FACE_L, 'style'); paint(ctx, [{dots: label.dots, ink: inks().labels, alpha: .62, quiet: false}], Math.round((cols - label.w) / 2) * p, 0, p, 1); }
+    paint(ctx, [{dots: word.dots, ink: inks().type, alpha: 1, quiet: false}], Math.round((cols - word.w) / 2) * p, (compact ? 0 : 11) * p, p, 1);
   });
   const styleWin = h('button', 'cp-win cp-style', styleGrid.canvas); styleWin.type = 'button'; styleWin.setAttribute('aria-haspopup', 'menu');
   const latchKey = h('button', 'cp-key cp-latch', h('i', 'lamp'), h('span', 'word', 'Latch')); latchKey.type = 'button';
@@ -424,7 +434,7 @@ export function buildChordsPage(): ChordsPage {
     const b = h('button', 'kit-key perf-key'); b.type = 'button'; b.dataset.perf = id; b.setAttribute('role', 'radio');
     const grid = dotGrid(g.w, g.h, 3, (ctx, p) => {
       const lit = s().performance === id, cs = getComputedStyle(b);
-      paint(ctx, [{dots: g.dots, ink: lit ? cs.getPropertyValue('--kit-ink-pair').trim() || '#141414' : '#bdbab3', alpha: lit ? 1 : .8, quiet: false}], 0, 0, p, 1);
+      paint(ctx, [{dots: g.dots, ink: lit ? cs.getPropertyValue('--kit-ink-pair').trim() || '#141414' : cs.getPropertyValue('--case-muted').trim() || '#bdbab3', alpha: lit || cs.getPropertyValue('--case-muted') ? 1 : .8, quiet: false}], 0, 0, p, 1);
     });
     b.append(grid.canvas, h('span', 'kit-label', word));
     b.addEventListener('click', () => set({performance: id}));
@@ -467,14 +477,14 @@ export function buildChordsPage(): ChordsPage {
     }
     for (let row = 0; row < total; row++) for (let col = 0; col < BAR; col++) {
       const l = lit.get(row + ':' + col);
-      if (l !== undefined) dot(col, row, inks.sound, l ? 1 : .26);
+      if (l !== undefined) dot(col, row, inks().sound, l ? 1 : .26);
       else dot(col, row, '#ffffff', col === playhead ? .5 : .05);
       if (l !== undefined && col === playhead) dot(col, row, '#ffffff', .35);
     }
     ctx.globalAlpha = 1;
     // the notes' names, in the Display's micro labels
     const lp = Math.min(2 * k, q / 5.2);
-    notes.forEach(m => { const d = textDots(FACE_L, NAMES[m % 12].replace('♯', '#')); paint(ctx, [{dots: d.dots, ink: inks.labels, alpha: .62, quiet: false}], 0, Math.round(y0 + (rowOf(m) + .5) * q - 3.5 * lp), lp, 1); });
+    notes.forEach(m => { const d = textDots(FACE_L, NAMES[m % 12].replace('♯', '#')); paint(ctx, [{dots: d.dots, ink: inks().labels, alpha: .62, quiet: false}], 0, Math.round(y0 + (rowOf(m) + .5) * q - 3.5 * lp), lp, 1); });
   });
   const fall = h('div', 'fall', fallGrid.canvas);
   new ResizeObserver(() => { const w = fall.clientWidth - 24; if (w > 40) fallGrid.resize(Math.floor(w / 2), 84); }).observe(fall);

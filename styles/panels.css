@@ -81,13 +81,21 @@
 .kit .settings-page .kit-setting > .txt > .set-state { min-height: 16px; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); white-space: normal; }
 .kit .settings-page .kit-setting > .txt > .set-state .v { color: inherit; }
 .kit.kit-shell.short .settings-page .kit-setting > .txt > .set-state { display: inline-flex; }
+/* Look: the cases as flat square blocks of their own color, the chosen one in a square outline 3 px off. */
+.kit .look-blocks { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 9px; max-width: 730px; padding: 5px; margin: 0 -5px; }
+.kit .look-block { display: block; aspect-ratio: 1; min-width: 0; border-radius: 0; }
+.kit .look-block > i { display: block; width: 100%; height: 100%; background: var(--note-casing); }
+/* The page is black too: the black block shows by a hairline. */
+.kit .look-block > i[data-case=black] { box-shadow: inset 0 0 0 1px var(--note-lamp); }
+.kit .look-block[aria-checked=true] { outline: 2px solid var(--deal-on) !important; outline-offset: 3px; }
+.kit .look-block:focus-visible:not([aria-checked=true]) { outline: 2px solid var(--note-text) !important; outline-offset: 3px; }
 .kit .settings-page .set-note { margin: 0; font-size: var(--note-text-xs); line-height: 16px; color: var(--note-text-muted); }
 
 /* Reserve the keyboard readout in the compact MIDI panel while adding the two output rows. */
 .kit.kit-shell.short .pg.settings-page[data-page=midi] > .kit-section { row-gap: 10px; }
 .kit .daw-guide { min-width: 0; scroll-margin-block: 12px; }
 .kit .daw-steps {
-  margin-top: 10px; padding: 10px 14px 14px; border-radius: 8px;
+  margin-top: 10px; padding: 10px 14px 14px; border-radius: var(--note-radius-key);
   background: var(--note-window); color: var(--note-text); font-size: var(--note-text-sm); line-height: 1.45;
   white-space: normal; overflow-wrap: anywhere;
 }
@@ -215,11 +223,11 @@
 .kit .sound-view[data-layout=stack] .sound-list-col > .kit-scroller > :is(.thumb, .track, .kit-more) { display: none; }
 .kit .sound-view .sound-list { row-gap: 2px; }
 .kit .sound-view .sound-list .kit-row.browsing:not(.lit) {
-  box-shadow: inset 0 0 0 2px #83bdea;
-  background: rgba(131, 189, 234, .10);
+  box-shadow: inset 0 0 0 2px var(--case-on, #83bdea);
+  background: var(--case-key, rgba(131, 189, 234, .10));
 }
 .kit .sound-view .sound-list .kit-row.browsing > .main > .lamp {
-  background: #83bdea;
+  background: var(--case-on, #83bdea);
   border-radius: 0;
   transform: rotate(45deg);
 }
@@ -322,20 +330,21 @@
 /* The strips stand in the kit's page padding (24 at each side) as far as the strips' least width lets them (50% less half
    of --mx-count × 118, the strips shown: mixer-panel.ts): four strips of 118 in a 518 panel leave 23, five in a 620 leave
    15; at the least width, none. */
-.kit .pg.mx-page { padding: 0 clamp(0px, calc(50% - var(--mx-count, 4) * 59px), 24px); row-gap: 0; height: 100%; min-height: 360px; grid-template-rows: minmax(0, 1fr); align-content: stretch; }
+/* The margin gives way until the strips no longer fit; from there the body scrolls sideways and it comes back. */
+.kit .pg.mx-page { --mx-room: calc(50% - var(--mx-count, 4) * 59px); padding: 0 calc(clamp(0px, var(--mx-room), 24px) + clamp(0px, var(--mx-room) * -999, 14px)); row-gap: 0; height: 100%; min-height: 360px; grid-template-rows: minmax(0, 1fr); align-content: stretch; }
 .kit .mx-strips { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); min-height: 0; }   /* under 118 a strip's controls no longer fit: the body scrolls sideways */
 .kit .mx-strip { display: grid; grid-template-rows: auto minmax(0, 1fr); row-gap: 16px; padding: 12px 3px 12px 5px; min-width: 0; min-height: 0; container: mx-strip / inline-size; }
 .kit .mx-strip + .mx-strip { border-left: 1px solid var(--note-rule); }
 /* The head: a flat chip in the strip's ink, the name, the instrument under it. */
 .kit .mx-head { display: grid; min-width: 0; }
 .kit .mx-title { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0; margin: 0; font: inherit;
-  border: 0; border-radius: 4px; background: none; color: inherit; text-align: left; cursor: pointer; }
+  border: 0; border-radius: var(--note-radius-key); background: none; color: inherit; text-align: left; cursor: pointer; }
 .kit .mx-title:hover { background: var(--note-casing); }
 .kit .mx-title:focus-visible { outline: 2px solid var(--kit-ink); outline-offset: 2px; }
 .kit .mx-reading { display: grid; align-content: center; height: 28px; font-size: var(--note-text-xs); line-height: 14px;
   color: var(--note-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; contain: inline-size; }
 .kit .mx-reading strong { color: var(--note-text); font-weight: var(--note-weight-label); }
-.kit .mx-reading strong.working { color: var(--note-gold, #e8a33d); }
+.kit .mx-reading strong.working { color: var(--case-on, #e8a33d); }
 @container mx-strip (min-width: 204px) {
   .kit .mx-strip .kit-fader .tick:not(.r)::before { position: absolute; right: 17px; top: -7px; font: normal 12px/14px Helvetica, sans-serif;
     color: var(--note-text-muted); font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -436,7 +445,7 @@ body #side-panel .kit-shell:has(.mx-page) > .display-row { padding-top: 8px; }
 .kit .rec-row > .main > .meta { white-space: nowrap; }
 .kit .rec-row.chosen > .main > .lamp { background: var(--kit-ink); }
 .kit .rec-list.selecting > .rec-row > .row-keys { display: none; }   /* choosing: the rows are choices, their keys step out */
-.kit .rec-row.chosen > .main > :is(.name, .meta) { color: var(--kit-ink); }
+.kit .rec-row.chosen > .main > :is(.name, .meta) { color: var(--kit-ink-word, var(--kit-ink)); }
 .kit .rec-row > .rec-rename { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; height: 100%; padding-left: 14px; }
 .kit .rec-row > .rec-rename > .kit-field { flex: 1 1 auto; height: 32px; }
 .kit .rec-empty { padding-left: 14px; }
@@ -672,7 +681,7 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 
 /* The ⋯ sheet: the unit's other controls, its options, Turn off and Remove. */
 .kit.kit-pop.rk-sheet > .rk-sheet-box { display: grid; row-gap: 16px; width: min(400px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto;
-  padding: 12px 12px 16px 16px; border-radius: 10px; background: var(--note-casing); outline: 1px solid var(--note-rule); outline-offset: -1px; scrollbar-width: none; }
+  padding: 12px 12px 16px 16px; border-radius: var(--note-radius-panel); background: var(--note-casing); outline: 1px solid var(--note-rule); outline-offset: -1px; scrollbar-width: none; }
 .kit .rk-sheet-head { display: flex; align-items: center; gap: 12px; min-height: 28px; }
 .kit .rk-sheet-title { flex: 1 1 auto; font-size: var(--note-text-sm); line-height: 18px; font-weight: var(--note-weight-label); color: var(--note-text); }
 .kit .rk-sheet-opts { display: flex; flex-wrap: wrap; gap: 12px 16px; }
@@ -685,13 +694,13 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .response-keys { align-items: center; justify-content: flex-end; }
 .kit dialog.response-editor {
   box-sizing: border-box; width: min(560px, 96vw); max-height: 94vh; padding: clamp(14px, 4vw, 24px);
-  margin: auto; background: #141415; color: #f3f1ed; border: 1px solid #39393b; border-radius: 16px;
+  margin: auto; background: var(--case-lane, #141415); color: var(--case-white, #f3f1ed); border: 1px solid var(--case-muted, #39393b); border-radius: var(--note-radius-panel);
   font-size: var(--note-text-sm); line-height: 1.35; box-shadow: 0 16px 64px #0008;
 }
 .kit .response-editor::backdrop { background: #000a; }
 .kit .response-editor h2 { margin: 0 0 20px; font: inherit; font-size: 20px; font-weight: 550; }
 .kit .response-chart { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; }
-.kit .response-chart span { writing-mode: vertical-rl; transform: rotate(180deg); color: #bbb9b5; }
+.kit .response-chart span { writing-mode: vertical-rl; transform: rotate(180deg); color: var(--case-muted, #bbb9b5); }
 .kit .response-chart svg { display: block; width: 100%; background: #0b0b0c; border-radius: 6px; }
 .kit .response-chart path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
 .kit .response-grid { color: #ffffff18; }
@@ -704,13 +713,15 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 .kit .response-legend, .kit .response-slider, .kit .response-axis, .kit .response-bottom {
   display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 20px;
 }
-.kit .response-axis { margin: 8px 0 0 26px; color: #bbb9b5; flex-wrap: wrap; }
-.kit .response-live { color: white; font-variant-numeric: tabular-nums; }
+.kit .response-axis { margin: 8px 0 0 26px; color: var(--case-muted, #bbb9b5); flex-wrap: wrap; }
+.kit .response-live { color: var(--case-white, white); font-variant-numeric: tabular-nums; }
 .kit .response-legend { flex-wrap: wrap; justify-content: center; gap: 6px 18px; }
+/* The lines' key prints in their own inks: on the chart's black in a colored case (a black surface: instrument-tokens.css). */
+:root[data-case] .kit .response-legend { padding: 8px 12px; border-radius: 6px; background: var(--note-window); }
 .kit .response-legend span::before { content: ''; display: inline-block; width: 13px; height: 2px; vertical-align: middle; background: currentColor; margin-right: 6px; }
-.kit .response-slider { padding-block: 14px; border-block: 1px solid #ffffff24; }
-.kit .response-slider input { flex: 1; min-width: 0; accent-color: white; cursor: ew-resize; }
-.kit .response-save { color: #bbb9b5; }
+.kit .response-slider { padding-block: 14px; border-block: 1px solid var(--case-rule, #ffffff24); }
+.kit .response-slider input { flex: 1; min-width: 0; accent-color: var(--case-white, white); cursor: ew-resize; }
+.kit .response-save { color: var(--case-muted, #bbb9b5); }
 
 /* Stock instrument families in the desktop Sound panel. Keep the kit's own scroller, row focus and display. */
 /* The ruler: a mark every 6px. A name stands on its own mark, long for a family and medium for an instrument, and its
@@ -723,8 +734,8 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
 }
 .kit .family-rail::before {
   content:""; position:absolute; inset:2px auto 1px 3px; width:var(--rail); pointer-events:none; z-index:-1;
-  background:linear-gradient(#b4ad9e,#b4ad9e) right top/1px 100% no-repeat,
-    repeating-linear-gradient(#857e71 0 1px,transparent 1px 6px) right top/6px 100% no-repeat;
+  background:linear-gradient(var(--case-muted,#b4ad9e),var(--case-muted,#b4ad9e)) right top/1px 100% no-repeat,
+    repeating-linear-gradient(var(--case-muted,#857e71) 0 1px,transparent 1px 6px) right top/6px 100% no-repeat;
 }
 .kit .family-group { --name:33px; --gap:52px; --item-font:15px; --title-font:17px; min-width:0; }
 .kit .family-rail .family-name {
@@ -737,7 +748,7 @@ html:has(body.export-window-body), body.export-window-body { height: 100%; margi
   content:""; position:absolute; height:1px; top:50%; left:var(--edge); width:calc(var(--name) - 12px); background:currentColor;
 }
 .kit .family-rail .family-name::after, .kit .family-rail .family-choices > .kit-row > .main::after {
-  content:""; position:absolute; height:1px; top:50%; left:calc(var(--edge) - 14px); width:14px; background:#b4ad9e;
+  content:""; position:absolute; height:1px; top:50%; left:calc(var(--edge) - 14px); width:14px; background:var(--case-muted,#b4ad9e);
 }
 .kit .family-rail .family-choices > .kit-row > .main::after { left:calc(var(--edge) - 10px); width:10px; }
 .kit .family-rail .family-art {

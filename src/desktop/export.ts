@@ -350,11 +350,8 @@ export const exportRun = {
             }
             throw Error('One export at a time: this one is still going.');
         }
-        // A video films the visual on screen: one that cannot be filmed says so before the save sheet.
-        if (o.kind === 'video') {
-            const why = filmStage() ? filmStage()!.visual().why : 'Films are made in the main window.';
-            if (why) throw Error(why);
-        }
+        // A video films the visual on screen.
+        if (o.kind === 'video' && !filmStage()) throw Error('Films are made in the main window.');
         if (askRange && takesFinish(o.kind)) {
             const range = await askedRange(o);
             if (range === null) return;

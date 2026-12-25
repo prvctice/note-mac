@@ -44,7 +44,7 @@ import type {KeysTargetState} from '../input/keys-target.js';
 import {createKeysPlay, type KeysPlaySwitch} from './keys-play.js';
 import type {EditName, EditTarget} from './edit-menu.js';
 import {NOTHING_TO_PLAY} from './transport-ask.js';
-import {dealKit, fmtDb, fmtPan, key as kitKey, latch, selector, picker, windowed, knob, reading, labelled, readout, field, contextMenu, result, scroller as kitScroller, type Option, type KnobOptions, type PanelDisplay, type DisplayPart, type Words, type MenuItem} from './kit.js';
+import {dealKit, COLORS, fmtDb, fmtPan, key as kitKey, latch, selector, picker, windowed, knob, reading, labelled, readout, field, contextMenu, result, scroller as kitScroller, type Option, type KnobOptions, type PanelDisplay, type DisplayPart, type Words, type MenuItem} from './kit.js';
 import {FACE_S, measure} from './display-glyphs.js';
 import {alert as notifyAlert, toast as notifyToast, confirm as notifyConfirm} from './notify.js';
 import {openMenu} from './kit.js';
@@ -193,14 +193,19 @@ export interface DrumMachinePanel {
 
 type Clip = {kind: 'steps'; steps: (DrumStep & {offset: number; row: number})[]} | {kind: 'row'; length: number | null; steps: DrumStep[]} | {kind: 'pattern'; pattern: DrumPattern};
 
+/** A pattern's ink and letters as they read on the panel (kit controls and the display take inkFor's own: kit.ts). */
+const inkOf = (slot: number): {ink: string; pair: string; word: string} => { const {ink, pair} = inkFor(slot); return NoteDeal.current.on.panel.block(ink, pair); };
+
 export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): DrumMachinePanel {
   const doc = o.document, client = o.client, win = doc.defaultView!;
   // The body: a kit root dealt the page's deal (its selections light in the deal's on ink; pattern things in their
   // pattern's ink), a scroller holding the page of rows, and the scroller's flat thumbs.
   const root = dealKit(el(doc, 'div', 'dm kit', body));
   root.setAttribute('role', 'group'); root.setAttribute('aria-label', 'Drum machine');
-  root.style.setProperty('--pop', POP_INK);
-  root.style.setProperty('--dm-missing', MISSING_INK);
+  // The playhead's ink: cream, or a light panel's word color.
+  const popInk = () => NoteDeal.current.panel?.text ?? POP_INK;
+  const takeInks = () => { root.style.setProperty('--pop', popInk()); root.style.setProperty('--dm-missing', NoteDeal.current.on.panel.ink(MISSING_INK)); };
+  takeInks(); root.addEventListener(COLORS, () => { if (alive) { takeInks(); syncAll(); } });
   // The body's view ends 3 px under the last whole line it shows (a grid row, a control, an inspector's line): no sliver
   // of the next one shows; the thumb says there is more.
   const view = kitScroller({lines: '.dm-patrow, .dm-bankrow, .dm-params > *, .dm-ruler, .dm-vname, .dm-keyrow, .dm-sec > .dm-rule, .dm-ihead, .dm-sound > *, .dm-knobs > *, .dm-songtop > *, .dm-bars > *, .dm-inspector > *'});
@@ -440,7 +445,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   // "Keys play" (keys-play.ts): in the settings, a compact selector naming the instrument and Drums (Drums lit in the
   // shown pattern's ink).
   const keysSwitch: KeysPlaySwitch | null = o.keysTarget ? createKeysPlay({document: doc, target: o.keysTarget, className: 'dm-keys',
-    ink: () => inkFor(shownSlot()), onInk: fn => client.subscribe(c => { if (c === 'machine' || c === 'view') fn(); })}) : null;
+    ink: () => inkOf(shownSlot()), onInk: fn => client.subscribe(c => { if (c === 'machine' || c === 'view') fn(); })}) : null;
   // The bank, A–H: compact keys; a letter holding no pattern prints dark. In the head while it holds it; else the kit's
   // head rule moves it (first; then Play) to the body's first row of settings (the head slot, data-head-slot).
   const bank = selector<number>({label: 'Bank', compact: true, options: BANKS.split('').map((letter, i) => ({value: i, label: letter, name: 'Bank ' + letter})),
@@ -545,7 +550,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       numeral.classList.remove('t18'); numeral.classList.add('t28');
       if (numeral.scrollWidth > numeral.clientWidth + 1) numeral.classList.replace('t28', 't18');
     }
-    numeral.style.color = inkFor(slot).ink;
+    numeral.style.color = inkOf(slot).ink;
     numeral.setAttribute('aria-label', `Pattern ${name}${named(slot) ? ' (' + slotName(slot) + ')' : ''}. Return to name it`);
     numeral.title = named(slot) ? `${slotName(slot)}. Double-click to name it` : 'Double-click to name it';
     // Every key in its pattern's ink and curated pair (lit in it when chosen); the figure prints in the ink only where a
@@ -562,7 +567,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     });
     const cuedKey = queued != null && bankOf(queued) === ui.bank ? numberKeys[queued % BANK_PATTERNS] : null;
     if (cuedKey) {
-      cue.hidden = false; cue.style.background = inkFor(queued!).ink;
+      cue.hidden = false; cue.style.background = inkOf(queued!).ink;
       cue.style.left = cuedKey.offsetLeft + 'px'; cue.style.width = cuedKey.offsetWidth + 'px';
       cue.style.top = cuedKey.offsetTop + 'px'; cue.style.height = cuedKey.offsetHeight + 'px';
       cue.style.borderRadius = getComputedStyle(cuedKey).borderRadius;
@@ -762,8 +767,8 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   }
   function syncGrid(): void {
     if (mode !== 'pattern') return;
-    const p = shown(), l = L!, cols = columns(p), slot = shownSlot(), {ink, pair} = inkFor(slot);
-    root.style.setProperty('--ink', ink); root.style.setProperty('--pair', pair);
+    const p = shown(), l = L!, cols = columns(p), slot = shownSlot(), {ink, pair, word} = inkOf(slot);
+    root.style.setProperty('--ink', ink); root.style.setProperty('--pair', pair); root.style.setProperty('--ink-word', word);
     for (const [i, t] of ruler.entries()) t.textContent = String(ui.page * 16 + i * 4 + 1);
     for (const s of sels) s.remove();
     sels = [];
@@ -782,7 +787,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       if (!row.tag.hidden) row.tag.style.left = (NAME_X + row.name.offsetWidth + 6) + 'px';
       const own = p.lanes[v]?.length;
       row.len.hidden = !(own != null && own < cols);
-      if (!row.len.hidden) { row.len.textContent = String(own); row.len.style.color = ink; }
+      if (!row.len.hidden) { row.len.textContent = String(own); row.len.style.color = word; }
       const endCol = own != null && own < cols ? own - 1 - ui.page * 16 : -1;
       row.end.hidden = !(endCol >= 0 && endCol < 16);
       if (!row.end.hidden) row.end.style.left = (l.sx + endCol * l.pitch + l.cw + 2) + 'px';
@@ -872,7 +877,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     if (col != null) {
       rulerNow.textContent = String(ui.page * 16 + col + 1);
       rulerNow.style.left = (l.sx + col * l.pitch) + 'px';
-      rulerNow.style.color = client.transport.recording ? RECORD_INK : POP_INK;
+      rulerNow.style.color = client.transport.recording ? NoteDeal.current.on.panel.ink(RECORD_INK) : popInk();
     }
     for (let v = 0; v < VOICES; v++) {
       const next = playing ? playheadCol(v) : null, prev = playCols[v];
@@ -909,7 +914,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     // The voice's name swaps to the pattern's ink for 160 ms (also while stopped: an audition).
     const name = rows[h.voice]?.name;
     if (name && mode === 'pattern') {
-      name.style.color = inkFor(shownSlot()).ink;
+      name.style.color = inkOf(shownSlot()).ink;
       later(() => { name.style.color = ''; }, 160);
     }
     if (mode !== 'pattern') return;
@@ -1588,7 +1593,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const b = el(doc, 'button', cls, parent);
     if (at) place(b, at[0], at[1], w, h2); else { b.style.width = w + 'px'; b.style.height = h2 + 'px'; }
     b.type = 'button'; b.dataset.slot = String(slot);
-    const {ink, pair} = inkFor(slot); b.style.setProperty('--ink', ink); b.style.setProperty('--pair', pair);
+    const {ink, pair} = inkOf(slot); b.style.setProperty('--ink', ink); b.style.setProperty('--pair', pair);
     el(doc, 'span', 'label', b, label(slot));
     return b;
   }
@@ -1733,7 +1738,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       send({kind: 'select', pattern: slot}, g); send({kind: 'setMode', mode: 'pattern'}, g);
     });
     // The pattern it points at, small: its steps in its ink, velocity as height.
-    const p = patternOf(m, slot), px = 368, my = by + 64, mp = 14, mw = 10, mh = 8, rp = 10, {ink} = inkFor(slot);
+    const p = patternOf(m, slot), px = 368, my = by + 64, mp = 14, mw = 10, mh = 8, rp = 10, {ink} = inkOf(slot);
     text(songInspector, px, by + 40, `${label(slot)}, ${p.length} steps`, 't12 muted');
     const mini = el(doc, 'div', 'dm-mini', songInspector); mini.setAttribute('aria-hidden', 'true');
     for (let r = 0; r < VOICES; r++) for (let c2 = 0; c2 < 16; c2++) {
@@ -1761,7 +1766,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const r = page.getBoundingClientRect(), a = over.getBoundingClientRect();
     input.style.left = Math.round(a.left - r.left) + 'px'; input.style.top = Math.round(a.top - r.top) + 'px';
     input.style.minWidth = Math.round(a.width) + 'px'; input.style.height = Math.round(a.height) + 'px';
-    const {ink, pair} = inkFor(slot);
+    const {ink, pair} = inkOf(slot);
     input.style.setProperty('--ink', ink); input.style.setProperty('--pair', pair);
     if (over !== numeral) input.classList.add('dm-rename-chip');
     renaming = {slot, input};

@@ -42,7 +42,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   const onScreen = sel => page.waitFor(`(s => { const r = s?.getBoundingClientRect(); return !!r?.width && s.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })(document.querySelector(${J(sel)}))`, {what: sel + ' on screen'});
   const press = async sel => { await onScreen(sel); await page.clickOn(sel); };
   // The Library docked and in place (the casing slides in with the opening's edge: frame-motion.ts).
-  const placed = () => page.waitFor(`(p => p && !p.hidden && Math.abs(p.getBoundingClientRect().left - 14) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
+  const placed = () => page.waitFor(`(p => p && !p.hidden && Math.abs(p.getBoundingClientRect().left - 8) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
   // Closed, and (the Library) gone from the page once its panel has left.
   const closed = id => page.waitFor(`document.getElementById(${J(id)}).getAttribute('aria-expanded') !== 'true' && (${J(id)} !== 'library-toggle' || !document.querySelector('.lib-page')?.isConnected)`, {what: id + ' closed'});
   const clickRow = async (index, sel) => {

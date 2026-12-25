@@ -228,6 +228,8 @@ export interface Display {
 
 /** A layer of an animator's frame, on the part's own grid. */
 export interface Layer { readonly dots: number[]; readonly ink: string; readonly alpha: number | number[]; readonly quiet: boolean }
+/** A rail icon on a colored case: its cap's face, its glyph at rest and pointed at, lit (a solid block and its glyph), and needing attention. */
+export interface IconSkin { cap: string; quiet: string; hover: string; on: string; onText: string; alert: string }
 /** An animator's frame: its grid, layers, a lit cap's face, and (the mark) whether it replaces the still dots. */
 export interface Frame { w: number; h: number; layers: Layer[]; face?: string | null; replace?: boolean }
 /** The face animators' input: the state with the clocks, press-ins, hovers, the logo sequence and the inks. */
@@ -244,6 +246,8 @@ export interface LogoSeqPlaying { name: LogoName; at: number }
 /** The icon animator's input. */
 export interface IconAnimState {
   on: boolean | null; alert: boolean; since: number; p: number; name: IconName; inks: Record<Role, string>; still: boolean;
+  /** In a colored case, its caps' and glyphs' materials (null: the Display's own), and whether it is pointed at. */
+  skin: IconSkin | null; hover: boolean;
   value: DisplayIconValue | null; reserve: string; clock: DisplayClock;
 }
 export interface FaceAnimator {
@@ -314,9 +318,27 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
   const state: DisplayState = {scene: '', look: '', sound: '', soundTrack: 0, time: 0, bpm: 120, key: '', note: '', click: false,
     recordDisabled: false, recording: false, playing: false, armed: false, loop: true, canPlay: false, soundOn: true, monitorMode: '', silent: '', status: '', reading: '', chord: '', hover: null, press: null, open: null};
   // The deal's inks by role: RGB for the fields, CSS for the animators. The one place a role becomes an ink.
-  const deal = Deal.deal(opts.deal), inkRGB: Record<string, number[]> = Object.fromEntries(Deal.ROLES.map(r => [r, rgb(deal.ink(r))])), inks = Object.fromEntries(Deal.ROLES.map(r => [r, deal.ink(r)])) as Record<Role, string>;
-  el.dataset.deal = deal.id;
-  const labelLift = Deal.labelTint(deal.ink('labels')) / LEVEL.label; // labels print at their deal ink's 3:1 tint
+  const inkRGB: Record<string, number[]> = {}, inks = {} as Record<Role, string>;
+  let deal = Deal.current, labelLift = 1, skins: {rail?: IconSkin; band?: IconSkin} = {};
+  function takeInks() {
+    deal = opts.deal == null ? Deal.current : Deal.deal(opts.deal);
+    for (const r of Deal.ROLES) { inks[r] = deal.ink(r); inkRGB[r] = rgb(inks[r]); }
+    el.dataset.deal = deal.id;
+    labelLift = Deal.labelTint(deal.ink('labels')) / LEVEL.label; // labels print at their deal ink's 3:1 tint
+    skins = {};
+  }
+  // A colored case gives the icons' caps and glyphs the materials of what they stand on: the case (the rail's), or the
+  // Tracks band, black in a dark one.
+  function skinOf(face: HTMLElement): IconSkin | null {
+    if (!deal.case) return null;
+    const band = face.closest<HTMLElement>('#tracks-band'), at = band ? 'band' : 'rail';
+    if (skins[at]) return skins[at];
+    const css = getComputedStyle(band ?? document.documentElement), of = (name: string) => css.getPropertyValue(name).trim();
+    const worn = band ? deal.band : deal.case, lit = worn ? {ink: worn.on, pair: worn.onText} : deal.on.screen.block(deal.ink('on'), Deal.INK.offblack);
+    return skins[at] = {cap: of('--note-key'), quiet: of('--note-text-muted'), hover: of('--note-text'), on: lit.ink, onText: lit.pair, alert: of('--note-danger')};
+  }
+  takeInks();
+  const unfollow = Deal.subscribe(() => { takeInks(); for (const it of icons) it.dirty = true; wake(); });
   const ATTENTION_RGB = rgb(ATTENTION);
   let W = 0, H = 0, dpr = 1, fields: Partial<Record<FieldName, DisplayField>> = {}, order: FieldName[] = [], caps: CapBox[] = [], parts: ZonePart[] = [], dividers: number[] = [], rowsTop = 0, rowPitch = 0, naturalW = 0;
   let raf = 0, last = 0, started = false, live = true, metro: {x: number; y: number} | null = null;
@@ -814,12 +836,12 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
     words.textContent = button.textContent.trim(); face.append(canvas); button.replaceChildren(face, words); button.classList.add('has-icon');
     const c2 = canvas.getContext('2d')!;
     const it = {on: null, alert: false, value: null, since: -1e9, k: STRENGTH.rest, to: STRENGTH.rest, p: 0, hover: false, dirty: true} as DisplayIcon;
-    const s: IconAnimState = {on: false, alert: false, since: -1e9, p: 0, name, inks, still: false, value: null, reserve: o.reserve || '', clock}; // the icon animator's state, refreshed per frame
+    const s: IconAnimState = {on: false, alert: false, since: -1e9, p: 0, name, inks, skin: null, hover: false, still: false, value: null, reserve: o.reserve || '', clock}; // the icon animator's state, refreshed per frame
     it.frame = (now, dt) => {
       const instant = still();
       if (it.k !== it.to) { it.k = instant ? it.to : approach(it.k, it.to, dt / FADE * (STRENGTH.full - STRENGTH.press)); it.dirty = true; }
       const hto = it.hover && !instant ? 1 : 0; if (it.p !== hto) { it.p = instant ? hto : approach(it.p, hto, dt / HOVER_MS); it.dirty = true; }
-      s.on = it.on; s.alert = it.alert; s.since = it.since; s.p = it.p; s.still = instant; s.value = it.value; s.clock = clock;
+      s.on = it.on; s.alert = it.alert; s.since = it.since; s.p = it.p; s.still = instant; s.value = it.value; s.clock = clock; s.skin = skinOf(face); s.hover = it.to === STRENGTH.full;
       const moves = ANIMATORS.icon.moving(now, s);
       if (!it.dirty && !moves) return false;
       const box = face.getBoundingClientRect(), Wi = Math.round(box.width * dpr), Hi = Math.round(box.height * dpr);
@@ -916,12 +938,12 @@ function create(host: HTMLElement, opts: DisplayOptions = {}): Display {
 
   label();
   function destroy() {
-    live = false; cancelAnimationFrame(raf); raf = 0; clearInterval(idle); icons.forEach(ic => ic.stop());
+    live = false; unfollow(); cancelAnimationFrame(raf); raf = 0; clearInterval(idle); icons.forEach(ic => ic.stop());
     ro.disconnect(); reduce.removeEventListener('change', onMotion);
     el.remove();
   }
   const refreshIcons = () => { for (const it of icons) it.sync(); };
-  return {el, set, wake, icon, refreshIcons, zones, deal: deal.id, playLogo: name => playLogo(name), natural: () => naturalW, destroy};
+  return {el, set, wake, icon, refreshIcons, zones, get deal() { return deal.id; }, playLogo: name => playLogo(name), natural: () => naturalW, destroy};
 }
 
 

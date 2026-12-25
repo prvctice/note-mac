@@ -26,7 +26,7 @@ import {remoteMixer} from './ui/panels/mixer-panel.js';
 import {remoteControls} from './ui/panels/controls-bridge.js';
 import {remoteChords} from './ui/chords.js';
 import {bridgeClient} from './ui/panel-bridge.js';
-import {panelWindows} from './desktop/panels.js';
+import {panelWindows, paintPanelWindows} from './desktop/panels.js';
 import {createFloatingPanelHost} from './ui/side-panel.js';
 import {panelEntries} from './ui/panel-registry.js';
 import {NoteStorage} from './core/storage.js';
@@ -35,6 +35,7 @@ import {createDrumPads} from './drums/drum-pads.js';
 import {keysTarget, installKeysRouter, createKeyForwarder} from './input/keys-target.js';
 import {askTransport} from './ui/transport-ask.js';
 import {NoteDeal} from './ui/note-deal.js';
+import {BLACK_CASING} from './ui/cases.js';
 import {mountExportWindow} from './ui/export-window.js';
 import {mountInstrumentWindow} from './ui/instrument-window.js';
 import {mountSkillWindow} from './ui/skill-window.js';
@@ -42,6 +43,7 @@ import {mountSkillAddWindow} from './ui/skill-add-window.js';
 
 // The main window's deal, before anything paints: this window wears its inks rather than dealing its own.
 NoteDeal.pin(NoteStorage.read('panelDeal'));
+NoteDeal.subscribe(deal => paintPanelWindows(deal.panel?.casing ?? BLACK_CASING, !!deal.panel));
 
 // No scene here: the selection dots take the main window's scene accent, and follow it when the scene changes.
 const ACCENT = /^#[0-9a-f]{6}$/i;

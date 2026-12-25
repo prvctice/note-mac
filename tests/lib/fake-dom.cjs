@@ -19,6 +19,7 @@ class ClassList {
 class Style {
   setProperty(k, v) { this[k] = v; }
   getPropertyValue(k) { return this[k]; }
+  removeProperty(k) { delete this[k]; }
 }
 function matches(node, sel) {
   if (!node || !node.tagName) return false;

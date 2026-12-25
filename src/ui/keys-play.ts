@@ -8,7 +8,7 @@
    never disagree. Motion: the kit's plate glides over
    --note-dur-glide; reduced motion keeps the swap and drops the travel. */
 import {KEYS_SHORTCUT, type KeysTarget, type KeysTargetState} from '../input/keys-target.js';
-import {selector, dealKit, type Option} from './kit.js';
+import {selector, dealKit, COLORS, type Option} from './kit.js';
 
 export interface KeysPlayOptions {
   document: Document;
@@ -72,6 +72,7 @@ export function createKeysPlay(o: KeysPlayOptions): KeysPlaySwitch {
   const unsubscribe = target.subscribe(() => sync());
   const unInk = o.onInk?.(() => sync()) ?? (() => {});
   sync();
+  el.addEventListener(COLORS, () => sync());
   return {
     el, sync,
     dispose() { unsubscribe(); unInk(); el.remove(); },

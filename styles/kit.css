@@ -2,7 +2,8 @@
    shell, scoped under .kit. Materials are the tokens in instrument-tokens.css (--note-key…, --note-window,
    --note-lamp). No ink is written here: kit.ts dealKit() puts the page's deal on a kit root as --deal-<role> and
    --deal-<role>-pair, and a part with its own ink (a strip, a pattern, the click) sets --kit-ink and --kit-ink-pair on
-   itself (inked()). Lit is solid: a block of the ink, its letters in the ink's pair.
+   itself (inked()). In a colored case the same names hold the case's inks, and the screens' inside a black surface
+   (instrument-tokens.css). Lit is solid: a block of the ink, its letters in the ink's pair.
 
    Flat everywhere: no gradient, shadow, glow, bevel or blur. One face, weights 400/500, sizes 12/14/18/44, sentence
    case. State is a flat colour swap; a key drops 1 px when pressed; the plate glides on the house ease (not under
@@ -10,7 +11,7 @@
    release.css rings every :focus-visible in 1 px of paper (and hides rings after a press) with important rules, and the
    kit's ring is its own. A control whose ring sits on a part (a knob's dial, a fader's cap, a row) takes off its own. */
 .kit {
-  --kit-ink: var(--deal-on);
+  --kit-ink: var(--deal-on); --kit-ink-word: initial;
   --kit-ink-pair: var(--deal-on-pair);
   color: var(--note-text);
   font-family: var(--note-font);
@@ -24,6 +25,11 @@
 }
 .kit *, .kit *::before, .kit *::after { box-sizing: border-box; }
 .kit [hidden] { display: none !important; }   /* a part a control or the shell hides (the kit's displays set their own) */
+/* In a colored case, a part with its own ink (kit.ts inked()) takes that ink as it reads where it stands: on a screen or a
+   dark panel, and on a light panel. */
+:root[data-case] .kit-inked:is(.kit-screen *, .kit-win *),
+:root[data-shade=dark] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, .update-notice *, #tracks-band *) { --kit-ink: var(--kit-ink-screen) !important; --kit-ink-word: initial !important; --kit-ink-pair: var(--kit-ink-screen-pair) !important; }
+:root[data-shade=light] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, .update-notice *, [data-page=panel] *):not(.kit-screen *) { --kit-ink: var(--kit-ink-panel) !important; --kit-ink-word: var(--kit-ink-panel-word) !important; --kit-ink-pair: var(--kit-ink-panel-pair) !important; }
 /* Lit faces, from the element's own ink (inherited, or set on a strip or a pattern key): flat mixes, no gradients. */
 .kit, .kit * {
   --kit-lit-hover: color-mix(in srgb, var(--kit-ink) 84%, white);
@@ -77,7 +83,7 @@
 .kit .kit-sel > .kit-key:last-of-type { border-radius: 2px 6px 6px 2px; }
 .kit .kit-sel > .kit-key:only-of-type { border-radius: 6px; }
 .kit :is(.kit-sel, .kit-oct) > .kit-key > .kit-label { position: relative; z-index: 2; }
-.kit .kit-sel > .kit-key.inked { color: var(--kit-ink); }
+.kit .kit-sel > .kit-key.inked { color: var(--kit-ink-word, var(--kit-ink)); }
 .kit :is(.kit-sel, .kit-oct) > .kit-key.chosen { color: var(--kit-ink-pair); }
 .kit .kit-sel > .kit-key:disabled { background: var(--note-key-off); color: var(--note-text-disabled); }
 /* The plate: one per group, over the faces and under the labels, gliding on the house ease. */
@@ -159,7 +165,7 @@
 .kit .kit-knob .dial .arc { stroke: var(--kit-ink); }
 .kit .kit-knob .dial .ptr { stroke: var(--note-text); }
 .kit .kit-knob:hover .face { fill: var(--note-key-hover); }
-.kit .kit-knob.turning .val { color: var(--kit-ink); }
+.kit .kit-knob.turning .val { color: var(--kit-ink-word, var(--kit-ink)); }
 .kit .kit-knob.turning .face { fill: var(--note-key-hover); }
 .kit .kit-knob:focus { outline: none !important; }
 .kit .kit-knob:focus-visible .dial { outline: 2px solid var(--deal-on); outline-offset: 2px; }
@@ -206,7 +212,7 @@
   font: inherit; font-variant-numeric: tabular-nums; text-align: right; background: var(--note-window); color: var(--note-text); }
 
 /* ---------- Field: window face with a hairline edge, search icon, faint placeholder ---------- */
-.kit .kit-field { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 6px; background: var(--note-window);
+.kit .kit-field { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 12px; border-radius: 6px; background: var(--case-lane, var(--note-window));
   outline: 1px solid var(--note-rule); outline-offset: -1px; cursor: text; }
 .kit .kit-field > input { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--note-text);
   font: inherit; outline: none !important; user-select: text; }
@@ -232,12 +238,12 @@
 .kit .kit-row:hover > .row-keys > .kit-key:not(.lit):not(:hover) { background: var(--note-key-hover); }
 .kit .kit-row:has(> button.main:active) { background: var(--note-key-press); }
 /* The lit row: the plate stays the key face; lamp, name and meta take the ink. */
-.kit .kit-row.lit { background: var(--note-key); color: var(--kit-ink); }
+.kit .kit-row.lit { background: var(--note-key); color: var(--kit-ink-word, var(--kit-ink)); }
 .kit .kit-row.lit .lamp { background: var(--kit-ink); }
 .kit .kit-row.lit .name { font-weight: var(--note-weight-label); }
-.kit .kit-row.lit .meta { color: var(--kit-ink); }
+.kit .kit-row.lit .meta { color: var(--kit-ink-word, var(--kit-ink)); }
 .kit .kit-row.lit > .row-keys > .kit-key:not(.lit) { background: var(--note-key-hover); }
-.kit .kit-row.lit > .row-keys > .kit-key.lit { background: var(--note-key-press); color: var(--kit-ink); }
+.kit .kit-row.lit > .row-keys > .kit-key.lit { background: var(--note-key-press); color: var(--kit-ink-word, var(--kit-ink)); }
 .kit .kit-row.off { color: var(--note-text-disabled); }
 .kit .kit-row.off .meta { color: var(--note-text-disabled); }
 .kit .kit-list { display: grid; row-gap: 2px; }
@@ -262,7 +268,7 @@
 
 /* ---------- Menu: a key-face sheet; rows 32; shortcut right; lamp on the checked item; danger last ---------- */
 .kit .menu:focus { outline: none !important; }
-.kit .menu { display: grid; padding: 4px; border-radius: 10px; background: var(--note-key); min-width: 220px; width: max-content; outline: none; }
+.kit .menu { display: grid; padding: 4px; border-radius: var(--note-radius-panel); background: var(--note-key); min-width: 220px; width: max-content; outline: none; }
 .kit .menu.two { grid-template-columns: repeat(2, minmax(200px, auto)); column-gap: 4px; }
 .kit .menu-group { display: grid; align-content: start; }
 .kit .menu-title { display: block; padding: 8px 12px 4px 26px; font-size: var(--note-text-xs); line-height: 16px; font-weight: var(--note-weight-label); color: var(--note-text-muted); }
@@ -388,7 +394,7 @@
 .kit.kit-shell > .foot { display: block; line-height: 35px; padding: 0 24px; border-top: 1px solid var(--note-rule); font-size: var(--note-text-xs); color: var(--note-text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Screens: what the machine says, dot matrix on the window colour ---------- */
-.kit .kit-screen { position: relative; background: var(--note-window); border-radius: 10px; }
+.kit .kit-screen { position: relative; background: var(--note-window); border-radius: var(--note-radius-key); color: var(--note-text); }
 /* The panel's display (the foot pass): pinned to the panel's foot with the kit's 24 px inset, under the body, which
    scrolls above it. One line (52) high; a panel that gives it a graphic lets it grow into the height the controls
    leave, up to 256 (kit.ts shell sets its height). */
@@ -424,7 +430,7 @@
 .kit .kit-picker:disabled { cursor: default; }
 .kit .kit-picker:disabled > .chev { background: var(--note-key-off); translate: none; }
 /* A Menu's screen form: rows of the small face 28 high, the pointed row an inverse plate of the on ink. */
-.kit .menu.menu-screen { min-width: 0; padding: 6px; background: var(--note-window); }
+.kit .menu.menu-screen { min-width: 0; padding: 6px; border-radius: var(--note-radius-panel); background: var(--note-window); }
 .kit .menu-screen .menu-row { display: flex; align-items: center; height: 28px; padding: 0 10px; }
 .kit .menu-screen .menu-row:focus { background: var(--deal-on); }
 .kit .menu-screen .menu-row:active { background: var(--kit-lit-press); }

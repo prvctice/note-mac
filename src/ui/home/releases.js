@@ -15,6 +15,20 @@ function release(version, {added = [], fixed = []}) {
 
 /** @type {readonly Release[]} */
 export const releases = [
+  release('0.11.0', {
+    added: [
+      'Eight colors for NOTE in Settings → Look',
+      'Dark or Light for every color except black',
+      'Signal and Shimmer export as video',
+    ],
+    fixed: [
+      'Exported videos could miss Dance Floor’s dancers or Cumulus’s clouds',
+      'The Mixer lost its left margin with five or more tracks',
+      'The buttons beside the tracks were out of line',
+      'Rounded corners came in different sizes',
+      'The window’s border was wider at the sides than at the bottom',
+    ],
+  }),
   release('0.10.0', {
     added: [
       'Reed 71, Pocket Bass and Parlor Poly instruments',

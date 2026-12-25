@@ -5,5 +5,5 @@ body.instrument-frame #instrument-rail #record-menu{position:fixed;right:auto;bo
 @media(max-width:450px){body.instrument-frame #instrument-rail #record-menu{left:12px;right:12px;width:calc(100vw - 24px);max-width:none}}
 /* Audio input indicator in the rail: a word with the scene's glowing dot. */
 body.instrument-frame #instrument-rail #input-indicator{position:relative;margin-left:8px;padding-left:14px;color:var(--note-text);font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);white-space:nowrap}
-body.instrument-frame #instrument-rail #input-indicator::before{content:'';position:absolute;left:0;top:calc(50% - var(--note-dot) / 2);width:var(--note-dot);height:var(--note-dot);border-radius:50%;background:var(--scene-accent);box-shadow:var(--note-glow)}
+body.instrument-frame #instrument-rail #input-indicator::before{content:'';position:absolute;left:0;top:calc(50% - var(--note-dot) / 2);width:var(--note-dot);height:var(--note-dot);border-radius:50%;background:var(--case-on,var(--scene-accent));box-shadow:var(--note-glow)}
 body.instrument-frame #instrument-rail #input-indicator[hidden]{display:none}

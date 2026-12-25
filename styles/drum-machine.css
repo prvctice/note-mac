@@ -115,7 +115,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 
 /* ----- The grid stage: open space, flat ink */
 #side-panel.drums-panel .dm-groove{position:absolute;z-index:2;display:flex;align-items:center;height:21px;padding:0 6px;
-  font:inherit;font-size:var(--note-text-xs);font-weight:var(--note-weight-label);color:var(--note-text);border:0;border-radius:5px;background:var(--note-key);cursor:pointer}
+  font:inherit;font-size:var(--note-text-xs);font-weight:var(--note-weight-label);color:var(--note-text);border:0;border-radius:var(--note-radius-key);background:var(--note-key);cursor:pointer}
 #side-panel.drums-panel .dm-groove:hover{background:var(--note-key-hover)}
 #side-panel.drums-panel .dm-groove:focus-visible{outline:2px solid var(--kit-ink)}
 #side-panel.drums-panel .dm-ruler{top:0;line-height:16px}
@@ -137,7 +137,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-cell.beyond{cursor:default}
 #side-panel.drums-panel .dm-cell.cursor::before{content:'';position:absolute;inset:-4px;border:2px solid var(--deal-on);border-radius:3px;pointer-events:none}
 #side-panel.drums-panel .dm-rest{position:absolute;bottom:0;width:3px;height:3px;border-radius:50%;background:var(--note-lamp);transition:transform 120ms var(--note-ease)}
-#side-panel.drums-panel .dm-rest.beat{background:#5a5853}
+#side-panel.drums-panel .dm-rest.beat{background:var(--note-lamp-rest,#5a5853)}
 #side-panel.drums-panel .dm-rest.now{background:var(--note-text)}
 #side-panel.drums-panel .dm-rest[hidden]{display:none}
 #side-panel.drums-panel .dm-cell:hover .dm-rest{transform:scale(1.7)}
@@ -155,7 +155,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-lock{position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--pair)}
 /* A selected step (and the chosen bar): an outline in the deal's on ink. */
 #side-panel.drums-panel .dm-sel{position:absolute;border:1.5px solid var(--deal-on);border-radius:3px;pointer-events:none}
-#side-panel.drums-panel .dm-sel-bar{border-radius:7px}
+#side-panel.drums-panel .dm-sel-bar{border-radius:10px}
 /* Selection (a step sequencer's): the rectangle is a flat hairline in the text's muted ink; a selected hit wears a
    frame in its pattern's letter ink (the pair) inside its block; a move dims the steps and shows where they land. */
 #side-panel.drums-panel .dm-grid-area{position:absolute;cursor:default}
@@ -168,7 +168,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-move-ghost{position:absolute;z-index:1;background:var(--ink);opacity:.75;pointer-events:none;outline:1.5px solid var(--deal-on);outline-offset:3px;border-radius:1px}
 #side-panel.drums-panel .dm-lines{white-space:pre}
 #side-panel.drums-panel .dm-endbar{position:absolute;width:2px;background:var(--ink)}
-#side-panel.drums-panel .dm-len{color:var(--ink)}
+#side-panel.drums-panel .dm-len{color:var(--ink-word,var(--ink))}
 #side-panel.drums-panel .dm-endbar[hidden],#side-panel.drums-panel .dm-len[hidden],#side-panel.drums-panel .dm-tag[hidden]{display:none}
 
 /* ----- The glyph key: the same marks at a third of the size, on a line under the grid; over a step, that step in words */
@@ -182,7 +182,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-swatch.chance .b{background:repeating-linear-gradient(135deg,var(--ink) 0 2px,transparent 2px 4.2px)}
 #side-panel.drums-panel .dm-swatch.cond .b{clip-path:polygon(0 0,calc(100% - 5px) 0,100% 5px,100% 100%,0 100%)}
 #side-panel.drums-panel .dm-swatch .lock{position:absolute;left:3px;bottom:2px;width:4px;height:4px;border-radius:50%;background:var(--pair)}
-#side-panel.drums-panel .dm-swatch .rest-mini{position:absolute;left:0;bottom:0;width:3px;height:3px;border-radius:50%;background:#5a5853}
+#side-panel.drums-panel .dm-swatch .rest-mini{position:absolute;left:0;bottom:0;width:3px;height:3px;border-radius:50%;background:var(--note-lamp-rest,#5a5853)}
 #side-panel.drums-panel .dm-swatch:is(.chance,.ratchet,.cond,.lock){width:11px}
 #side-panel.drums-panel .dm-swatch.len{width:2px}
 
@@ -203,14 +203,14 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm.wide .dm-voice .dm-knobs,#side-panel.drums-panel .dm-step-parts{grid-template-columns:repeat(2,minmax(104px,max-content))}
 #side-panel.drums-panel .dm-step-parts .kit-ctl{row-gap:6px}
 /* A value locked on the selected step prints in the pattern's ink, as its step wears the lock's dot. */
-#side-panel.drums-panel .kit-knob.locked .val{color:var(--ink)}
+#side-panel.drums-panel .kit-knob.locked .val{color:var(--ink-word,var(--ink))}
 
 /* ----- Song: the chips (choose one, then paint), the song's settings, the bars (a stage), the chosen bar (a stage) */
 #side-panel.drums-panel .dm-songtop{display:grid;row-gap:10px}
 #side-panel.drums-panel .dm-chips{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px}
 #side-panel.drums-panel .dm-chips>.dm-block{position:relative;flex:none}
 #side-panel.drums-panel .dm-chips>.kit-key{margin-left:4px}
-#side-panel.drums-panel .dm-block{position:absolute;margin:0;padding:0;border:0;border-radius:4px;background:var(--ink);color:var(--pair);cursor:pointer;
+#side-panel.drums-panel .dm-block{position:absolute;margin:0;padding:0;border:0;border-radius:var(--note-radius-key);background:var(--ink);color:var(--pair);cursor:pointer;
   font:inherit;transition:filter 120ms var(--note-ease),opacity 120ms var(--note-ease)}
 #side-panel.drums-panel .dm-block:hover{filter:brightness(1.12)}
 #side-panel.drums-panel .dm-block:active{opacity:.6;transition:none}
@@ -218,13 +218,13 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-block.chosen{outline:1.5px solid var(--deal-on);outline-offset:3px}
 #side-panel.drums-panel .dm-block:focus-visible{outline:2px solid var(--deal-on);outline-offset:3px}
 #side-panel.drums-panel .dm-block>.label{position:absolute;left:8px;top:6px;font-size:14px;line-height:18px;font-weight:var(--note-weight-label);pointer-events:none}
-#side-panel.drums-panel .dm-bar.now{background:var(--pop)}
-#side-panel.drums-panel .dm-progress{position:absolute;left:0;bottom:0;height:3px;background:var(--pair);border-radius:0 0 0 4px}
+#side-panel.drums-panel .dm-bar.now{background:var(--pop);color:var(--case-lane,var(--pair))}
+#side-panel.drums-panel .dm-progress{position:absolute;left:0;bottom:0;height:3px;background:var(--pair);border-radius:0 0 0 6px}
 #side-panel.drums-panel .dm-hole{position:absolute;cursor:crosshair}
 #side-panel.drums-panel .dm-hole .dm-rest{left:50%;top:50%;margin:-1.5px 0 0 -1.5px}
 #side-panel.drums-panel .dm-hole:hover .dm-rest{transform:scale(1.7)}
 #side-panel.drums-panel .dm-bars{outline:none}
-#side-panel.drums-panel .dm-bars .cursor::before{content:'';position:absolute;inset:-4px;border:2px solid var(--deal-on);border-radius:7px;pointer-events:none}
+#side-panel.drums-panel .dm-bars .cursor::before{content:'';position:absolute;inset:-4px;border:2px solid var(--deal-on);border-radius:10px;pointer-events:none}
 #side-panel.drums-panel .dm-sec[data-sec="song"]{margin:0;display:grid;row-gap:20px}
 #side-panel.drums-panel .dm-sec[data-sec="song"]>:not(.dm-stage){margin:0 24px}
 #side-panel.drums-panel .dm-stage{position:relative}
@@ -244,7 +244,7 @@ body #side-panel.drums-panel .kit-shell>.display-row{padding-top:8px}
 #side-panel.drums-panel .dm-rename{position:absolute;z-index:4;box-sizing:border-box;margin:0;padding:0;border:0;border-bottom:1px solid var(--note-rule);border-radius:0;
   background:var(--note-casing);color:var(--ink);caret-color:var(--note-text);font-family:var(--note-font);outline:none;width:16ch}
 #side-panel.drums-panel .dm-rename::placeholder{color:var(--note-text-faint)}
-#side-panel.drums-panel .dm-rename.dm-rename-chip{padding:0 8px;border:0;border-radius:4px;background:var(--ink);color:var(--pair);font-weight:var(--note-weight-label);caret-color:var(--pair)}
+#side-panel.drums-panel .dm-rename.dm-rename-chip{padding:0 8px;border:0;border-radius:var(--note-radius-key);background:var(--ink);color:var(--pair);font-weight:var(--note-weight-label);caret-color:var(--pair)}
 #side-panel.drums-panel .dm-rename.dm-rename-chip::placeholder{color:var(--pair);opacity:.6}
 
 /* Each pad's key in its row's lamp place, faint, while the keys play the drums (the lamp gives way to it). */

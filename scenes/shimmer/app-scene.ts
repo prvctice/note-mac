@@ -9,7 +9,8 @@
              -> harder (r3) -> peak (r2)
    light     only ever the footage's own points: the emitters are found in each frame, never painted on top
 
-   All time comes from frame(dt); film export drives the clips itself (driveMedia: false + actions.seekMedia). */
+   All time comes from frame(dt). A video export holds the clips and moves them to each frame itself (prepareFilmFrame,
+   src/core/film-media.ts); a study drives them with driveMedia: false + actions.seekMedia. */
 import type {ShimmerCamera} from '../../src/input/shimmer-camera.js';
 import type {SceneRegistryLoadHost, SceneRegistryNote, SceneRegistryScene} from '../../src/core/scene-registry.js';
 import {createGLContext, type GLContext} from '../gl/context.js';
@@ -17,6 +18,8 @@ import {createProgram, type Program} from '../gl/program.js';
 import {bindTarget, createFullscreen, createTarget, FULLSCREEN_VERTEX, type Fullscreen, type Target, type TargetFormat} from '../gl/targets.js';
 import {fitSurface} from '../gl/surface.js';
 import {hash32} from '../gl/random.js';
+import {closeClip as closeVideo, COLLECTION_FPS, filming, holdAt, openClip as openVideo} from '../../src/core/film-media.js';
+import type {FilmFeed} from '../../src/input/video-folder.js';
 import {blendAt, intensityOf, scalars, type Blend, type Look} from './looks.js';
 import * as S from './shaders.js';
 
@@ -57,7 +60,7 @@ export interface ShimmerOptions {
   mediaBase?: string;
   clips?: string[];
   clipSeconds?: number;
-  /** false: the clips never play by themselves; the caller seeks them with actions.seekMedia() (film export). */
+  /** false: the clips never play by themselves; the caller seeks them with actions.seekMedia() (studies). */
   driveMedia?: boolean;
   /** Read the analysis back synchronously every frame (deterministic; film export). */
   syncAnalysis?: boolean;
@@ -127,8 +130,15 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     const d = c.video?.duration;
     return d && isFinite(d) ? Math.max(DISSOLVE + 1, d - 0.15) : CLIP_SECONDS;
   };
-  const driveMedia = options.driveMedia !== false && !still;
-  const camera = driveMedia ? options.camera : undefined;
+  const ownsMedia = options.driveMedia !== false && !still;
+  /** The clips play by themselves. While a video export films, prepareFilmFrame holds and moves them instead. */
+  const drives = (): boolean => ownsMedia && !filming();
+  const camera = ownsMedia ? options.camera : undefined;
+  // A film's own live source: a video folder plays through on the film's clock; a camera cannot be replayed.
+  let filmFeed: FilmFeed | null = null, filmed = false;
+  const feedNow = () => filming() ? filmFeed?.feed ?? null : camera?.feed ?? null;
+  /* A film reloads the scene: the live source it hides stays open meanwhile, to come back to (src/core/film.ts settle). */
+  const holdCamera = (on: boolean): void => { if (!filming()) camera?.setActive(on); };
   let live: Clip | null = null, street: HTMLCanvasElement | null = null;
   const mediaBase = options.mediaBase ?? new URL('../signal/assets/collection/', import.meta.url).href;
 
@@ -179,7 +189,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     // In the app the scene host owns a lost context (host.contexts 'replace': a fresh canvas, a fresh scene), so the
     // scene only stops drawing; on a study page it rebuilds itself in place when the browser restores the context.
     const restore = host.contexts === 'replace' ? undefined : () => { broken = false; build(); };
-    ctx = createGLContext(canvas, {preserveDrawingBuffer: options.preserveDrawingBuffer, onLost: () => { built = false; broken = true; camera?.setActive(false); }, onRestored: restore});
+    ctx = createGLContext(canvas, {preserveDrawingBuffer: options.preserveDrawingBuffer, onLost: () => { built = false; broken = true; holdCamera(false); }, onRestored: restore});
     if (!ctx) throw new Error('Shimmer needs WebGL 2.');
     const c = ctx, gl = c.gl;
     if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('Shimmer needs float render targets (EXT_color_buffer_float).');
@@ -245,8 +255,8 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     clip.poster = poster;
     const v = document.createElement('video');
     // Clips play through once (the next one takes over at the end); only a clip held indefinitely (clipSeconds) loops.
-    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.loop = options.clipSeconds != null || !driveMedia;
-    v.src = mediaBase + id + '.mp4';
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.loop = options.clipSeconds != null || !ownsMedia;
+    openVideo(v, mediaBase + id + '.mp4');
     clip.video = v;
     // Count presented frames where the browser can tell us (WebKit and Chromium both can): a frame is then known to exist.
     const rvfc = (v as HTMLVideoElement & {requestVideoFrameCallback?: (cb: () => void) => number}).requestVideoFrameCallback;
@@ -265,7 +275,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     live = null; street = null;
   }
   function liveFrame(): Clip | null {
-    const feed = camera?.feed;
+    const feed = feedNow();
     if (!feed) { releaseLive(); return null; }
     if (!live) {
       clipState.cur?.video?.pause();
@@ -300,7 +310,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   }
   function closeClip(clip: Clip | null): void {
     if (!clip) return;
-    if (clip.video) { clip.video.pause(); clip.video.removeAttribute('src'); clip.video.load(); }
+    if (clip.video) closeVideo(clip.video);
     ctx?.release(clip.tex);
   }
   const videoReady = (c: Clip | null): boolean => !!c?.video && c.video.readyState >= 2 && !c.video.seeking;
@@ -308,11 +318,11 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
      texture from its decoder output and BLOCKS until that output has a new frame, up to a second: asking for a paused or
      just-started video froze the whole picture for ~1 s at every clip load. So a played clip is copied only while it
      plays and only after it has shown a new frame (requestVideoFrameCallback where there is one, else its time moving).
-     Film export seeks paused videos itself and copies each seeked frame. */
+     A film seeks paused videos itself and copies each seeked frame. */
   function hasNewFrame(c: Clip): boolean {
     const v = c.video!;
     if (!videoReady(c)) return false;
-    if (!driveMedia) return !c.shown || v.currentTime !== c.stamp;
+    if (!drives()) return !c.shown || v.currentTime !== c.stamp;
     if (v.paused) return false;
     if (c.frames >= 0) return c.frames !== c.seen;
     return v.currentTime > 0 && v.currentTime !== c.stamp;
@@ -320,7 +330,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
   /** Puts the clip's current picture in its texture (its poster until the video has frames); false while there is nothing. */
   function refresh(clip: Clip): boolean {
     const gl = ctx!.gl, v = clip.video;
-    if (clip !== live && v && driveMedia && v.paused && !v.ended && active && v.readyState >= 1) v.play().catch(() => {});  // an ended clip holds its last frame
+    if (clip !== live && v && drives() && v.paused && !v.ended && active && v.readyState >= 1) v.play().catch(() => {});  // an ended clip holds its last frame
     if (v && hasNewFrame(clip)) {
       gl.bindTexture(gl.TEXTURE_2D, clip.tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, v);
@@ -339,7 +349,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
      seeked or copied until the dissolve starts it from its first frame. (Playing it early made it loop on screen;
      copying it while paused froze the picture.) */
   function prime(c: Clip): void {
-    if (!driveMedia) { if (!c.shown) refresh(c); return; }
+    if (!drives()) { if (!c.shown) refresh(c); return; }
     const gl = ctx!.gl;
     if (!c.shown && c.poster && c.poster.complete && c.poster.naturalWidth) {
       gl.bindTexture(gl.TEXTURE_2D, c.tex);
@@ -352,7 +362,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
      and clips without a video use the scene's clock. */
   function elapsed(c: Clip): number {
     const v = c.video;
-    if (driveMedia && options.clipSeconds == null && v && v.readyState >= 1 && isFinite(v.duration)) return v.ended ? v.duration : v.currentTime;
+    if (drives() && options.clipSeconds == null && v && v.readyState >= 1 && isFinite(v.duration)) return v.ended ? v.duration : v.currentTime;
     return time - c.enteredAt;
   }
   function stepFootage(dt: number): void {
@@ -370,7 +380,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     if (s.next) {
       const due = s.phase === 'jumping' || s.phase === 'dissolving' || elapsed(s.cur) >= holdFor(s.cur) - DISSOLVE;
       // Ready once there is a picture (its poster); the video starts with the dissolve and takes over at its first frame.
-      const ready = driveMedia ? s.next.shown && !!s.next.video && s.next.video.readyState >= 1 : s.next.shown || videoReady(s.next);
+      const ready = drives() ? s.next.shown && !!s.next.video && s.next.video.readyState >= 1 : s.next.shown || videoReady(s.next);
       // A next clip that cannot come in (its video failed to load or decode, or still no picture NEXT_WAIT s after it was
       // due) is skipped for the one after: the current clip plays on meanwhile, never a still for good.
       if (s.mix === 0 && (s.next.video?.error || (due && !ready && (s.waited += dt) > NEXT_WAIT))) {
@@ -385,7 +395,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
         if (s.mix === 0) {
           s.next.enteredAt = time;
           const v = s.next.video;
-          if (driveMedia && v && active) v.play().catch(() => {});
+          if (drives() && v && active) v.play().catch(() => {});
         }
         s.mix = Math.min(1, s.mix + dt / s.dissolve);
         s.phase = 'dissolving';
@@ -394,12 +404,12 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
         closeClip(s.cur);
         s.cur = s.next; s.next = null; s.mix = 0; s.index = s.nextIndex; s.nextIndex = s.index + 1;
         s.phase = 'playing';
-        if (driveMedia && s.cur.video && !s.cur.video.ended) s.cur.video.play().catch(() => {});
+        if (drives() && s.cur.video && !s.cur.video.ended) s.cur.video.play().catch(() => {});
       }
     }
     stats.clipPhase = s.phase; stats.skipped = s.skipped;
   }
-  /** Film export: where each loaded clip should be (its own clock) after `ahead` more seconds, set it and wait until the
+  /** A study: where each loaded clip should be (its own clock) after `ahead` more seconds, set it and wait until the
       picture is there. Aims at the middle of a source frame (+15 ms), so a seek never lands on a frame boundary.
       Rejects when a clip's video cannot load (the footage is missing). */
   async function seekMedia(ahead = 0): Promise<void> {
@@ -420,6 +430,26 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
       if (v.readyState >= 1) go();
       else v.addEventListener('loadedmetadata', go, {once: true});
     })));
+  }
+
+  /* A video export's next frame, at `seconds` of the film: the clip on screen and the one dissolving in are held at
+     the pictures the scene's clock gives them; a waiting one is held on its first frame, where its dissolve starts it. */
+  let filmedTo = 0;
+  async function prepareFilmFrame(seconds: number): Promise<void> {
+    const step = Math.max(0, seconds - filmedTo); filmedTo = seconds;
+    if (!filmed) { filmed = true; filmFeed = camera?.filmFeed() ?? null; }
+    if (filmFeed && await filmFeed.prepare(step)) return;
+    const {cur, next, mix} = clipState;
+    // A next clip that cannot load is stepped over by the deck (stepFootage), as live.
+    const [shown] = await Promise.all([cur?.video ? holdAt(cur.video, time - cur.enteredAt, COLLECTION_FPS) : false,
+      next?.video ? holdAt(next.video, mix > 0 ? time - next.enteredAt : 0, COLLECTION_FPS) : false]);
+    if (!shown) throw Error('Shimmer could not read its footage (' + (cur?.id ?? 'no clip') + ').');
+  }
+  /** The film is over: its folder decoder goes, and the live clips or source play on. */
+  function endFilm(): void {
+    filmed = false; filmedTo = 0;
+    filmFeed?.close(); filmFeed = null;
+    releaseLive();
   }
 
   /* ---- notes ---- */
@@ -578,10 +608,14 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     out.set([l.abs, quantile(scores, l.qlo), quantile(scores, l.qhi), l.peak, l.score, l.cells, l.cellLo, l.cellHi, l.gain, 0, 0, 0], o);
   }
 
+  /** The samples are read back in the frame that drew them, so a film is the same every time. */
+  const exactReads = (): boolean => !!options.syncAnalysis || filming();
+
   function render(dt: number): void {
     if (!ctx || !built || broken) return;
     const gl = ctx.gl;
     const begin = performance.now();
+    if (filmed && !filming()) endFilm();
     resize();
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND); gl.disable(gl.DITHER);
 
@@ -610,7 +644,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     // 1-5. Analysis (ranks and quantiles: exact for stills, sampled one frame late live).
     if (still && !still.sampled) exactAnalysis();
     else {
-      if (!options.syncAnalysis) pollAsyncRead(dt);
+      if (!exactReads()) pollAsyncRead(dt);
       if (!analysis) {
         // Bootstrap: rank with an identity table, sample, then rank again with the real one.
         analysisPasses(); drawSamples(); readSync(samp, sampleBuf); fromSamples(sampleBuf, 1);
@@ -698,7 +732,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
 
     // Samples for the next frame's ranks and quantiles.
     if (!still || still.sampled) {
-      if (options.syncAnalysis || still) { drawSamples(); readSync(samp, sampleBuf); fromSamples(sampleBuf, still ? 1 : 1 - Math.exp(-Math.max(dt, 1 / 60) / 0.25)); }
+      if (exactReads() || still) { drawSamples(); readSync(samp, sampleBuf); fromSamples(sampleBuf, still ? 1 : 1 - Math.exp(-Math.max(dt, 1 / 60) / 0.25)); }
       else if (!fence) { drawSamples(); startAsyncRead(); }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -753,26 +787,28 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
     },
     noteOn,
     noteOff,
+    prepareFilmFrame,
     setActive(on: boolean) {
       active = !!on;
       canvas.style.display = active ? 'block' : 'none';
-      camera?.setActive(active && built && !broken);
+      holdCamera(active && built && !broken);
       if (!active) {
         releaseLive();
         // These are regenerated every frame. Keep the clips, rank table and in-flight readback.
         if (built && !broken && W) resizeTargets(1, 1);
       }
-      if (active && camera?.feed) return active;
+      if (active && feedNow()) return active;
       // Only what is on screen plays; a waiting next clip stays on its first frame.
       const playing = [clipState.cur, clipState.mix > 0 ? clipState.next : null], resting = clipState.mix > 0 ? null : clipState.next;
-      for (const c of playing) if (c?.video) { if (active && driveMedia && !c.video.ended) c.video.play().catch(() => {}); else c.video.pause(); }
+      for (const c of playing) if (c?.video) { if (active && drives() && !c.video.ended) c.video.play().catch(() => {}); else c.video.pause(); }
       if (resting?.video) resting.video.pause();
       if (!active) { gusts.length = 0; onsetEnergy = 0; }
       return active;
     },
     setRenderScale(s: number) { renderScale = Math.min(1, Math.max(0.25, s || 1)); },
     dispose() {
-      camera?.setActive(false);
+      holdCamera(false);
+      filmFeed?.close(); filmFeed = null;
       releaseLive();
       closeClip(clipState.cur); closeClip(clipState.next); clipState.cur = clipState.next = null;
       if (ctx) { if (fence) ctx.gl.deleteSync(fence); screen?.dispose(); ctx.dispose(); }
@@ -788,7 +824,7 @@ export function create(host: SceneRegistryLoadHost, options: ShimmerOptions = {}
         return s.jump;
       },
       seekMedia: (ahead?: unknown) => seekMedia(Number(ahead) || 0),
-      ready: () => !!clipState.cur && (videoReady(clipState.cur) || (!driveMedia && clipState.cur.shown)),
+      ready: () => !!clipState.cur && (videoReady(clipState.cur) || (!drives() && clipState.cur.shown)),
       intensity: () => intensity,
       time: () => time
     },

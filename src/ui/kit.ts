@@ -92,6 +92,7 @@ import type {KitIconName} from './display-glyphs.js';
 import type {Face} from './note-display.js';
 import {NoteDeal} from './note-deal.js';
 import type {ResolvedDeal, Role} from './note-deal.js';
+import type {SurfaceName} from './palette.js';
 import type {Layers, Layer} from './layer.js';
 
 export type {KitIconName};
@@ -159,23 +160,77 @@ export function plateInk(deal: ResolvedDeal = NoteDeal.current): string {
   }
   return NoteDeal.INK.sunny;
 }
-export function dealKit<E extends HTMLElement>(root: E, deal: ResolvedDeal = NoteDeal.current): E {
-  for (const r of ROLES) { const ink = r === 'on' ? selectionInk(deal) : deal.ink(r); root.style.setProperty('--deal-' + r, ink); root.style.setProperty('--deal-' + r + '-pair', pairOf(ink)); }
-  const plate = plateInk(deal); root.style.setProperty('--deal-plate', plate); root.style.setProperty('--deal-plate-pair', pairOf(plate, PLATE_TYPE));
+export function dealKit<E extends HTMLElement>(root: E, deal?: ResolvedDeal): E {
+  if (!deal) { deal = NoteDeal.current; keepsUp(root, 'deal', () => dealKit(root)); }
+  const put = (role: string, ink: string, pair: string) => {
+    // In a colored case the root carries both readings: the screens' (--screen-…, which the tokens' black surfaces take
+    // back as --deal-…) and the case's, where everything lit or chosen is the case's own.
+    for (const [name, value, own] of [[role, ink, '--case-on'], [role + '-pair', pair, '--case-on-text']]) {
+      root.style.setProperty('--deal-' + name, deal!.case ? `var(${own}, ${value})` : value);
+      if (deal!.case) root.style.setProperty('--screen-' + name, value); else root.style.removeProperty('--screen-' + name);
+    }
+  };
+  for (const r of ROLES) { const ink = r === 'on' ? selectionInk(deal) : deal.ink(r); put(r, ink, pairOf(ink)); }
+  const plate = plateInk(deal); put('plate', plate, pairOf(plate, PLATE_TYPE));
   root.dataset.deal = deal.id;
   if (root.isConnected) repaintAll(root);
   return root;
 }
+/** What inked() adds in a colored case. */
+const WORN = ['--kit-ink-word', '--kit-ink-screen', '--kit-ink-screen-pair', '--kit-ink-panel', '--kit-ink-panel-pair', '--kit-ink-panel-word'];
 /** Give one part its own ink (and what it holds): lit keys, plates, arcs and stripes inside take it. */
-export function inked<E extends HTMLElement>(el: E, ink: Ink): E {
-  if (isRole(ink)) { el.style.setProperty('--kit-ink', `var(--deal-${ink})`); el.style.setProperty('--kit-ink-pair', `var(--deal-${ink}-pair)`); }
-  else { el.style.setProperty('--kit-ink', ink); el.style.setProperty('--kit-ink-pair', pairOf(ink)); }
+export function inked<E extends HTMLElement>(el: E, ink: Ink, pair?: string): E {
+  const {case: worn, on} = NoteDeal.current, set = (name: string, value: string) => el.style.setProperty(name, value);
+  if (isRole(ink)) { set('--kit-ink', `var(--deal-${ink})`); set('--kit-ink-pair', `var(--deal-${ink}-pair)`); }
+  else { const own = on.case.block(ink, pair || pairOf(ink)); set('--kit-ink', own.ink); set('--kit-ink-pair', own.pair); if (worn) set('--kit-ink-word', own.word); }
+  // In a colored case, what it takes on a black screen and on a panel (.kit-inked inside one: kit.css).
+  el.classList.toggle('kit-inked', !!worn);
+  if (worn) {
+    const dark = isRole(ink) ? '' : on.screen.ink(ink), panel = isRole(ink) ? null : on.panel.block(ink, pair || pairOf(ink));
+    set('--kit-ink-screen', dark || `var(--screen-${ink})`); set('--kit-ink-screen-pair', dark ? pairOf(dark) : `var(--screen-${ink}-pair)`);
+    set('--kit-ink-panel', panel?.ink ?? 'var(--case-on)'); set('--kit-ink-panel-pair', panel?.pair ?? 'var(--case-on-text)'); set('--kit-ink-panel-word', panel?.word ?? 'var(--case-on)');
+  } else for (const name of WORN) el.style.removeProperty(name);
+  keepsUp(el, 'ink', () => inked(el, ink, pair));
   return el;
 }
+function uninked(el: HTMLElement): void {
+  for (const name of ['--kit-ink', '--kit-ink-pair', ...WORN]) el.style.removeProperty(name);
+  el.classList.remove('kit-inked');
+  delete again.get(el)?.ink;
+}
+// The colors changed (NoteDeal.subscribe): what was dealt or inked here is again, every dot grid reprints, and each dealt
+// root is told (COLORS), for what a panel draws itself. The elements are held weakly: one that is gone drops out.
+/** On a kit root after its page's colors changed: a panel that keeps a color of its own takes it again. */
+export const COLORS = 'kit-colors';
+const kept = new Set<WeakRef<HTMLElement>>(), again = new WeakMap<HTMLElement, {deal?: () => void; ink?: () => void}>();
+function keepsUp(el: HTMLElement, what: 'deal' | 'ink', run: () => void): void {
+  const known = again.get(el);
+  if (known) { known[what] = run; return; }
+  again.set(el, {[what]: run}); kept.add(new WeakRef(el));
+  if (kept.size % 512 === 0) for (const ref of kept) if (!ref.deref()) kept.delete(ref);
+}
+NoteDeal.subscribe(() => {
+  const roots: HTMLElement[] = [];
+  for (const ref of [...kept]) {
+    const el = ref.deref(), a = el && again.get(el);
+    if (!a) { kept.delete(ref); continue; }
+    a.deal?.(); a.ink?.(); if (a.deal) roots.push(el);
+  }
+  for (const root of roots) root.dispatchEvent(new Event(COLORS));
+  if (typeof document !== 'undefined') repaintAll();
+});
 const cssVar = (el: Element, name: string): string => getComputedStyle(el).getPropertyValue(name).trim();
 /** An element's ink as a colour now (its own --kit-ink: the deal's on unless it was inked). */
 const inkOf = (el: Element): string => cssVar(el, '--kit-ink') || NoteDeal.INK.white;
-const roleInk = (el: Element, ink: Ink | undefined): string => !ink ? NoteDeal.INK.white : isRole(ink) ? cssVar(el, '--deal-' + ink) || NoteDeal.INK.white : ink;
+const roleInk = (el: Element, ink: Ink | undefined): string => !ink ? whiteAt(el) : isRole(ink) ? cssVar(el, '--deal-' + ink) || NoteDeal.INK.white : hexAt(el, ink);
+/** What an element stands on (the tokens' --case-surface): the case, a light panel, or black. */
+const surfaceOf = (el: Element): SurfaceName => { const at = NoteDeal.current.case && cssVar(el, '--case-surface'); return at === 'case' || at === 'panel' ? at : 'screen'; };
+/** Whether it stands on a color, not on black. */
+const onColor = (el: Element): boolean => surfaceOf(el) !== 'screen';
+/** What is printed white on the screens and the black case: a colored case's own word color on it. */
+export const whiteAt = (el: Element): string => onColor(el) ? cssVar(el, '--note-text') : NoteDeal.INK.white;
+/** A poster ink as it reads where the element is. */
+export const hexAt = (el: Element, ink: string): string => NoteDeal.current.on[surfaceOf(el)].ink(ink);
 
 // ===== Printing dots (the Display's painter). Every dot grid is a canvas.kit-mx that knows how to reprint itself; it
 // prints when laid out (a shared ResizeObserver), when its control's state changes, and when the pixel ratio does.
@@ -274,16 +329,18 @@ function iconView(host: HTMLElement, name: KitIconName, pitch = 2, state: HTMLEl
     // `state`: the element whose states it shows (a picker's chevron key shows its picker's).
     const off = state.matches(':disabled, [aria-disabled="true"]'), lit = state.classList.contains('lit') || state.classList.contains('primary');
     const pressed = state.matches(':active'), hover = state.matches(':hover'), strength = pressed ? STRENGTH.press : 1;
-    const rest = off ? ICON_ALPHA.off : pressed ? ICON_ALPHA.press : hover ? ICON_ALPHA.hover : ICON_ALPHA.rest;
+    // On a colored case the quiet words' ink, solid, in place of a tint of white.
+    const colored = onColor(host), quiet = !colored ? NoteDeal.INK.white : cssVar(host, hover ? '--note-text' : '--note-text-muted');
+    const offAlpha = colored ? .4 : ICON_ALPHA.off, rest = off ? offAlpha : pressed ? ICON_ALPHA.press : colored || hover ? ICON_ALPHA.hover : ICON_ALPHA.rest;
     if (full && fill) {
       const at = fill(lit), reached = fillAt(g.w, g.h, at, far), empty = !lit && !at;
       const part = (dots: readonly number[], inside: boolean) => dots.filter((_, i) => (!empty && reached(dots[i & ~1], dots[i | 1])) === inside);
-      paint(ctx, [{dots: part(g.dots, false), ink: NoteDeal.INK.white, alpha: rest, quiet: false}, {dots: part(full.dots, true), ink: inkOf(host), alpha: ICON_ALPHA.lit, quiet: false}], 0, 0, p, strength);
+      paint(ctx, [{dots: part(g.dots, false), ink: quiet, alpha: rest, quiet: false}, {dots: part(full.dots, true), ink: inkOf(host), alpha: ICON_ALPHA.lit, quiet: false}], 0, 0, p, strength);
       return;
     }
     // At rest the Display's white; lit (or a primary key) the key's own letter colour: its ink's pair.
-    const ink = lit ? getComputedStyle(host).color : NoteDeal.INK.white;
-    paint(ctx, [{dots: g.dots, ink, alpha: off ? ICON_ALPHA.off : lit ? ICON_ALPHA.lit : rest, quiet: false}], 0, 0, p, strength);
+    const ink = lit ? getComputedStyle(host).color : quiet;
+    paint(ctx, [{dots: g.dots, ink, alpha: off ? offAlpha : lit ? ICON_ALPHA.lit : rest, quiet: false}], 0, 0, p, strength);
   });
   // The pointer's states and every attribute that changes how it prints reprint it.
   for (const ev of ['pointerenter', 'pointerleave', 'pointerdown', 'pointerup', 'pointercancel']) state.addEventListener(ev, grid.repaint);
@@ -372,7 +429,7 @@ function holdPointer(el: Element, e: PointerEvent, move: (e: PointerEvent) => vo
 // face's at 1x (2 px), never less; text never wraps: what does not fit ends in the face's ellipsis.
 export const SCREEN_PITCH = 2;
 /** The deal's ink for a role or a colour, as this element wears it (its kit root's deal). */
-const inkAt = (el: Element, ink: Ink): string => isRole(ink) ? cssVar(el, '--deal-' + ink) || NoteDeal.INK.white : ink;
+const inkAt = (el: Element, ink: Ink): string => roleInk(el, ink);
 const labelsOf = (el: Element) => { const ink = inkAt(el, 'labels'); return {ink, alpha: NoteDeal.labelTint(ink)}; };
 // The value inks in the Display's order: a part takes the next one its neighbours do not wear.
 const VALUE_ROLES: Role[] = ['sound', 'time', 'tempo', 'visual', 'metronome'];
@@ -447,11 +504,11 @@ export const FOOT = {line: 52, cap: 256, pad: 5, margin: 6, zoneMin: 32, least: 
     colour (the plate's type, --deal-plate-pair); labels a tint of it; the unlit grid and the dividers raised from the
     screen's UNLIT and DIVIDER so ink on ink still shows them. */
 export const PRINTED = {label: NoteDeal.LABEL_MAX, unlit: .06, divider: .16};
-/** The panel's display: one screen, the rail Display's family (#141414, radius 10, 52 high), at the panel's foot.
+/** The panel's display: one screen, the rail Display's family (#141414, radius 6, 52 high), at the panel's foot.
     role=status and aria-live=polite, carrying its words as text (the dots are invisible to assistive tech). printed:
     no screen of its own, the machine's words printed on the plate it stands on (PRINTED). */
 export function display(o: {rest?: DisplayPart[]; hint?: Words; printed?: boolean} = {}): PanelDisplay {
-  const el = h('div', 'kit-screen kit-display'); el.dataset.kit = 'display';
+  const el = h('div', 'kit-screen kit-display' + (o.printed ? ' printed' : '')); el.dataset.kit = 'display';
   el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite');
   const c = document.createElement('canvas') as KitCanvas; c.className = 'kit-mx'; c.setAttribute('aria-hidden', 'true');
   const words = span('kit-sr', ''); el.append(c, words);
@@ -541,11 +598,12 @@ export function display(o: {rest?: DisplayPart[]; hint?: Words; printed?: boolea
     let state = '';
     if (drawGraphic && zh >= FOOT.zoneMin) {
       const lc = Math.floor(zw / 2), lr = Math.floor(zh / 2), ly = zh - 2 * lr;   // the lamp grid stands on the zone's foot
+      const own = (ink: string) => o.printed ? ink : NoteDeal.current.on.screen.ink(ink);
       const g: GraphicPainter = {cols: zw, rows: zh, lampCols: lc, lampRows: lr, white: NoteDeal.INK.white, labels,
         ink: role => o.printed ? type : inkAt(el, role),
-        dots(d, ink, alpha = 1) { const dd = moved({dots: d}, m, zy); fine.push({dots: dd, ink, alpha, quiet: false}); for (const v of dd) lit.push(v); },
+        dots(d, ink, alpha = 1) { const dd = moved({dots: d}, m, zy); fine.push({dots: dd, ink: own(ink), alpha, quiet: false}); for (const v of dd) lit.push(v); },
         lamps(cells, ink, alpha = 1) {
-          lampLayers.push({dots: cells, ink, alpha, quiet: false});
+          lampLayers.push({dots: cells, ink: own(ink), alpha, quiet: false});
           for (let i = 0; i < cells.length; i += 2) { const cc = m + 2 * cells[i], rr = zy + ly + 2 * cells[i + 1]; lit.push(cc, rr, cc + 1, rr, cc, rr + 1, cc + 1, rr + 1); }
         },
         text(t, tx, ty, q = {}) {
@@ -599,7 +657,7 @@ export function readout(text: string, o: {ink?: Ink; window?: boolean; label?: s
   const el = h('span', 'kit-readout' + (o.window ? ' in-win' : '')); el.dataset.kit = 'readout';
   const words = span('kit-sr', ''), t = {dots: [] as number[], w: 0};
   let now = '';
-  const grid = dotGrid(1, 8, SCREEN_PITCH, (ctx, p) => paint(ctx, [{dots: t.dots, ink: o.ink ? inkAt(el, o.ink) : NoteDeal.INK.white, alpha: el.closest('[aria-disabled="true"], :disabled') ? .3 : 1, quiet: false}], 0, 0, p, 1));
+  const grid = dotGrid(1, 8, SCREEN_PITCH, (ctx, p) => paint(ctx, [{dots: t.dots, ink: roleInk(el, o.ink), alpha: el.closest('[aria-disabled="true"], :disabled') ? .3 : 1, quiet: false}], 0, 0, p, 1));
   el.append(grid.canvas, words);
   const set = (next: string) => { now = next; const d = textDots(FACE_S, now); t.dots = d.dots; t.w = d.w; words.textContent = (o.label ? o.label + ' ' : '') + now; grid.resize(Math.max(1, d.w), 8); grid.repaint(); };
   set(text);
@@ -683,12 +741,11 @@ export interface Option<T> {
 }
 /** Give a key (or a plate) an option's ink and its pair. */
 function inkOption(el: HTMLElement, op: {ink?: Ink; pair?: string}): void {
-  if (op.ink) { inked(el, op.ink); if (op.pair) el.style.setProperty('--kit-ink-pair', op.pair); }
-  else { el.style.removeProperty('--kit-ink'); el.style.removeProperty('--kit-ink-pair'); }
+  if (op.ink) inked(el, op.ink, op.pair); else uninked(el);
 }
 /** One tab stop on the chosen radio (else the first enabled); arrows and Home/End move and choose, skipping disabled
     ones (note-ui.ts rove and choice, as a radiogroup: a radio chosen by arrows is chosen). */
-function roving<T>(group: HTMLElement, radios: () => {b: HTMLButtonElement; o: Option<T>}[], pick: (v: T) => void, order?: (key: string, at: number, n: number) => number | null) {
+export function roving<T>(group: HTMLElement, radios: () => {b: HTMLButtonElement; o: Option<T>}[], pick: (v: T) => void, order?: (key: string, at: number, n: number) => number | null) {
   group.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const all = radios(), live = all.filter(r => !r.b.disabled), at = live.findIndex(r => r.b === e.target);
@@ -706,7 +763,7 @@ function roving<T>(group: HTMLElement, radios: () => {b: HTMLButtonElement; o: O
   });
 }
 /** The radios' tab stops and checked states. */
-function checkRadios<T>(radios: {b: HTMLButtonElement; o: Option<T>}[], value: T, off: boolean) {
+export function checkRadios<T>(radios: {b: HTMLButtonElement; o: Option<T>}[], value: T, off: boolean) {
   const at = radios.findIndex(r => r.o.value === value);
   const stop = at >= 0 && !radios[at].b.disabled ? at : radios.findIndex(r => !r.b.disabled);
   radios.forEach((r, i) => {
@@ -1273,7 +1330,7 @@ export function fader(o: FaderOptions): {el: HTMLDivElement; sync(): void; tick(
   }));
   const cap = h('i', 'cap'); lane.prepend(h('i', 'slot')); lane.append(cap);
   const bars = [0, 1].map(i => { const bar = h('i'), peak = h('b'); bar.style.left = peak.style.left = (i ? 6 : 1) + 'px'; meter.append(bar, peak); return {bar, peak}; });
-  const level = matrixView({face: FACE_S, pitch: 2, reserve: '+00.0', ink: () => NoteDeal.INK.white, dim: () => !!o.disabled?.()});
+  const level = matrixView({face: FACE_S, pitch: 2, reserve: '+00.0', ink: () => whiteAt(level.el), dim: () => !!o.disabled?.()});
   const win = h('div', 'kit-win compact readout', level.el, span('unit', 'dB'));
   f.append(track, win);
   const off = () => !!o.disabled?.(), gesture = o.gesture || kitGesture;

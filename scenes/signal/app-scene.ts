@@ -7,6 +7,8 @@ import type {WebStorageLike} from '../../src/core/storage.js';
 import {NoteStorage} from '../../src/core/storage.js';
 import {NoteSceneQuality} from '../../src/core/scene-quality.js';
 import {createVideoFrameGate} from '../gl/video-frames.js';
+import {closeClip, COLLECTION_FPS, filming, holdAt, openClip} from '../../src/core/film-media.js';
+import type {FilmFeed} from '../../src/input/video-folder.js';
 /** The settings Signal reads (the app's live settings object, through a getter). */
 export interface SignalSettings {signalSource: string; signalMode?: string; signalBreakup?: number; signalMemory?: number; signalMotion?: number; signalTape?: number}
 export interface SignalOptions {
@@ -313,6 +315,12 @@ export function createRhythm(){
 
 export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettings,options: SignalOptions={}){
  const camera=options.camera;
+ // While a video export films (src/core/film.ts) every clip is held, and prepareFilmFrame moves it to each frame's picture.
+ // The live source it hides stays open meanwhile, to come back to; a video folder is filmed from its files.
+ const play=(v: HTMLVideoElement)=>{if(!filming())v.play().catch(()=>{});};
+ const holdCamera=(on: boolean)=>{if(!filming())camera?.setActive(on);};
+ let filmFeed: FilmFeed | null=null,filmed=false,filmedTo=0;
+ const feedNow=()=>filming()?filmFeed?.feed??null:camera?.feed??null;
  let storage=options.storage;
  // The app's storage layer (storage.ts: signalMix), unless the caller gives its own.
  if(storage===undefined)storage=NoteStorage.webStorage('signalMix');
@@ -336,13 +344,13 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
  // the same frames reach the textures, without re-copying one 2.5 times a second at 24 fps, or every frame while paused.
  const footageFrames=createVideoFrameGate(),mediaFrames=createVideoFrameGate();
  function makeVideo(): HTMLVideoElement{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';return v;}
- function discardVideo(v: HTMLVideoElement | undefined){if(!v)return;v.pause();v.onloadedmetadata=v.onerror=null;v.removeAttribute('src');v.load();}
+ function discardVideo(v: HTMLVideoElement | undefined){if(!v)return;v.onloadedmetadata=v.onerror=null;closeClip(v);}
  let builtInVideo=makeVideo(),pending: {index: number; video: HTMLVideoElement} | null=null,requested: number | null=null,requestedDirection=1,selection: string | null=null,shotIndex=playlist.current(),shotAge=0,shotHasBridge=false,bridgeAge=99,bridgeAspect=16/9,cut=0;
  function sourceKey(): string{const key=getSettings().signalSource;return key==='portfolio'||Object.hasOwn(SOURCES,key)?key:'portfolio';}
  function currentSource(): SignalSource{return SOURCES[sourceKey()==='portfolio'?SHOTS[shotIndex].film:sourceKey()];}
  function openVideo(v: HTMLVideoElement,source: SignalSource,start=0){
   v.onloadedmetadata=()=>{if(start>0)v.currentTime=start;};
-  v.src=new URL('./assets/'+source.file+'.mp4',import.meta.url).href;
+  openClip(v,new URL('./assets/'+source.file+'.mp4',import.meta.url).href);
  }
  // A next shot whose video cannot load is stepped over for the one after (docs/architecture.md, "State and phases"), at most
  // SKIP_LIMIT in a row: past that the footage is missing as a whole and the current shot stays on screen, as before.
@@ -376,11 +384,11 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
    openVideo(builtInVideo,source,selected==='portfolio'?SHOTS[shotIndex].start:0);
    delete canvas.dataset.mediaError;
   }
-  if(active&&requested===null&&builtInVideo.paused&&!builtInVideo.ended&&!builtInVideo.error)builtInVideo.play().catch(()=>{});
+  if(active&&requested===null&&builtInVideo.paused&&!builtInVideo.ended&&!builtInVideo.error)play(builtInVideo);
   if(selected==='portfolio'&&!pending)prepareShot(playlist.peek());
  }
  function advanceSource(direction=1){
-  if(camera?.feed||sourceKey()!=='portfolio'||media!==builtIn||requested!==null)return false;
+  if(feedNow()||sourceKey()!=='portfolio'||media!==builtIn||requested!==null)return false;
   requestedDirection=direction<0?-1:1;requested=playlist.peek(requestedDirection);prepareShot(requested);
   // Break the old picture before bringing the new one through it. This does not play a note.
   energy=Math.max(energy,1.35);attack=1;low=Math.max(low,.75);high=Math.max(high,.85);seed+=.73;
@@ -394,7 +402,7 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   newPixels=true;
   bridgeAspect=builtInVideo.videoWidth/builtInVideo.videoHeight||16/9;bridgeAge=0;shotHasBridge=true;cut=0;
   discardVideo(builtInVideo);builtInVideo=pending!.video;shotIndex=playlist.advance(requestedDirection);pending=null;requested=null;shotAge=0;sortAge=1;missed=0;
-  builtInVideo.loop=false;if(active)builtInVideo.play().catch(()=>{});
+  builtInVideo.loop=false;if(active)play(builtInVideo);
   canvas.dataset.source=sourceLabel();delete canvas.dataset.mediaError;
   prepareShot(playlist.peek());
  }
@@ -447,10 +455,10 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.clear(gl.COLOR_BUFFER_BIT);
   canvas.dataset.source=media===builtIn?sourceLabel():fileName;
-  if(active&&sourceKind==='video')(media as HTMLVideoElement).play().catch(()=>{});
+  if(active&&sourceKind==='video')play(media as HTMLVideoElement);
  }
  function presentFeed(){
-  const feed=camera?.feed;
+  const feed=feedNow();
   if(!camera||!feed){releaseFeed();return null;}
   const {video,frames}=feed;
   const mirror=camera.mirror;
@@ -515,10 +523,34 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   strikeAge=0;
   attack=Math.min(1,attack+v*.7);energy=Math.min(1.5,energy+v*.32);low=Math.min(1,low+v*(1-n.pitch)*.55);high=Math.min(1,high+v*n.pitch*.55);seed+=.73;sortAge=1;
   }
-  if(camera?.feed)return;
-  if(sourceKind==='video'&&(media as HTMLVideoElement | null)?.paused)(media as HTMLVideoElement).play().catch(()=>{});if(media===builtIn){startFootage();if(sourceKey()==='portfolio'&&builtInVideo.currentTime-SHOTS[shotIndex].start>=SHOTS[shotIndex].minHold&&energy>.95&&attack>.72)advanceSource();}
+  if(feedNow())return;
+  if(sourceKind==='video'&&(media as HTMLVideoElement | null)?.paused)play(media as HTMLVideoElement);if(media===builtIn){startFootage();if(sourceKey()==='portfolio'&&builtInVideo.currentTime-SHOTS[shotIndex].start>=SHOTS[shotIndex].minHold&&energy>.95&&attack>.72)advanceSource();}
  }
+ // A video export's next frame, `step` seconds after the last one. The shot on screen moves on, or waits at its end for the
+ // cut; the next shot waits on its first picture, so a cut never waits for the decoder.
+ let shotVideo: HTMLVideoElement | null=null,shotTime=0;
+ async function prepareFilmFrame(seconds: number): Promise<void>{
+  const step=Math.max(0,seconds-filmedTo);filmedTo=seconds;
+  if(!filmed){filmed=true;filmFeed=camera?.filmFeed()??null;}
+  if(filmFeed&&await filmFeed.prepare(step))return;
+  if(media!==builtIn){await ready;}
+  startFootage();
+  const mix=sourceKey()==='portfolio',shot=SHOTS[shotIndex],video=builtInVideo;
+  if(shotVideo!==video){shotVideo=video;shotTime=mix?shot.start:0;}
+  shotTime+=step;
+  if(mix)shotTime=Math.min(shotTime,shot.end);
+  else if(video.duration>0)shotTime%=video.duration;
+  if(!await holdAt(video,shotTime,COLLECTION_FPS))throw Error('Signal could not read its footage ('+currentSource().label+').');
+  // A next shot that cannot load is stepped over (skipShot), as live.
+  while(mix&&pending){
+   const next: HTMLVideoElement=pending.video;
+   if(await holdAt(next,SHOTS[pending.index].start,COLLECTION_FPS)||pending?.video===next)break;
+  }
+ }
+ /** The film is over: its folder decoder goes, and the live shot or source plays on. */
+ function endFilm(){filmed=false;filmedTo=0;shotVideo=null;filmFeed?.close();filmFeed=null;releaseFeed();}
  function frame(elapsed: number){if(!active)return;const start=performance.now();const dt=Math.max(.001,Math.min(.05,elapsed||1/60));time+=dt;resize();
+  if(filmed&&!filming())endFilm();
   const live=presentFeed();
   const useFootage=!live&&media===builtIn;
   if(useFootage){startFootage();if(builtInVideo.readyState>=2&&!builtInVideo.seeking)shotAge+=dt;bridgeAge+=dt;if(sourceKey()==='portfolio'){if(builtInVideo.readyState>=2&&builtInVideo.currentTime>=SHOTS[shotIndex].end-.08){builtInVideo.pause();advanceSource();}enterShot();}}
@@ -593,17 +625,17 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
   canvas.dataset.cut=(live?0:cut).toFixed(2);
  }
  canvas.dataset.source=sourceLabel();
- return {ready,frame,noteOn,loadFile,resetSource,advanceSource,
+ return {ready,frame,prepareFilmFrame,noteOn,loadFile,resetSource,advanceSource,
   noteOff(note: number){held.delete(note);},
   move(note: number,x: number,y: number){const n=held.get(note);if(!n)return;n.x=Math.max(0,Math.min(1,x));n.y=Math.max(0,Math.min(1,y));},
   setActive(value: boolean){
    if(value===active)return false;
    active=value;canvas.style.display=value?'block':'none';
-   camera?.setActive(value);
+   holdCamera(value);
    if(value){
     resize();needsReset=true;
     if(media===builtIn)startFootage();
-    if(sourceKind==='video')(media as HTMLVideoElement | null)?.play().catch(()=>{});
+    if(sourceKind==='video'&&media)play(media as HTMLVideoElement);
    }else{
     releaseFeed();
     // Re-entry resets feedback from the source. Leave the paused deck and
@@ -616,6 +648,6 @@ export function create(canvas: HTMLCanvasElement,getSettings: () => SignalSettin
    }
    return value;
   },
-  dispose(){active=false;camera?.setActive(false);releaseFeed();loadToken++;releaseMedia();discardVideo(builtInVideo);discardVideo(pending?.video);gl.deleteTexture(bridgeTexture);gl.deleteTexture(footageTexture);for(const t of targets){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fbo);}gl.deleteTexture(sourceTexture);programs.forEach(p=>gl.deleteProgram(p.p));gl.deleteVertexArray(vao);}
+  dispose(){active=false;holdCamera(false);filmFeed?.close();filmFeed=null;releaseFeed();loadToken++;releaseMedia();discardVideo(builtInVideo);discardVideo(pending?.video);gl.deleteTexture(bridgeTexture);gl.deleteTexture(footageTexture);for(const t of targets){gl.deleteTexture(t.tex);gl.deleteFramebuffer(t.fbo);}gl.deleteTexture(sourceTexture);programs.forEach(p=>gl.deleteProgram(p.p));gl.deleteVertexArray(vao);}
  };
 }

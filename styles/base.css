@@ -5,6 +5,7 @@ html.note-loading, html.note-loading body { background:var(--note-casing); }
 html.pool-loading #light-canvas { visibility:hidden; }
 /* Loader: the NOTE mark and, beneath it, the scene name in 12px muted type. */
 #pool-loader { position:fixed; inset:0; z-index:90; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:var(--note-pad); background:var(--note-casing); opacity:0; visibility:hidden; pointer-events:none; transition:opacity 800ms var(--note-ease),visibility 0s 800ms; }
+#pool-loader .loading-mark { filter: var(--case-mark-filter, none); }
 html.note-loading #pool-loader { opacity:1; visibility:visible; pointer-events:auto; transition:none; }
 .loading-scene { min-height:1.35em; margin:0; color:var(--note-text-muted); font:var(--note-weight-text) var(--note-text-xs)/var(--note-leading) var(--note-font); text-align:center; }
 .loading-mark { width:64px; height:64px; opacity:0; animation:note-arrive 480ms var(--note-ease) 100ms forwards; }

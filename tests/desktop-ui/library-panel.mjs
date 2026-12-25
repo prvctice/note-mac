@@ -70,7 +70,7 @@ async function desktop(deal, {n = 5, width = 1728, height = 1080} = {}) {
 const reopen = async () => { await read(`document.getElementById('library-toggle').click()`); await page.waitFor(`!document.querySelector('.lib-page')?.isConnected`, {what: 'the Library gone'}); await open(); };
 const open = async () => {
   await page.clickOn('#library-toggle');
-  await page.waitFor(`document.getElementById('library-toggle').getAttribute('aria-expanded') === 'true' && (p => Math.abs(p.getBoundingClientRect().left - 14) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
+  await page.waitFor(`document.getElementById('library-toggle').getAttribute('aria-expanded') === 'true' && (p => Math.abs(p.getBoundingClientRect().left - 8) < 1)(document.getElementById('side-panel'))`, {what: 'the Library in place'});
   await page.waitFor(`document.querySelectorAll(${J(ROW)}).length > 0 && !document.querySelector(${J(NEW)}).disabled`, {what: 'the rows'});
   await sleep(300);
 };

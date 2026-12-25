@@ -125,7 +125,7 @@ export function buildOverflow(T:typeof THREE,renderer:THREE.WebGLRenderer,getNot
   if(balls)return buildOverflowBalls(T,renderer,getNotes,stats,{scene,camera,cushion,hits,time,energy,hue,targetHue,shadowMap,shadowGeo,followSphere,floorMat,sky,floor,sun});
   const templates=new Map<string,Template>(),actors:Actor[]=[],pending:[number,number][]=[],held=new Map<number,Note>();let serial=0,width=0,height=0,loaded=false;
   const totals:Record<string,number>={};
-  Promise.all(CAST.map(async config=>{
+  const cast=Promise.all(CAST.map(async config=>{
     const gltf=await new GLTFLoader().loadAsync('assets/walk/cast/'+config.id+'.glb') as GLTF;
     for(const name of [config.walk,config.idle,config.dance,config.wave,config.fall,...config.recover])if(!gltf.animations.some(c=>c.name===name))throw Error(config.id+': missing '+name);
     if(config.id==='strong'){
@@ -206,7 +206,7 @@ export function buildOverflow(T:typeof THREE,renderer:THREE.WebGLRenderer,getNot
   }
   function noteOn(midi:number,note:Note){pending.push([midi,Math.max(.2,Math.min(1,Number(note?.vel??note?.velocity)||.8))]);if(pending.length>48)pending.shift();held.set(midi,note);}
   function configure(){renderer.shadowMap.enabled=false;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));}
-  return {activate:configure,noteOn,release(){held.clear();pending.length=0;actors.forEach(remove);actors.length=0;energy.value=0;cushion.clear();},frame(dt:number){
+  return {ready:cast,activate:configure,noteOn,release(){held.clear();pending.length=0;actors.forEach(remove);actors.length=0;energy.value=0;cushion.clear();},frame(dt:number){
     time.value+=dt;const notes=getNotes();notes.forEach((n,m)=>{if(held.get(m)!==n)noteOn(m,n);});held.forEach((n,m)=>{if(!notes.has(m))held.delete(m);});
     // The floor holds 36 dancers. A note past that still drops its dancer at once (every note shows): the oldest one
     // standing tumbles off the floor (its roll is its exit), and at most 12 roll away at once (past that the one that

@@ -41,6 +41,7 @@ body #side-panel .display-row:has(>.kit-display[hidden]){padding-top:0}
 /* The divider: the gutter between the panel and the scene, a short hairline grip in its middle that lights under the pointer. */
 body.instrument-frame #side-panel-divider{position:fixed;z-index:9;top:var(--frame-t);bottom:var(--visual-bottom-now);left:calc(var(--scene-l-now) - var(--frame-edge));width:var(--frame-edge);
   cursor:col-resize;touch-action:none;outline:none}
+body.instrument-frame #side-panel-divider::after{content:'';position:absolute;inset:0 -3px} /* at least 14 px to grab */
 body.instrument-frame #side-panel-divider::before{content:'';position:absolute;left:50%;top:50%;width:2px;height:40px;margin:-20px 0 0 -1px;border-radius:1px;
   background:var(--note-track);transition:background var(--note-dur) var(--note-ease),height var(--note-dur) var(--note-ease),margin var(--note-dur) var(--note-ease)}
 body.instrument-frame #side-panel-divider:is(:hover,.dragging,:focus-visible)::before{height:72px;margin-top:-36px;background:var(--note-text)}

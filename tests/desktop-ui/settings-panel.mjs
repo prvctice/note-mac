@@ -1,7 +1,7 @@
 // The Settings panel (src/ui/panels/settings-panel.ts) on the real desktop page and the
 // fake desktop host: muted headless Chrome, its own $TMPDIR profile, no window, no sound.
 //   - ⌘, opens it in its own window (never docked: what is docked stays), or brings that window to the front; its pages
-//     are Audio, MIDI, DAW, Video Out, Export, Assistant, Skills, General; the window has no Put back. A docked Settings stored by an earlier run
+//     are Audio, MIDI, DAW, Video Out, Export, Assistant, Skills, Look, General; the window has no Put back. A docked Settings stored by an earlier run
 //     opens as the window. Everything below runs in that window's own page (a peer of the main page's fake: one native
 //     side behind both).
 //   - Audio: the output picker lists what desktop_settings outputs reports ("System default" first); choosing one
@@ -89,7 +89,7 @@ try {
   await settingsWindow();
   assert.equal(await read(`document.getElementById('side-panel-title').textContent`), 'Settings');
   assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel [role=radiogroup][aria-label="Settings pages"] [role=radio]')].map(b => b.textContent)`),
-    ['Audio', 'MIDI', 'DAW', 'Video Out', 'Export', 'Assistant', 'Skills', 'General']);
+    ['Audio', 'MIDI', 'DAW', 'Video Out', 'Export', 'Assistant', 'Skills', 'Look', 'General']);
   assert.equal(await read(`!!document.getElementById('side-panel-put-back') || [...document.querySelectorAll('#side-panel button')].some(b => b.getAttribute('aria-label') === 'Put back')`), false, 'no Put back in its window');
   ok('⌘, and NOTE → Settings… open Settings in its own window (Sound stays docked), again bring it to the front; its pages; no Put back');
   // There is no Settings card (no Audio & MIDI page, footer word or help link), and the website's Audio & MIDI panel

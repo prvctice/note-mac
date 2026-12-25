@@ -41,7 +41,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
   await wait(`document.body.classList.contains('tracks-open')`, 'Tracks open');
   await press('#library-toggle');
   await current('song-1');
-  await wait(`Math.abs(document.querySelector('#side-panel').getBoundingClientRect().left - 14) < 1`, 'Library docked');
+  await wait(`Math.abs(document.querySelector('#side-panel').getBoundingClientRect().left - 8) < 1`, 'Library docked');
   const original = await page.eval('__fakeDesktop.looper.snapshot()');
   const first = await navigate(-100);
   await page.eval("__vizi.timeline.select({kind:'track', track:0})");

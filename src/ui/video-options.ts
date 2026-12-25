@@ -1,7 +1,7 @@
 /* Export video…'s options step (desktop): the kit Menu of the film's picture, 1080p or 720p at 30 or 60 fps (the one used
    last lit; 1080p · 30 fps until one is chosen), under a title naming the visual it films: the one on screen. Choosing one
-   opens the save sheet (the export: src/desktop/export.ts exportRun, the Export window). A visual that cannot be filmed yet
-   (Signal: src/core/film.ts UNFILMABLE) says so in the Menu instead, and offers nothing to choose. Opened from File →
+   opens the save sheet (the export: src/desktop/export.ts exportRun, the Export window). A visual on a camera
+   or a stream says first that its own clips are filmed instead. Opened from File →
    Export video…, the Library's song rows (Export → Video…, ⋯ → Export video…) and the Tracks band's Song Menu. */
 import {openMenu, type KitMenu, type MenuItem} from './kit.js';
 import {filmStage} from '../core/film.js';
@@ -16,12 +16,10 @@ export interface VideoOptions {
   keyboard?: boolean;
   onClose?(): void;
 }
-/** What the step offers for the visual on screen: its title, and the choices (or why there are none). */
+/** What the step offers for the visual on screen: its title, and the choices and what is filmed in place of a live source. */
 export function videoItems(start: (film: FilmChoice) => void): MenuItem[] {
-  const v = filmStage()?.visual() ?? {name: 'The visual', why: 'Films are made in the desktop app.'};
-  if (v.why) return [{title: v.name + ' cannot be filmed yet'}, {label: 'Choose another visual', disabled: true, hint: v.why, run: () => {}}];
-  const last = lastFilm();
-  return [{title: 'Film ' + v.name + ' at'},
+  const v = filmStage()?.visual() ?? {name: 'the visual', note: null}, last = lastFilm();
+  return [{title: 'Film ' + v.name + ' at'}, ...(v.note ? [{label: v.note, disabled: true, run: () => {}}] : []),
     ...FILM_CHOICES.map(c => ({label: filmWord(c), checked: c.height === last.height && c.fps === last.fps, run: () => { rememberFilm(c); start(c); }}))];
 }
 /** Open the step at `opener` (a key, or a point: the menu bar's item opens it over the scene). */

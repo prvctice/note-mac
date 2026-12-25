@@ -42,11 +42,11 @@ assert.ok(!NEVER_SHIP.test('src/core/events.js'), 'emitted .js ships when someth
 // an import are two URLs in a dev checkout: the module would run twice).
 const isScript = ts => !/^(?:import|export)[\s{*]/m.test(fs.readFileSync(path.join(repo, ts), 'utf8'));
 const tagsOf = page => [...fs.readFileSync(path.join(repo, page), 'utf8').matchAll(/<script[^>]*\ssrc="([^"?]+)[?"]/g)].map(m => m[1]);
-assert.deepEqual(tagsOf('index.html'), ['src/core/startup.js', 'src/core/scene-catalog.js', 'src/web/host-hook.js', 'src/core/loading-scene.js', 'src/rust-app.js'],
-  'index.html loads the two classic <head> scripts, the web host hook, scene loader and one module entry');
+assert.deepEqual(tagsOf('index.html'), ['src/core/case.js', 'src/core/startup.js', 'src/core/scene-catalog.js', 'src/web/host-hook.js', 'src/core/loading-scene.js', 'src/rust-app.js'],
+  'index.html loads the classic <head> scripts, the web host hook, scene loader and one module entry');
 assert.match(fs.readFileSync(path.join(repo, 'index.html'), 'utf8'), /<script type="module" data-note-script src="src\/rust-app\.js"><\/script>/, 'the Rust entry is a module tag startup recovery counts');
 assert.match(fs.readFileSync(path.join(repo, 'index.html'), 'utf8'), /<script data-note-script src="src\/web\/host-hook\.js[?"]/, 'the web host hook is a classic tag (not a module) that startup recovery counts');
-assert.ok(isScript('src/core/startup.ts') && isScript('src/core/scene-catalog.ts') && isScript('src/core/loading-scene.ts') && isScript('src/web/host-hook.js'), 'the <head> scripts, scene loader and web host hook stay classic');
+assert.ok(isScript('src/core/case.ts') && isScript('src/core/startup.ts') && isScript('src/core/scene-catalog.ts') && isScript('src/core/loading-scene.ts') && isScript('src/web/host-hook.js'), 'the <head> scripts, scene loader and web host hook stay classic');
 assert.deepEqual(tagsOf('help.html'), [], 'Help does not load scripts');
 const tags = new Set([...tagsOf('index.html'), ...tagsOf('help.html')]);
 // Every import specifier in the app's sources (static, side-effect and dynamic), resolved against its file.

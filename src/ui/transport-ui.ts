@@ -970,7 +970,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const midiOnly = () => recordTracks && !!host.midiOnly;
   const recordInDaw = 'MIDI Only · Record in your DAW';
   const splitStored = +store.get(SPLIT_KEY)!;
-  timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, tempo: () => host.tempo, deal: NoteDeal.current, audio: audioTracks,
+  timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, tempo: () => host.tempo, audio: audioTracks,
     onError: tell,onMessage:(text,no)=>no?refused(text):toast(text),
     follow: store.get(FOLLOW_KEY) !== '0', split: splitStored > 0 && splitStored < 1 ? splitStored : .5, snap: store.get(SNAP_KEY) !== '0',
     audition: {on: (t, midi, velocity) => host.auditionOn(t, midi, velocity), off: (t, midi) => host.auditionOff(t, midi)},
@@ -1076,7 +1076,6 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   band.addEventListener('transitionrun', event => { if (event.target === band && event.propertyName === 'height') holdBand(); });
   band.addEventListener('transitionend', event => { if (event.target === band && event.propertyName === 'height') letGo(); });
   band.addEventListener('transitioncancel', event => { if (event.target === band && event.propertyName === 'height') letGo(); });
-  band.style.setProperty('--ring', timeline.ring);
   showView();
   // The count-in's owner can change it on its own (the desktop engine: a song's, MCP's): the cap follows its cache.
   NoteStore.subscribe(state => state.settings.countIn, () => { showTools(); });
@@ -1093,8 +1092,13 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   band.style.setProperty('--tracks-ruler', NoteTimeline.RULER + 'px');
   band.style.setProperty('--tracks-gap', (NoteTimeline.GAP || 0) + 'px');
   // The headers wear the deal's track inks (the swatch) and record's vermilion.
-  band.style.setProperty('--rec-ink', NoteDeal.INK.vermilion);
-  timeline.trackInks().forEach((ink, t) => { if (!heads$[t]) return; heads$[t].head.style.setProperty('--ink', ink.bg); if (audioUi) heads$[t].head.style.setProperty('--ink-fg', ink.fg); });
+  const inkBand = () => {
+    band.style.setProperty('--ring', timeline.ring);
+    band.style.setProperty('--rec-ink', `var(--case-record, ${NoteDeal.INK.vermilion})`);
+    timeline.trackInks().forEach((ink, t) => { if (!heads$[t]) return; heads$[t].head.style.setProperty('--ink', ink.bg); if (audioUi) heads$[t].head.style.setProperty('--ink-fg', ink.fg); });
+    const t = soundPage?.track(); if (t != null) soundPage!.element.style.setProperty('--ink', timeline.trackInks()[t].bg);
+  };
+  inkBand(); NoteDeal.subscribe(() => { inkBand(); showAddKey(); });
   // A track with no instrument of its own follows the selection: its name follows the sound.
   window.addEventListener('note-readout', event => { if ((event as CustomEvent<ReadoutDetail | null>).detail?.sound != null) render(last); });
 
@@ -1619,7 +1623,9 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const off = passRuns();
     if (addKey.disabled !== off) addKey.disabled = off;
     // The next track's pair from the deal (the colour it will wear once added).
-    const next = NoteDeal.current.tracks[Math.min(shownCount, NoteDeal.current.tracks.length - 1)];
+    // A colored case has an ink of its own for this key, turned round where it would sink into a black band.
+    const {tracks, case: worn, band} = NoteDeal.current, swap = worn && !band && NoteDeal.contrast(worn.add, NoteDeal.PANEL) < 3;
+    const next = worn ? {bg: swap ? worn.addText : worn.add, fg: swap ? worn.add : worn.addText, name: 'add'} : tracks[Math.min(shownCount, tracks.length - 1)];
     if (next && addKey.style.getPropertyValue('--kit-ink') !== next.bg) { addKey.style.setProperty('--kit-ink', next.bg); addKey.style.setProperty('--kit-ink-pair', next.fg); addKey.dataset.ink = next.name; repaintAll(addKey); }
   }
   function render(s: BandState) {
