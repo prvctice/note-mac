@@ -69,7 +69,7 @@ try {
     await reset();
     const b = await page.box('#keyboard');
     assert.ok(b, 'the on-screen keys show');
-    const x = b.x, y = b.y + b.h * 0.3;
+    const x = b.x + 20, y = b.y + b.h * 0.3;   // the middle itself may be the gap between two keys
     await page.mouse('mouseMoved', x, y); await page.mouse('mousePressed', x, y); await sleep(300);
     await page.mouse('mouseReleased', x, y); await sleep(400);
     one(await notes());

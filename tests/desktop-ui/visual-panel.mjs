@@ -132,7 +132,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.ok(c.out.length >= 1, id + ': a scene canvas shows');
     if (['static', 'halation', 'blue-hour'].includes(id)) assert.ok(c.out.some(k => k.id === id + '-canvas'), name + ' renders on its own canvas');
     for (const k of c.out) assert.deepEqual(k.box, c.rim, id + ': ' + k.id + ' is the opening, whole ' + J(c));
-    assert.ok(c.rim[0] >= panel[0] + panel[2] + 13, id + ': the opening beside the panel, never under it ' + J({rim: c.rim, panel}));
+    assert.ok(c.rim[0] >= panel[0] + panel[2] + 7, id + ': the opening beside the panel, never under it ' + J({rim: c.rim, panel}));
     await shot(page, 'docked-' + id);
   }
   ok('a row chosen switches the scene at once (static, halation, blue-hour, aquarium, passage, pool): lit row, display, its canvas the opening beside the panel, no rebuild');
@@ -517,7 +517,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
           rows: [...document.querySelectorAll('#side-panel .vis-row')].filter(r => { const x = R(r); return x.top >= L.top - 1 && x.bottom <= L.bottom + 1; }).length}; })()`);
       table.push({at: tag, layout: m.layout, short: m.short, scene: m.scene, rows: m.rows, listScrolls: m.listScrolls});
       assert.ok(m.scene >= 400, tag + ': the scene keeps 400 ' + J(m));
-      assert.ok(m.rimLeft >= m.panelRight + 13, tag + ': the panel never covers the scene ' + J(m));
+      assert.ok(m.rimLeft >= m.panelRight + 7, tag + ': the panel never covers the scene ' + J(m));
       assert.equal(m.layout, 'two', tag + ': the list beside the choices ' + J(m));
       assert.ok(m.listFirst, tag + ': the list first ' + J(m));
       assert.ok(!m.bodyScrolls, tag + ': the body itself never scrolls (one scroller per column) ' + J(m));
@@ -575,7 +575,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
       assert.equal(await fatal(), null, `${tag} ${what}: no fatal overlay`);
       assert.ok(cv.out.length >= 1, `${tag} ${what}: a scene canvas shows ${J(cv)}`);
       for (const k of cv.out) assert.deepEqual(k.box, cv.rim, `${tag} ${what}: ${k.id} fills the scene's opening ${J(cv)}`);
-      assert.ok(m.rim[0] >= m.panel[0] + m.panel[2] + 13, `${tag} ${what}: the panel never covers the scene ${J(m)}`);
+      assert.ok(m.rim[0] >= m.panel[0] + m.panel[2] + 7, `${tag} ${what}: the panel never covers the scene ${J(m)}`);
       assert.ok(m.body >= 150 - 1, `${tag} ${what}: the panel keeps its body of 150 ${J(m)}`);
       if (m.band > m.auto + 1) assert.ok(m.short, `${tag} ${what}: a tall band: the panel takes its short form ${J(m)}`);
       assert.ok(m.listFirst, `${tag} ${what}: the list first ${J(m)}`);

@@ -52,7 +52,7 @@ async function exercise(id, rgba8) {
   const controls = {prismMaterial:'metal', prismObject:'star', prismLighting:'daylight', signalSource:'portfolio'};
   const settings = () => controls;
   // A controller stand-in fed by a generated canvas. No user hardware or files.
-  const feed = {feed:null, mirror:false, frameScale:1, setActive() {}, stop() {}, sourceId:'fixture'};
+  const feed = {feed:null, mirror:false, frameScale:1, setActive() {}, stop() {}, filmFeed: () => null, sourceId:'fixture'};
   let scene;
   const frames = [], cycles = [];
   async function sample(dt) {
@@ -115,7 +115,7 @@ async function exercise(id, rgba8) {
           if (prism) notes.clear();
           else scene.noteOff(60);
         }
-        if (scene.prepareFilmFrame) await scene.prepareFilmFrame(frames.length / 24);
+        if (scene.prepareFilmFrame && !signal) await scene.prepareFilmFrame(frames.length / 24);   // Signal's is for a film; here it plays live
         await sample(1 / 24);
         if (i === 0) steady = writes;
         if (writes !== steady) throw Error(id + ' reallocated while playing');
@@ -176,6 +176,7 @@ async function exercise(id, rgba8) {
     return {cycles, frames, motion, playback, instanceBytes, setupCalls};
   } finally {
     scene?.dispose?.();
+    (await import('/src/core/film.js')).filmStage()?.active && (await import('/src/core/film.js')).installFilmStage({active:false});   // Blue Hour's film
     gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

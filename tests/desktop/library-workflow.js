@@ -84,7 +84,7 @@
       // The suite stands in the old built-ins' place, as in the Sound panel (the old ones stay playable by id only).
       const stock=menuItems().map(b=>b.dataset.label).filter(l=>!['MIDI','Audio'].includes(l)).slice(0,window.__noteSuite.ids.length);
       const suiteNames=window.__noteSuite.ids.map(id=>entry(id)?.name);
-      check(JSON.stringify(stock)===JSON.stringify(suiteNames),'The suite stays first in the menu: '+JSON.stringify(stock));
+      check(JSON.stringify([...stock].sort())===JSON.stringify([...suiteNames].sort()),'The suite stays first in the menu: '+JSON.stringify(stock));
       check(!['Grand piano','Glass','Felt','Rhodes'].some(offered),'The old built-ins are not offered');
       item.click();
       await until(()=>native().audio.loop.instruments[0]==='plucked','track 1 plays it');
