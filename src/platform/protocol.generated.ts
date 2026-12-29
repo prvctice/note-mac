@@ -1,5 +1,5 @@
 // Generated from Rust. Run node scripts/generate-desktop-protocol.mjs.
-export const DESKTOP_BRIDGE_VERSION = 60 as const;
+export const DESKTOP_BRIDGE_VERSION = 63 as const;
 export const ENGINE_TRACK_COUNT = 6 as const;
 export const EXPORT_STOPPED = "Stopped. Nothing was saved." as const;
 export const EXPORT_RATES = [44100, 48000, 96000] as const;
@@ -71,8 +71,47 @@ midis: Array<number>,
  */
 plate: Array<string>, voicing: number, };
 export type NativeDevice = { id: string, name: string, };
-export type NativeState = { enabled: boolean, input: NativeDevice | null, chosen: NativeDevice | null, devices: Array<NativeDevice>, configuration: NativeConfiguration, status: string, held: Array<[number, number]>, pedalled: Array<number>, sustain: boolean, wheel: number, messages: number, overflows: number, error: string | null, };
-export type NativeEvent = { "type": "pad", key: number, pad: number, velocity: number, } | { "type": "dawButton", number: number, pressed: boolean, } | { "type": "press", midi: number, rawVelocity: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
+export type NativeInput = { id: string, name: string, handle: number,
+/**
+ * The channel this keyboard is heard on (`None`: all).
+ */
+channel: number | null,
+/**
+ * Plugged in (or back) while MIDI was running: worth saying so. False
+ * for what was there when MIDI came on and what the player switched on.
+ */
+arrived: boolean, };
+export type NativeState = { enabled: boolean,
+/**
+ * Every open input, all of them playing.
+ */
+inputs: Array<NativeInput>,
+/**
+ * The input that played last (0: none has).
+ */
+current: number,
+/**
+ * The inputs the player turned off.
+ */
+off: Array<NativeDevice>,
+/**
+ * Ports that are not keyboards (a DAW or control-surface port, a bus)
+ * which the player turned on all the same.
+ */
+on: Array<NativeDevice>,
+/**
+ * Inputs that were playing and went away: each comes back by itself.
+ */
+waiting: Array<NativeDevice>,
+/**
+ * The paired MiniLab DAW port's id, when it is open for its buttons.
+ */
+daw: string | null, devices: Array<NativeDevice>, configuration: NativeConfiguration, status: string, held: Array<[number, number]>, pedalled: Array<number>, sustain: boolean, wheel: number,
+/**
+ * The mod wheel: 0 at rest, 1 at the top.
+ */
+modulation: number, messages: number, overflows: number, error: string | null, };
+export type NativeEvent = { "type": "pad", key: number, pad: number, velocity: number, } | { "type": "dawButton", number: number, pressed: boolean, } | { "type": "press", midi: number, rawVelocity: number, velocity: number, } | { "type": "release", midi: number, } | { "type": "keyUp", midi: number, } | { "type": "pedal", value: number, } | { "type": "pressure", channel: number, key: number | null, value: number, } | { "type": "bend", midi: number, semitones: number, } | { "type": "control", program: boolean, number: number, value: number, channel: number, };
 export type Mode = "empty" | "recording" | "playing" | "overdubbing" | "paused";
 export type LoopPhase = "empty" | "paused" | "playing" | "countIn" | "waiting" | "recording" | "overdubbing";
 export type Cycle = { start: number, end: number, };
@@ -124,6 +163,10 @@ trackIds?: number[],
  */
 playable: boolean,
 /**
+ * The song's time signature, when it is not 4/4.
+ */
+meter?: TimeSignature,
+/**
  * The drum machine's playhead (songs with drums): the pattern playing,
  * each voice's step, whether a fill plays and a queued pattern.
  * Published with every state, as often as the beat (each sixteenth
@@ -131,6 +174,8 @@ playable: boolean,
  */
 drums?: DrumView, };
 export type TrackKind = "midi" | "audio";
+export type SectionOp = "move" | "duplicate" | "insert" | "delete";
+export type TimeSignature = "4/4" | "2/4" | "3/4" | "5/4" | "6/4" | "7/4" | "6/8" | "7/8" | "9/8" | "12/8";
 export type AudioClip = { id: string, at: number,
 /**
  * The tempo the take's beats are counted at, so the part follows the
@@ -138,7 +183,18 @@ export type AudioClip = { id: string, at: number,
  * recorded follows). 0: none, the part keeps its own speed at any
  * tempo. A song that says needs version 9.
  */
-tempo?: number, };
+tempo?: number,
+/**
+ * The part's volume in dB ([`GAIN_DB`]; 0: the take as recorded). A
+ * song that uses it, or a fade, needs [`EDITING_VERSION`].
+ */
+gain?: number,
+/**
+ * The fade in and the fade out, each `[start, end]` in beats from `at`,
+ * so they stay with the audio when the part moves and both halves of a
+ * split sound as the whole did.
+ */
+fadeIn?: [number, number], fadeOut?: [number, number], };
 export type LoopNote = { id: number, beat: number, duration: number, midi: number, velocity: number, raw?: number, };
 export type WheelPoint = { beat: number, bend: number, pad_y?: number, };
 export type MoveLane = { to: string, points: Array<[number, number]>, };
@@ -157,13 +213,34 @@ controls?: TrackControls, };
 export type SongSound = { environment?: FieldSound, tracks: Array<TrackSound>, };
 export type RackUnit = { type: string, id: string, on?: boolean, options?: Record<string, unknown>, values: Record<string, number>, };
 export type Rack = { chain?: string, name?: string, edited?: boolean, units: Array<RackUnit>, };
-export type RackStrip = { "kind": "track", "track": number } | { "kind": "drums" } | { "kind": "master" };
+export type RackStrip = { "kind": "track", "track": number } | { "kind": "drums" } | { "kind": "master" } | { "kind": "shared", "track": number };
+export type SharedChannel = {
+/**
+ * Its own for as long as the song has it; never 0.
+ */
+id: number, name: string, level?: number, pan?: number, lowCut?: number, mute?: boolean, solo?: boolean,
+/**
+ * What each strip sends it, 0 to 1, by [`RackStrip::volume_key`]. A
+ * strip that sends nothing is not here.
+ */
+sends?: Record<string, number>, rack?: Rack, };
+export type SharedControl = "level" | "pan" | "lowCut";
+export type SharedEdit = { "kind": "add" } | { "kind": "remove", id: number, } | { "kind": "rename", id: number, name: string, } | { "kind": "set", id: number, control: SharedControl, value: number, } | { "kind": "mute", id: number, on: boolean, } | { "kind": "solo", id: number, on: boolean, } | { "kind": "send", id: number, strip: RackStrip, value: number, };
 export type SongRacks = {
 /**
  * Independent from the effects list. Replacing a chain preserves the lane.
  */
-volume?: Record<string, [number, number][]>, tracks: Array<Rack | null>, drums?: Rack, master?: Rack, };
-export type RackAction = { "kind": "volume", strip: RackStrip, points: Array<[number, number]>, revision: number, } | { "kind": "add", strip: RackStrip, type: string, at?: number, } | { "kind": "remove", strip: RackStrip, unit: string, } | { "kind": "move", strip: RackStrip, from: number, to: number, } | { "kind": "setOn", strip: RackStrip, unit: string, on: boolean, } | { "kind": "set", strip: RackStrip, unit: string, param: string, value: number, } | { "kind": "setOption", strip: RackStrip, unit: string, option: string, value: number | string | boolean, } | { "kind": "load", strip: RackStrip, chain: string, } | { "kind": "saveAs", strip: RackStrip, name: string, } | { "kind": "clear", strip: RackStrip, } | { "kind": "readChains" } | { "kind": "letGo" };
+volume?: Record<string, [number, number][]>,
+/**
+ * Automation of every other control, by [`lane_key`] (version 10).
+ */
+lanes?: Record<string, [number, number][]>, tracks: Array<Rack | null>, drums?: Rack, master?: Rack,
+/**
+ * The shared effect channels, in the order the Mixer shows them
+ * (version 10).
+ */
+shared?: Array<SharedChannel>, };
+export type RackAction = { "kind": "volume", strip: RackStrip, points: Array<[number, number]>, revision: number, } | { "kind": "lane", strip: RackStrip, to: string, points: Array<[number, number]>, revision: number, } | { "kind": "add", strip: RackStrip, type: string, at?: number, } | { "kind": "remove", strip: RackStrip, unit: string, } | { "kind": "move", strip: RackStrip, from: number, to: number, } | { "kind": "setOn", strip: RackStrip, unit: string, on: boolean, } | { "kind": "set", strip: RackStrip, unit: string, param: string, value: number, } | { "kind": "setOption", strip: RackStrip, unit: string, option: string, value: number | string | boolean, } | { "kind": "load", strip: RackStrip, chain: string, } | { "kind": "saveAs", strip: RackStrip, name: string, } | { "kind": "clear", strip: RackStrip, } | { "kind": "readChains" } | { "kind": "shared", edit: SharedEdit, } | { "kind": "letGo" };
 export type RackDisplay = { "kind": "hz" } | { "kind": "seconds" } | { "kind": "ms", scale: number, } | { "kind": "db" } | { "kind": "ratio" } | { "kind": "percent", from: number, to: number, } | { "kind": "plain", suffix: string, };
 export type RackParam = {
 /**
@@ -231,9 +308,15 @@ export type RackState = {
  */
 revision: number,
 /**
- * Track 1…4, the drums, the master (a page shows the strips in use).
+ * The tracks, the drums, the master (a page shows the strips in use),
+ * then the song's shared channels.
  */
-strips: Array<RackStripView>, menu: Array<RackMenuGroup>, chains: Array<RackChainInfo>, maxUnits: number, stripBudget: number, sessionBudget: number,
+strips: Array<RackStripView>,
+/**
+ * The song's shared channels: their names, controls and what each strip
+ * sends them. Their racks are among `strips`.
+ */
+shared: Array<SharedChannel>, menu: Array<RackMenuGroup>, chains: Array<RackChainInfo>, maxUnits: number, stripBudget: number, sessionBudget: number,
 /**
  * What every rack costs now.
  */
@@ -374,8 +457,17 @@ accents?: Array<number>,
  * One lane per voice.
  */
 lanes: Array<DrumLane>, };
-export type DrumStrip = { level: number, pan: number, mute: boolean, solo: boolean, };
-export type DrumStripChange = { level?: number, pan?: number, mute?: boolean, solo?: boolean, };
+export type DrumStrip = { level: number, pan: number, mute: boolean, solo: boolean,
+/**
+ * What the drums send into the song's room, 0…1, over the kit's own
+ * room (0: none, as every song saved before the control existed).
+ */
+reverb?: number,
+/**
+ * The low cut's corner in Hz (0: off).
+ */
+lowCut?: number, };
+export type DrumStripChange = { level?: number, pan?: number, mute?: boolean, solo?: boolean, reverb?: number, lowCut?: number, };
 export type DrumPadSample = { hash: string, name: string, };
 export type DrumKitVoice = { level: number, pan: number, tune: number, decay: number, tone: number, drive: number, choke: number, sample?: DrumPadSample, };
 export type DrumKitSound = { kit: string, voices: Array<DrumKitVoice>, };
@@ -430,7 +522,13 @@ samples?: Array<DrumPadSample>,
  * its drums. Absent: the stock kit `kit` as it comes.
  * [`DrumMachine::kit_changed`] says whether the pads moved since.
  */
-kitSource?: DrumKitSource, };
+kitSource?: DrumKitSource,
+/**
+ * The steps in a bar of the song's time signature: what a new pattern
+ * is long, and what the stored patterns are laid out in
+ * ([`DrumMachine::refit`]). Absent: 16.
+ */
+barSteps?: number, };
 export type DrumView = { mode: DrumMode, selected: number,
 /**
  * The pattern playing now (Song mode: none past the chain or on a
@@ -460,7 +558,17 @@ export type DrumVoiceChange = { level?: number, pan?: number, tune?: number, dec
 export type DrumLaneChange = { length?: number, rate?: number, swing?: number, };
 export type DrumPatternChange = { length?: number, swing?: number, };
 export type DrumEdit = { "kind": "toggle", pattern: number, voice: number, step: number, } | { "kind": "paint", pattern: number, voice: number, steps: Array<number>, on: boolean, velocity?: number, } | { "kind": "setSteps", pattern: number, voice: number, steps: Array<number>, change: DrumStepChange, } | { "kind": "setLock", pattern: number, voice: number, steps: Array<number>, param: DrumLockParam, value?: number, } | { "kind": "setVoice", voice: number, change: DrumVoiceChange, } | { "kind": "setLane", pattern: number, voice: number, change: DrumLaneChange, } | { "kind": "setLaneSteps", pattern: number, voice: number, steps: Array<DrumStep>, length?: number, rate?: number, swing?: number, } | { "kind": "setPattern", pattern: number, change: DrumPatternChange, } | { "kind": "setName", pattern: number, name?: string, } | { "kind": "setAccent", pattern: number, step: number, on: boolean, } | { "kind": "paste", to: number, pattern: DrumPattern, } | { "kind": "duplicate", from: number, to?: number, } | { "kind": "double", pattern: number, } | { "kind": "clearVoice", pattern: number, voice: number, } | { "kind": "clearLocks", pattern: number, voice?: number, steps?: Array<number>, } | { "kind": "clearPattern", pattern: number, } | { "kind": "setMode", mode: DrumMode, } | { "kind": "select", pattern: number, } | { "kind": "setKit", kit: string, } | { "kind": "setSample", voice: number, sample?: DrumPadSample, } | { "kind": "loadKit", sound: DrumKitSound, id?: string, } | { "kind": "keepKit", id: string, } | { "kind": "setAccentAmount", amount: number, } | { "kind": "setFillEvery", bars?: number, } | { "kind": "setSeed", seed: number, } | { "kind": "setStrip", change: DrumStripChange, } | { "kind": "setChain", bar: number, bars: number, pattern?: number, } | { "kind": "insertBars", bar: number, bars: number, } | { "kind": "deleteBars", bar: number, bars: number, } | { "kind": "makeUnique", bar: number, } | { "kind": "recordHit", pad: number, velocity: number, quantize: DrumQuantize, strength: number, erase: boolean, };
-export type LoopDocument = { version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9, length: number, layers: Array<Layer>, muted: Array<boolean>, soloed: Array<boolean>, quantize: Array<number>, instruments: Array<string | null>, cycle?: [number, number],
+export type LoopDocument = { version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10, length: number, layers: Array<Layer>, muted: Array<boolean>, soloed: Array<boolean>, quantize: Array<number>,
+/**
+ * How far each track's quantize moves a note, 0–1 (version 10). Absent
+ * while every track moves them all the way.
+ */
+quantizeStrength?: Array<number>, instruments: Array<string | null>, cycle?: [number, number],
+/**
+ * The song's time signature; absent: 4/4. Another needs
+ * [`EDITING_VERSION`].
+ */
+meter?: TimeSignature,
 /**
  * Per-track kinds (version 3). Absent when every track is MIDI.
  */
@@ -538,7 +646,7 @@ export type TakeGroup = { group: number, takes: Array<Take>, };
 export type RecallRange = "threeMinutes" | "minute" | "fifteen";
 export type RecallAction = { "kind": "open" } | { "kind": "select", token: number, range: RecallRange, } | { "kind": "trim", token: number, from: number, to: number, } | { "kind": "take", token: number, } | { "kind": "listen", token: number, } | { "kind": "stop", token: number, } | { "kind": "keep", token: number, } | { "kind": "midi", token: number, } | { "kind": "close", token: number, } | { "kind": "forget" };
 export type RecallView = { token: number, range: RecallRange, instrument: string, count: number, from: number, to: number, duration: number, alternative: boolean, mixed: boolean, waitSeconds?: number, seconds: number, track: number | null, at: number, marks: Array<[number, number, number]>, };
-export type Message = { "type": "initialize", settings: unknown, } | { "type": "ensure" } | { "type": "chooseOutput", x: number, y: number, } | { "type": "testOutput" } | { "type": "selectOutput", deviceId: string | null, } | { "type": "outputBuffer", step: number, } | { "type": "midiConnect", chosen: NativeDevice | null, } | { "type": "midiDisconnect" } | { "type": "midiRefresh" } | { "type": "midiSelect", id: string, } | { "type": "midiModulation", device: NativeDevice, channels: number, } | { "type": "midiDisplay", device: NativeDevice, browsing: boolean, name: string, } | { "type": "midiVelocity", device: NativeDevice, curve: Array<number>, } | { "type": "midiConfigure", configuration: NativeConfiguration, } | { "type": "midiPanic" } | { "type": "midiReset" } | { "type": "edit", revision: number, action: TimelineAction, } | { "type": "recall", action: RecallAction, } | { "type": "captureLoop" } | { "type": "captureMusic" } | { "type": "loadLoop", requestId: string, guard: LoopLoadGuard, tempo: number, document: unknown, } | { "type": "on", midi: number, velocity: number, x?: number | null, y?: number | null,
+export type Message = { "type": "initialize", settings: unknown, } | { "type": "ensure" } | { "type": "chooseOutput", x: number, y: number, } | { "type": "testOutput" } | { "type": "selectOutput", deviceId: string | null, } | { "type": "outputBuffer", step: number, } | { "type": "midiConnect", off: Array<NativeDevice>, on: Array<NativeDevice>, } | { "type": "midiDisconnect" } | { "type": "midiRefresh" } | { "type": "midiSwitch", id: string, on: boolean, } | { "type": "midiChannel", device: NativeDevice, channel: number | null, } | { "type": "midiModulation", device: NativeDevice, channels: number, } | { "type": "midiDisplay", device: NativeDevice, browsing: boolean, name: string, } | { "type": "midiVelocity", device: NativeDevice, curve: Array<number>, } | { "type": "midiConfigure", configuration: NativeConfiguration, } | { "type": "midiPanic" } | { "type": "midiReset" } | { "type": "edit", revision: number, action: TimelineAction, } | { "type": "recall", action: RecallAction, } | { "type": "captureLoop" } | { "type": "captureMusic" } | { "type": "loadLoop", requestId: string, guard: LoopLoadGuard, tempo: number, document: unknown, } | { "type": "on", midi: number, velocity: number, x?: number | null, y?: number | null,
 /**
  * How long ago (ms, the page's clock) the key or pointer event was,
  * as the page sends it: the note records there (version 41).
@@ -564,7 +672,12 @@ gesture?: number | null, } | { "type": "countIn", bars: number, } | { "type": "c
  * The page's request number: once the engine has handled (or
  * refused) the command, the transport state's `answered` reaches it.
  */
-ticket?: number | null, } | { "type": "renameTrack", track: number, name?: string | null, } | { "type": "mixer", strip: number, key: string, value: number,
+ticket?: number | null,
+/**
+ * A drag still on the control (`quantizeStrength`, version 61): its
+ * moves are one undo step.
+ */
+gesture?: number | null, } | { "type": "renameTrack", track: number, name?: string | null, } | { "type": "mixer", strip: number, key: string, value: number,
 /**
  * A drag still on the control: its moves are one undo step.
  */
@@ -601,7 +714,7 @@ export type EditNote = { id: number, beat?: number, midi?: number, duration?: nu
  */
 velocity?: number, };
 export type ClipNote = { beat: number, duration: number, midi: number, velocity: number, };
-export type TimelineAction = { "kind": "edit", edits: ReadonlyArray<EditNote>, } | { "kind": "delete", ids: ReadonlyArray<number>, } | { "kind": "place", track: number, at: number, notes: ReadonlyArray<ClipNote>, initializeLength: number | null, } | { "kind": "cycle", start: number, end: number, } | { "kind": "length", length: number, } | { "kind": "locate", at: number, } | { "kind": "chooseTake", group: number, take: number, } | { "kind": "deleteTake", group: number, take: number, } | { "kind": "regionMove", layer: number, delta: number, track: number | null, } | { "kind": "regionLoop", layer: number, times: number, } | { "kind": "regionCopy", layer: number, } | { "kind": "regionDuplicate", layer: number, } | { "kind": "regionDuplicateAt", layer: number, track: number, at: number, } | { "kind": "regionDelete", layer: number, } | { "kind": "regionSplit", layer: number, at: number, } | { "kind": "regionPaste", clip: unknown, track: number, at: number, } | { "kind": "clearTrack", track: number, } | { "kind": "regionTrim", layer: number, start: number, end: number, };
+export type TimelineAction = { "kind": "edit", edits: ReadonlyArray<EditNote>, } | { "kind": "delete", ids: ReadonlyArray<number>, } | { "kind": "place", track: number, at: number, notes: ReadonlyArray<ClipNote>, initializeLength: number | null, } | { "kind": "cycle", start: number, end: number, } | { "kind": "length", length: number, } | { "kind": "locate", at: number, } | { "kind": "chooseTake", group: number, take: number, } | { "kind": "deleteTake", group: number, take: number, } | { "kind": "regionMove", layer: number, delta: number, track: number | null, } | { "kind": "regionLoop", layer: number, times: number, } | { "kind": "regionCopy", layer: number, } | { "kind": "regionDuplicate", layer: number, } | { "kind": "regionDuplicateAt", layer: number, track: number, at: number, } | { "kind": "regionDelete", layer: number, } | { "kind": "regionSplit", layer: number, at: number, } | { "kind": "regionPaste", clip: unknown, track: number, at: number, } | { "kind": "clearTrack", track: number, } | { "kind": "audioShape", layer: number, gain?: number, fadeIn?: number, fadeOut?: number, gesture?: number, } | { "kind": "section", op: SectionOp, to?: number, } | { "kind": "regionTrim", layer: number, start: number, end: number, };
 export type EditRefusal = "revision" | "pass" | "engine";
 export type EditReceipt = { revision: number, accepted: boolean,
 /**
@@ -638,8 +751,18 @@ inputOverruns: number,
  * whole period, a click).
  */
 callbackShare: number, };
-export type AudioClock = { time: number, sampleRate: number, held: number, leases: number, };
-export type EventKind = { "type": "midi", event: NativeEvent, } | { "type": "reset", dropped: number, } | { "type": "voiceOn", midi: number, owner: string, voice: number, velocity: number, } | { "type": "voiceRefused", midi: number, owner: string, } | { "type": "voiceOff", midi: number, owner: string, voice: number, } | { "type": "lightOn", light: number, midi: number, owner: string, velocity: number, x: number, y: number, positioned: boolean, } | { "type": "lightOff", light: number, midi: number, } | { "type": "move", midi: number, x: number, y: number, } | { "type": "hit",
+export type AudioClock = { time: number,
+/**
+ * The renderer seconds the speakers are playing as this is answered
+ * (output and monitoring delay included), for drawing the playhead;
+ * `null` without a device clock.
+ */
+heard: number | null, sampleRate: number, held: number, leases: number, };
+export type EventKind = { "type": "midi", event: NativeEvent,
+/**
+ * The `NativeInput::handle` it came from (version 61).
+ */
+device: number, } | { "type": "reset", dropped: number, } | { "type": "voiceOn", midi: number, owner: string, voice: number, velocity: number, } | { "type": "voiceRefused", midi: number, owner: string, } | { "type": "voiceOff", midi: number, owner: string, voice: number, } | { "type": "lightOn", light: number, midi: number, owner: string, velocity: number, x: number, y: number, positioned: boolean, } | { "type": "lightOff", light: number, midi: number, } | { "type": "move", midi: number, x: number, y: number, } | { "type": "hit",
 /**
  * The General MIDI drum note.
  */
@@ -656,7 +779,11 @@ voice: number,
  * The step of its lane it came from; `null` for a pad played live.
  */
 step: number | null, } | { "type": "chord", chord: ChordReadout, };
-export type Event = { sequence: number, audioFrame: number, audioTime: number, controlSeconds: number, } & ({ "type": "midi", event: NativeEvent, } | { "type": "reset", dropped: number, } | { "type": "voiceOn", midi: number, owner: string, voice: number, velocity: number, } | { "type": "voiceRefused", midi: number, owner: string, } | { "type": "voiceOff", midi: number, owner: string, voice: number, } | { "type": "lightOn", light: number, midi: number, owner: string, velocity: number, x: number, y: number, positioned: boolean, } | { "type": "lightOff", light: number, midi: number, } | { "type": "move", midi: number, x: number, y: number, } | { "type": "hit",
+export type Event = { sequence: number, audioFrame: number, audioTime: number, controlSeconds: number, } & ({ "type": "midi", event: NativeEvent,
+/**
+ * The `NativeInput::handle` it came from (version 61).
+ */
+device: number, } | { "type": "reset", dropped: number, } | { "type": "voiceOn", midi: number, owner: string, voice: number, velocity: number, } | { "type": "voiceRefused", midi: number, owner: string, } | { "type": "voiceOff", midi: number, owner: string, voice: number, } | { "type": "lightOn", light: number, midi: number, owner: string, velocity: number, x: number, y: number, positioned: boolean, } | { "type": "lightOff", light: number, midi: number, } | { "type": "move", midi: number, x: number, y: number, } | { "type": "hit",
 /**
  * The General MIDI drum note.
  */
@@ -709,8 +836,17 @@ scene: Record<string, unknown> | null,
 sceneOpened: number, };
 export type ClickMode = "off" | "armed" | "sounding";
 export type ClickState = { enabled: boolean, state: ClickMode, beat: number | null, countIn: number, volume: number, };
-export type LoopData = { revision: number, notes: Array<DrawnNote>, regions: Array<Region>, takes: Array<Array<TakeGroup>>, instruments: Array<string | null>, quantize: Array<number>, document: LoopDocument | null, };
-export type TransportState = { state: Publication, position: number, tempo: number, pass: Array<DrawnNote>, canUndo: boolean, canRedo: boolean,
+export type LoopData = { revision: number, notes: Array<DrawnNote>, regions: Array<Region>, takes: Array<Array<TakeGroup>>, instruments: Array<string | null>, quantize: Array<number>,
+/**
+ * How far each track's quantize moves a note, 0–1 (version 61).
+ */
+quantizeStrength: Array<number>, document: LoopDocument | null, };
+export type TransportState = { state: Publication, position: number,
+/**
+ * The renderer seconds `position` is for, and its beats a second from
+ * there (both 0 while it rests).
+ */
+at: number, rate: number, tempo: number, pass: Array<DrawnNote>, canUndo: boolean, canRedo: boolean,
 /**
  * The newest transport request (`Loop.ticket`) the engine has handled
  * or refused: the page's "requested" state ends there.
@@ -751,8 +887,30 @@ outputReductionDb?: number | null,
 /**
  * Insert reduction (positive dB) by rack and unit. The drum and master racks follow all track slots.
  */
-rackReductionsDb?: Array<Array<number>> | null, };
+rackReductionsDb?: Array<Array<number>> | null,
+/**
+ * The song's shared channels, while metering.
+ */
+shared?: Array<SharedMeterReading> | null,
+/**
+ * The finished music's loudness since it last started to play (ITU-R BS.1770), while metering.
+ */
+loudness?: LoudnessReading | null, };
 export type SpectrumReading = { strip: number, bands: Array<number | null>, };
+export type SharedMeterReading = { id: number, peak: number | null, rms: number | null, reductionsDb: Array<number>, };
+export type LoudnessReading = {
+/**
+ * Gated, LUFS; none for silence.
+ */
+integrated: number | null,
+/**
+ * The last 3 s, LUFS.
+ */
+shortTerm: number | null,
+/**
+ * dBTP.
+ */
+truePeak: number | null, };
 export type AudioSource = "mono1" | "mono2" | "stereo";
 export type AudioPeaks = { id: string, bucketsPerSecond: number, seconds: number, min: ReadonlyArray<number>, max: ReadonlyArray<number>, };
 export type AudioTrackState = { kind: TrackKind, source: AudioSource, monitor: boolean,
@@ -1005,7 +1163,17 @@ seconds: number,
  * Takes the song plays whose files are gone: the audio has silence
  * there, as the session plays them. Absent when none are.
  */
-missingTakes?: number, };
+missingTakes?: number,
+/**
+ * Stems or a DAWproject written in 32-bit float though 24-bit was
+ * chosen, because a file went over full scale. Absent otherwise.
+ */
+floatForHeadroom?: boolean,
+/**
+ * An audio file's integrated loudness (LUFS) and true peak (dBTP) as
+ * rendered, by ITU-R BS.1770. Absent where nothing measured them.
+ */
+loudness?: number, truePeak?: number, };
 export type LibraryIssue = { file: string, path: string | null, message: string, };
 export type ControlReadout = { from: number, to: number, unit: string, exponential: boolean, };
 export type InstrumentControl = { name: string, label: string,

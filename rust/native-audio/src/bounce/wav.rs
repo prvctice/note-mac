@@ -2,7 +2,7 @@
 //! policy of `src/record/note-wav.ts`) or float32, written as the frames
 //! arrive.
 use super::{write_audio, Codec, Rendered, Result, Setup, Song};
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 /// A bounce file's sample format.
@@ -131,6 +131,37 @@ impl<W: Write + Seek> WavFile<W> {
 }
 
 impl WavFile<std::fs::File> {
+    /// Make one of NOTE's own float32 WAVs 24-bit: the samples a 24-bit
+    /// render of the same audio writes, byte for byte.
+    pub(super) fn float_to_pcm24(path: &Path, rate: u32) -> Result<()> {
+        let mut float = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+        float
+            .seek(SeekFrom::Start(Self::header(Format::Float32, rate, 0)?.len() as u64))
+            .map_err(|e| e.to_string())?;
+        let beside = path.with_extension("24.tmp");
+        let file = std::fs::File::create(&beside).map_err(|e| e.to_string())?;
+        let mut out = Self::new(file, Format::Pcm24, rate)?;
+        let mut bytes = vec![0u8; 8 * 4096];
+        let mut frames = Vec::with_capacity(4096);
+        loop {
+            let mut filled = 0;
+            while filled < bytes.len() {
+                match float.read(&mut bytes[filled..]).map_err(|e| e.to_string())? {
+                    0 => break,
+                    n => filled += n,
+                }
+            }
+            if filled == 0 {
+                break;
+            }
+            let sample = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+            frames.clear();
+            frames.extend(bytes[..filled].chunks_exact(8).map(|f| [sample(&f[..4]), sample(&f[4..])]));
+            out.write(&frames)?;
+        }
+        out.finish()?.sync_all().map_err(|e| e.to_string())?;
+        std::fs::rename(beside, path).map_err(|e| e.to_string())
+    }
     /// Extend a shorter staged stem with silence, without decoding or
     /// quantizing its samples a second time. Only NOTE's own WAVs use this.
     pub(super) fn pad_to(path: &Path, format: Format, rate: u32, frames: u64) -> Result<()> {

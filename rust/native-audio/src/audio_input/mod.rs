@@ -26,7 +26,7 @@ pub use capture::{
     MonitorConsumer, RecordConsumer, BLOCK_FRAMES, MONITOR_FRAMES, RECORD_BLOCKS,
 };
 pub use clips::{
-    clip_channel, ClipControl, ClipHandle, ClipPlayer, PlayRequest, Refusal, CLIP_BUDGET_BYTES,
+    clip_channel, ClipControl, ClipHandle, ClipPlayer, PlayRequest, Refusal, Shape, CLIP_BUDGET_BYTES,
     CLIP_SLOTS, CLIP_VOICES, FADE_SECONDS, MAX_PULL, TRACKS,
 };
 pub use clock::{frame_at, mono_ns, ns_at, Anchor, AnchorCell, OutputAnchor, RateEstimator};

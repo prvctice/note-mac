@@ -108,7 +108,32 @@ pub enum TimelineAction {
     ClearTrack {
         track: usize,
     },
+    /// An audio part's volume (dB) and fade lengths (beats); what is absent
+    /// stays. A run's changes (`gesture`) are one undo step.
+    AudioShape {
+        layer: usize,
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional))]
+        gain: Option<f64>,
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional))]
+        fade_in: Option<f64>,
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional))]
+        fade_out: Option<f64>,
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional, type = "number"))]
+        gesture: Option<u64>,
+    },
     /// Trim or extend a part (audio or MIDI) to `[start, end]` song beats.
+    /// The cycle range on every track: moved (`to`), duplicated, opened as
+    /// empty bars, or deleted.
+    Section {
+        op: crate::looper::SectionOp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "typescript", ts(optional))]
+        to: Option<f64>,
+    },
     RegionTrim {
         layer: usize,
         start: f64,
@@ -236,6 +261,16 @@ pub fn note_action(value: TimelineAction) -> Result<NoteAction, String> {
                 track: t,
                 at,
             }
+        }
+        Action::AudioShape { layer, gain, fade_in, fade_out, gesture }
+            if layer <= LIMIT
+                && gain.is_none_or(f64::is_finite)
+                && [fade_in, fade_out].iter().all(|f| f.is_none_or(|b| beat(b) && b >= 0.0)) =>
+        {
+            NoteAction::AudioShape { layer, gain, fade_in, fade_out, gesture }
+        }
+        Action::Section { op, to } if to.is_none_or(|b| beat(b) && b >= 0.0) => {
+            NoteAction::Section { op, to }
         }
         Action::ClearTrack { track: t } if track(t) => NoteAction::ClearTrack { track: t },
         Action::RegionTrim { layer, start, end }

@@ -1,6 +1,6 @@
 # The Mixer on the web
 
-The web player has the Mixer as the Mac app does: the rail's Mixer key, the panel docked, a strip for each track the song uses, the Drums strip (while the song has drums) and Master, with level, pan, the three EQ knobs, Mute and Solo, Reset, live meters and the display's live spectrum, all changing what is heard and following the song (tracks added, removed and renamed, each track's instrument, the armed track). Effects racks are the Mac app's: each strip's rack shows empty, and its Add key and saved-chain picker open "NOTE on the web".
+The web player has the Mixer as the Mac app does: the rail's Mixer key, the panel docked, a strip for each track the song uses, the Drums strip (while the song has drums) and Master, with level, pan, the three EQ knobs, Reverb (every strip but Master), Mute and Solo, Reset, live meters and the display's live spectrum, all changing what is heard and following the song (tracks added, removed and renamed, each track's instrument, the armed track). Effects racks are the Mac app's: each strip's rack shows empty, and its Add key and saved-chain picker open "NOTE on the web".
 
 Nothing is saved automatically. The mix starts flat on every visit; a [song file](WEB-SAVE.md) you save or open carries it, and racks in an opened song survive the round trip.
 
@@ -29,6 +29,10 @@ the Mixer panel (mixer-panel.ts, the desktop's)   rust-mixer.ts -> desktop/audio
 - **The Drums strip** (level, pan, Mute, Solo) is the drum machine's own, written by drum edits (`setStrip`) and sent to the engine as `Op::Drums` ([drums](WEB-DRUMS.md)).
 - **Metering** always runs on the web; the page's `metering` message is admitted and changes nothing.
 - **Preferences**: the desktop publishes its mixer in `music.preferences` and the page projects it into its settings. The web host publishes the control's strips there, and at `initialize` drops the page's own saved `mixer`.
+
+## Reverb
+
+Each track sends its own amount into one shared room (`Strip::reverb` in `rust/src/mixer.rs`; `Mixer::set_room_send` in `rust/dsp/src/mixer.rs`). Both hosts send it as `MixerControl::Room`; on the web it is `Strip {key: 5}`, the `reverb`/`reverbAdded` of a staged strip, and the drums' `reverb` on `Op::Drums`. Every instrument on the web brings its own room, so a track sends into the song's only what was set on its strip.
 
 ## Rules shared by both hosts
 
@@ -81,3 +85,7 @@ The Mixer moves the steady-state cost by about **0.02 ms a quantum** (the spectr
 - **No pop-out Mixer** (`popOut` is off on the web).
 - **A whole configuration's refusal is not handled**: on the web the strips only come from clamped state, so a refusal does not happen in practice.
 - **Removing a track**: the strips follow exactly as on the desktop, but the parity test does not compare the sound there, because the places after the removed track change instrument. With notes ringing the meters differed in the last digits; removed in silence, the output differed at −169 dBFS (inaudible).
+
+## Low cut and readings
+
+Every strip, the Drums and Master too, has Low cut (`Strip::low_cut`), a 12 dB per octave high-pass, off until turned up; the web engine runs the same one. The loudness and peak readings on Master are the Mac app's alone.

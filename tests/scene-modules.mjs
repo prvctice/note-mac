@@ -7,7 +7,7 @@ import {sceneModules} from '../scripts/build-release.mjs';
 const require = createRequire(import.meta.url);
 const modules = sceneModules();
 assert.deepEqual([...modules].sort(), ['scenes/aquarium/app-scene.js', 'scenes/blue-hour/app-scene.js', 'scenes/clouds/sky-scene.js', 'scenes/constellation/app-scene.js', 'scenes/halation/app-scene.js', 'scenes/living-garden/app-scene.js',
-  'scenes/murmuration/app-scene.js', 'scenes/night-passage/app-scene.js', 'scenes/shared-pool/scene.js', 'scenes/shimmer/app-scene.js', 'scenes/signal/app-scene.js', 'scenes/static/app-scene.js']);
+  'scenes/murmuration/app-scene.js', 'scenes/night-passage/app-scene.js', 'scenes/phosphor-cat/app-scene.js', 'scenes/shared-pool/scene.js', 'scenes/shimmer/app-scene.js', 'scenes/signal/app-scene.js', 'scenes/static/app-scene.js']);
 for (const file of modules) assert.ok(existsSync(file), file + ' exists');
 
 // The table imports exactly the catalog's module (cache key included) for each module scene, the first time it shows.

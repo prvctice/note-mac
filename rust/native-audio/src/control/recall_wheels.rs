@@ -438,12 +438,13 @@ mod tests {
         let audition = h.bus.voice_at(60., OWNER).unwrap();
         assert_ne!(audition, player);
         assert_eq!(h.voices.get(audition).unwrap().state().pitch_bend, Some(2.));
-        assert_eq!(h.recall.wheels.pad(), Some(111));
+        // The height wheel 111 reached from the instrument's own setting.
+        assert_eq!(h.recall.wheels.pad(), Some(117));
         assert_eq!(h.voices.get(player).unwrap().state().pitch_bend, p_bend);
         assert!(h.wheels.iter().all(Option::is_none));
         run(&mut h, &mut r, 40);
         assert_eq!(h.voices.get(audition).unwrap().state().pitch_bend, Some(0.));
-        assert_eq!(h.recall.wheels.pad(), Some(30));
+        assert_eq!(h.recall.wheels.pad(), Some(64));
         h.recall(Action::Stop { token }).unwrap();
         assert!(h.bus.voice_at(60., OWNER).is_none());
         assert_eq!(h.bus.voice_at(60., bus::Owner::Player), Some(player));
@@ -460,7 +461,7 @@ mod tests {
                 .iter()
                 .map(|p| (p.bend, p.pad_y))
                 .collect::<Vec<_>>(),
-            [(CENTER, None), (16383, Some(111)), (CENTER, Some(30))]
+            [(CENTER, None), (16383, Some(117)), (CENTER, Some(64))]
         );
     }
 }

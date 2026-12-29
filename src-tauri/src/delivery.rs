@@ -74,7 +74,7 @@ fn owner(value: note_core::note_bus::Owner) -> String {
 /// A visual event as the page reads it (the events lane, and a film's events: src-tauri/src/export/video.rs).
 pub fn wire_kind(kind: VisualEventKind) -> wire::EventKind {
     match kind {
-        VisualEventKind::Midi(event) => wire::EventKind::Midi { event },
+        VisualEventKind::Midi(event, device) => wire::EventKind::Midi { event, device },
         VisualEventKind::Reset { dropped } => wire::EventKind::Reset { dropped },
         VisualEventKind::VoiceRefused { midi, owner: who } => {
             wire::EventKind::VoiceRefused {
@@ -213,6 +213,7 @@ pub fn events(handle: &Handle, fan: &std::sync::Mutex<EventFan>, consumer: &str)
         time: events
             .last()
             .map_or(a.audio_time, |e| a.audio_time.max(e.audio_time)),
+        heard: a.output_clock.heard(note_native_audio::audio_input::mono_ns()),
         sample_rate: a.sample_rate,
         held: a.held,
         leases: a.leases,
@@ -260,6 +261,24 @@ pub fn meters(handle: &Handle) -> wire::Meters {
         }),
         rack_reductions_db: s.audio.as_ref().and_then(|a| {
             a.mixer_meters.map(|m| m.rack_reductions_db.iter().map(|rack| rack.to_vec()).collect())
+        }),
+        shared: s.audio.as_ref().filter(|a| a.mixer_meters.is_some()).map(|a| {
+            a.shared_meters
+                .iter()
+                .map(|m| wire::SharedMeterReading {
+                    id: m.id,
+                    peak: m.level.peak.is_finite().then_some(m.level.peak),
+                    rms: m.level.rms.is_finite().then_some(m.level.rms),
+                    reductions_db: m.reductions_db.to_vec(),
+                })
+                .collect()
+        }),
+        loudness: s.audio.as_ref().and_then(|a| {
+            a.loudness.map(|l| wire::LoudnessReading {
+                integrated: l.integrated,
+                short_term: l.short_term,
+                true_peak: l.true_peak,
+            })
         }),
         output_reduction_db: s.audio.as_ref().and_then(|a| {
             a.mixer_meters.map(|m| m.output_reduction_db)
@@ -503,7 +522,12 @@ impl StateDelivery {
                     initialized: a.settings_restored_at.is_some(),
                     revision: a.settings_revision,
                     instrument: a.choice.id().into(),
-                    preferences: wire_preferences(&a.preferences),
+                    // With each track's reverb as it is heard (the Mixer's
+                    // strips read it).
+                    preferences: wire_preferences(&note_core::music_settings::MusicSettings {
+                        mixer: a.mixer.clone(),
+                        ..a.preferences.clone()
+                    }),
                     piano: wire::PianoState {
                         queued: a.piano.queued,
                         preparing: a.piano.preparing,
@@ -559,6 +583,7 @@ impl StateDelivery {
                 (Some(old), Some(new)) => {
                     old.revision != new.revision
                         || old.quantize != new.quantize
+                        || old.quantize_strength != new.quantize_strength
                         || !Arc::ptr_eq(&old.notes, &new.notes)
                         || !Arc::ptr_eq(&old.regions, &new.regions)
                         || !Arc::ptr_eq(&old.document, &new.document)
@@ -577,6 +602,7 @@ impl StateDelivery {
                     takes: l.takes.clone(),
                     instruments: l.instrument_ids.to_vec(),
                     quantize: l.quantize.to_vec(),
+                    quantize_strength: l.quantize_strength.to_vec(),
                     document: l
                         .document
                         .as_ref()
@@ -628,6 +654,8 @@ impl StateDelivery {
             wire::StateChange::Transport(current.map(|l| wire::TransportState {
                 state: l.state.clone(),
                 position: l.position,
+                at: l.at,
+                rate: l.rate,
                 tempo: l.tempo,
                 pass: l.pass.clone(),
                 can_undo: l.can_undo,

@@ -386,7 +386,8 @@ message({type: 'drum', edit: {kind: 'setStrip', change: {level: 0}}, gesture: 1}
 // A track's strip: its pan and EQ; the display's spectrum off.
 message({type: 'mixer', strip: 0, key: 'pan', value: -1});
 message({type: 'mixer', strip: 0, key: 'low', value: 6});
-assert.deepEqual(lanes().mixer.track0, {level: 0, pan: -1, low: 6, mid: 0, high: 0});
+// With its room, which every track strip says (dry here).
+assert.deepEqual(lanes().mixer.track0, {level: 0, pan: -1, low: 6, mid: 0, high: 0, reverb: 0, reverbAdded: false});
 message({type: 'spectrum', strip: null});
 run(0.3);
 assert.equal(session.state()[STATE_SPECTRUM], -1);
@@ -564,7 +565,7 @@ report.push(`mixer: the master and drums metered (drums ${drumsBefore.toFixed(1)
   const invalid = structuredClone(saved);
   invalid.layers.at(-1).audio.id = '../asset';
   assert.match(song.openSong(invalid, 3).error, /invalid/);
-  assert.match(song.openSong({...saved, version: 10}, 3).error, /unsupported/);
+  assert.match(song.openSong({...saved, version: 11}, 3).error, /unsupported/);
   assert.match(song.openSong({...saved, layers: [{...saved.layers[0], foreignEdit: 'future'}]}, 3).error, /unsupported field/);
   const retained = song.saveSong(3).result;
   assert.deepEqual({...retained, savedAt: saved.savedAt}, saved);

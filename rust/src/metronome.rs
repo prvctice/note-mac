@@ -47,8 +47,12 @@ impl Metronome {
         self.free = !has_grid;
     }
     pub fn position_start(&mut self, now: f64, grid: Option<GridOrigin>) {
+        self.position_start_by(now, grid, 1.0);
+    }
+    /// The same, clicking every `unit` beats ([`TimeSignature::click`](crate::signature::TimeSignature::click)).
+    pub fn position_start_by(&mut self, now: f64, grid: Option<GridOrigin>, unit: f64) {
         if let Some(grid) = grid {
-            let beat = ((now + JOIN_LEAD - grid.start) / (60.0 / grid.bpm)).ceil();
+            let beat = ((now + JOIN_LEAD - grid.start) / (60.0 / grid.bpm) / unit).ceil() * unit;
             self.cursor.beat = if beat.is_nan() { beat } else { beat.max(0.0) };
             self.cursor.next = grid.start + self.cursor.beat * 60.0 / grid.bpm;
         } else {
@@ -71,8 +75,11 @@ impl Metronome {
     /// Capture `next` before consulting host tempo: that callback can restart
     /// the metronome. The beat increment observes state after the callback.
     pub fn advance_from(&mut self, next: f64, bpm: f64) {
-        self.cursor.next = next + 60.0 / bpm;
-        self.cursor.beat += 1.0;
+        self.advance_by(next, bpm, 1.0);
+    }
+    pub fn advance_by(&mut self, next: f64, bpm: f64, unit: f64) {
+        self.cursor.next = next + 60.0 / bpm * unit;
+        self.cursor.beat += unit;
     }
 }
 

@@ -16,6 +16,10 @@
    in-place field as Save as…), Export as file… (a .notechain) and Delete… (asks first; to the Trash). Shipped chains
    have none. A strip keeps its own copy of a chain's units: renaming or deleting the chain changes no song, and a rack
    whose chain is gone still shows the name it was loaded under (src/desktop/library-files.ts).
+   Shared channels (a song's own, none at first): a strip with a rack and no instrument that the tracks and the drums
+   send to. Add's last group adds one; while the song has any, a track's or the drums' rack ends in its Sends, a compact
+   knob per channel. A channel's rack head has ⋯ (Rename…, Remove).
+
    Refusals (eight effects, the budgets) come back as sentences and are said as they are on the Mixer's display.
 
    The website (desktopCapabilities.effects false; docs/web/WEB-MIXER.md): the racks are the desktop app's. Each strip's
@@ -32,10 +36,11 @@ import {whenLetGo} from '../hand.js';
 import {toast, confirm as notifyConfirm} from '../notify.js';
 import {exportChain, importChain, renameChain, deleteChain, libraryFilesHere} from '../../desktop/library-files.js';
 import {formsText} from '../message-line.js';
-import {ENGINE_TRACKS} from '../../core/tracks.js';
+import {ENGINE_TRACKS, cleanTrackName} from '../../core/tracks.js';
 import {desktopCapabilities} from '../../desktop/capabilities.js';
 import {openGetApp} from '../get-app.js';
-import type {RackAction, RackDisplay, RackOption, RackParam, RackState, RackStrip, RackStripView, RackUnitView} from '../../platform/protocol.generated.js';
+import {FOLLOWS, laneNow} from '../automation.js';
+import type {RackAction, RackDisplay, RackOption, RackParam, RackState, RackStrip, RackStripView, RackUnitView, SharedChannel, SharedEdit} from '../../platform/protocol.generated.js';
 
 /** A strip as the Mixer knows it: its rack's address, its name and inks. */
 export interface RackStripInfo { strip: RackStrip; name: string; ink: string; pair: string }
@@ -56,6 +61,8 @@ export interface RackHost {
 export interface RackView {
   readonly slim: HTMLElement;
   readonly big: HTMLElement;
+  /** The knobs that automation moves, where it has them now. */
+  follow(): void;
   /** Meter frames do not change the rack's revision or require layout. */
   meter(values: readonly number[][] | null): void;
   /** Draw again from the state (the chosen strip or the page changed). */
@@ -66,6 +73,18 @@ export interface RackView {
   chainName(strip: RackStrip): string | null;
   /** How many units the chosen strip's rack has. */
   count(): number;
+  /** The room the chosen strip's sends take under its units (0: it has none); 'tall': beside the channel list. */
+  sendsHeight(form: 'tall' | 'short', gap: number): number;
+  /** Set a shared channel's own control (a drag's moves one gesture, coalesced as an effect's knob is). */
+  setShared(id: number, control: 'level' | 'pan' | 'lowCut', value: number, gesture: number): void;
+  /** A movement of that control still on its way to the engine. */
+  sharedPending(id: number, control: 'level' | 'pan' | 'lowCut'): number | undefined;
+  /** A shared channel's Menu; `startRename` opens the caller's own field for its name. */
+  sharedMenu(id: number, startRename: () => void): MenuItem[];
+  /** Name a shared channel as typed. */
+  rename(id: number, text: string): void;
+  /** Any other edit of the shared channels. */
+  shared(edit: SharedEdit): Promise<void>;
   /** The slim rack shows `rows` whole units at most (the rest scroll in its own list, with its More tab). */
   layoutSlim(rows: number): void;
   /** The Effects page's form ('tall': the strips listed at the left, fixed-height plates; 'short': the strips a row of
@@ -86,7 +105,7 @@ export function listHeight(n: number, rows: number, row: number): number {
   return shown * row + (shown - 1) * RACK_ROWS.gap + (n > shown ? MORE_H : 0);
 }
 
-export const stripKey = (s: RackStrip): string => s.kind === 'track' ? 'track' + s.track : s.kind;
+export const stripKey = (s: RackStrip): string => s.kind === 'track' || s.kind === 'shared' ? s.kind + s.track : s.kind;
 const same = (a: RackStrip, b: RackStrip): boolean => stripKey(a) === stripKey(b);
 
 // ===== Values as the engine prints them (rust/instrument/src/rack.rs; the fake host's rackText): while a knob turns the
@@ -118,7 +137,7 @@ function rackParse(p: RackParam, text: string): number {
   }
 }
 /** A knob's travel over a parameter: logarithmic for a time or a frequency spanning more than 20:1, else straight. */
-function travel(p: RackParam): {pos(v: number): number; val(u: number): number} {
+export function travel(p: RackParam): {pos(v: number): number; val(u: number): number} {
   const k = p.display.kind, log = (k === 'hz' || k === 'seconds' || k === 'ms') && p.min > 0 && p.max / p.min >= 20;
   if (log) { const a = Math.log(p.min), b = Math.log(p.max); return {pos: v => (Math.log(Math.max(p.min, v)) - a) / (b - a), val: u => Math.exp(a + u * (b - a))}; }
   const span = p.max - p.min || 1;
@@ -183,6 +202,14 @@ export function racks(): RackState | null {
   if (!lane || replied.revision > lane.revision) return replied;
   replied = null; return lane;
 }
+/** The song's shared channels, in the Mixer's order. */
+export const sharedChannels = (): readonly SharedChannel[] => racks()?.shared ?? [];
+/** The strip can send to the shared channels. */
+const sendsFrom = (strip: RackStrip): boolean => strip.kind === 'track' || strip.kind === 'drums';
+/** Knobs in a row of sends (styles/panels.css): under the units' own four, and three beside the channel list. */
+const SENDS_ROW = {short: 4, tall: 3};
+/** A shared channel's name as typed (the tracks' rules), or null for nothing. */
+export const cleanChannelName = (text: string): string | null => cleanTrackName(text, -1);
 export function rackOf(strip: RackStrip): RackStripView | null { return racks()?.strips.find(s => same(s.strip, strip)) ?? null; }
 
 export function connectRack(host: RackHost): RackView {
@@ -202,14 +229,20 @@ export function connectRack(host: RackHost): RackView {
   // ===== A knob's moves: one request in flight per parameter, the newest value sent when it answers; the value shown
   // meanwhile is the page's own.
   const pending = new Map<string, number>();
-  const lanes = new Map<string, {busy: boolean; queued: number | null; gesture: number; strip: RackStrip; unit: string; param: string}>();
+  const lanes = new Map<string, {busy: boolean; queued: number | null; gesture: number; make(value: number): RackAction}>();
   const laneKey = (strip: RackStrip, unit: string, param: string) => stripKey(strip) + '/' + unit + '/' + param;
-  function sendSet(strip: RackStrip, unit: string, param: string, value: number, gesture: number) {
-    const k = laneKey(strip, unit, param);
+  function sendValue(k: string, value: number, gesture: number, make: (value: number) => RackAction) {
     pending.set(k, value);
-    const lane = lanes.get(k) ?? {busy: false, queued: null, gesture, strip, unit, param};
+    const lane = lanes.get(k) ?? {busy: false, queued: null, gesture, make};
     lanes.set(k, lane); lane.queued = value; lane.gesture = gesture;
     if (!lane.busy) pump(k);
+  }
+  const sharedKey = (id: number, what: string) => 'shared' + id + '/' + what;
+  function sendShared(k: string, edit: (value: number) => SharedEdit, value: number, gesture: number) {
+    sendValue(k, value, gesture, v => ({kind: 'shared', edit: edit(v)}));
+  }
+  function sendSet(strip: RackStrip, unit: string, param: string, value: number, gesture: number) {
+    sendValue(laneKey(strip, unit, param), value, gesture, v => ({kind: 'set', strip, unit, param, value: v}));
     // The engine holds a drag over recorded movement until it lets go.
     if (strip.kind === 'track') { turned.add(gesture); whenLetGo(letGo); }
   }
@@ -223,7 +256,7 @@ export function connectRack(host: RackHost): RackView {
     const lane = lanes.get(k); if (!lane) return;
     if (lane.queued == null) { lanes.delete(k); pending.delete(k); redraw(); return; }
     const value = lane.queued; lane.queued = null; lane.busy = true;
-    void desktopRack({kind: 'set', strip: lane.strip, unit: lane.unit, param: lane.param, value}, lane.gesture)
+    void desktopRack(lane.make(value), lane.gesture)
       .then(r => { const now = racks(); if (!now || r.revision >= now.revision) replied = r; }, refuse)
       .finally(() => { lane.busy = false; pump(k); });
   }
@@ -285,16 +318,39 @@ export function connectRack(host: RackHost): RackView {
   const paramNow = (strip: RackStrip, unit: string, param: string): RackParam | null => unitNow(strip, unit)?.params.find(p => p.key === param) ?? null;
 
   // ===== Controls
+  // The knobs a lane may have: those it has now, and had last time, are drawn again as the song plays.
+  interface Ride {el: HTMLElement; held(): boolean; sync(): void}
+  const rides = new Set<Ride>();
+  let tidying = false;
+  /** A knob drawn: once its rack is, the ones it replaced go (an unmounted Mixer keeps its own). */
+  function ride(r: Ride) {
+    rides.add(r);
+    if (tidying) return;
+    tidying = true;
+    queueMicrotask(() => {
+      tidying = false;
+      for (const x of rides) if (!x.el.isConnected && !slim.contains(x.el) && !big.contains(x.el)) rides.delete(x);
+    });
+  }
+  function follow() {
+    for (const r of [...rides]) {
+      if (!r.el.isConnected) rides.delete(r);
+      else if (r.held() || r.el.classList.contains('follows')) r.sync();
+    }
+  }
   function paramKnob(strip: RackStrip, unit: string, p0: RackParam, setting: 'standing' | 'compact', syncs: (() => void)[]): HTMLElement {
     const k = laneKey(strip, unit, p0.key);
     const p = () => paramNow(strip, unit, p0.key) ?? p0, scale = () => travel(p());
     const kn = knob({label: p0.label, min: 0, max: 1, setting, gesture: nextGesture,
       disabled: () => !unitNow(strip, unit)?.on,
-      read: () => { const q = p(), v = pending.get(k) ?? q.value; return {value: scale().pos(v), text: pending.has(k) ? rackText(q.display, v) : q.text}; },
+      read: () => { const q = p(), led = laneNow(stripKey(strip), 'fx:' + unit + '.' + p0.key);
+        if (led != null) return {value: led, text: rackText(q.display, scale().val(led)), follows: true};
+        const v = pending.get(k) ?? q.value; return {value: scale().pos(v), text: pending.has(k) ? rackText(q.display, v) : q.text}; },
       input: (u, g) => sendSet(strip, unit, p0.key, scale().val(u), g),
       reset: g => sendSet(strip, unit, p0.key, p().default, g),
       parse: text => { const v = rackParse(p(), text); return Number.isFinite(v) ? scale().pos(Math.min(p().max, Math.max(p().min, v))) : NaN; }});
     kn.el.dataset.param = p0.key;
+    ride({el: kn.el, held: () => laneNow(stripKey(strip), 'fx:' + unit + '.' + p0.key) != null, sync: kn.sync});
     kn.el.setAttribute('aria-label', unitNow(strip, unit)?.name + ' ' + p0.label.toLowerCase());
     const help = PARAM_HELP[p0.key];
     if (help) { kn.el.title = help; kn.el.setAttribute('aria-description', help); }
@@ -304,7 +360,7 @@ export function connectRack(host: RackHost): RackView {
       d.label = (unitNow(strip, unit)?.name ?? '') + ' ' + p0.label.toLowerCase();
       if (p0.display.kind === 'db') d.unit = 'dB';
       if (p0.display.kind === 'percent') d.unit = '%';
-      d.hint = help ? [help, 'double-click resets'] : 'double-click resets';
+      d.hint = kn.el.classList.contains('follows') ? FOLLOWS : help ? [help, 'double-click resets'] : 'double-click resets';
     });
     syncs.push(kn.sync);
     return kn.el;
@@ -317,6 +373,43 @@ export function connectRack(host: RackHost): RackView {
     pk.el.dataset.option = o0.name;
     syncs.push(pk.sync);
     return labelled ? h('div', 'rk-opt', h('span', 'rk-lab', optionLabel(o0)), pk.el) : pk.el;
+  }
+
+  // ===== The shared channels
+  const shared = (edit: SharedEdit, gesture?: number) => act({kind: 'shared', edit}, gesture);
+  async function addShared() {
+    const had = new Set(sharedChannels().map(c => c.id));
+    await shared({kind: 'add'});
+    const added = sharedChannels().find(c => !had.has(c.id));
+    if (!added) return;
+    host.choose({kind: 'shared', track: added.id});
+    host.say(result(`Added ${added.name}. Its send is on every track.`, `Added ${added.name}`));
+  }
+  const rename = (id: number, text: string) => {
+    const name = cleanChannelName(text);
+    if (name && name !== sharedChannels().find(c => c.id === id)?.name) void shared({kind: 'rename', id, name});
+  };
+  const sharedMenu = (id: number, startRename: () => void): MenuItem[] => [
+    {label: 'Rename…', run: startRename}, '-',
+    {label: 'Remove', danger: true, run: () => void shared({kind: 'remove', id})}];
+  function sendKnob(info: RackStripInfo, c: SharedChannel, syncs: (() => void)[]): HTMLElement {
+    const {strip} = info, k = sharedKey(c.id, 'send/' + stripKey(strip));
+    const value = () => pending.get(k) ?? sharedChannels().find(x => x.id === c.id)?.sends?.[stripKey(strip)] ?? 0;
+    const send = (v: number, gesture: number) => sendShared(k, to => ({kind: 'send', id: c.id, strip, value: to}), v, gesture);
+    const kn = knob({label: c.name, min: 0, max: 1, step: .01, setting: 'compact', gesture: nextGesture,
+      read: () => { const led = laneNow(stripKey(strip), 'send' + c.id), v = led ?? value(); return {value: v, text: Math.round(v * 100) + '%', follows: led != null}; },
+      input: send, reset: g => send(0, g),
+      parse: text => { const n = parseFloat(text); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) / 100 : NaN; }});
+    kn.el.dataset.send = String(c.id);
+    ride({el: kn.el, held: () => laneNow(stripKey(strip), 'send' + c.id) != null, sync: kn.sync});
+    kn.el.setAttribute('aria-label', info.name + ' send to ' + c.name);
+    kn.el.title = 'How much of ' + info.name + ' goes to ' + c.name;
+    kn.el.addEventListener('kit-touch', e => {
+      const d = (e as CustomEvent).detail;
+      if (d) { d.label = info.name + ' to ' + c.name; d.hint = kn.el.classList.contains('follows') ? FOLLOWS : 'double-click resets'; }
+    });
+    syncs.push(kn.sync);
+    return kn.el;
   }
 
   // ===== One zone (slim or big): the head and the units of the chosen strip.
@@ -399,10 +492,32 @@ export function connectRack(host: RackHost): RackView {
       const st = racks(); if (!st || add.disabled) return;
       const target = host.chosen().strip;
       // Keep the catalog's original group name on the wire.
-      openMenu(add, st.menu.flatMap(g => [{title: g.name === 'Colour' ? 'Color' : g.name}, ...g.units.map(u => ({label: u.name, hint: EFFECT_HELP[u.type], run: () => void act({kind: 'add', strip: target, type: u.type})}))]),
+      openMenu(add, [...st.menu.flatMap(g => [{title: g.name === 'Colour' ? 'Color' : g.name}, ...g.units.map(u => ({label: u.name, hint: EFFECT_HELP[u.type], run: () => void act({kind: 'add', strip: target, type: u.type})}))]),
+        {title: 'Shared'}, {label: 'Shared channel', hint: 'Effects that any track can send to', run: () => void addShared()}],
         {label: 'Add an effect', columns: 2, keyboard: event.detail === 0});
     });
-    const head = h('div', 'rk-head', lab, h('span', 'rk-spacer'), chainPick.el, add);
+    // A shared channel's own Menu.
+    const own = iconKey('more', 'Shared channel', {compact: !big});
+    own.classList.add('rk-channel'); own.setAttribute('aria-haspopup', 'menu'); own.hidden = true;
+    own.addEventListener('click', event => {
+      const {strip, name} = host.chosen();
+      if (strip.kind !== 'shared') return;
+      openMenu(own, sharedMenu(strip.track, () => nameField('Name of ' + name, name, text => rename(strip.track, text))), {label: name, keyboard: event.detail === 0});
+    });
+    const head = h('div', 'rk-head', lab, h('span', 'rk-spacer'), chainPick.el, add, own);
+    // What the strip sends to each shared channel, in the units' own columns: after its effects and its fader.
+    const sends = h('div', 'rk-sends'); sends.hidden = true;
+    let sendsShape = '', sendSyncs: (() => void)[] = [];
+    const drawSends = (info: RackStripInfo) => {
+      const channels = sendsFrom(info.strip) ? sharedChannels() : [];
+      const k = JSON.stringify([stripKey(info.strip), info.name, channels.map(c => [c.id, c.name])]);
+      if (k !== sendsShape) {
+        sendsShape = k; sendSyncs = []; sends.hidden = !channels.length;
+        const knobs = h('div', 'rk-knobs', ...channels.map(c => sendKnob(info, c, sendSyncs)));
+        sends.replaceChildren(h('span', 'rk-lab', 'Sends'), knobs);
+      }
+      for (const fn of sendSyncs) fn();
+    };
     const units = h('div', 'rk-units'); units.setAttribute('role', 'list');
     // The units scroll in their own list (whole rows, the More tab under them) when the page cannot hold them all.
     const view = scroller(); view.el.classList.add('rk-list'); view.body.append(units);
@@ -417,9 +532,9 @@ export function connectRack(host: RackHost): RackView {
     // The Effects page: the strips at its left (a list of rows, each with a lamp per unit: lit while it plays).
     const stripList = big ? h('div', 'rk-strips') : null;
     if (big) {
-      const right = h('div', 'rk-right', head, view.el);
+      const right = h('div', 'rk-right', head, view.el, sends);
       z.append(h('div', 'rk-left', h('span', 'rk-lab rk-col', 'Channels'), stripList!), right);
-    } else z.append(head, view.el);
+    } else z.append(head, view.el, sends);
 
     let shape = '', syncs: (() => void)[] = [], listKey = '';
     const syncStrips = () => {
@@ -459,7 +574,8 @@ export function connectRack(host: RackHost): RackView {
         const sameStrip = shape.startsWith(JSON.stringify([form, stripKey(info.strip)]).slice(0, -1));
         shape = s; syncs = []; meters.length = 0;
         units.replaceChildren(...(r?.units.length ? r.units.map((u, i) => unitEl(info.strip, u, i, r.units.length)) : [h('div', 'rk-empty',
-          master && !door ? 'Choose a mastering preset or add an effect.' : 'No effects on ' + info.name)]));
+          master && !door ? 'Choose a mastering preset or add an effect.'
+            : info.strip.kind === 'shared' ? 'Add an effect, then turn up a track’s send.' : 'No effects on ' + info.name)]));
         // Quiet motion (at most 150 ms): a unit that moved slides from where it was, a new one fades in.
         if (before.size && sameStrip) for (const el of units.querySelectorAll<HTMLElement>('.rk-unit')) {
           const was = before.get(el.dataset.unit!), now = el.getBoundingClientRect().top;
@@ -467,6 +583,8 @@ export function connectRack(host: RackHost): RackView {
           else if (Math.abs(was - now) > 1) el.animate?.([{transform: `translateY(${was - now}px)`}, {transform: 'none'}], {duration: MOTION_MS, easing: 'ease-out'});
         }
       }
+      own.hidden = info.strip.kind !== 'shared';
+      drawSends(info);
       fitList();
       for (const fn of syncs) fn();
       chainPick.sync();
@@ -497,13 +615,14 @@ export function connectRack(host: RackHost): RackView {
       const cut = dynamic ? h('span', 'rk-cut-value', '—') : null;
       if (cut) {
         const slot = strip.kind === 'track' ? strip.track : ENGINE_TRACKS + (strip.kind === 'master' ? 1 : 0);
+        const shared = strip.kind === 'shared' ? strip.track : null;
         const bar = h('i', 'rk-cut-bar');
         bar.setAttribute('aria-hidden', 'true');
         bar.dataset.live = cut.dataset.live = '';
         name.append(bar);
         let previous: number | null | undefined;
         meters.push(values => {
-          const db = values?.[slot]?.[at];
+          const db = shared == null ? values?.[slot]?.[at] : values && desktopSnapshot.audio?.shared?.find(c => c.id === shared)?.reductionsDb[at];
           const value = db != null && Number.isFinite(db) && !el.classList.contains('off') ? Math.round(db * 10) / 10 : null;
           if (previous === value) return;
           previous = value;
@@ -615,7 +734,7 @@ export function connectRack(host: RackHost): RackView {
   desktopSubscribe(snap => { const r = snap.racks; if (!r || r.revision === lastRevision) return; lastRevision = r.revision; redraw(); });
   return {
     slim, big,
-    sync: redraw,
+    sync: redraw, follow,
     meter(values) {
       if (!slim.hidden || !values) slimZone.meter(values);
       if (!big.hidden || !values) bigZone.meter(values);
@@ -623,6 +742,14 @@ export function connectRack(host: RackHost): RackView {
     units: strip => rackOf(strip)?.units ?? [],
     chainName: strip => rackOf(strip)?.name ?? null,
     count: () => rackOf(host.chosen().strip)?.units.length ?? 0,
+    sendsHeight(form, gap) {
+      const n = sendsFrom(host.chosen().strip) ? sharedChannels().length : 0, rows = Math.ceil(n / SENDS_ROW[form]);
+      return rows ? gap + rows * RACK_ROWS.slim : 0;
+    },
+    setShared: (id, control, value, gesture) => sendShared(sharedKey(id, control), to => ({kind: 'set', id, control, value: to}), value, gesture),
+    sharedPending: (id, control) => pending.get(sharedKey(id, control)),
+    shared: edit => shared(edit),
+    sharedMenu, rename,
     layoutSlim: r => slimZone.layout('tall', r),
     layoutBig: (f, r) => bigZone.layout(f, r),
   };

@@ -1,7 +1,7 @@
 //! What a bounce plays: the song ([`Song`]: its document, tempo and
 //! musical preferences, its own mix or the session's) and where it finds
 //! what the song names ([`Setup`]).
-use super::{Result, BOUNCE_BAR};
+use super::Result;
 use crate::control::{Choice, Host, Instruments, LoopSnapshot};
 use crate::library;
 use note_core::loop_format;
@@ -68,9 +68,8 @@ impl Song {
         Host::validate_loop_document(&document)?;
         // As it opens (looper's load): a loop saved a sliver past a barline
         // ends on it, and the bar that sliver alone added goes. In the
-        // bounce's meter (4/4), so the bounce's
-        // own load leaves it as it is.
-        document.settle_loop_ends(BOUNCE_BAR);
+        // song's meter, so the bounce's own load leaves it as it is.
+        document.settle_loop_ends(document.bar());
         let tempo = value["bpm"]
             .as_f64()
             .filter(|bpm| {
@@ -124,12 +123,12 @@ impl Song {
     /// as it sounds: mute and solo heard, the bounce host's 4/4): the
     /// export's span runs from beat 0 to here, then its ring-out.
     pub fn music_beats(&self) -> f64 {
-        self.document.music_end(BOUNCE_BAR, true)
+        self.document.music_end(self.document.bar(), true)
     }
     /// Where a MIDI export of the song ends, in beats: the bar line after
     /// its last part, note or drum bar ([`looper::Document::midi_end`]).
     pub fn midi_beats(&self) -> f64 {
-        self.document.midi_end(BOUNCE_BAR)
+        self.document.midi_end(self.document.bar())
     }
 }
 /// Whether the arrangement is recording, counting in or waiting for a

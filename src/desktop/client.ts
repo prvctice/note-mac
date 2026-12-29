@@ -6,6 +6,7 @@ import type { MenuEdits } from '../ui/edit-menu.js';
 import { DESKTOP_BRIDGE_VERSION, ENGINE_TRACK_COUNT } from './protocol.js';
 import type { DesktopSnapshot, DesktopCommand, AudioView } from './protocol.js';
 import { pictureQuality } from '../core/scene-quality.js';
+import { createPlayhead } from './playhead.js';
 import type {RecallAction, RecallView, Events, StateDelta, Meters, LoopData, TransportState} from '../platform/protocol.generated.js';
 import type {TimelineAction, EditReceipt, LoopCapture, MusicCapture, LoopLoadGuard, LoopLoadReceipt} from '../platform/protocol.generated.js';
 import type {OutputState, AudioPeaks, SoundAction, SoundDescription, SessionPhase} from '../platform/protocol.generated.js';
@@ -43,7 +44,7 @@ export let snapshot: DesktopSnapshot = {
     version: DESKTOP_BRIDGE_VERSION, phase: 'starting', ready: false, done: false, error: null, monitor: false, hardMuted: false, midiOutEnabled: false, linkAudioEnabled: false, sync: 'stale',
     configuration: {tracks: ENGINE_TRACK_COUNT, mixerStrips: Array.from({length: ENGINE_TRACK_COUNT + 1}, (_, i) => i === ENGINE_TRACK_COUNT ? 'master' : `track${i}`), masterStrip: ENGINE_TRACK_COUNT},
     storage: {label: 'Connecting', error: null, notice: null, loading: true, pending: false, needsDecision: false, canRetry: false}, audio: null, events: [],
-    midi:{enabled:false,input:null,chosen:null,devices:[],configuration:{root:0,scale:0,inKey:false,channel:null},status:'Your MIDI keyboard plays the selected instrument.',held:[],pedalled:[],sustain:false,wheel:0,messages:0,overflows:0,error:null},output:null,audioTracks:null,soundFields:null,library:null,
+    midi:{enabled:false,inputs:[],current:0,off:[],on:[],waiting:[],daw:null,devices:[],configuration:{root:0,scale:0,inKey:false,channel:null},status:'Your MIDI keyboard plays the selected instrument.',held:[],pedalled:[],sustain:false,wheel:0,modulation:0,messages:0,overflows:0,error:null},output:null,audioTracks:null,soundFields:null,library:null,
     receipts: {received: 0, voiceOn: 0, voiceOff: 0, lightOn: 0, lightOff: 0, moves: 0, resets: 0, dropped: 0, lastSequence: 0, lastAudioFrame: null, lastControlSeconds: null, producerClosed: false, fault: null}
 };
 export let chain = Promise.resolve(), opened = false;
@@ -92,6 +93,9 @@ const LIVE = new Set<DesktopCommand['type']>(['on', 'off', 'release', 'drag', 'b
     played after it: the note then waits behind it on the input lane, as before. */
 const PASSABLE = new Set<DesktopCommand['type']>(['drum', 'drumSample', 'audioPeaks', 'renameTrack', 'edit', 'metering', 'spectrum']);
 const passable = (e: PendingCommand): boolean => !!e.key || PASSABLE.has(e.message.type);
+const CHANGES = new Set<DesktopCommand['type']>(['edit', 'loop', 'tempo', 'drum', 'drumSample', 'renameTrack', 'trackInstrument']);
+/** The engine publishes at 60 a second: what a command did is readable this long (ms) after its reply. */
+const PUBLISHED_MS = 20;
 /** A command ordered against live playing: a note itself, or a command a note may not pass. */
 const ordered = (e: PendingCommand): boolean => LIVE.has(e.message.type) || !passable(e);
 function laneOf(message: DesktopCommand): Lane {
@@ -160,6 +164,8 @@ async function drainCommands(lane: Lane): Promise<void> {
                     : {...entry.message, age: Math.max(0, Math.min(1000, performance.now() - entry.input))} as DesktopCommand;
                 const value = await platform.core.invoke<unknown>('desktop_command', { version: DESKTOP_BRIDGE_VERSION, message });
                 entry.resolve(value);
+                // What changes the song or the transport is shown at once, not at the next poll.
+                if (CHANGES.has(message.type)) void desktopStateNow(PUBLISHED_MS);
             }
             catch (error) {
                 entry.reject(error);
@@ -474,6 +480,10 @@ function menu(action: unknown): void {
     }
     for (const fn of [...menuHandlers]) {try {fn(action);} catch (error) {fail(error);} }
 }
+/** Opens the website's tutorials in the person's browser, as Help → Tutorials on the web does (src-tauri/src/menu.rs). */
+export function desktopTutorials(): void {
+    void platform?.core.invoke('desktop_menu', {version: DESKTOP_BRIDGE_VERSION, action: 'tutorials'}).catch(fail);
+}
 /** Tells the menu bar which of its edits apply in this window (src/ui/edit-menu.ts; src-tauri/src/menu.rs). */
 export function desktopEditMenu(edits: MenuEdits): void {
     if (hostCapabilities?.desktopApp === false) return;
@@ -486,7 +496,7 @@ const laneMetrics = {events: {calls: 0, bytes: 0}, state: {calls: 0, bytes: 0, f
     opened with ?laneBytes (diagnostics); otherwise they stay 0. */
 const countLaneBytes = typeof location !== 'undefined' && new URLSearchParams(location.search).has('laneBytes');
 function audio(): AudioView {
-    return snapshot.audio ||= {initialized: false, revision: 0, preferences: {}, instrument: '', scene: null, sceneOpened: 0, time: 0, sampleRate: 0, held: 0, leases: 0, peak: 0, rms: 0, meters: null, inputs: null, inputHolds: null,
+    return snapshot.audio ||= {initialized: false, revision: 0, preferences: {}, instrument: '', scene: null, sceneOpened: 0, time: 0, heard: null, sampleRate: 0, held: 0, leases: 0, peak: 0, rms: 0, meters: null, inputs: null, inputHolds: null,
         piano: {queued: 0, preparing: 0, pending: 0, cached: 0, loaded: 0, error: null}, click: {enabled: false, state: 'off', beat: null, countIn: 0, volume: DEFAULT_METRONOME_VOLUME}, loop: null};
 }
 function notify(list: Set<(s: DesktopSnapshot) => void>): void {
@@ -506,7 +516,18 @@ function acceptHealth(value: Events['health']): void {
     // freeze until that notice arrives, so nothing here is overridden by hand.
     Object.assign(snapshot, value);
 }
-function acceptEvents(value: Events): void {
+/** Where the song is heard, for drawing (playhead.ts): one for every picture of a position in this window. */
+export const playhead = createPlayhead();
+function acceptAnchor(): void {
+    if (!loopData || !transport) { playhead.anchor(null); return; }
+    const s = transport.state, cycling = s.loop && s.beats > 0 && s.cycle.end > s.cycle.start;
+    playhead.anchor({position: transport.position, at: transport.at, rate: transport.rate,
+        lo: cycling ? s.cycle.start : 0, len: cycling ? s.cycle.end - s.cycle.start : 0,
+        // Without a loop only a playing song stops at its end; a take runs on past it.
+        end: !s.loop && s.beats > 0 && s.phase === 'playing' ? s.beats : Infinity});
+}
+/** `sent`, `received`: the page times around the read, for the playhead's clock. */
+function acceptEvents(value: Events, sent: number, received: number): void {
     const token = value.closeRequest ?? null;
     if (token !== closeRequest) {
         closeRequest = token;
@@ -531,7 +552,10 @@ function acceptEvents(value: Events): void {
         }
     }
     acceptHealth(value.health);
-    if (value.clock) Object.assign(audio(), value.clock);
+    if (value.clock) {
+        Object.assign(audio(), value.clock);
+        if (value.clock.heard != null) playhead.clock(value.clock.heard, sent, received);
+    }
     snapshot.events = value.events;
     snapshot.receipts = value.receipts;
     recovery();notify(eventListeners);
@@ -580,34 +604,55 @@ function acceptState(value: StateDelta): void {
     if (loopChanged || !snapshot.audio?.loop !== !(loopData && transport)) {
         if (loopData && transport) audio().loop = {...loopData, ...transport, takes: takeGroups};
         else if (snapshot.audio) snapshot.audio.loop = null;
+        acceptAnchor();
     }
     recovery();if (value.changes.length) notify(listeners);
 }
 function acceptMeters(value: Meters): void {
     const a = audio();a.rms = value.rms;a.peak = value.peak;a.meters = value.strips;a.inputs = value.inputs ?? null;a.inputHolds = value.inputHolds ?? null;a.drumsMeter = value.drums ?? null;a.spectrum = value.spectrum ?? null;
     a.outputReductionDb = value.outputReductionDb ?? null;
-    a.rackReductionsDb = value.rackReductionsDb ?? null;
+    a.rackReductionsDb = value.rackReductionsDb ?? null;a.shared = value.shared ?? null;a.loudness = value.loudness ?? null;
+}
+// The state lane's next read can be brought forward: after a change to the song the page need not wait out the poll.
+// Still one read in flight: a wish made during one is honoured when it answers.
+let stateTimer: ReturnType<typeof setTimeout> | undefined, stateSoon: number | null = null;
+const stateReads: (() => void)[] = [];
+/** Ask for the state `delay` ms from now instead of at the next poll; resolves once an answer read after this call has
+    been applied. The delay covers the engine publishing what a command did (it publishes each frame). */
+export function desktopStateNow(delay = 0): Promise<void> {
+    if (!platform) return Promise.resolve();
+    stateSoon = stateSoon === null ? delay : Math.min(stateSoon, delay);
+    if (stateTimer !== undefined) {
+        clearTimeout(stateTimer);
+        stateTimer = setTimeout(() => { void pollLane('state'); }, stateSoon);
+    }
+    return new Promise(resolve => { stateReads.push(resolve); });
 }
 async function pollLane(lane: keyof typeof laneMetrics): Promise<void> {
     if (!platform) return;
+    let served: (() => void)[] = [];
+    if (lane === 'state') { stateTimer = undefined; stateSoon = null; served = stateReads.splice(0); }
     let eventsRead = false;
     try {
         const start = performance.now();
         const value = await platform.core.invoke<Events | StateDelta | Meters>(`desktop_${lane}`, lane === 'state' ? {afterRevision: stateRevision} : undefined);
         if (value.version !== DESKTOP_BRIDGE_VERSION) {bridgeFailed = true;desktopRelease();throw Error('Unsupported NOTE desktop bridge version');}
-        timings.push(performance.now() - start);if (timings.length > 600) timings.shift();
+        const end = performance.now();
+        timings.push(end - start);if (timings.length > 600) timings.shift();
         laneMetrics[lane].calls++;if (countLaneBytes) laneMetrics[lane].bytes += JSON.stringify(value).length;
-        if (lane === 'events') { acceptEvents(value as Events); eventsRead = true; }
+        if (lane === 'events') { acceptEvents(value as Events, start, end); eventsRead = true; }
         else if (lane === 'state') acceptState(value as StateDelta);
         else acceptMeters(value as Meters);
     } catch (error) {fail(error);}
     finally {
+        for (const resolve of served) resolve();
         const next = () => { void pollLane(lane); };
         if (eventsRead && platform.core.waitForEvents) {
             // The in-page host can wake this single reader for a new key or drum hit.
             // A quiet page still receives its clock and health on the ordinary heartbeat.
             void platform.core.waitForEvents(25).then(next, () => setTimeout(next, 25));
-        } else setTimeout(next, lane === 'events' ? 25 : lane === 'state' ? 100 : 50);
+        } else if (lane === 'state') stateTimer = setTimeout(next, stateSoon ?? 100);
+        else setTimeout(next, lane === 'events' ? 25 : 50);
     }
 }
 export function desktopDiagnostics(): Record<string, unknown> {
@@ -616,15 +661,30 @@ export function desktopDiagnostics(): Record<string, unknown> {
     return { platform: 'native-rust', snapshot, phase: desktopPhase(), picture: pictureQuality(), pendingCommands, coalescedCommands, closeRequest, lanes: laneMetrics, stateRevision, errors: [...errors], pollRoundTripMs: { samples: sorted.length, median: sorted[Math.floor(sorted.length * .5)] || 0, p95: sorted[Math.floor(sorted.length * .95)] || 0 },
         busRequestToVoiceReceiptMs: { samples: notes.length, median: notes[Math.floor(notes.length * .5)] || 0, p95: notes[Math.floor(notes.length * .95)] || 0 } };
 }
+/** An uncaught error, for the app's log. Only an Error's own words and stack: a bare rejected string is the engine's
+    message to the person, which may name a song or a file. */
+function logPageError(error: unknown, otherwise: string): void {
+    if (hostCapabilities?.desktopApp === false) return;
+    const text = error instanceof Error ? `${error.name}: ${error.message}\n${error.stack ?? ''}` : otherwise;
+    platform?.core.invoke('desktop_diagnostic', { value: { pageError: text.slice(0, 4000) } }).catch(() => {});
+}
+/** A problem told to the person, for the app's log: no name of a song, a recording or a file (src/core/messages.ts). */
+export function desktopLog(message: string): void {
+    if (hostCapabilities?.desktopApp === false) return;
+    platform?.core.invoke('desktop_diagnostic', { value: { message } }).catch(() => {});
+}
 if (desktop) {
     for (const lane of ['events', 'state', 'meters'] as const) void pollLane(lane);
-    window.addEventListener('blur', desktopRelease);
+    // In the app, focus may only have moved to another NOTE window: the native side releases when NOTE itself is left
+    // (focus.rs). A browser page has no other window of its own.
+    if (hostCapabilities?.desktopApp === false) {
+        window.addEventListener('blur', desktopRelease);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) desktopRelease(); });
+    }
     window.addEventListener('pagehide', leavePage);
     window.addEventListener('beforeunload', leavePage);
-    document.addEventListener('visibilitychange', () => { if (document.hidden)
-        desktopRelease(); });
-    window.addEventListener('error', e => { if (!window.NoteRecovery?.deferredResize?.(e)) fail(e.message); });
-    window.addEventListener('unhandledrejection', e => { fail(e.reason); });
+    window.addEventListener('error', e => { if (!window.NoteRecovery?.deferredResize?.(e)) { logPageError(e.error, `${e.message} at ${e.filename}:${e.lineno}`); fail(e.message); } });
+    window.addEventListener('unhandledrejection', e => { logPageError(e.reason, 'a rejection that is not an Error'); fail(e.reason); });
     Object.assign(window, { NoteDesktop: { diagnostics: desktopDiagnostics, send: desktopSend, captureLoop: desktopCaptureLoop, captureMusic: desktopCaptureMusic, loadLoop: desktopLoadLoop, drum: desktopDrum, rack: desktopRack, snapshot: () => snapshot, menu, fileDrag,
             report: () => platform!.core.invoke('desktop_diagnostic', { value: desktopDiagnostics() }) } });
 }

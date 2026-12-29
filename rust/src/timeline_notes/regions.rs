@@ -67,7 +67,7 @@ impl RegionBounds {
             && self.extent() <= crate::loop_format::MAX_BEATS
             && self.bar.is_finite()
             && (1.0..=16.0).contains(&self.bar)
-            && self.bar.fract() == 0.0
+            && (self.bar * 2.0).fract() == 0.0
             && self
                 .repeat_limit
                 .is_none_or(|limit| limit <= crate::looper::MAX_REGION_REPEATS)
@@ -323,7 +323,7 @@ impl NoteEditor {
         let context = drag.begin.context;
         crate::looper::retarget_note(
             &mut fitted,
-            context.quantize[p.track],
+            context.quant(p.track),
             p.length,
             context.looping,
         );
@@ -395,7 +395,7 @@ impl NoteEditor {
         if !self.select_region(layer) {
             return false;
         }
-        let grid = edit::grid_step(begin.pixels_per_beat, source.bar);
+        let grid = begin.context.zoom_grid(begin.pixels_per_beat, source.bar);
         self.gesture = Gesture::Region(Drag {
             begin,
             repeat_limit: source
@@ -613,7 +613,10 @@ mod tests {
             length: 16.0,
             looping: true,
             quantize: [0.0; crate::config::TRACK_COUNT],
+            strength: [1.0; crate::config::TRACK_COUNT],
+            snap_step: 0.0,
             bar: 4.0,
+            beat: 1.0,
         }
     }
     fn begin(gesture: RegionGesture) -> RegionBegin {

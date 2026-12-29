@@ -52,8 +52,10 @@ pub const BANKS: u16 = 8;
 pub const BANK_PATTERNS: u16 = 16;
 /// Pattern slots: bank × 16 + pattern.
 pub const SLOTS: u16 = BANKS * BANK_PATTERNS;
-/// The longest pattern or lane, in steps.
-pub const MAX_STEPS: u8 = 64;
+/// The longest pattern or lane, in steps: four bars of 7/4.
+pub const MAX_STEPS: u8 = 112;
+/// A bar of 4/4, in steps.
+pub const BAR_STEPS: u8 = 16;
 /// One step at rate 1: a sixteenth note, in beats.
 pub const STEP_BEATS: f64 = 0.25;
 /// Nudge units in one step (960 PPQN at rate 1).
@@ -652,6 +654,31 @@ pub struct Pattern {
     pub accents: Vec<u8>,
     /// One lane per voice.
     pub lanes: Vec<Lane>,
+    /// Steps the song's bar has no room for ([`DrumMachine::refit`]): kept
+    /// for when it does again.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(skip))]
+    pub spare: Vec<Spare>,
+}
+/// A step (or, without a voice, an accent) put aside: its bar of the pattern
+/// and its place in that bar.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Spare {
+    pub bar: u8,
+    pub at: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
+}
+impl Spare {
+    fn read(value: &Value) -> Option<Self> {
+        let bar = whole_in(&value["bar"], 0, MAX_STEPS as i64 - 1)? as u8;
+        let at = whole_in(&value["at"], 0, MAX_STEPS as i64 - 1)? as u8;
+        let voice = whole_in(&value["voice"], 0, VOICES as i64 - 1).map(|v| v as u8);
+        let step = Step::read(&value["step"]);
+        (voice.is_some() == step.is_some()).then_some(Self { bar, at, voice, step })
+    }
 }
 impl Pattern {
     pub fn new(slot: u16) -> Self {
@@ -662,7 +689,62 @@ impl Pattern {
             swing: MIN_SWING,
             accents: vec![],
             lanes: vec![Lane::default(); VOICES],
+            spare: vec![],
         }
+    }
+    /// The same bars in a bar of `new` steps instead of `old`: each bar keeps
+    /// what fits and puts the rest aside, and takes back what was put aside
+    /// that fits now, so going back gives the pattern as it was. A pattern
+    /// (or a lane with its own length) that is not whole bars is left alone.
+    fn refit(&mut self, old: u8, new: u8) {
+        let (old, new) = (u16::from(old), u16::from(new));
+        let whole = |steps: u8| {
+            let steps = u16::from(steps);
+            (steps % old == 0 && steps / old * new <= u16::from(MAX_STEPS)).then(|| (steps / old * new) as u8)
+        };
+        let Some(length) = whole(self.length) else {
+            return;
+        };
+        let place = |bar: u8, at: u8| {
+            let to = u16::from(bar) * new + u16::from(at);
+            (u16::from(at) < new && to < u16::from(MAX_STEPS)).then_some(to as u8)
+        };
+        let split = |at: u8| ((u16::from(at) / old) as u8, (u16::from(at) % old) as u8);
+        let mut aside = std::mem::take(&mut self.spare);
+        let mut kept = vec![];
+        for (voice, lane) in self.lanes.iter_mut().enumerate() {
+            let voice = voice as u8;
+            let mine: Vec<Spare> = aside.iter().filter(|s| s.voice == Some(voice)).cloned().collect();
+            aside.retain(|s| s.voice != Some(voice));
+            if let Some(own) = lane.length {
+                let Some(own) = whole(own) else {
+                    kept.extend(mine);
+                    continue;
+                };
+                lane.length = Some(own);
+            }
+            let steps = std::mem::take(&mut lane.steps).into_iter().map(|step| {
+                let (bar, at) = split(step.at);
+                (bar, at, step)
+            });
+            for (bar, at, step) in steps.chain(mine.into_iter().filter_map(|s| Some((s.bar, s.at, s.step?)))) {
+                match place(bar, at) {
+                    Some(to) => lane.put(Step { at: to, ..step }),
+                    None => kept.push(Spare { bar, at, voice: Some(voice), step: Some(Step { at, ..step }) }),
+                }
+            }
+        }
+        let accents = std::mem::take(&mut self.accents);
+        for (bar, at) in accents.into_iter().map(split).chain(aside.into_iter().map(|s| (s.bar, s.at))) {
+            match place(bar, at) {
+                Some(to) => self.accents.push(to),
+                None => kept.push(Spare { bar, at, voice: None, step: None }),
+            }
+        }
+        self.accents.sort_unstable();
+        self.accents.dedup();
+        self.spare = kept;
+        self.length = length;
     }
     /// The pattern's length in beats.
     pub fn beats(&self) -> f64 {
@@ -676,8 +758,9 @@ impl Pattern {
     pub fn lane_swing(&self, voice: usize) -> f64 {
         self.lanes[voice].swing.unwrap_or(self.swing)
     }
-    fn is_blank(&self) -> bool {
-        *self == Self::new(self.slot)
+    /// Untouched, in a song whose bar is `steps` long.
+    fn is_blank(&self, steps: u8) -> bool {
+        *self == Pattern { length: steps, ..Self::new(self.slot) }
     }
     /// Read a stored pattern: invalid fields fall back to their defaults
     /// and invalid steps are dropped. `None` without a valid slot.
@@ -704,6 +787,7 @@ impl Pattern {
         accents.sort_unstable();
         accents.dedup();
         pattern.accents = accents;
+        pattern.spare = value["spare"].as_array().into_iter().flatten().filter_map(Spare::read).collect();
         if let Some(lanes) = value["lanes"].as_array() {
             for (i, lane) in lanes.iter().take(VOICES).enumerate() {
                 pattern.lanes[i] = Lane::read(lane);
@@ -733,6 +817,18 @@ pub struct DrumStrip {
     pub pan: f64,
     pub mute: bool,
     pub solo: bool,
+    /// What the drums send into the song's room, 0…1, over the kit's own
+    /// room (0: none, as every song saved before the control existed).
+    #[serde(skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<f64>", optional))]
+    pub reverb: f64,
+    /// The low cut's corner in Hz (0: off).
+    #[serde(rename = "lowCut", skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "typescript", ts(rename = "lowCut", as = "Option<f64>", optional))]
+    pub low_cut: f64,
+}
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 impl Default for DrumStrip {
     fn default() -> Self {
@@ -741,6 +837,8 @@ impl Default for DrumStrip {
             pan: 0.0,
             mute: false,
             solo: false,
+            reverb: 0.0,
+            low_cut: 0.0,
         }
     }
 }
@@ -759,6 +857,12 @@ impl DrumStrip {
         }
         strip.mute = value["mute"] == Value::Bool(true);
         strip.solo = value["solo"] == Value::Bool(true);
+        if let Some(r) = in_range(&value["reverb"], 0.0, 1.0) {
+            strip.reverb = r;
+        }
+        if let Some(hz) = value["lowCut"].as_f64().filter(|hz| (crate::mixer::LOW_CUT.0..=crate::mixer::LOW_CUT.1).contains(hz)) {
+            strip.low_cut = hz;
+        }
         strip
     }
 }
@@ -780,6 +884,11 @@ pub struct StripChange {
     pub mute: Option<bool>,
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub solo: Option<bool>,
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub reverb: Option<f64>,
+    #[serde(rename = "lowCut")]
+    #[cfg_attr(feature = "typescript", ts(rename = "lowCut", optional))]
+    pub low_cut: Option<f64>,
 }
 
 /// Pattern mode repeats the selected pattern; Song mode plays the chain.
@@ -836,6 +945,15 @@ pub struct DrumMachine {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub kit_source: Option<KitSource>,
+    /// The steps in a bar of the song's time signature: what a new pattern
+    /// is long, and what the stored patterns are laid out in
+    /// ([`DrumMachine::refit`]). Absent: 16.
+    #[serde(rename = "barSteps", skip_serializing_if = "is_sixteen")]
+    #[cfg_attr(feature = "typescript", ts(optional, as = "Option<u8>"))]
+    pub bar_steps: u8,
+}
+fn is_sixteen(steps: &u8) -> bool {
+    *steps == BAR_STEPS
 }
 /// Where a song's kit came from ([`DrumMachine::kit_source`]):
 /// `sound_hash` is [`DrumMachine::kit_hash`] when it was chosen, loaded or
@@ -885,6 +1003,7 @@ impl Default for DrumMachine {
             strip: DrumStrip::default(),
             samples: vec![],
             kit_source: None,
+            bar_steps: BAR_STEPS,
         }
     }
 }
@@ -1130,6 +1249,9 @@ impl DrumMachine {
             m.accent = a;
         }
         m.fill_every = whole_in(&value["fillEvery"], 2, 64).map(|n| n as u8);
+        if let Some(steps) = whole_in(&value["barSteps"], 4, 28) {
+            m.bar_steps = steps as u8;
+        }
         if let Some(voices) = value["voices"].as_array() {
             for (i, v) in voices.iter().take(VOICES).enumerate() {
                 m.voices[i] = Voice::read(v, i);
@@ -1141,6 +1263,16 @@ impl DrumMachine {
             .flatten()
             .filter_map(Pattern::read)
         {
+            let (mut pattern, longest) = (pattern, m.max_length());
+            // A length this song's bars do not reach is one bar.
+            if pattern.length > longest {
+                pattern.length = m.bar_steps;
+            }
+            for lane in &mut pattern.lanes {
+                lane.length = lane.length.filter(|&n| n <= longest);
+                lane.steps.retain(|s| s.at < longest);
+            }
+            pattern.accents.retain(|&a| a < longest);
             if m.find(pattern.slot).is_ok() {
                 continue;
             }
@@ -1267,7 +1399,30 @@ impl DrumMachine {
     pub fn pattern(&self, slot: u16) -> Pattern {
         self.find(slot)
             .map(|i| self.patterns[i].clone())
-            .unwrap_or_else(|_| Pattern::new(slot))
+            .unwrap_or_else(|_| self.blank(slot))
+    }
+    /// An untouched pattern: one bar.
+    fn blank(&self, slot: u16) -> Pattern {
+        Pattern { length: self.bar_steps, ..Pattern::new(slot) }
+    }
+    /// The song's bar became `steps` sixteenths: every pattern's bars with it
+    /// ([`Pattern::refit`]). The chain names a pattern a bar as before.
+    pub fn refit(&mut self, steps: u8) {
+        if steps == self.bar_steps {
+            return;
+        }
+        for pattern in &mut self.patterns {
+            pattern.refit(self.bar_steps, steps);
+        }
+        self.bar_steps = steps;
+    }
+    /// Laid out for another bar than 4/4's, or holding steps put aside.
+    pub fn refitted(&self) -> bool {
+        self.bar_steps != BAR_STEPS || self.patterns.iter().any(|p| !p.spare.is_empty())
+    }
+    /// The longest a pattern is set to: 64 steps, or four longer bars.
+    fn max_length(&self) -> u8 {
+        64.max(4 * self.bar_steps.min(MAX_STEPS / 4))
     }
     fn stored(&self, slot: u16) -> Option<&Pattern> {
         self.find(slot).ok().map(|i| &self.patterns[i])
@@ -1276,7 +1431,8 @@ impl DrumMachine {
         let i = match self.find(slot) {
             Ok(i) => i,
             Err(i) => {
-                self.patterns.insert(i, Pattern::new(slot));
+                let blank = self.blank(slot);
+                self.patterns.insert(i, blank);
                 i
             }
         };
@@ -1299,10 +1455,15 @@ impl DrumMachine {
                 self.place_sample(voice, sample);
             }
         }
-        self.patterns.retain(|p| !p.is_blank());
+        let steps = self.bar_steps;
+        self.patterns.retain(|p| !p.is_blank(steps));
         while self.chain.last() == Some(&None) {
             self.chain.pop();
         }
+    }
+    /// A bar of the song's time signature in beats, as the steps count it.
+    pub fn bar_beats(&self) -> f64 {
+        f64::from(self.bar_steps) * STEP_BEATS
     }
     /// The song length the drums make on their own, in beats: the
     /// selected pattern rounded up to whole bars (Pattern mode), or the
@@ -1312,7 +1473,7 @@ impl DrumMachine {
         match self.mode {
             Mode::Pattern => crate::loop_format::bar_length(
                 self.stored(self.selected)
-                    .map_or(16.0 * STEP_BEATS, Pattern::beats),
+                    .map_or(f64::from(self.bar_steps) * STEP_BEATS, Pattern::beats),
                 bar,
             ),
             Mode::Song => self.chain.len().max(1) as f64 * bar,
@@ -1642,7 +1803,8 @@ impl DrumMachine {
     }
     fn edit(&mut self, edit: &DrumEdit) -> Option<Option<u16>> {
         use DrumEdit as E;
-        let valid_step = |s: u8| s < MAX_STEPS;
+        let longest = self.max_length();
+        let valid_step = |s: u8| s < longest;
         Some(match edit {
             E::Toggle {
                 pattern,
@@ -1719,6 +1881,7 @@ impl DrumMachine {
                 change.apply(v);
                 None
             }
+            E::SetLane { change, .. } if change.length.is_some_and(|n| n > self.max_length()) => return None,
             E::SetLane {
                 pattern,
                 voice,
@@ -1735,6 +1898,10 @@ impl DrumMachine {
                 rate,
                 swing,
             } => {
+                let longest = self.max_length();
+                if length.is_some_and(|n| n > longest) {
+                    return None;
+                }
                 let lane = self.lane_mut(*pattern, *voice)?;
                 LaneChange {
                     length: *length,
@@ -1742,7 +1909,7 @@ impl DrumMachine {
                     swing: *swing,
                 }
                 .apply(lane)?;
-                lane.steps = steps.clone();
+                lane.steps = steps.iter().filter(|s| s.at < longest).cloned().collect();
                 Some(*pattern)
             }
             E::SetName { pattern, name } => {
@@ -1756,9 +1923,10 @@ impl DrumMachine {
                 if *pattern >= SLOTS {
                     return None;
                 }
+                let longest = self.max_length();
                 let p = self.pattern_mut(*pattern);
                 if let Some(n) = change.length {
-                    if !(1..=MAX_STEPS).contains(&n) {
+                    if !(1..=longest).contains(&n) {
                         return None;
                     }
                     p.length = n;
@@ -1816,6 +1984,10 @@ impl DrumMachine {
                 }
                 let mut pattern = pattern.clone();
                 pattern.slot = slot;
+                // What was heard came in bars of sixteen steps.
+                if u16::from(pattern.length) == *bars * u16::from(BAR_STEPS) {
+                    pattern.refit(BAR_STEPS, self.bar_steps);
+                }
                 self.store(pattern);
                 self.selected = slot;
                 Some(slot)
@@ -1836,7 +2008,7 @@ impl DrumMachine {
             }
             E::Double { pattern } => {
                 let p = self.stored(*pattern)?.clone();
-                if p.length > MAX_STEPS / 2 {
+                if p.length > self.max_length() / 2 {
                     return None;
                 }
                 let mut doubled = p.clone();
@@ -1850,7 +2022,7 @@ impl DrumMachine {
                 doubled.accents.sort_unstable();
                 for (voice, lane) in doubled.lanes.iter_mut().enumerate() {
                     let n = p.lane_length(voice);
-                    if n > MAX_STEPS / 2 {
+                    if n > self.max_length() / 2 {
                         continue;
                     }
                     if lane.length.is_some() {
@@ -2007,6 +2179,14 @@ impl DrumMachine {
                 }
                 if let Some(s) = change.solo {
                     strip.solo = s;
+                }
+                if let Some(r) = change.reverb.and_then(|v| clamp(v, 0.0, 1.0)) {
+                    strip.reverb = r;
+                }
+                if let Some(hz) = change.low_cut.filter(|v| !v.is_nan()) {
+                    // Under the lowest corner it is off.
+                    let (least, most) = crate::mixer::LOW_CUT;
+                    strip.low_cut = if hz < least { 0.0 } else { hz.min(most) };
                 }
                 None
             }

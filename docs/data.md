@@ -4,6 +4,12 @@ Where the interface keeps small settings, what a take of the web player is, how 
 reaches an open page. Everything is local; there is no account or server copy. The Mac app also keeps songs,
 recordings and instruments in its Library (see [instrument library](rust/LIBRARY.md) and [audio tracks](rust/AUDIO-TRACKS.md)).
 
+The Library keeps what it cannot use instead of dropping it. A saved song, settings file or song list that is damaged
+or from a newer NOTE goes to `songs/unreadable/`. A deleted song stays in `songs/trash/` (Recently deleted) for 30
+days, then goes to the Mac's Trash. The installed app copies the Library to `NOTE Backups/Daily-<ms>/` once a day,
+while nothing plays or records, and keeps the newest seven; audio is an APFS clone there, or left out where the disk
+cannot clone (`src-tauri/src/update/backup.rs`). `Library-<ms>/` folders, made before an update or a restore, stay.
+
 ## Storage map
 
 Every Web Storage key goes through one layer, `src/core/storage.ts`: a registry of typed keys (name, storage, format
@@ -30,12 +36,13 @@ channel. The only read outside the layer is the loading line in `index.html`, wh
 | localStorage | `note.tracks-follow.v1` | The timeline follows the playhead (`'1'`, the default) or not (`'0'`). Format 1; id `tracksFollow`. | `src/ui/transport-ui.ts` |
 | localStorage | `note.tracks-views.v1` | Manual zoom and leftmost beat for up to 64 recent Library songs, by ID. Format 1, writes coalesced (250 ms); id `tracksViews`. | `src/desktop/songs.ts` |
 | localStorage | `note.tracks-snap.v1` | Dragged notes and parts snap to the grid (`'1'`, the default) or land freely (`'0'`); one editor preference for every song. Format 1; id `tracksSnap`. | `src/ui/transport-ui.ts` |
+| localStorage | `note.tracks-grid.v1` | The snap grid chosen over the zoom's own, in beats (a triplet grid; `0` or nothing: the zoom's); one editor preference for every song. Format 1; id `tracksGrid`. | `src/ui/transport-ui.ts` |
 | localStorage | `note.side-panel.v1` | Where the side panels showed last, as JSON `{docked, floating}` (docked: the docked panel's id, such as `'drums'`, or null; floating: the ids of the panels in windows of their own), or `''` when none showed. The older `{kind: 'docked' \| 'floating', panel}` is still read. Format 1; id `sidePanel`. | `src/ui/side-panel.ts` (the main window's host) |
 | localStorage | `note.side-panel-pages.v1` | Each side panel's page as JSON `{[panel]: page}` (such as `{settings: 'midi'}`), so a panel opens where it was; shared by the main window and a floating panel window. Format 1; id `sidePanelPages`. | `src/ui/side-panel.ts` (the page selector in a panel's head, either window) |
 | localStorage | `note.side-panel-width.v1` | The docked side panel's share of the frame's inner width, 0–1 (`'0.4600'`), set by dragging its divider. Format 1; id `sidePanelWidth`. | `src/ui/side-panel.ts` |
 | localStorage | `note.side-panel-window.v1` | Each floating panel window's last bounds as JSON, `{panel: {x, y, width, height}}` (logical px), so it pops out where it was. Format 1; id `sidePanelWindow`. | `src/ui/side-panel.ts` (the main window's host, from the native side's report) |
 | localStorage | `note.export-format.v1` | The audio format a song was last exported in: `'wav'` (the default), `'aiff'`, `'flac'`, `'m4a'` or `'mp3'`; Library → Songs → Export… puts focus on it, and File → Export audio… (⇧⌘E) and the Tracks band's ⋯ export in it. Format 1; id `exportFormat`. | `src/desktop/export.ts` (`rememberAudioFormat`, from the Library's Export Menu in `src/ui/panels/library-panel.ts` and Settings → Export) |
-| localStorage | `note.export-wav-depth.v1` | A WAV or stems export's sample format: `'24'` (24-bit, the default) or `'32f'` (32-bit float, no dither). Format 1; id `exportWavDepth`. | `src/ui/panels/settings-panel.ts` (Settings → Export); read by `src/desktop/export.ts` (`exportSong`) |
+| localStorage | `note.export-wav-depth.v1` | A WAV or stems export's sample format: `'24'` (24-bit, the default) or `'32f'` (32-bit float, no dither). Stems and DAWproject files chosen as 24-bit are written as float32 when one goes over full scale. Format 1; id `exportWavDepth`. | `src/ui/panels/settings-panel.ts` (Settings → Export); read by `src/desktop/export.ts` (`exportSong`) |
 | localStorage | `note.export-rate.v1` | The sample rate every export renders at: `'device'` (the default: the output device's rate), `'44100'`, `'48000'` or `'96000'`; M4A and MP3 files stop at 48 kHz. Format 1; id `exportRate`. | `src/ui/panels/settings-panel.ts` (Settings → Export); read by `src/desktop/export.ts` (`exportSong`) |
 | localStorage | `note.export-finish.v1` | How audio and video exports are mastered: `'asis'` (the default), `'warm'` or `'loud'`. Format 1; id `exportFinish`. | `src/desktop/export.ts` (`rememberFinish`): the Library's Finish menu and the Export window's Listen keys |
 | localStorage | `note.export-film.v1` | A video export's picture, last chosen: `'1080/30'` (the default), `'1080/60'`, `'720/30'` or `'720/60'` (height / frames a second). Format 1; id `exportFilm`. | `src/ui/video-options.ts` (Export video…'s options step); read by `src/desktop/export.ts` (`exportSong`) |

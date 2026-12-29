@@ -1,10 +1,10 @@
 # Scenes
 
-The visuals NOTE draws above the keys. [The catalog](../src/core/scene-catalog.ts) lists the fifteen that ship, with names, groups, looks and settings. Folder names differ from scene names in a few places.
+The visuals NOTE draws above the keys. [The catalog](../src/core/scene-catalog.ts) lists the sixteen that ship, with names, groups, looks and settings. Folder names differ from scene names in a few places.
 
 | Folder | Scene |
 | --- | --- |
-| `aquarium/`, `blue-hour/`, `constellation/`, `galaxy/`, `halation/`, `murmuration/`, `prism/`, `shimmer/`, `signal/`, `static/` | The scene of the same name |
+| `aquarium/`, `blue-hour/`, `constellation/`, `galaxy/`, `halation/`, `murmuration/`, `phosphor-cat/`, `prism/`, `shimmer/`, `signal/`, `static/` | The scene of the same name |
 | `clouds/` | Cumulus |
 | `living-garden/` | Living Garden |
 | `night-passage/` | Night Passage |

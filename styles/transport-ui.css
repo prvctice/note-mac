@@ -371,25 +371,8 @@ body.instrument-frame #console>.keys-progress-ticks[hidden]{display:none}
 .session-button{font:var(--note-weight-text) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text-muted);border:0;border-radius:0;background:none;padding:0;cursor:pointer;min-height:var(--note-target)}
 .session-button:hover{color:var(--note-text)}.session-button:disabled{color:var(--note-text-disabled);cursor:default}
 
-/* ---------- Toasts and the website's alert (src/ui/notify.ts). A toast floats in the
-   page's top layer at the top centre of the scene: the casing with a hairline and a shadow (it is over the page, not
-   part of it), 14 / 400 on one line in its longest form that fits, at most two stacked; it fades in and out. The
-   website's alert is a small modal sheet in the same casing. */
-.note-toasts{position:fixed;inset:auto;top:calc(10px + var(--strip-h,0px));left:var(--scene-mid,50vw);transform:translateX(-50%);margin:0;padding:0;border:0;background:none;overflow:visible;
- display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:max-content;max-width:min(560px,calc(var(--scene-w,100vw) - 32px))}
-.note-toasts .note-toast{box-sizing:border-box;max-width:100%;padding:8px 14px;border-radius:var(--note-radius-key);background:var(--note-casing,#0d0d0c);
- box-shadow:0 0 0 1px var(--note-rule,#f2efe81f),0 8px 28px rgba(0,0,0,.55);color:var(--note-text,#f2efe8);font-family:var(--note-font);
- font-size:14px;font-weight:400;line-height:20px;white-space:nowrap;overflow:hidden;pointer-events:auto;animation:note-toast-in 180ms ease-out both}
-/* Leaving is its own animation (as a side panel's contents leave, side-panel.css): the entry animation's fill would hold
-   opacity 1 over a plain opacity 0, and no transition would start under it. */
-/* A toast with its one key (an Undo): the words, then the compact kit key at the right, the plate's padding even round it. */
-.note-toasts .note-toast.with-key{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 14px}
-.note-toasts .note-toast .note-toast-text{min-width:0;overflow:hidden;white-space:nowrap}
-.note-toasts .note-toast .note-toast-key{flex:none}
-.note-toasts .note-toast.leaving{pointer-events:none;opacity:0;animation:note-toast-out 200ms ease both}
-@keyframes note-toast-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-@keyframes note-toast-out{from{opacity:1}to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.note-toasts .note-toast,.note-toasts .note-toast.leaving{animation:none;transition:none}}
+/* ---------- The website's alert (src/ui/notify.ts): a small modal sheet in the casing. The lines over the scene are in
+   kit.css, which the panels' own windows load too. */
 dialog.note-alert{box-sizing:border-box;width:min(420px,calc(100vw - 32px));padding:20px;border:0;border-radius:var(--note-radius-panel);background:var(--note-casing,#0d0d0c);
  box-shadow:0 0 0 1px var(--note-rule,#f2efe81f),0 12px 40px rgba(0,0,0,.6);color:var(--note-text,#f2efe8);font-family:var(--note-font)}
 dialog.note-alert::backdrop{background:rgba(0,0,0,.35)}
@@ -400,7 +383,7 @@ dialog.note-alert .note-alert-keys{display:flex;justify-content:flex-end}
 dialog.note-alert.note-question{margin:auto}
 dialog.note-question .note-alert-keys{gap:8px}
 /* Words for assistive tech only (the toasts' live region, the scene's status). */
-.note-sr,body.instrument-frame #scene-readout p.scene-status.note-sr{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}
+body.instrument-frame #scene-readout p.scene-status.note-sr{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}
 /* ---------- The first-run guide (src/ui/first-run-guide.ts).
    One plate from the kit, floating on the scene's lower edge (12 above the rail; its left is set from the ringed control):
    a solid flat plate of the deal's plate ink (kit.ts plateInk, put on it by dealKit as --deal-plate; never dark, never
@@ -476,10 +459,48 @@ body.instrument-frame #tracks-band .volume-head .volume-identity{flex:1;height:1
 body.instrument-frame #tracks-band .volume-identity :is(strong,span){display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 body.instrument-frame #tracks-band .volume-identity strong{font-weight:600}
 body.instrument-frame #tracks-band .volume-identity strong::before{display:inline-block;content:'';width:9px;height:9px;border-radius:50%;background:var(--volume-ink);margin-right:7px}
-body.instrument-frame #tracks-band .volume-identity span{font-size:12px;color:var(--case-muted,#bdbbb4)}
+body.instrument-frame #tracks-band .volume-identity span{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--case-muted,#bdbbb4)}
+body.instrument-frame #tracks-band .volume-identity:hover span{color:var(--case-white,#fff)}
+body.instrument-frame #tracks-band .volume-identity b{font-weight:inherit;overflow:hidden;text-overflow:ellipsis}
+body.instrument-frame #tracks-band .volume-identity svg{flex:none}
+body.instrument-frame #tracks-band .volume-identity i{flex:none;width:5px;height:5px;border-radius:50%;background:var(--volume-ink)}
+body.instrument-frame #tracks-band .volume-identity i[hidden]{display:none}
 body.instrument-frame #tracks-band .volume-head output{font:500 12px system-ui;font-variant-numeric:tabular-nums;color:var(--volume-word,var(--volume-ink))}
 body.instrument-frame #tracks-band .volume-head .volume-more{flex:0 0 32px;height:29px;border-radius:6px;text-align:center;background:var(--case-key,#ffffff0d);color:var(--case-muted,#c5c4bf);letter-spacing:1px}
 body.instrument-frame #tracks-band :is(.volume-more,.volume-done):hover{background:var(--case-key-hover,#393936);color:var(--case-white,white)}
 body.instrument-frame #tracks-band .volume-curve{display:block;width:100%;height:var(--volume-height);min-width:0;background:var(--case-scrim,rgba(10,10,9,.58));border-radius:var(--note-radius-key);outline:none;touch-action:none;cursor:crosshair}
 body.instrument-frame #tracks-band .volume-row.is-active .volume-curve{background:var(--case-scrim,rgba(10,10,9,.46));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--volume-ink) 36%,transparent)}
 body.instrument-frame #tracks-band .volume-row[data-strip=master] .volume-curve{background:var(--case-lane,#ffffff06)}
+
+/* One track's notes close up (src/ui/note-roll.ts): the headers' column holds the track's name and its keyboard, the
+   Done key stands where Add track does. The canvas is the lanes' own (note-timeline.ts). */
+body.instrument-frame #tracks-band.is-roll :is(.tracks-lanes-heads,.tracks-drums-head){display:none}
+body.instrument-frame #tracks-band.is-roll .tracks-tools :is(.tracks-add-slot,.volume-toggle){display:none}
+body.instrument-frame #tracks-band .roll-back-slot{flex:none;display:flex;align-items:center;width:var(--tracks-add-w,84px);height:var(--note-target);margin-right:4px;background:none}
+body.instrument-frame #tracks-band .roll-back{width:100%;padding:0 8px;font-size:var(--note-text-xs);line-height:16px}
+/* The column: the track's words at the left, the keys against the notes at the right (a column-gap short of the canvas,
+   made up so a key meets its row). */
+body.instrument-frame #tracks-band .roll-column{position:absolute;left:0;right:-14px;top:var(--tracks-ruler);bottom:0;overflow:hidden;touch-action:none}
+body.instrument-frame #tracks-band .roll-keys{position:absolute;right:0;top:0;width:88px;display:block;border-radius:6px 0 0 6px;cursor:pointer;touch-action:none}
+/* The column is the playing keyboard turned on its side, in its materials (keyboard.css): dark keys with hairline edges
+   and quiet labels, backlit cool white when played; a colored case's own two key colors. */
+body.instrument-frame #tracks-band .roll-keys{--roll-under:var(--note-casing);--roll-long:rgb(255 255 255 / .12);--roll-short:rgb(2 2 4 / .85);
+ --roll-edge:#ffffff33;--roll-short-edge:#ffffff30;--roll-label:#bfc3b9;--roll-lit:rgb(238 245 255 / .94);--roll-lit-text:#24324a;
+ --roll-short-lit:rgb(170 200 240 / .7);--roll-short-lit-text:#10151f;--roll-backlit:1}
+:root[data-case] body.instrument-frame #tracks-band .roll-keys{--roll-long:var(--key-long);--roll-short:var(--key-short);--roll-edge:var(--note-rule);
+ --roll-short-edge:var(--key-long);--roll-label:var(--key-label);--roll-lit:var(--case-on);--roll-lit-text:var(--case-on-text);
+ --roll-short-lit:var(--key-short-lit);--roll-short-lit-text:var(--key-short);--roll-backlit:0}
+body.instrument-frame #tracks-band .roll-who{position:absolute;left:12px;right:96px;top:4px;display:flex;flex-direction:column;gap:2px;min-width:0;white-space:nowrap}
+body.instrument-frame #tracks-band .roll-name,body.instrument-frame #tracks-band .roll-sound{overflow:hidden;text-overflow:ellipsis}
+body.instrument-frame #tracks-band .roll-name{font:var(--note-weight-label) var(--note-text-sm)/var(--note-leading) var(--note-font);color:var(--note-text)}
+body.instrument-frame #tracks-band .roll-sound{font:var(--note-weight-text) 12px/var(--note-leading) var(--note-font);color:var(--note-text-muted)}
+body.instrument-frame #tracks-band .roll-velocity-word{position:absolute;left:12px;right:96px;bottom:0;display:flex;align-items:center;font:var(--note-weight-text) 12px/1 var(--note-font);color:var(--note-text-muted)}
+body.instrument-frame #tracks-band .roll-velocity-word[hidden]{display:none}
+@media (max-width:639px),(max-width:700px) and (pointer:coarse){
+ /* Phones: the key is the only tool; the column is the keys and the track's name. */
+ body.instrument-frame #tracks-band.is-roll .tracks-tools{display:flex;width:var(--tracks-head-w)}
+ body.instrument-frame #tracks-band.is-roll .tracks-tools>:not(.roll-back-slot){display:none}
+ body.instrument-frame #tracks-band .roll-column{right:-2px}
+ body.instrument-frame #tracks-band .roll-keys{width:52px}
+ body.instrument-frame #tracks-band :is(.roll-who,.roll-velocity-word){left:4px;right:56px}
+}

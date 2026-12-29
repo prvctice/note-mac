@@ -298,6 +298,12 @@ impl StreamNotices {
         if period_ns == 0 {
             return;
         }
+        // Past two periods the output guard sends silence in its place
+        // (`device/output_guard.rs`): a dropout whether or not the device
+        // also reports an overload.
+        if elapsed_ns > 2 * period_ns {
+            self.overloads.fetch_add(1, Ordering::Relaxed);
+        }
         let share = (elapsed_ns.saturating_mul(1000) / period_ns).min(u64::from(u32::MAX)) as u32;
         self.worst_share.fetch_max(share, Ordering::Relaxed);
     }
@@ -346,7 +352,8 @@ fn record_stream_notice(kind: cpal::ErrorKind, notices: &StreamNotices) -> Notic
 /// the end-of-session report.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AudioPressure {
-    /// Output overloads: the output device missed a deadline.
+    /// Output overloads: the output device missed a deadline, or a callback
+    /// ran so late that it was silenced.
     pub overruns: u64,
     /// Notes the renderer started after their due frame (played at once).
     pub late_notes: u64,
@@ -808,6 +815,10 @@ mod tests {
         assert!((499..=500).contains(&notices.worst_share.load(Ordering::Acquire)));
         notices.callback_took(1_000, 256, 48000);
         assert!((499..=500).contains(&notices.worst_share.load(Ordering::Acquire)), "the worst is kept");
+        assert_eq!(notices.overloads.load(Ordering::Acquire), 2);
+        // Late enough to be replaced by silence: a dropout is counted.
+        notices.callback_took(12_000_000, 256, 48000);
+        assert_eq!(notices.overloads.load(Ordering::Acquire), 3);
     }
     #[test]
     fn device_buffer_is_about_five_milliseconds_at_every_rate() {

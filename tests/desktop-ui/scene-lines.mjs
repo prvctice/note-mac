@@ -2,6 +2,7 @@
 // (tests/lib/fake-desktop.mjs), in muted headless Chrome with its own $TMPDIR profile. No app window, no sound.
 //   1. News (a toast: a copy) keeps its moment while a take records: the transport's state, said anew every bar
 //      ("Recording Track 1 · bar 3"), is spoken and printed nowhere, and never cuts the toast short.
+//   2. A held line (sound breaking up, work not read yet) stays while passing ones come and go.
 //
 //   node tests/desktop-ui/scene-lines.mjs        (needs a build: npm run build)
 import assert from 'node:assert/strict';
@@ -28,6 +29,11 @@ await withDesktopPage(async ({page, fake, errors}) => {
   for (let t = 0; t < 2600; t += 100) { seen.add(await shown()); await sleep(100); }
   assert.deepEqual([...seen], [words], 'the toast stays its moment over two bars: ' + J([...seen]));
   assert.ok(await read(`(window.__noteSaid || []).filter(e => e.kind === 'state' && /bar/.test(e.text)).length >= 2`), 'the bar states went on meanwhile');
+  // A held line says what is still so: passing ones never push it out (two of them, then the newest beside it).
+  await read(`import('/src/ui/notify.js').then(m => { m.toast('still so', {key: 'held-test', hold: true}); for (const t of ['one', 'two', 'three']) m.toast(t); return true; })`);
+  await sleep(400);
+  assert.equal(await shown(), 'still so|three', 'the held line stays');
+  await read(`import('/src/ui/notify.js').then(m => (m.dismiss('held-test'), true))`);
   console.log('ok 1. "' + words + '" stays a toast over two bars of the overdub; the bar states are spoken, not printed: ' + J(await status()));
   await fake.send({type: 'loop', action: 'stop'});
   assert.deepEqual(errors, []);

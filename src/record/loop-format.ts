@@ -18,8 +18,8 @@ export interface Cycle { start: number; end: number }
     a drum pad playing its own sound; 6, more than two tracks (`tracks`); 7, the Mixer strips' racks (`racks`,
     protocol.generated's SongRacks). */
 export interface LoopData {
-  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9; length: number; cycle?: number[]; layers: Layer[];
-  muted: boolean[]; soloed: boolean[]; quantize: number[]; instruments: (string | null)[]; kinds?: ('midi' | 'audio')[];
+  version: 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10; length: number; cycle?: number[]; layers: Layer[];
+  muted: boolean[]; soloed: boolean[]; quantize: number[]; quantizeStrength?: number[]; instruments: (string | null)[]; kinds?: ('midi' | 'audio')[];
   sound?: SongSound;
   /** How many tracks the song uses (a desktop song; absent: two, or as many as its parts reach). More than two make
       it version 6. */

@@ -15,6 +15,8 @@ struct Counters {
     frames: AtomicU64,
     dropped: AtomicU64,
     last_ns: AtomicU64,
+    /// The bar the blocks are stamped in (an f64's bits).
+    quantum: AtomicU64,
 }
 
 pub(super) struct SendMix {
@@ -38,6 +40,7 @@ impl SendMix {
         quantum: f64,
     ) -> Result<Self, String> {
         let stats = Arc::new(Counters::default());
+        stats.quantum.store(quantum.to_bits(), Ordering::Relaxed);
         let channel = Self {
             stats: stats.clone(),
         };
@@ -64,6 +67,7 @@ impl SendMix {
                             break;
                         }
                         let pcm = &block.samples[..block.frames * 2];
+                        let quantum = f64::from_bits(stats.quantum.load(Ordering::Relaxed));
                         if sink.send(pcm, block.rate, at, quantum) {
                             stats
                                 .frames
@@ -80,6 +84,9 @@ impl SendMix {
             })
             .map_err(|e| format!("Couldn’t start Link Audio. {e}"))?;
         Ok(channel)
+    }
+    pub(super) fn set_quantum(&self, quantum: f64) {
+        self.stats.quantum.store(quantum.to_bits(), Ordering::Relaxed);
     }
     pub(super) fn frames(&self) -> u64 {
         self.stats.frames.load(Ordering::Relaxed)

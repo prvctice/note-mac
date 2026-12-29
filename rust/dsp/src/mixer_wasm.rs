@@ -108,6 +108,7 @@ pub unsafe extern "C" fn note_mixer_dsp_initial(
         gain,
         pan,
         eq: [low, mid, high],
+        cut: 0.0,
     };
     if Strip::new(
         h.rate,

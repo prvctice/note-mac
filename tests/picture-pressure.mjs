@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import {installWebHostRig, hostModule} from './lib/web-host-rig.mjs';
 import {createPicturePressureFeed, HOLD_MS} from '../src/core/picture-pressure.js';
+import {createDropoutWatch, CLEAR_MS} from '../src/core/dropouts.js';
 
 // ===== The reader.
 {
@@ -50,4 +51,33 @@ import {createPicturePressureFeed, HOLD_MS} from '../src/core/picture-pressure.j
   rig.node().port.deliver({type: 'state', state: null, relief: {phase: 'clear', level: 0, engaged: 1, shed: 3}});
   assert.deepEqual((await health()).audioPressure, {strain: 'clear'}, 'and clear again');
   console.log('PASS the web host publishes the worklet\'s strain as health.audioPressure.strain');
+}
+
+// ===== When the sound breaks up enough to say so (src/core/dropouts.ts).
+{
+  const watch = createDropoutWatch(1024);
+  let overruns = 0, inputs = 0, buffer = 256, phase = 'idle', opening = null, recording = null, report;
+  const at = (now, more = 0, moreInput = 0) => report = watch.accept({audioPressure: {overruns: overruns += more, inputOverruns: inputs += moreInput},
+    audio: {loop: {state: {phase}}}, audioTracks: {recording}, songs: {opening}, output: {name: 'Speakers', buffer, available: true, bufferRequested: buffer}}, now);
+  at(0); at(100, 1); at(1500, 1); at(2900, 1); assert.equal(report.breaking, null, 'dropouts at launch say nothing');
+  at(10_000, 1); at(30_000); assert.equal(report.breaking, null, 'one on its own says nothing');
+  at(40_000, 3); at(40_100, 5); at(40_200, 2); assert.equal(report.breaking, null, 'a burst in one second is one dropout');
+  at(42_000, 1); assert.equal(report.breaking, null);
+  at(44_000, 1); assert.equal(report.breaking, 'buffer', 'repeated ones raise it, with what would help');
+  for (let t = 45_000; t <= 44_000 + CLEAR_MS - 1; t += 1000) { at(t); assert.equal(report.breaking, 'buffer', 'held while it was recent'); }
+  at(44_000 + CLEAR_MS); assert.equal(report.breaking, null, 'gone once it has been fine');
+  at(70_000, 1); at(72_000, 1); assert.equal(report.breaking, null, 'and it takes repeats to come back');
+  // A song opening and a buffer change drop buffers by themselves.
+  opening = {}; at(100_000, 1); opening = null; at(101_000, 1); at(102_000, 1); assert.equal(report.breaking, null, 'opening a song');
+  buffer = 1024; at(120_000, 1); at(121_000, 1); at(122_000, 1); assert.equal(report.breaking, null, 'changing the output');
+  at(130_000, 1); at(131_000, 1); at(132_000, 1); assert.equal(report.breaking, 'apps', 'at the largest buffer there is none larger');
+  // A take recorded through it: said once, after it.
+  phase = 'recording'; at(133_000, 1); at(134_000); assert.equal(report.gap, false, 'not during the take');
+  phase = 'playing'; at(135_000); assert.equal(report.gap, true); at(135_100); assert.equal(report.gap, false, 'once');
+  at(200_000); phase = 'recording'; at(201_000); phase = 'idle'; at(202_000); assert.equal(report.gap, false, 'a clean take');
+  phase = 'recording'; at(203_000, 1); phase = 'idle'; at(204_000); assert.equal(report.gap, false, 'one isolated dropout during a take');
+  // An audio take's input missing a deadline is a hole in the recording itself.
+  recording = {}; phase = 'recording'; at(300_000); at(301_000, 0, 1); phase = 'idle'; recording = null; at(302_000);
+  assert.equal(report.gap, true, 'an input dropout in an audio take');
+  console.log('PASS dropouts: grace, one is quiet, repeats raise it, it clears without flickering, takes with a gap');
 }

@@ -147,6 +147,8 @@ impl Default for TrackOptions {
 pub struct MidiOptions {
     pub bpm: f64,
     pub meter: f64,
+    /// The song's time signature; `None`: `meter` quarter notes a bar.
+    pub signature: Option<crate::signature::TimeSignature>,
     pub key: Option<KeySignature>,
     pub name: String,
     pub rate: f64,
@@ -161,6 +163,7 @@ impl Default for MidiOptions {
         Self {
             bpm: 100.0,
             meter: 4.0,
+            signature: None,
             key: None,
             name: "NOTE take".into(),
             rate: 48000.0,
@@ -685,7 +688,7 @@ fn midi_with_text(options: &MidiOptions, text: fn(&str) -> Vec<u8>) -> Vec<u8> {
             &mut seq,
             0.0,
             -3,
-            meta(0x58, &[byte(options.meter), 2, 24, 8]),
+            meta(0x58, &time_signature(options)),
         ),
     ];
     if let Some(key) = &options.key {
@@ -849,6 +852,7 @@ fn midi_file_with_text(
         &MidiOptions {
             bpm: fallback(take.bpm, 100.0),
             meter: fallback(session.meter, 4.0),
+            signature: None,
             key: session.key.clone(),
             name: options.name.clone(),
             rate: options.rate,
@@ -860,6 +864,18 @@ fn midi_file_with_text(
         },
         text,
     )
+}
+/// A time signature event: the numerator, the denominator as a power of two,
+/// MIDI clocks a metronome click (a dotted quarter in compound time), and
+/// 32nds a quarter.
+fn time_signature(options: &MidiOptions) -> [u8; 4] {
+    match options.signature {
+        None => [byte(options.meter), 2, 24, 8],
+        Some(signature) => {
+            let (over, under) = signature.parts();
+            [over, under.trailing_zeros() as u8, (signature.felt() * 24.0) as u8, 8]
+        }
+    }
 }
 fn rounded(n: f64) -> f64 {
     round(n * 10000.0) / 10000.0
@@ -1329,6 +1345,7 @@ fn midi_options(v: &Value) -> MidiOptions {
     MidiOptions {
         bpm: number_field(v, "bpm", 100.0),
         meter: number_field(v, "meter", 4.0),
+        signature: None,
         key: key_from(&v["key"]),
         name: string_field(v, "name", "NOTE take"),
         rate: number_field(v, "rate", 48000.0),

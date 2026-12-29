@@ -11,6 +11,14 @@
  }};
  const close=action=>invoke('desktop_qa_close',{action});
  const result={success:false,phase:window.__noteClosePhase};let blocked=false;
+ // One finished note, recorded as a new song.
+ const strike=async midi=>{
+   const app=window.__vizi;app.countIn=0;await window.NoteDesktop.send({type:'countIn',bars:0});app.looper.record();
+   await until(()=>app.looper.state==='recording','recording');app.noteOn(midi,.7);await until(()=>native().audio.held>0,'played note');await wait(300);
+   app.noteOff(midi);await until(()=>native().audio.held===0,'released note');app.looper.finish();
+   await until(()=>app.looper.state==='playing','finished take');app.looper.stop();await until(()=>app.looper.state==='paused','stopped');
+   check(app.looper.notes().length===1&&app.looper.notes()[0].midi===midi,'One recorded note');
+ };
  try {
    await until(()=>window.__vizi?.inputReady && native()?.audio?.initialized && !native().storage.loading,'native startup');
    check(native().hardMuted,'Close QA must be silent');const app=window.__vizi;
@@ -57,14 +65,24 @@
      result.pendingAtClose=window.NoteDesktop.diagnostics().pendingCommands;
      check(result.pendingAtClose>=2,'An acknowledged edit and later UI command are still pending');
      result.requestedTempo=151;
+   } else if(result.phase.endsWith('aside')) {
+     // A song NOTE cannot read or use is kept in the songs folder, and NOTE starts with an empty one that saves.
+     check(native().audio.loop.tempo===137,'A song set aside cannot partially apply 220 BPM over restored 137 BPM');
+     check(app.looper.state==='empty'&&!app.looper.snapshot(),'A song set aside does not become an arrangement');
+     check(!native().storage.error&&!native().storage.needsDecision&&!native().error,'Saving goes on');
+     result.notice=native().storage.notice;
+     check(result.notice?.includes('could not be read')&&result.notice.includes('starts empty')&&result.notice.includes('songs folder, under “unreadable”'),'The notice says what happened and where the file is: '+result.notice);
+     app.setTempo(149);await until(()=>native().audio.loop.tempo===149,'tempo of the new song');
+     await strike(62);
+     await invoke('desktop_save');check(!native().storage.error,'The new song saves');
    } else {
-     if(result.phase.startsWith('unsupported')) {
-       check(native().audio.loop.tempo===137,'Rejected saved loop cannot partially apply 220 BPM over restored 137 BPM');
-       check(app.looper.state==='empty'&&!app.looper.snapshot(),'Unsupported loop does not become an arrangement');
-       check(native().storage.error?.includes('not yet available'),'Unsupported instrument reaches original storage status');
-       result.initialTempo=native().audio.loop.tempo;
-     }
-     if(!result.phase.startsWith('unreadable')&&!result.phase.startsWith('unsupported')) {await invoke('desktop_qa_storage_fault',{blocked:true});blocked=true;}
+     // A song file NOTE cannot get at (no permission) stays where it is. New music cannot be saved over it.
+     const unreachable=result.phase.startsWith('unreachable');
+     if(unreachable) {
+       check(app.looper.state==='empty'&&!app.looper.snapshot(),'An unreachable song is not an arrangement');
+       await until(()=>!!native().storage.error,'the unreachable song is told');
+       await strike(62);
+     } else {await invoke('desktop_qa_storage_fault',{blocked:true});blocked=true;}
      app.setTempo(149);app.looper.mute(0,false);
      await until(()=>!!native().storage.error,'visible save failure');
      check(!native().error && !window.NoteRecovery?.active,'A file error does not stop the music owner');

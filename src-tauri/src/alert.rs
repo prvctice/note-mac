@@ -38,6 +38,7 @@ pub struct Request {
 }
 impl Request {
     /// Plain text within its limits: no control characters, not empty.
+    #[cfg(test)]
     pub fn checked(self) -> Result<(String, String, Kind), String> {
         self.checked_with_confirm().map(|(m, d, k, _)| (m, d, k))
     }

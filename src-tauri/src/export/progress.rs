@@ -398,7 +398,7 @@ mod tests {
     }
 
     fn receipt() -> wire::ExportReceipt {
-        wire::ExportReceipt { kind: wire::ExportKind::Wav, path: "/Users/you/Desktop/Song.wav".into(), folder: "Desktop".into(), seconds: 8.0, missing_takes: None }
+        wire::ExportReceipt { kind: wire::ExportKind::Wav, path: "/Users/you/Desktop/Song.wav".into(), folder: "Desktop".into(), seconds: 8.0, missing_takes: None, float_for_headroom: None, loudness: None, true_peak: None }
     }
 
     /// Once its file is chosen the time counts, and how it ends is kept for

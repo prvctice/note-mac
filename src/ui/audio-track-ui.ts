@@ -39,7 +39,9 @@ import type {FileDrag, DropLane} from '../desktop/client.js';
 import {h, key, latch, picker, selector, windowed, section, labelled} from './kit.js';
 import type {DisplayPart, Words} from './kit.js';
 import {feedbackRisk} from './audio-feedback.js';
-import {question} from './notify.js';
+import {question, attention, ended, risk} from './notify.js';
+import {formsText} from './message-line.js';
+import {audioProblem, type Problem} from '../desktop/problem-words.js';
 import {createFrameCap} from '../core/frame-loop.js';
 
 /** The host's audio tracks: native state, its commands and the take overviews. */
@@ -357,7 +359,7 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
   // Each is said once (the band's status, the scene's line while it is closed) and stands in the panel's line until
   // the next take records.
   const heardTakes = new Set<string>(); // the recovered and truncated takes already said or set aside by a new take
-  function alertLine(): {key: string; text: string} | null {
+  function alertLine(): {key: string; text: string; problem?: Problem} | null {
     const s = state(); if (!s) return null;
     const recovered = (s.recovered || []).filter(r => !heardTakes.has('r:' + r.id));
     if (recovered.length) {
@@ -372,10 +374,14 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
     const ids = new Set((s.recovered || []).map(r => r.id));
     const cut = [...s.takes].reverse().find(take => take.truncated && !ids.has(take.id) && !heardTakes.has('t:' + take.id));
     // A file brought in is marked the same way when its own end was missing: it came in as far as it could be read.
-    if (cut?.imported) return {key: 't:' + cut.id, text: 'That file was cut off at ' + clock(cut.seconds) + '. What could be read is on the track.'};
+    if (cut?.imported) {
+      const text = 'That file was cut off at ' + clock(cut.seconds) + '. What could be read is on the track.';
+      return {key: 't:' + cut.id, text, problem: {level: 'attention', key: 'audio-import', text: formsText(text, 'That file was cut off'), log: 'an added file was cut off'}};
+    }
     if (cut) {
       const full = !cut.error || /space|full/i.test(cut.error);
-      return {key: 't:' + cut.id, text: 'Take ' + takeNumber(cut.id) + ' stopped at ' + clock(cut.seconds) + (full ? ': the disk is full' : ': the disk stopped taking audio')};
+      const text = 'Take ' + takeNumber(cut.id) + ' stopped at ' + clock(cut.seconds) + (full ? ': the disk is full' : ': the disk stopped taking audio');
+      return {key: 't:' + cut.id, text, problem: {level: 'risk', key: 'recording', text, log: 'a take stopped: the disk ' + (full ? 'is full' : 'stopped taking audio')}};
     }
     return null;
   }
@@ -389,7 +395,7 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
       return;
     }
     const alert = alertLine();
-    if (alert && !alerted.has(alert.key)) { alerted.add(alert.key); say(alert.text); }
+    if (alert && !alerted.has(alert.key)) { alerted.add(alert.key); if (alert.problem) tellProblem(alert.problem, null); else say(alert.text); }
   }
 
   // ===== The header: Arm, Monitor and the level. Arm and Monitor are the band's caps (the keys with lamps Mute and Solo
@@ -571,15 +577,30 @@ export function createAudioTrackControls({audio, looper, say, changed, isOpen, n
 
   // ===== State
   let lastNotice: string | null = null, lastError: string | null = null;
+  /** The key of a notice's problem that goes on until the notice changes. */
+  let goingOn: string | null = null;
+  /** The take that recorded (null: none) when a failed take was told; undefined: nothing is told. */
+  let failedDuring: string | null | undefined;
+  function tellProblem(p: Problem, take: string | null) {
+    if (p.level === 'attention') { attention(p.key, p.text, {log: p.log, ongoing: p.ongoing, ms: p.ms}); return; }
+    failedDuring = take;
+    risk(p.key, p.text, {log: p.log, action: {label: 'OK', ends: true, run: () => {}}});
+  }
   const unmonitoring = new Set<number>(); // tracks whose monitoring the feedback guard has asked to stop
   function sync() {
     const s = state();
     for (const t of kinds.keys()) kind(t);
     if (s) for (const [t, p] of panels) syncPanel(t, p);
     syncHeads();
-    // The engine's notices and the input's errors reach the band's status surface once each.
-    const notice = s?.notice ?? null, error = s?.input.error ?? null;
-    if (notice && notice !== lastNotice) say(notice);
+    // The engine's notices and the input's errors, once each: a problem in its line; a refusal of what was asked, or an
+    // input that will not open, in the band's voice. A take that failed is said until the next one records.
+    const notice = s?.notice ?? null, error = s?.input.error ?? null, take = s?.recording == null ? null : JSON.stringify(s.recording);
+    if (failedDuring !== undefined && take && take !== failedDuring) { failedDuring = undefined; ended('recording'); }
+    if (notice !== lastNotice) {
+      if (goingOn) { ended(goingOn); goingOn = null; }
+      const p = notice ? audioProblem(notice) : null;
+      if (p) { tellProblem(p, take); if (p.ongoing) goingOn = p.key; } else if (notice) say(notice);
+    }
     if (error && error !== lastError) say(error);
     lastNotice = notice; lastError = error;
     sayAlerts();

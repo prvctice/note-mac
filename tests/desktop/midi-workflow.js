@@ -24,24 +24,58 @@
    // Dedicated hard-muted QA. Use a private CoreMIDI source, never whichever
    // physical keyboard happens to be connected to this machine.
    const port = await source('create');
-   await window.NoteDesktop.send({type:'midiConnect',chosen:{id:'',name:port.name}});
-   await until(()=>native().midi.input?.name===port.name,'connect private MIDI input');
+   await window.NoteDesktop.send({type:'midiConnect',off:[],on:[]});
+   await until(()=>native().midi.inputs.some(i=>i.name===port.name),'connect private MIDI input');
    const view=()=>JSON.parse(localStorage.getItem('note.panel-bridge.v1')).controllers;
    await until(()=>view()?.device===port.name,'controller bridge');
+   // Watch as the Controllers page does: what a knob did is published only while a page shows it.
+   window.dispatchEvent(new StorageEvent('storage',{key:'note.panel-ask.v1',newValue:JSON.stringify({bridge:'controllers',action:'watch',args:[true],id:'qa-watch'})}));
    const knob=document.querySelector('[data-midi-target=k1]');
    check(knob,'Sound knob learn target');
+   const dial=()=>Number(document.querySelector('#set-k1').value),at=v=>Math.abs(dial()-v/127)<.006;
+   const turn=async(...values)=>{for(const v of values)await source('send',0,[176,74,v]);};
+   // The knob stands on one side of the setting: an absolute knob takes the control over only as it passes it.
+   const rest=dial(),side=rest*127>40?20:107,past=side===20?107:20;
    knob.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,altKey:true}));
    await until(()=>view().learning==='k1','arm Learn');
-   await source('send',0,[176,74,20]);
+   await turn(side);
    await until(()=>view().assignments['0/74']?.target==='k1','learn CC74');
-   await source('send',0,[176,74,91]);
-   const dial=()=>Number(document.querySelector('#set-k1').value);
-   await until(()=>Math.abs(dial()-91/127)<.006,'Sound followed CC74');
+   const heard=native().midi.messages;await turn(side===20?22:105);
+   await until(()=>native().midi.messages>heard&&/ · move (up|down) to \d+/.test(view().result||''),'the knob says where the setting is');
+   await wait(250);check(dial()===rest,'A learned knob leaves Sound where it is until it passes it: '+dial());
+   await turn(past);await until(()=>at(past),'Sound followed CC74 once it passed the setting');
+   // A fast sweep to both ends, then a rest and a jump: the knob that has the control keeps it.
+   await turn(...Array.from({length:64},(_,i)=>i*2),127);await until(()=>at(127),'a fast sweep up reaches the top');
+   await turn(...Array.from({length:64},(_,i)=>126-i*2));await until(()=>at(0),'a fast sweep down reaches the bottom');
+   await wait(900);await turn(91);await until(()=>at(91),'Sound followed CC74 after a rest');
+   await until(()=>Math.abs((native().soundFields.tracks[0].controls?.values?.k1??-1)-91/127)<.006,'the engine has the knob\'s value');
    result.stages.push('CoreMIDI CC74 learned and moved Sound knob 1');
    await source('send',0,[144,60,96]);
    await until(()=>native().midi.held.some(n=>n[0]===60),'keyboard note');
    await source('send',0,[128,60,0]);
    await until(()=>!native().midi.held.length,'key released');
+   // A pitch wheel kept moving while a four-beat loop records take after take: every take keeps the whole movement,
+   // also one whose first packet was heard just before the loop came round.
+   const looper=window.__vizi.looper;window.__vizi.countIn=0;
+   await window.NoteDesktop.send({type:'countIn',bars:0});await window.NoteDesktop.send({type:'tempo',bpm:120});
+   await until(()=>native().audio.loop.tempo===120,'tempo');
+   const key=async()=>{await source('send',0,[144,60,90]);await wait(150);await source('send',0,[128,60,0]);};
+   looper.record();await until(()=>looper.state==='recording','first take');await key();await wait(1650);
+   looper.finish();await until(()=>looper.state==='playing','the loop');
+   looper.record();await until(()=>looper.state==='overdubbing','takes');
+   for(let i=0,start=performance.now(),struck=0;performance.now()-start<9000;i++){
+    const bend=Math.round((1-Math.cos(i/30))*8191);await source('send',0,[224,bend&127,bend>>7]);
+    if(performance.now()-start>700+struck*1000){struck++;key();}
+    await wait(8);
+   }
+   looper.finish();await until(()=>looper.state==='playing','takes finished');looper.stop();await until(()=>looper.state==='paused','stopped');
+   result.takes=looper.snapshot().layers.filter(l=>l.take).map(l=>({take:l.take,span:l.span,wheels:(l.wheels||[]).map(w=>w.beat)}));
+   const whole=result.takes.slice(1,-1);check(whole.length>=2,'The loop came round: '+result.takes.length);
+   for(const {take,wheels} of whole){
+    const gap=Math.max(...[...wheels,4].map((b,i)=>b-(wheels[i-1]??0)));
+    check(gap<.5,'Take '+take+' keeps its wheel movement: '+wheels.length+' points, '+gap.toFixed(2)+' beats without one');
+   }
+   result.stages.push('a moving pitch wheel is whole in every take of a loop');
    await window.NoteDesktop.send({type:'midiDisconnect'});
    await until(()=>!native().midi.enabled,'disconnect');
    await source('drop');
@@ -63,8 +97,8 @@
    // Name the virtual port before opening MIDI, even with real keyboards present.
    await configure({inKey:false,root:0,channel:1});
    await until(()=>native().midi.configuration.channel===1,'channel selector');
-   await send({type:'midiConnect',chosen:{id:'',name:first.name}});
-   await until(()=>native().midi.input?.name===first.name,'private keyboard');
+   await send({type:'midiConnect',off:[],on:[]});
+   await until(()=>native().midi.inputs.some(i=>i.name===first.name),'private keyboard');
    check(native().midi.status.includes(first.name),'Connection status');
    await source('send',0,[0x90,60,100]);await wait(250);check(!native().midi.held.length,'Wrong channel is ignored');
    const observed=[];const unsubscribe=app.bus.subscribe({name:'native MIDI QA',pedal:e=>observed.push(['pedal',e.value]),bend:e=>observed.push(['bend',e.semitones]),control:e=>observed.push([e.type,e.number])});
@@ -90,10 +124,10 @@
    app.noteOff(62);await until(()=>!app.bus.voiceAt(62),'independent note release');await source('send',0,[0x81,60,0]);
    app.looper.arm(0);await until(()=>native().audio.instrument===suite.to('piano'),'first target restored');await configure({root:0});await until(()=>native().midi.configuration.root===0,'root restored');
    result.stages.push('held transposed MIDI across track/sound targeting and later independent player ownership');
-   await source('send',0,[0xB1,64,127,0x91,65,100]);await until(()=>native().midi.held.length===1&&native().midi.sustain,'held note with pedal before unplug');const oldId=native().midi.input.id;
-   await source('drop');await until(()=>!native().midi.input&&!native().midi.held.length&&!native().midi.sustain&&!native().midi.pedalled.length&&!native().audio.held,'unplug releases held MIDI and pedal');
-   check(native().midi.devices.some(d=>d.name===other.name),'Other source is present');check(native().midi.status.includes('Waiting'),'Does not switch to another source');
-   await source('create');await until(()=>native().midi.input?.name===first.name,'chosen source reconnects by name');result.stages.push({name:'hotplug cleanup and chosen-device return',oldId,newId:native().midi.input.id});
+   await source('send',0,[0xB1,64,127,0x91,65,100]);await until(()=>native().midi.held.length===1&&native().midi.sustain,'held note with pedal before unplug');const picked=()=>native().midi.inputs.find(i=>i.name===first.name);const oldId=picked().id;
+   await source('drop');await until(()=>!picked()&&!native().midi.held.length&&!native().midi.sustain&&!native().midi.pedalled.length&&!native().audio.held,'unplug releases held MIDI and pedal');
+   check(native().midi.devices.some(d=>d.name===other.name),'Other source is present');check(native().midi.waiting.some(d=>d.name===first.name),'Waits for the one that left');
+   await source('create');await until(()=>native().midi.inputs.some(i=>i.name===first.name),'the source returns');result.stages.push({name:'hotplug cleanup and chosen-device return',oldId,newId:picked().id});
    await configure({channel:null});await until(()=>native().midi.configuration.channel===null,'all channels');
    check(await app.setTrackInstrument(0,'waves'),'Waves selected for maximum-release passage');
    const prefs=native().audio.preferences;
@@ -116,7 +150,7 @@
    const linear=Array.from({length:127},(_,i)=>i+1);
    // Route the private input's CC1 just like the MiniLab, without
    // configuring or sending any messages to an attached keyboard.
-   await send({type:'midiModulation',device:native().midi.input,channels:1});
+   await send({type:'midiModulation',device:(({id,name})=>({id,name}))(native().midi.inputs[0]),channels:1});
    app.looper.arm(0);app.looper.record();await until(()=>app.looper.state==='recording','Piano MIDI recording');
    for(const midi of [60,64]){
     if(midi===60)await source('send',0,[0xB0,64,127]);
@@ -131,8 +165,8 @@
    app.looper.finish();await until(()=>app.looper.state==='playing','Piano finish');app.looper.stop();await until(()=>app.looper.state==='paused','Piano pause');
    const piano=structuredClone(native().audio.loop.notes.filter(n=>n.track===0));check(piano.length===2&&piano.map(n=>n.midi).join(',')==='60,64'&&piano.every(n=>n.duration>0),'Two native MIDI Piano notes');
    check(piano.every(n=>Math.round(n.velocity*127)===75),'Adjusted piano velocity recorded exactly once');
-   await send({type:'midiModulation',device:native().midi.input,channels:0});
-   await send({type:'midiVelocity',device:native().midi.input,curve:linear});
+   await send({type:'midiModulation',device:(({id,name})=>({id,name}))(native().midi.inputs[0]),channels:0});
+   await send({type:'midiVelocity',device:(({id,name})=>({id,name}))(native().midi.inputs[0]),curve:linear});
    result.stages.push('Normal preset recorded raw 98 as 75 before switching to linear');
    check(app.looper.setCycle(0,4),'Select four-beat loop');
    await until(()=>native().audio.loop.state.cycle.end===4,'four-beat loop');

@@ -829,7 +829,7 @@ export async function createWebHost({query, bundled = false, loaded = null}) {
       switch (name) {
         case 'desktop_events': {
           const events = queue.splice(0);
-          return {version: VERSION, closeRequest: null, health: health(), clock: {time: clockSeconds(), sampleRate: context.sampleRate, held: voices.size, leases: 0}, events, receipts: structuredClone(receipts)};
+          return {version: VERSION, closeRequest: null, health: health(), clock: {time: clockSeconds(), heard: heard(), sampleRate: context.sampleRate, held: voices.size, leases: 0}, events, receipts: structuredClone(receipts)};
         }
         case 'desktop_state': return stateLane.delta(args?.afterRevision ?? 0);
         case 'desktop_meters': return meters();

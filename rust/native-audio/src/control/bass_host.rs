@@ -175,9 +175,12 @@ impl Host {
         self.sync_bass_instrument();
         let sound = self.chords.performer.settings().bass_sound;
         self.sync_recorded_bass(sound);
-        let bar = match self.click_command(note_core::click_controller::Command::Meter)? {
-            note_core::click_controller::Outcome::Number(n) if n >= 1.0 => n.round().min(16.0),
-            _ => 4.0,
+        let (bar, unit) = match self.song_meter() {
+            Some(meter) => (meter.bar(), meter.felt()),
+            None => match self.click_command(note_core::click_controller::Command::Meter)? {
+                note_core::click_controller::Outcome::Number(n) if n >= 1.0 => (n.round().min(16.0), 1.0),
+                _ => (4.0, 1.0),
+            },
         };
         let (now, bpm) = (self.now(), self.click_tempo());
         let (beat, cycle) = self
@@ -193,7 +196,7 @@ impl Host {
             strike: self.strike_at(),
         };
         let recorded = std::mem::take(&mut self.bass.recorded.notes);
-        let out = self.chords.performer.bass(&clock, &Meter { bar, cycle, recorded: &recorded });
+        let out = self.chords.performer.bass(&clock, &Meter { bar, unit, cycle, recorded: &recorded });
         self.bass.recorded.notes = recorded;
         for o in out {
             self.run_bass(o)?;

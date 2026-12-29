@@ -35,7 +35,7 @@
 import type {DrumClient, DrumChange, DrumHitEvent, DrumKit} from '../drums/drum-client.js';
 import type {DrumPadSource, DrumSampleAction} from '../platform/protocol.generated.js';
 import type {DrumMachine, DrumPattern, DrumStep, DrumEdit, DrumLockParam, DrumQuantize, DrumCondition, DrumStepChange} from '../platform/protocol.generated.js';
-import {VOICES, VOICE_NAMES, PADS, FAMILY, BANKS, BANK_PATTERNS, MAX_STEPS, STEP_TICKS, MAX_NUDGE, MIN_SWING, MAX_SWING, MAX_RATCHET,
+import {VOICES, blankPattern, VOICE_NAMES, PADS, FAMILY, BANKS, BANK_PATTERNS, MAX_STEPS, STEP_TICKS, MAX_NUDGE, MIN_SWING, MAX_SWING, MAX_RATCHET,
   DEFAULT_VELOCITY, DEFAULT_KIT, slotName, bankOf, patternOf, stored, laneLength, stepAt, audible, chainSlots, freeSlot, conditionName, CONDITIONS,
   sameCondition, inkFor, shownPatternSlot, POP_INK, RECORD_INK, MAX_NAME, sanitizeName, patternLabel, voiceSample} from '../drums/drum-model.js';
 import {NoteStorage} from '../core/storage.js';
@@ -48,6 +48,7 @@ import {dealKit, COLORS, fmtDb, fmtPan, key as kitKey, latch, selector, picker, 
 import {FACE_S, measure} from './display-glyphs.js';
 import {alert as notifyAlert, toast as notifyToast, confirm as notifyConfirm} from './notify.js';
 import {openMenu} from './kit.js';
+import {barBeats, feltBeats} from './time-signature.js';
 import {GROOVES, shapeHits, startGroove, type Shape} from '../drums/grooves.js';
 import {NoteDeal} from './note-deal.js';
 import type {FileDrag} from '../desktop/client.js';
@@ -238,10 +239,21 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   const machine = (): DrumMachine | null => client.machine;
   /** The pattern the grid shows: the one playing while another waits for the bar line, else the selected one. */
   const shownSlot = (): number => shownPatternSlot(machine(), client.view);
-  const shown = (): DrumPattern => patternOf(machine(), shownSlot());
+  const shown = (): DrumPattern => machine() ? patternOf(machine(), shownSlot()) : blankPattern(shownSlot(), barSteps());
   const send = (e: DrumEdit, gesture?: number | null): void => { void client.send(e, gesture ?? client.gesture()).catch(() => { /* the client reports it */ }); };
   const columns = (p: DrumPattern): number => Math.max(p.length, ...p.lanes.map(l => l.length ?? 0));
-  const pages = (p: DrumPattern): number => Math.max(1, Math.ceil(columns(p) / 16));
+  // A bar's sixteenth steps follow the song's time signature. A page is the bar; a bar longer than the sixteen columns
+  // takes two.
+  const signature = (): string => client.signature ?? '4/4';
+  const barSteps = (): number => machine() ? machine()!.barSteps || 16 : barBeats(signature()) * 4;
+  const pageSteps = (): number => barSteps() <= 16 ? barSteps() : barSteps() / 2;
+  const pages = (p: DrumPattern): number => Math.max(1, Math.ceil(columns(p) / pageSteps()));
+  /** The steps of one beat, where the grid and its ruler mark them. */
+  const beatSteps = (): number => Math.round(feltBeats(signature()) * 4);
+  const onBeat = (at: number): boolean => (at % barSteps()) % beatSteps() === 0;
+  /** The longest a pattern may be: 64 steps, or four bars where a bar holds more than sixteen. */
+  const maxSteps = (): number => Math.max(MAX_STEPS, 4 * barSteps());
+  let lengthBar = 16;
   const kitName = (m: DrumMachine | null): string => {
     const id = m?.kit ?? DEFAULT_KIT, known = client.kits.find(k => k.id === id);
     return known ? known.name : id.replace(/^note-kit-/, '').replace(/^./, c => c.toUpperCase());
@@ -282,8 +294,8 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       {label: 'Solo', checked: !!m?.voices[v]?.solo, run: () => send({kind: 'setVoice', voice: v, change: {solo: !m?.voices[v]?.solo}})});
     return items;
   }
-  // The engine's notice: a refusal of a sound asked for here is an alert; anything else (a sound missing, a long one cut)
-  // is news, a toast. Each once.
+  // The engine's notice: a refusal of a sound asked for here is an alert; anything else (a long one cut) is news, a toast.
+  // Each once. A sound the song misses is the main window's to say (problems.ts).
   let lastNotice = client.samples?.notice ?? null;
   function samplesChanged(): void {
     const st = client.samples; if (!st) return;
@@ -295,7 +307,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     if (notice && notice !== lastNotice) {
       const refused = [...asked].find(([v, a]) => !st.importing.includes(v) && notice.includes(a.name));
       if (refused) { asked.delete(refused[0]); void notifyAlert(notice); }
-      else notifyToast(notice);
+      else if (!/be found, so its pad/.test(notice)) notifyToast(notice);
     }
     lastNotice = notice;
   }
@@ -654,7 +666,9 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     c.classList.add('dm-params');
     kitSig = JSON.stringify(kitOptions());
     kitPick = kitPicker();
-    lengthWin = windowed({label: 'Length', unit: 'steps', reserve: '64', min: LENGTH_STEP, max: MAX_STEPS, step: LENGTH_STEP, compact: true, steps: true,
+    const lengthStep = barSteps() % 4 ? 2 : LENGTH_STEP;
+    lengthBar = barSteps();
+    lengthWin = windowed({label: 'Length', unit: 'steps', reserve: String(maxSteps()), min: lengthStep, max: maxSteps(), step: lengthStep, compact: true, steps: true,
       value: () => shown().length, text: v => String(Math.round(v)), gesture: client.gesture,
       input: (n, g) => send({kind: 'setPattern', pattern: shownSlot(), change: {length: n}}, g)});
     swing = dial({label: 'Swing', min: MIN_SWING, max: MAX_SWING, step: 1, screen: true,
@@ -677,18 +691,20 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   function h(cls: string, ...kids: HTMLElement[]): HTMLElement { const d = el(doc, 'div', cls); d.append(...kids); return d; }
   function syncSettings(): void {
     if (mode !== 'pattern') return;
+    // A new time signature: the length counts in other steps.
+    if (lengthBar !== barSteps()) { lengthBar = barSteps(); switchMode(); return; }
     const sig = JSON.stringify(kitOptions());
     // The kits arrived or changed: the picker takes them (and sizes itself to the longest).
     // (A new width for the picker: the short row is fitted again.)
     if (sig !== kitSig) { kitSig = sig; kitPick.setOptions(kitOptions()); if (L) queueMicrotask(() => { if (alive) fit(); }); } else kitPick.sync();
     lengthWin.sync(); swing.sync(); quantizePick.sync();
-    // The pages: two at least (the second dark while the pattern is 16 long), a key per 16 steps.
-    const n = pages(shown()), count = Math.max(2, n), sig2 = String(count);
+    // The pages: two at least (the second dark while the pattern is a page long), a key per page.
+    const n = pages(shown()), count = Math.max(2, n), P = pageSteps(), sig2 = count + '/' + P;
     if (ui.page >= n) ui.page = n - 1;
     if (sig2 !== pageSig) {
       pageSig = sig2;
-      const options: Option<number>[] = Array.from({length: count}, (_, i) => ({value: i, label: count <= 2 ? `${i * 16 + 1}–${i * 16 + 16}` : String(i * 16 + 1),
-        name: `Steps ${i * 16 + 1} to ${i * 16 + 16}`}));
+      const options: Option<number>[] = Array.from({length: count}, (_, i) => ({value: i, label: count <= 2 ? `${i * P + 1}–${i * P + P}` : String(i * P + 1),
+        name: `Steps ${i * P + 1} to ${i * P + P}`}));
       const sel = pageSel = selector<number>({label: 'Page', options, compact: true, value: () => ui.page,
         choose: i => { if (i >= pages(shown())) return; ui.page = i; ui.followPage = !client.transport.playing; syncAll(); }});
       sel.el.classList.add('dm-pages');
@@ -716,7 +732,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     groove.title = 'Start with a beat or shape the velocity of selected hits';
     groove.setAttribute('aria-haspopup', 'menu');
     groove.addEventListener('click', () => openMenu(groove, grooveItems(), {label: 'Groove'}));
-    ruler = [0, 4, 8, 12].map(col => text(c, l.sx + col * l.pitch, 0, '', 't12 faint dm-ruler'));
+    ruler = Array.from({length: 8}, () => text(c, l.sx, 0, '', 't12 faint dm-ruler'));
     rulerNow = text(c, 0, 0, '', 't12 dm-ruler dm-ruler-now'); rulerNow.hidden = true;
     grid = el(doc, 'div', 'dm-grid', c);
     grid.setAttribute('role', 'grid'); grid.setAttribute('aria-label', 'Steps'); grid.setAttribute('aria-multiselectable', 'true'); grid.tabIndex = 0;
@@ -769,7 +785,12 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     if (mode !== 'pattern') return;
     const p = shown(), l = L!, cols = columns(p), slot = shownSlot(), {ink, pair, word} = inkOf(slot);
     root.style.setProperty('--ink', ink); root.style.setProperty('--pair', pair); root.style.setProperty('--ink-word', word);
-    for (const [i, t] of ruler.entries()) t.textContent = String(ui.page * 16 + i * 4 + 1);
+    const P = pageSteps(), marks = Array.from({length: P}, (_, col) => col).filter(col => onBeat(ui.page * P + col));
+    for (const [i, t] of ruler.entries()) {
+      const col = marks[i];
+      t.hidden = col == null; t.dataset.col = col == null ? '' : String(col);
+      if (col != null) { t.textContent = String(ui.page * P + col + 1); t.style.left = (l.sx + col * l.pitch) + 'px'; }
+    }
     for (const s of sels) s.remove();
     sels = [];
     const selNow = new Set<string>();
@@ -788,13 +809,14 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       const own = p.lanes[v]?.length;
       row.len.hidden = !(own != null && own < cols);
       if (!row.len.hidden) { row.len.textContent = String(own); row.len.style.color = word; }
-      const endCol = own != null && own < cols ? own - 1 - ui.page * 16 : -1;
-      row.end.hidden = !(endCol >= 0 && endCol < 16);
+      const endCol = own != null && own < cols ? own - 1 - ui.page * P : -1;
+      row.end.hidden = !(endCol >= 0 && endCol < P);
       if (!row.end.hidden) row.end.style.left = (l.sx + endCol * l.pitch + l.cw + 2) + 'px';
       row.cells.forEach((cell, col) => {
-        const at = ui.page * 16 + col, beyond = at >= cols, s = beyond ? null : stepAt(p, v, at % len), echo = !!s && at >= len;
+        cell.el.hidden = col >= P;
+        const at = ui.page * P + col, beyond = at >= cols, s = beyond ? null : stepAt(p, v, at % len), echo = !!s && at >= len;
         const selected = !!s && !echo && isSelected(v, at);
-        const sig = beyond ? 'x' : s ? JSON.stringify([s, echo, mute]) : at % 4 === 0 ? 'b' : 'r';
+        const sig = beyond ? 'x' : s ? JSON.stringify([s, echo, mute]) : onBeat(at) ? 'b' : 'r';
         const nudgePx = s ? Math.round((s.nudge || 0) / STEP_TICKS * l.pitch) : 0;
         if (selected) {
           const key = v + ':' + at, o = place(el(doc, 'span', 'dm-sel', grid), cell.x + nudgePx - 4, rowY(v) - 4, l.cw + 8, l.ch + 8);
@@ -817,7 +839,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const l = L!;
     cell.sig = sig;
     cell.el.classList.toggle('beyond', beyond);
-    cell.rest.classList.toggle('beat', at % 4 === 0);
+    cell.rest.classList.toggle('beat', onBeat(at));
     cell.rest.hidden = !!s || beyond;
     cell.hit?.remove(); cell.hit = null;
     if (!s) return;
@@ -830,7 +852,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   }
   function describeCells(): void {
     const p = shown();
-    rows.forEach((row, v) => row.cells.forEach((cell, col) => cell.el.setAttribute('aria-label', describeStep(p, v, ui.page * 16 + col))));
+    rows.forEach((row, v) => row.cells.forEach((cell, col) => cell.el.setAttribute('aria-label', describeStep(p, v, ui.page * pageSteps() + col))));
   }
 
   // ----- The playhead: each row's step, the ruler's figure, hits that sound flip to cream and grow by velocity.
@@ -842,7 +864,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const p = shown(), len = laneLength(p, v), cols = columns(p), base = patternStep();
     // A row of its own length shows its loop's repeats along the pattern: the playhead is in the pattern's column.
     const col = base != null && len < cols && (p.lanes[v]?.rate ?? 1) === 1 && base % len === step ? base : step;
-    return col >= ui.page * 16 && col < ui.page * 16 + 16 ? col - ui.page * 16 : null;
+    return col >= ui.page * pageSteps() && col < (ui.page + 1) * pageSteps() ? col - ui.page * pageSteps() : null;
   }
   /** The column a lane step sounds in on this page: a hit can arrive before the view that moves the playhead to it,
       so it is placed by its own step (a row of its own length: the repeat at or after the pattern's playhead). */
@@ -856,7 +878,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       for (let k = 0; k <= len; k++) { const c = (base + k) % cols; if (c % len === step) { col = c; break; } }
       if (col < 0) return null;
     }
-    return col >= ui.page * 16 && col < ui.page * 16 + 16 ? col - ui.page * 16 : null;
+    return col >= ui.page * pageSteps() && col < (ui.page + 1) * pageSteps() ? col - ui.page * pageSteps() : null;
   }
   function patternStep(): number | null {
     const view = client.view, p = shown(); if (!view) return null;
@@ -868,14 +890,14 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const l = L!, base = patternStep(), view = client.view, playing = !!view && view.pattern === shownSlot();
     // The page follows the playhead while playing (not while painting).
     if (playing && base != null && ui.followPage && !drag && client.transport.playing) {
-      const page = Math.floor(base / 16);
+      const page = Math.floor(base / pageSteps());
       if (page !== ui.page && page < pages(shown())) { ui.page = page; syncSettings(); syncGrid(); return; }
     }
-    const col = playing && base != null && Math.floor(base / 16) === ui.page ? base % 16 : null;
-    for (const [i, t] of ruler.entries()) t.hidden = col === i * 4;
+    const col = playing && base != null && Math.floor(base / pageSteps()) === ui.page ? base % pageSteps() : null;
+    for (const t of ruler) t.hidden = !t.dataset.col || col === Number(t.dataset.col);
     rulerNow.hidden = col == null;
     if (col != null) {
-      rulerNow.textContent = String(ui.page * 16 + col + 1);
+      rulerNow.textContent = String(ui.page * pageSteps() + col + 1);
       rulerNow.style.left = (l.sx + col * l.pitch) + 'px';
       rulerNow.style.color = client.transport.recording ? NoteDeal.current.on.panel.ink(RECORD_INK) : popInk();
     }
@@ -950,7 +972,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     for (let v = 0; v < VOICES; v++) {
       const top = rowY(v); if (y < top - 3 || y > top + l.ch + 3) continue;
       const col = Math.floor((x - l.sx + 3) / l.pitch);
-      if (col >= 0 && col < 16 && x <= l.sx + col * l.pitch + l.cw + 3) return {voice: v, col};
+      if (col >= 0 && col < pageSteps() && x <= l.sx + col * l.pitch + l.cw + 3) return {voice: v, col};
       return null;
     }
     return null;
@@ -963,7 +985,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     return best;
   }
   const stepFor = (voice: number, col: number): {at: number; s: DrumStep | null; beyond: boolean; echo: boolean} => {
-    const p = shown(), at = ui.page * 16 + col, len = laneLength(p, voice);
+    const p = shown(), at = ui.page * pageSteps() + col, len = laneLength(p, voice);
     return {at: at % len, s: at < columns(p) ? stepAt(p, voice, at % len) : null, beyond: at >= columns(p), echo: at >= len};
   };
 
@@ -1072,7 +1094,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const picked = [...d.base];
     for (let v = 0; v < VOICES; v++) {
       const top = rowY(v); if (top + l.ch < y0 || top > y1) continue;
-      for (let col = 0; col < 16; col++) {
+      for (let col = 0; col < pageSteps(); col++) {
         const left = l.sx + col * l.pitch; if (left + l.cw < x0 || left > x1) continue;
         const {at, s, beyond, echo} = stepFor(v, col);
         if (s && !beyond && !echo) picked.push({voice: v, at});
@@ -1090,7 +1112,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     dv = Math.max(-lo, Math.min(VOICES - 1 - hi, dv));
     const range = (a: number): [number, number] => {
       let min = -Infinity, max = Infinity;
-      for (const r of list) { const len = Math.min(MAX_STEPS, laneLength(p, r.voice + a)); for (const at of r.steps) { min = Math.max(min, -at); max = Math.min(max, len - 1 - at); } }
+      for (const r of list) { const len = Math.min(maxSteps(), laneLength(p, r.voice + a)); for (const at of r.steps) { min = Math.max(min, -at); max = Math.min(max, len - 1 - at); } }
       return [min, max];
     };
     let [min, max] = range(dv);
@@ -1105,9 +1127,9 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     if (!drag || drag.kind !== 'move') return;
     const l = L!, p = shown(), [dv, dc] = drag.delta;
     for (const r of selectedRows()) for (const at of r.steps) {
-      const s = stepAt(p, r.voice, at)!, from = at - ui.page * 16, col = at + dc - ui.page * 16, v = r.voice + dv;
-      if (from >= 0 && from < 16 && (dv || dc)) rows[r.voice].cells[from].hit?.classList.add('moving');
-      if (col < 0 || col >= 16) continue;
+      const s = stepAt(p, r.voice, at)!, from = at - ui.page * pageSteps(), col = at + dc - ui.page * pageSteps(), v = r.voice + dv;
+      if (from >= 0 && from < pageSteps() && (dv || dc)) rows[r.voice].cells[from].hit?.classList.add('moving');
+      if (col < 0 || col >= pageSteps()) continue;
       const h = Math.max(5, Math.round(l.ch * s.velocity)), nudgePx = Math.round((s.nudge || 0) / STEP_TICKS * l.pitch);
       ghosts.push(place(el(doc, 'span', 'dm-move-ghost', grid), l.sx + col * l.pitch + nudgePx, rowY(v) + l.ch - h, l.cw, h));
     }
@@ -1227,7 +1249,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
         label: g.name, hint: 'Editable steps · ' + (p.swing === 50 ? g.swing : p.swing) + '% swing',
         run() {
           if (shownSlot() !== slot) return;
-          const pattern = startGroove(shown(), g);
+          const pattern = startGroove(shown(), g, barSteps());
           if (pattern) send({kind: 'paste', to: slot, pattern});
         },
       }))];
@@ -1274,7 +1296,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     if (move || e.key === 'Enter' || e.key === 'Delete' || e.key === 'Backspace') ui.keyboard = true;
     if (move) {
       e.preventDefault(); e.stopPropagation();
-      ui.cursor = {voice: (c.voice + move[0] + VOICES) % VOICES, col: (c.col + move[1] + 16) % 16};
+      ui.cursor = {voice: (c.voice + move[0] + VOICES) % VOICES, col: (c.col + move[1] + pageSteps()) % pageSteps()};
       syncCursor(); setHover(ui.cursor); return;
     }
     if (e.key === 'Enter') {
@@ -1332,7 +1354,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
   function setHover(at: {voice: number; col: number} | null): void {
     if (mode !== 'pattern' || !readoutLine) return;
     ui.hover = at;
-    const words = at ? describeStep(shown(), at.voice, ui.page * 16 + at.col) : null;
+    const words = at ? describeStep(shown(), at.voice, ui.page * pageSteps() + at.col) : null;
     readoutLine.hidden = !words; keyLine.hidden = !!words;
     if (words && readoutLine.textContent !== words) readoutLine.textContent = words;
   }
@@ -1688,7 +1710,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       if (target) { target.classList.add('now'); progress = el(doc, 'span', 'dm-progress', target); }
     }
     if (progress) {
-      const w = Math.round(BAR.w * ((patternStepSong() % 16) + 1) / 16) + 'px';
+      const w = Math.round(BAR.w * ((patternStepSong() % barSteps()) + 1) / barSteps()) + 'px';
       if (progress.style.width !== w) progress.style.width = w;
     }
     syncDisplay();
@@ -1741,8 +1763,8 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     const p = patternOf(m, slot), px = 368, my = by + 64, mp = 14, mw = 10, mh = 8, rp = 10, {ink} = inkOf(slot);
     text(songInspector, px, by + 40, `${label(slot)}, ${p.length} steps`, 't12 muted');
     const mini = el(doc, 'div', 'dm-mini', songInspector); mini.setAttribute('aria-hidden', 'true');
-    for (let r = 0; r < VOICES; r++) for (let c2 = 0; c2 < 16; c2++) {
-      const s = stepAt(p, r, c2 % laneLength(p, r)), x = px + c2 * mp + Math.floor(c2 / 4) * 6, y = my + r * rp + FAMILY[r] * 5;
+    for (let r = 0; r < VOICES; r++) for (let c2 = 0; c2 < pageSteps(); c2++) {
+      const s = stepAt(p, r, c2 % laneLength(p, r)), x = px + c2 * mp + Math.floor(c2 / beatSteps()) * (beatSteps() < 4 ? 3 : 6), y = my + r * rp + FAMILY[r] * 5;
       if (c2 >= p.length) continue;
       if (s) { const hh = Math.max(3, Math.round(mh * s.velocity)); const e = place(el(doc, 'span', 'dm-mini-hit', mini), x, y + mh - hh, mw, hh); e.style.background = ink; }
       else place(el(doc, 'span', 'dm-mini-rest', mini), x + mw / 2 - 1, y + mh - 2);
@@ -1965,7 +1987,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       pattern's). */
   function writeLane(voice: number, list: DrumStep[], g: number, o: {clear?: boolean; length?: number} = {}): void {
     const slot = shownSlot(), p = shown(), len = o.length ? o.length : o.length === 0 ? p.length : laneLength(p, voice);
-    const fits = list.filter(s => s.at >= 0 && s.at < Math.min(MAX_STEPS, len)).map(s => {
+    const fits = list.filter(s => s.at >= 0 && s.at < Math.min(maxSteps(), len)).map(s => {
       const {offset: _o, row: _r, ...step} = s as DrumStep & {offset?: number; row?: number}; void _o; void _r; return step;
     });
     const at = new Set(fits.map(s => s.at));
@@ -1974,7 +1996,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
     send(o.length != null ? {kind: 'setLaneSteps', pattern: slot, voice, steps, length: o.length} : {kind: 'setLaneSteps', pattern: slot, voice, steps}, g);
   }
   /** Copies that would pass the end of their row, or the last row, are refused whole, in the Tracks' words. */
-  const roomFor = (p: DrumPattern, voice: number, at: number): boolean => voice < VOICES && at < Math.min(MAX_STEPS, laneLength(p, voice));
+  const roomFor = (p: DrumPattern, voice: number, at: number): boolean => voice < VOICES && at < Math.min(maxSteps(), laneLength(p, voice));
   const noRoom = (words: string): true => { say(words); return true; };
   function paste(): boolean {
     if (!clip) return false;
@@ -1986,7 +2008,7 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       writeLane(ui.voice, clip.steps, g, {clear: true, length: clip.length ?? 0}); return true;
     }
     // Steps: from the selection's first step and top row (or the page's first step on the chosen voice).
-    const sel = selectedRows(), from = sel.length ? Math.min(...sel.flatMap(r => r.steps)) : ui.page * 16, top = sel.length ? sel[0].voice : ui.voice;
+    const sel = selectedRows(), from = sel.length ? Math.min(...sel.flatMap(r => r.steps)) : ui.page * pageSteps(), top = sel.length ? sel[0].voice : ui.voice;
     if (clip.steps.some(s => !roomFor(shown(), top + s.row, from + s.offset))) return noRoom(NO_ROOM);
     for (const row of [...new Set(clip.steps.map(s => s.row))].sort((a, b) => a - b))
       writeLane(top + row, clip.steps.filter(s => s.row === row).map(s => ({...s, at: from + s.offset})), g);
@@ -2012,10 +2034,10 @@ export function mountDrumMachine(body: HTMLElement, o: DrumMachineOptions): Drum
       return true;
     }
     // The voice's row on this page, again on the next page (the pattern grows to hold it).
-    const from = ui.page * 16, to = from + 16, lane = p.lanes[ui.voice]?.steps || [], own = p.lanes[ui.voice]?.length;
-    if (to >= MAX_STEPS || own != null && lane.some(s => s.at >= from && s.at < to && s.at + 16 >= own)) return noRoom(NO_ROOM);
-    if (p.length < to + 16) send({kind: 'setPattern', pattern: slot, change: {length: Math.min(MAX_STEPS, to + 16)}}, g);
-    const list = [...lane.filter(s => s.at < to || s.at >= to + 16), ...lane.filter(s => s.at >= from && s.at < to).map(s => ({...s, at: s.at + 16}))];
+    const P = pageSteps(), from = ui.page * P, to = from + P, lane = p.lanes[ui.voice]?.steps || [], own = p.lanes[ui.voice]?.length;
+    if (to >= maxSteps() || own != null && lane.some(s => s.at >= from && s.at < to && s.at + P >= own)) return noRoom(NO_ROOM);
+    if (p.length < to + P) send({kind: 'setPattern', pattern: slot, change: {length: Math.min(maxSteps(), to + P)}}, g);
+    const list = [...lane.filter(s => s.at < to || s.at >= to + P), ...lane.filter(s => s.at >= from && s.at < to).map(s => ({...s, at: s.at + P}))];
     writeLane(ui.voice, list, g, {clear: true});
     return true;
   }

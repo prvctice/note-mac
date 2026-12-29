@@ -4,15 +4,109 @@ use super::*;
 pub use note_core::held_notes::Forget;
 use note_core::{midi_input as midi, take::FieldValue as V};
 
-#[derive(Default)]
-pub struct MidiPlayer {
-    model: midi::MidiInput,
-    pub configuration: midi::NativeConfiguration,
+/// One keyboard's own input state: running status, settings and what its
+/// pedal is doing. The held notes are the shared policy's, keyed by keyboard
+/// ([`midi::Command::HandleSource`]).
+pub struct Keyboard {
     decoder: midi::StreamParser,
     observing: bool,
     minilab: bool,
     pub modulation_channels: u16,
     velocity_curve: Option<[u8; 127]>,
+    /// This keyboard's own channel filter; `None` follows the shared
+    /// configuration, `Some(None)` hears all.
+    channel: Option<Option<u8>>,
+    pedal: bool,
+    /// The mod wheel's last value and the channel it came on.
+    wheel: (u8, u8),
+    /// Aftertouch: the channel's, and each key still pressed.
+    pressure: u8,
+    keys: std::collections::BTreeMap<u8, u8>,
+}
+impl Default for Keyboard {
+    /// The mod wheel works on every keyboard until the player's own mapping
+    /// says otherwise.
+    fn default() -> Self {
+        Keyboard {
+            decoder: Default::default(),
+            observing: false,
+            minilab: false,
+            modulation_channels: u16::MAX,
+            velocity_curve: None,
+            channel: None,
+            pedal: false,
+            wheel: (0, 0),
+            pressure: 0,
+            keys: Default::default(),
+        }
+    }
+}
+impl Keyboard {
+    /// How far this keyboard lifts pad Y (0..1): the mod wheel, and
+    /// aftertouch adding up to half of what the wheel leaves. The pad is the
+    /// whole track's, so the hardest-pressed key speaks for them all.
+    fn modulation(&self) -> f64 {
+        let (value, channel) = self.wheel;
+        let wheel = if self.modulation_channels & (1 << channel) != 0 {
+            f64::from(value) / 127.
+        } else {
+            0.0
+        };
+        let pressure = self.keys.values().copied().chain([self.pressure]).max().unwrap_or(0);
+        wheel + (1.0 - wheel) * PRESSURE_REACH * f64::from(pressure) / 127.
+    }
+    fn lift(&mut self) {
+        self.wheel.0 = 0;
+        self.pressure = 0;
+        self.keys.clear();
+    }
+    /// What `message` does to the wheel and aftertouch; true when either may
+    /// have moved.
+    fn turn(&mut self, message: &midi::Message) -> bool {
+        let status = message.status as u8;
+        match (status & 0xf0, message.data1 as u8) {
+            (0xb0, 1) => self.wheel = (message.data2 as u8, status & 15),
+            (0xb0, 121) => self.lift(),
+            (0xd0, value) => self.pressure = value,
+            (0xa0, key) if message.data2 > 0.0 => {
+                self.keys.insert(key, message.data2 as u8);
+            }
+            (0xa0 | 0x80, key) => return self.keys.remove(&key).is_some(),
+            (0x90, key) if message.data2 == 0.0 => return self.keys.remove(&key).is_some(),
+            _ => return false,
+        }
+        true
+    }
+    /// Indexed by positive note-on velocity minus one. Zero is a release.
+    pub fn set_velocity_curve(&mut self, curve: &[u8]) -> Result<()> {
+        if curve.len() != 127 || curve[0] != 1 || curve[126] != 127
+            || curve.windows(2).any(|pair| pair[0] > pair[1])
+        {
+            return Err("Invalid MIDI velocity curve.".into());
+        }
+        self.velocity_curve = Some(curve.try_into().unwrap());
+        Ok(())
+    }
+    pub fn clear_velocity_curve(&mut self) {
+        self.velocity_curve = None;
+    }
+    pub fn set_minilab(&mut self, enabled: bool) {
+        self.minilab = enabled;
+    }
+}
+
+/// How far full aftertouch lifts pad Y, of what is left above the wheel.
+const PRESSURE_REACH: f64 = 0.5;
+
+/// Every open keyboard, playing one instrument. Source 0 is the only one a
+/// host with a single input needs.
+#[derive(Default)]
+pub struct MidiPlayer {
+    model: midi::MidiInput,
+    pub configuration: midi::NativeConfiguration,
+    keyboards: std::collections::BTreeMap<u32, Keyboard>,
+    /// The keyboard whose pitch wheel moved last: the bend is its own.
+    bender: u32,
     release_revision: u64,
     pub messages: u64,
 }
@@ -45,28 +139,100 @@ fn value(v: &V, key: &str) -> f64 {
 }
 
 impl MidiPlayer {
-    /// Indexed by positive note-on velocity minus one. Zero is a release.
-    pub fn set_velocity_curve(&mut self, curve: &[u8]) -> Result<()> {
-        if curve.len() != 127 || curve[0] != 1 || curve[126] != 127
-            || curve.windows(2).any(|pair| pair[0] > pair[1])
-        {
-            return Err("Invalid MIDI velocity curve.".into());
+    /// How far up the mod wheel is (0..1): the highest of the keyboards'.
+    pub fn modulation(&self) -> f64 {
+        self.keyboards.values().map(Keyboard::modulation).fold(0.0, f64::max)
+    }
+    /// The pitch wheel as MIDI's 14 bits, centre 8192.
+    fn bend14(&self) -> u16 {
+        let raw = self.wheel();
+        (8192. + raw * if raw < 0. { 4096. } else { 4095.5 }).round() as u16
+    }
+    pub fn follow_wheel(&mut self, host: &mut Host) -> Result<()> {
+        host.set_live_mod(self.modulation(), self.bend14())
+    }
+    pub fn keyboard(&mut self, source: u32) -> &mut Keyboard {
+        self.keyboards.entry(source).or_default()
+    }
+    /// [`Keyboard::set_minilab`] for a host with a single input.
+    pub fn set_minilab(&mut self, enabled: bool) {
+        self.keyboard(0).set_minilab(enabled);
+    }
+    /// The channel keyboard `source` is heard on.
+    pub fn channel(&self, source: u32) -> Option<u8> {
+        self.keyboards
+            .get(&source)
+            .and_then(|k| k.channel)
+            .unwrap_or(self.configuration.channel)
+    }
+    /// Give one keyboard its own channel; what it holds lets go when the
+    /// filter changes, as its key-ups could now be filtered away.
+    pub fn set_channel(&mut self, host: &mut Host, source: u32, channel: Option<u8>) -> Result<()> {
+        if self.channel(source) != channel {
+            self.synchronize(host)?;
+            self.release_keyboard(host, source)?;
         }
-        self.velocity_curve = Some(curve.try_into().unwrap());
+        self.keyboard(source).channel = Some(channel);
         Ok(())
     }
-    pub fn clear_velocity_curve(&mut self) {
-        self.velocity_curve = None;
+    fn others_hold_pedal(&self, source: u32) -> bool {
+        self.keyboards.iter().any(|(id, k)| *id != source && k.pedal)
     }
-    pub fn set_minilab(&mut self, enabled: bool) {
-        self.minilab = enabled;
-        self.modulation_channels = if enabled { u16::MAX } else { 0 };
+    fn release_keyboard(&mut self, host: &mut Host, source: u32) -> Result<()> {
+        let held: Vec<u8> = self
+            .model
+            .held()
+            .iter()
+            .filter_map(|(key, _)| {
+                let (from, note) = midi::source_key(number(key));
+                (from == source).then_some(note)
+            })
+            .collect();
+        for note in held {
+            self.apply(host, source, 0x80, note, 0)?;
+        }
+        if let Some(k) = self.keyboards.get_mut(&source) {
+            k.lift();
+        }
+        self.follow_wheel(host)?;
+        let pedal = self.keyboards.get_mut(&source).is_some_and(|k| std::mem::take(&mut k.pedal));
+        if pedal && !self.others_hold_pedal(source) {
+            self.apply(host, source, 0xb0, 64, 0)?;
+        }
+        if self.bender == source && self.model.wheel() != 0.0 {
+            self.apply(host, source, 0xe0, 0, 64)?;
+        }
+        Ok(())
+    }
+    /// Keyboard `source` is gone: the keys it holds let go, its pedal lifts
+    /// and a bend it left is centred. Another keyboard's notes stay.
+    pub fn drop_keyboard(&mut self, host: &mut Host, source: u32) -> Result<()> {
+        self.synchronize(host)?;
+        if !self.keyboards.contains_key(&source) {
+            return Ok(());
+        }
+        if self.keyboards.len() == 1 {
+            self.release(host)?;
+            self.keyboards.clear();
+            return Ok(());
+        }
+        self.release_keyboard(host, source)?;
+        self.keyboards.remove(&source);
+        self.follow_wheel(host)
+    }
+    fn apply(&mut self, host: &mut Host, source: u32, status: u8, data1: u8, data2: u8) -> Result<bool> {
+        let message = midi::Message {
+            status: f64::from(status),
+            data1: f64::from(data1),
+            data2: f64::from(data2),
+        };
+        self.execute(host, source, midi::Command::HandleSource(message, source))
     }
     // Only the dedicated DAW port can supply Mackie buttons. Never pass its
     // note-on messages to the synth, including unrecognized ones.
-    pub fn daw_button(&mut self, host: &mut Host, number: u8, pressed: bool) {
+    pub fn daw_button(&mut self, host: &mut Host, source: u32, number: u8, pressed: bool) {
         self.messages = self.messages.saturating_add(1);
-        host.midi_event(midi::NativeEvent::DawButton { number, pressed });
+        host.midi_event(source, midi::NativeEvent::DawButton { number, pressed });
     }
 
     /// Instrument/track changes can release the player inside the shared music
@@ -109,27 +275,40 @@ impl MidiPlayer {
         bytes: &[u8],
         mono_ns: Option<u64>,
     ) -> Result<bool> {
-        host.struck(mono_ns, |host| self.interpret(host, bytes))
+        self.packet_from(host, 0, bytes, mono_ns)
     }
-    fn interpret(&mut self, host: &mut Host, bytes: &[u8]) -> Result<bool> {
+    /// [`Self::packet_at`] from one of several keyboards.
+    pub fn packet_from(
+        &mut self,
+        host: &mut Host,
+        source: u32,
+        bytes: &[u8],
+        mono_ns: Option<u64>,
+    ) -> Result<bool> {
+        host.struck(mono_ns, |host| self.interpret(host, source, bytes))
+    }
+    fn interpret(&mut self, host: &mut Host, source: u32, bytes: &[u8]) -> Result<bool> {
         let mut struck = false;
         self.synchronize(host)?;
-        if self.observing {
+        if self.keyboard(source).observing {
             // Paused input tracks the physical pedal without sending
             // commands. Update the piano before its first resumed attack.
             host.set_sustain(self.model.sustain())?;
-            self.decoder.discard_partial();
-            self.observing = false;
+            let keyboard = self.keyboard(source);
+            keyboard.decoder.discard_partial();
+            keyboard.observing = false;
         }
         for &byte in bytes {
-            let Some(message) = self.decoder.push(f64::from(byte)) else { continue };
+            let Some(mut message) = self.keyboard(source).decoder.push(f64::from(byte)) else { continue };
             // Channel 10 is the drums (General MIDI): its notes play the
             // drum machine's pads, unless the keyboard is set to channel 10.
-            if let Some(pad) = drum_pad(&message, self.configuration.channel, self.minilab) {
+            let channel = self.channel(source);
+            let minilab = self.keyboard(source).minilab;
+            if let Some(pad) = drum_pad(&message, channel, minilab) {
                 self.messages = self.messages.saturating_add(1);
                 if let Some((pad, velocity)) = pad {
                     host.midi_pad(pad, velocity)?;
-                    host.midi_event(midi::NativeEvent::Pad {
+                    host.midi_event(source, midi::NativeEvent::Pad {
                         key: message.data1 as u8,
                         pad,
                         velocity: message.data2 as u8,
@@ -138,32 +317,69 @@ impl MidiPlayer {
                 }
                 continue;
             }
-            if self
-                .configuration
-                .channel
-                .is_some_and(|c| message.status as u8 & 15 != c)
-            {
+            if channel.is_some_and(|c| message.status as u8 & 15 != c) {
                 continue;
             }
             self.messages = self.messages.saturating_add(1);
+            // Every keyboard's pedal is one foot's: it is up when the last
+            // of them is. 121 lifts this keyboard's alone.
+            let others = self.others_hold_pedal(source);
+            let (status, data1) = (message.status as u8 & 0xf0, message.data1 as u8);
+            let mut keep_pedal = false;
+            if status == 0xb0 && data1 == 64 {
+                let down = message.data2 >= 64.0;
+                self.keyboard(source).pedal = down;
+                if !down && others {
+                    continue;
+                }
+            } else if status == 0xb0 && data1 == 121 {
+                self.keyboard(source).pedal = false;
+                keep_pedal = others;
+            } else if status == 0xb0 && matches!(data1, 120 | 123) {
+                self.keyboards.values_mut().for_each(|k| k.pedal = false);
+            } else if status == 0xe0 {
+                self.bender = source;
+            }
+            // The drum pads' own pressure is not the keys'.
+            let aftertouch = matches!(status, 0xa0 | 0xd0);
+            let drums = message.status as u8 & 15 == DRUM_CHANNEL && channel != Some(DRUM_CHANNEL);
+            if !(aftertouch && drums) {
+                if aftertouch {
+                    let poly = status == 0xa0;
+                    host.midi_event(source, midi::NativeEvent::Pressure {
+                        channel: message.status as u8 & 15,
+                        key: poly.then_some(data1),
+                        value: if poly { message.data2 as u8 } else { data1 },
+                    });
+                }
+                if self.keyboard(source).turn(&message) {
+                    self.follow_wheel(host)?;
+                }
+            }
             if host.loop_in_pass() || host.interactive {
                 let status = message.status as u8;
-                let raw = self.wheel();
-                let bend = (8192. + raw * if raw < 0. { 4096. } else { 4095.5 }).round() as u16;
+                let bend = self.bend14();
                 match status & 0xf0 {
-                    0xe0 => host.capture_midi_wheel(bend, message.data1 as u16 | ((message.data2 as u16) << 7), None),
-                    0x90 if bend != 8192 && message.data2 > 0. => host.capture_midi_wheel(bend, bend, None),
-                    0xb0 if message.data1 == 121. => host.capture_midi_wheel(bend, 8192, None),
-                    0xb0 if message.data1 == 1. && self.modulation_channels & (1 << (status & 15)) != 0 => {
-                        if let Some(base) = host.track_player_controls(host.armed_track()).ok()
-                            .and_then(|v| v.into_iter().find(|c| c.name == "pad_y")) {
-                            host.capture_midi_wheel(bend, bend, Some(((base.value * 127.).round() as u8, message.data2 as u8)));
+                    0xe0 => host.capture_midi_wheel(
+                        bend, message.data1 as u16 | ((message.data2 as u16) << 7), None),
+                    0x90 if message.data2 > 0. => {
+                        if bend != 8192 {
+                            host.capture_midi_wheel(bend, bend, None);
+                        }
+                        // A take that starts with the wheel already up.
+                        if self.modulation() > 0.0 {
+                            host.capture_live_mod(bend)?;
                         }
                     }
+                    0xb0 if message.data1 == 121. => host.capture_midi_wheel(bend, 8192, None),
                     _ => {}
                 }
             }
-            struck |= self.execute(host, midi::Command::HandleNative(message))?;
+            struck |= self.execute(host, source, midi::Command::HandleSource(message, source))?;
+            if keep_pedal {
+                message = midi::Message { status: f64::from(0xb0 | (message.status as u8 & 15)), data1: 64.0, data2: 127.0 };
+                self.execute(host, source, midi::Command::HandleSource(message, source))?;
+            }
             // All Sound Off / All Notes Off clear the policy's pedal
             // without invoking the normal CC64 pedal handler.
             if message.status as u8 & 0xf0 == 0xb0 && matches!(message.data1 as u8, 120 | 123) {
@@ -172,11 +388,12 @@ impl MidiPlayer {
         }
         Ok(struck && !host.stopped())
     }
-    fn execute(&self, host: &mut Host, command: midi::Command) -> Result<bool> {
+    fn execute(&self, host: &mut Host, source: u32, command: midi::Command) -> Result<bool> {
         let mut adapter = PolicyHost {
             host,
+            source,
             configuration: self.configuration,
-            velocity_curve: self.velocity_curve.as_ref(),
+            velocity_curve: self.keyboards.get(&source).and_then(|k| k.velocity_curve.as_ref()),
             error: None,
             struck: false,
         };
@@ -203,58 +420,97 @@ impl MidiPlayer {
         self.synchronize(host)?;
         match forget {
             Forget::Notes => {
-                self.execute(host, midi::Command::ReleaseNotes)?;
+                self.execute(host, 0, midi::Command::ReleaseNotes)?;
+                // The wheel stays where it is; no key is pressed any more.
+                self.keyboards.values_mut().for_each(|k| {
+                    k.pressure = 0;
+                    k.keys.clear();
+                });
+                self.follow_wheel(host)?;
             }
             Forget::NotesAndPedal => {
-                self.execute(host, midi::Command::Panic)?;
+                self.execute(host, 0, midi::Command::Panic)?;
                 self.model = midi::MidiInput::new();
+                self.keyboards.values_mut().for_each(|k| {
+                    k.pedal = false;
+                    k.lift();
+                });
                 host.set_sustain(false)?;
+                self.follow_wheel(host)?;
             }
         }
-        self.decoder = midi::StreamParser::default();
+        self.keyboards.values_mut().for_each(|k| k.decoder = Default::default());
         Ok(())
     }
     /// The browser's panic (a channel change): every note and the pedal.
     pub fn panic(&mut self, host: &mut Host) -> Result<()> {
         self.synchronize(host)?;
-        self.decoder.discard_partial();
-        self.execute(host, midi::Command::Panic)?;
+        self.keyboards.values_mut().for_each(|k| {
+            k.decoder.discard_partial();
+            k.pedal = false;
+            k.lift();
+        });
+        self.follow_wheel(host)?;
+        self.execute(host, 0, midi::Command::Panic)?;
         host.set_sustain(self.model.sustain())
     }
     /// A packet that arrived while input is paused: nothing sounds, but its
     /// pedal and wheel moves are the player's, so they are kept.
-    pub fn observe(&mut self, host: &mut Host, bytes: &[u8]) -> Result<()> {
-        if !self.observing {
-            self.decoder.discard_partial();
-            self.observing = true;
+    pub fn observe(&mut self, host: &mut Host, source: u32, bytes: &[u8]) -> Result<()> {
+        let keyboard = self.keyboard(source);
+        if !keyboard.observing {
+            keyboard.decoder.discard_partial();
+            keyboard.observing = true;
         }
         for &byte in bytes {
-            let Some(message) = self.decoder.push(f64::from(byte)) else { continue };
-            if self
-                .configuration
-                .channel
-                .is_some_and(|c| message.status as u8 & 15 != c)
-            {
+            let Some(message) = self.keyboard(source).decoder.push(f64::from(byte)) else { continue };
+            if self.channel(source).is_some_and(|c| message.status as u8 & 15 != c) {
                 continue;
             }
-            self.execute(host, midi::Command::Observe(message))?;
+            let others = self.others_hold_pedal(source);
+            let (status, data1) = (message.status as u8 & 0xf0, message.data1 as u8);
+            if status == 0xb0 && data1 == 64 {
+                let down = message.data2 >= 64.0;
+                self.keyboard(source).pedal = down;
+                if !down && others {
+                    continue;
+                }
+            } else if status == 0xb0 && data1 == 121 {
+                self.keyboard(source).pedal = false;
+                if others {
+                    if self.keyboard(source).turn(&message) {
+                        self.follow_wheel(host)?;
+                    }
+                    continue;
+                }
+            }
+            let drums = status != 0xb0 && message.status as u8 & 15 == DRUM_CHANNEL;
+            if !drums && self.keyboard(source).turn(&message) {
+                self.follow_wheel(host)?;
+            }
+            self.execute(host, source, midi::Command::Observe(message))?;
         }
         Ok(())
     }
     /// All player voices were already released by the session's independent lane.
     /// Preserve the shared policy's physical pedal/wheel and running status.
     pub fn reset(&mut self, host: &mut Host) -> Result<()> {
-        self.decoder.discard_partial();
-        self.execute(host, midi::Command::Reset)?;
+        self.keyboards.values_mut().for_each(|k| k.decoder.discard_partial());
+        self.execute(host, 0, midi::Command::Reset)?;
         self.release_revision = host.player_release_revision;
         Ok(())
     }
+    /// Held keys and the pitch each plays, once each however many keyboards
+    /// hold it.
     pub fn held(&self) -> Vec<(u8, u8)> {
-        self.model
-            .held()
-            .iter()
-            .map(|(a, b)| (number(a) as u8, number(b) as u8))
-            .collect()
+        let mut held: Vec<(u8, u8)> = Vec::new();
+        for (a, b) in self.model.held() {
+            let key = (midi::source_key(number(&a)).1, number(&b) as u8);
+            if !held.contains(&key) {
+                held.push(key);
+            }
+        }
+        held
     }
     pub fn pedalled(&self) -> Vec<u8> {
         self.model
@@ -308,6 +564,7 @@ fn drum_pad(
     }
 }
 struct PolicyHost<'a> {
+    source: u32,
     velocity_curve: Option<&'a [u8; 127]>,
     host: &'a mut Host,
     configuration: midi::NativeConfiguration,
@@ -369,7 +626,7 @@ impl PolicyHost<'_> {
                 let velocity = self.velocity_curve.map_or(raw, |table| {
                     f64::from(table[usize::from(raw_velocity) - 1]) / 127.0
                 });
-                self.host.midi_event(midi::NativeEvent::Press {
+                self.host.midi_event(self.source, midi::NativeEvent::Press {
                     midi,
                     raw_velocity,
                     velocity,
@@ -385,14 +642,14 @@ impl PolicyHost<'_> {
                 }
                 // Like the original Tracks subscription, only the later bus
                 // Release ends the recorded note. Finger lift is separate feedback.
-                self.host.midi_event(midi::NativeEvent::KeyUp { midi });
+                self.host.midi_event(self.source, midi::NativeEvent::KeyUp { midi });
             }
             "pedal" => {
                 let v = value(arg, "value");
-                self.host.midi_event(midi::NativeEvent::Pedal { value: v });
+                self.host.midi_event(self.source, midi::NativeEvent::Pedal { value: v });
                 self.host.set_sustain(v >= 64.0)?;
             }
-            "control" => self.host.midi_event(midi::NativeEvent::Control {
+            "control" => self.host.midi_event(self.source, midi::NativeEvent::Control {
                 program: text(&property(arg, "type")) == "program",
                 number: value(arg, "number"),
                 value: value(arg, "value"),
@@ -428,7 +685,7 @@ impl PolicyHost<'_> {
                     return Ok(R::None);
                 }
                 self.host.player_off(midi as u8)?;
-                self.host.midi_event(midi::NativeEvent::Release { midi });
+                self.host.midi_event(self.source, midi::NativeEvent::Release { midi });
                 R::None
             }
             E::Bend {
@@ -442,7 +699,7 @@ impl PolicyHost<'_> {
                 })?;
                 for midi in midis {
                     self.host
-                        .midi_event(midi::NativeEvent::Bend { midi, semitones });
+                        .midi_event(self.source, midi::NativeEvent::Bend { midi, semitones });
                 }
                 R::None
             }
@@ -475,10 +732,10 @@ impl Host {
         self.sustain_sent = Some(down);
         Ok(())
     }
-    fn midi_event(&mut self, event: midi::NativeEvent) {
+    fn midi_event(&mut self, source: u32, event: midi::NativeEvent) {
         let frame = self.port.shared.frame.load(Ordering::Acquire);
         if let Some(visual) = self.visual.as_mut() {
-            visual.publish(VisualEventKind::Midi(event), frame, self.wall);
+            visual.publish(VisualEventKind::Midi(event, source), frame, self.wall);
         }
     }
 }
@@ -532,7 +789,7 @@ mod tests {
     #[test]
     fn a_partial_strike_cannot_leak_across_an_input_boundary() {
         let (mut r, mut h, mut m) = fixture();
-        m.observe(&mut h, &[0x90, 60]).unwrap();
+        m.observe(&mut h, 0, &[0x90, 60]).unwrap();
         m.packet(&mut h, &[127]).unwrap();
         m.packet(&mut h, &[0x90, 63]).unwrap();
         m.reset(&mut h).unwrap();
@@ -552,16 +809,16 @@ mod tests {
         h.attach_visual_events(sender).unwrap();
         let mut table: Vec<u8> = (1..=127).collect();
         table[74..98].fill(75);
-        m.set_velocity_curve(&table).unwrap();
+        m.keyboard(0).set_velocity_curve(&table).unwrap();
         table[12] = 0;
-        assert!(m.set_velocity_curve(&table).is_err());
-        assert!(m.set_velocity_curve(&[]).is_err());
+        assert!(m.keyboard(0).set_velocity_curve(&table).is_err());
+        assert!(m.keyboard(0).set_velocity_curve(&[]).is_err());
         m.packet(&mut h, &[0x9c, 60, 98, 60, 0, 61, 1, 61, 0, 62, 127, 62, 0]).unwrap();
         assert!(m.held().is_empty());
-        m.clear_velocity_curve();
+        m.keyboard(0).clear_velocity_curve();
         m.packet(&mut h, &[0x90, 64, 98, 64, 0]).unwrap();
         let pairs: Vec<_> = events.try_iter().filter_map(|e| match e.kind {
-            VisualEventKind::Midi(midi::NativeEvent::Press { raw_velocity, velocity, .. }) =>
+            VisualEventKind::Midi(midi::NativeEvent::Press { raw_velocity, velocity, .. }, _) =>
                 Some((raw_velocity, (velocity * 127.).round() as u8)),
             _ => None,
         }).collect();
@@ -574,13 +831,13 @@ mod tests {
         let (mut r, mut h, mut m) = fixture();
         let (sender, events) = std::sync::mpsc::sync_channel(128);
         h.attach_visual_events(sender).unwrap();
-        m.set_minilab(true);
+        m.keyboard(0).set_minilab(true);
         m.packet(&mut h, &[176, 114, 64, 176, 114, 65]).unwrap();
         m.packet(&mut h, &[176, 112, 64, 176, 112, 62]).unwrap();
         let controls: Vec<_> = events
             .try_iter()
             .filter_map(|e| match e.kind {
-                VisualEventKind::Midi(midi::NativeEvent::Control { number, value, .. }) => {
+                VisualEventKind::Midi(midi::NativeEvent::Control { number, value, .. }, _) => {
                     Some((number as u8, value as u8))
                 }
                 _ => None,
@@ -596,14 +853,14 @@ mod tests {
             let key = 36 + i as u8;
             m.packet(&mut h, &[0x99, key, 81, 0x89, key, 0]).unwrap();
             assert!(events.try_iter().any(|e| matches!(e.kind,
-                VisualEventKind::Midi(midi::NativeEvent::Pad {key:k,pad,velocity:81}) if k == key && pad == expected)));
+                VisualEventKind::Midi(midi::NativeEvent::Pad {key:k,pad,velocity:81}, _) if k == key && pad == expected)));
             step(&mut r, &mut h, 0.04);
         }
-        m.set_minilab(false);
+        m.keyboard(0).set_minilab(false);
         m.packet(&mut h, &[0x99, 37, 80]).unwrap();
         assert!(events.try_iter().any(|e| matches!(
             e.kind,
-            VisualEventKind::Midi(midi::NativeEvent::Pad { pad: 37, .. })
+            VisualEventKind::Midi(midi::NativeEvent::Pad { pad: 37, .. }, _)
         )));
         assert!(m.held().is_empty());
         // The drum mixer drains its effect tail after the stop command.
@@ -645,6 +902,26 @@ mod tests {
         close(&mut r, &mut h, &mut m);
     }
     #[test]
+    fn two_keys_snapped_to_one_pitch_sound_until_the_last_lets_go() {
+        let (mut r, mut h, mut m) = fixture();
+        m.configure(&mut h, midi::NativeConfiguration { root: 2, scale: 3, in_key: true, channel: None }).unwrap();
+        for pedal in [false, true] {
+            m.packet(&mut h, &[0x90, 61, 100, 62, 100]).unwrap();
+            assert_eq!(m.held()[0].1, m.held()[1].1, "both keys play one pitch");
+            if pedal {
+                m.packet(&mut h, &[0xB0, 64, 127]).unwrap();
+            }
+            m.packet(&mut h, &[0x80, 61, 0]).unwrap();
+            if pedal {
+                m.packet(&mut h, &[0xB0, 64, 0]).unwrap();
+            }
+            assert!(h.snapshot().held > 0, "the other key is still down");
+            m.packet(&mut h, &[0x80, 62, 0]).unwrap();
+            assert_eq!(h.snapshot().held, 0);
+        }
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
     fn releasing_notes_after_lost_packets_keeps_the_pedal_down() {
         let (mut r, mut h, mut m) = fixture();
         m.packet(&mut h, &[0xB0, 64, 127, 0x90, 60, 100]).unwrap();
@@ -667,10 +944,10 @@ mod tests {
         m.release(&mut h).unwrap();
         assert!(!m.sustain());
         // Paused input tracks the pedal without sounding anything.
-        m.observe(&mut h, &[0xB0, 64, 127, 0x90, 64, 100]).unwrap();
+        m.observe(&mut h, 0, &[0xB0, 64, 127, 0x90, 64, 100]).unwrap();
         assert!(m.sustain());
         assert_eq!(h.snapshot().held, 0);
-        m.observe(&mut h, &[0xB0, 64, 0]).unwrap();
+        m.observe(&mut h, 0, &[0xB0, 64, 0]).unwrap();
         assert!(!m.sustain());
         close(&mut r, &mut h, &mut m);
     }
@@ -787,11 +1064,11 @@ mod tests {
             VisualEventKind::Midi(midi::NativeEvent::Bend {
                 midi: 60.0,
                 semitones: 2.0
-            })
+            }, _)
         )));
         assert!(!events.iter().any(|e| matches!(
             e.kind,
-            VisualEventKind::Midi(midi::NativeEvent::Bend { midi: 72.0, .. })
+            VisualEventKind::Midi(midi::NativeEvent::Bend { midi: 72.0, .. }, _)
         )));
         h.release_player().unwrap();
         close(&mut r, &mut h, &mut m);
@@ -802,7 +1079,7 @@ mod tests {
         m.packet(&mut h, &[0xb0, 64, 127]).unwrap();
         assert_eq!(h.sustain_sent, Some(true));
         for value in [0, 127] {
-            m.observe(&mut h, &[0xb0, 64, value]).unwrap();
+            m.observe(&mut h, 0, &[0xb0, 64, value]).unwrap();
             assert_eq!(m.sustain(), value >= 64);
             m.packet(&mut h, &[0x90, 67, 90, 67, 0]).unwrap();
             assert_eq!(h.sustain_sent, Some(m.sustain()), "after paused input");
@@ -959,7 +1236,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(refused.len() as u64, h.refused_voice_starts);
         assert!(refused.iter().all(|event| event.audio_frame == 0));
-        assert_eq!(h.snapshot().held, 32);
+        assert_eq!(h.snapshot().held, HELD_VOICES);
         assert!(!h.snapshot().stopped);
         assert_eq!(h.voices.counts().forced, 0);
         m.panic(&mut h).unwrap();
@@ -999,4 +1276,74 @@ mod tests {
             close(&mut r, &mut h, &mut m);
         }
     }
+    #[test]
+    fn the_mod_wheel_lifts_pad_y_on_any_keyboard_and_lets_go_at_rest() {
+        let (_renderer, port) = Renderer::new(48000).unwrap();
+        let mut h = Host::interactive(port, 48000, None).unwrap();
+        let synth = "note-synth";
+        h.put_instrument(synth, note_instrument::suite(synth).unwrap()).unwrap();
+        h.select_instrument(Choice::Custom(synth.into())).unwrap();
+        h.set_track_controls(0, &[("pad_y".into(), 0.25)]).unwrap();
+        let mut m = MidiPlayer::default();
+        let heard = |h: &mut Host| {
+            h.apply_live_mod().unwrap();
+            h.snapshot().sound_fields.moving[0].get("pad_y").copied()
+        };
+        let set = |h: &mut Host| h.track_player_controls(0).unwrap().into_iter().find(|c| c.name == "pad_y").unwrap().value;
+        assert_eq!(heard(&mut h), None);
+        m.packet(&mut h, &[0xb0, 1, 127]).unwrap();
+        assert_eq!(heard(&mut h), Some(1.0));
+        assert_eq!(set(&mut h), 0.25, "the setting is never written");
+        // Two wheels: the higher one, until it lets go or leaves.
+        m.packet_from(&mut h, 1, &[0xb0, 1, 64], None).unwrap();
+        m.packet(&mut h, &[0xb0, 1, 0]).unwrap();
+        let half = 0.25 + 0.75 * 64. / 127.;
+        assert!((heard(&mut h).unwrap() - half).abs() < 1e-9);
+        m.drop_keyboard(&mut h, 1).unwrap();
+        assert_eq!(heard(&mut h), None);
+        for lift in [&[0xb0, 121, 0][..], &[0xb0, 1, 0]] {
+            m.packet(&mut h, &[0xb0, 1, 90]).unwrap();
+            assert!(heard(&mut h).is_some());
+            m.packet(&mut h, lift).unwrap();
+            assert_eq!(heard(&mut h), None);
+        }
+        // A mapping of the player's own takes the wheel away.
+        m.keyboard(0).modulation_channels = 0;
+        m.packet(&mut h, &[0xb0, 1, 127]).unwrap();
+        assert_eq!(heard(&mut h), None);
+    }
+
+    #[test]
+    fn aftertouch_adds_gently_to_the_wheel_and_leaves_with_its_key() {
+        let (_renderer, port) = Renderer::new(48000).unwrap();
+        let mut h = Host::interactive(port, 48000, None).unwrap();
+        let mut m = MidiPlayer::default();
+        let at = |m: &MidiPlayer| (m.modulation() * 1000.).round() / 1000.;
+        m.packet(&mut h, &[0x90, 60, 90, 64, 90]).unwrap();
+        m.packet(&mut h, &[0xd0, 127]).unwrap();
+        assert_eq!(at(&m), 0.5);
+        m.packet(&mut h, &[0xb0, 1, 127]).unwrap();
+        assert_eq!(at(&m), 1.0, "neither cancels the other");
+        m.packet(&mut h, &[0xd0, 0]).unwrap();
+        assert_eq!(at(&m), 1.0);
+        m.packet(&mut h, &[0xb0, 1, 0]).unwrap();
+        // Key pressure: the hardest key, until it lets go.
+        m.packet(&mut h, &[0xa0, 60, 127, 64, 64]).unwrap();
+        assert_eq!(at(&m), 0.5);
+        m.packet(&mut h, &[0x80, 60, 0]).unwrap();
+        assert_eq!(at(&m), 0.252);
+        m.packet(&mut h, &[0x90, 64, 0]).unwrap();
+        assert_eq!(at(&m), 0.0);
+        // The drum pads' pressure is not the keys', and the channel filter holds.
+        m.packet(&mut h, &[0xd9, 127, 0xa9, 36, 127]).unwrap();
+        assert_eq!(at(&m), 0.0);
+        m.keyboard(0).channel = Some(Some(1));
+        m.packet(&mut h, &[0xd0, 127]).unwrap();
+        assert_eq!(at(&m), 0.0);
+        m.packet(&mut h, &[0xd1, 127]).unwrap();
+        assert_eq!(at(&m), 0.5);
+        m.drop_keyboard(&mut h, 0).unwrap();
+        assert_eq!(at(&m), 0.0);
+    }
+
 }

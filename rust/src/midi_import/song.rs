@@ -15,6 +15,8 @@
 //! - Channel 10 (General MIDI drums) is named there too: NOTE's drums are a
 //!   step pattern on a kit of its own, and a free drum part has no faithful
 //!   place in it yet.
+use crate::loop_format::EDITING_VERSION;
+use crate::signature::TimeSignature;
 use super::{Error, Reader, MAX_BYTES, MAX_EVENTS};
 use crate::config::TRACK_COUNT;
 use crate::loop_format::MAX_BEATS;
@@ -24,8 +26,6 @@ use serde_json::{json, Value};
 /// The instrument each imported track plays: the stock Studio Piano, as a track
 /// added to a song starts on.
 pub const TRACK_INSTRUMENT: &str = "note-overtone";
-/// The song's length is whole bars of this many beats.
-const BAR: f64 = 4.0;
 
 /// A MIDI file as a song.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +84,8 @@ pub fn to_song(bytes: &[u8]) -> Result<MidiSong, Error> {
     let mut parts: Vec<Part> = Vec::new();
     let mut notes: Vec<Heard> = Vec::new();
     let mut tempos: Vec<(u64, usize, u32)> = Vec::new();
+    // The first time signature of the file, at its start.
+    let mut meter: Option<TimeSignature> = None;
     let mut drum_notes = 0usize;
     let mut events = 0usize;
     for track in 0..usize::from(tracks) {
@@ -115,6 +117,9 @@ pub fn to_song(bytes: &[u8]) -> Result<MidiSong, Error> {
                 reader.need(size)?;
                 let data = &bytes[reader.pos..reader.pos + size];
                 match kind {
+                    88 if size >= 2 && tick == 0 && meter.is_none() && data[1] < 8 => {
+                        meter = TimeSignature::new(data[0], 1 << data[1]);
+                    }
                     81 if size == 3 => {
                         let tempo = u32::from(data[0]) << 16 | u32::from(data[1]) << 8 | u32::from(data[2]);
                         if tempo == 0 {
@@ -207,7 +212,10 @@ pub fn to_song(bytes: &[u8]) -> Result<MidiSong, Error> {
     if end > MAX_BEATS {
         return Err(Error::TooLong);
     }
-    let length = ((end / BAR).ceil() * BAR).clamp(BAR, MAX_BEATS);
+    // The song's length is whole bars.
+    let meter = meter.unwrap_or_default();
+    let bar = meter.bar();
+    let length = ((end / bar).ceil() * bar).clamp(bar, MAX_BEATS);
     let mut layers: Vec<Value> = Vec::new();
     let mut id = 0u64;
     for part in 0..kept {
@@ -224,7 +232,7 @@ pub fn to_song(bytes: &[u8]) -> Result<MidiSong, Error> {
             .collect();
         layers.push(json!({"track": part, "notes": notes}));
     }
-    let document = json!({
+    let mut document = json!({
         "version": 2,
         "length": length,
         "tracks": kept,
@@ -235,6 +243,10 @@ pub fn to_song(bytes: &[u8]) -> Result<MidiSong, Error> {
         "instruments": vec![TRACK_INSTRUMENT; kept],
         "bpm": bpm,
     });
+    if !meter.is_common() {
+        document["version"] = json!(EDITING_VERSION);
+        document["meter"] = json!(meter);
+    }
     let mut left_out: Vec<String> = parts[kept..]
         .iter()
         .map(|p| match &p.name {
@@ -310,6 +322,26 @@ mod tests {
             file.extend(chunk(body));
         }
         file
+    }
+
+    #[test]
+    fn a_time_signature_becomes_the_songs_and_is_written_back() {
+        let mut file = smf(96.0, &[("Bass", 0, &[(0.0, 36, 1.0), (3.5, 43, 0.5)])]);
+        // 7/8, at the start of the tempo track (its length grows by eight).
+        let tempo_track = 14 + 8;
+        file.splice(tempo_track..tempo_track, [0, 255, 88, 4, 7, 3, 12, 8]);
+        let length = u32::from_be_bytes(file[18..22].try_into().unwrap()) + 8;
+        file[18..22].copy_from_slice(&length.to_be_bytes());
+        let song = to_song(&file).unwrap();
+        assert_eq!(song.document["meter"], json!("7/8"));
+        assert_eq!(song.document["length"], json!(7.0), "two bars of three and a half beats");
+        let opened = crate::loop_format::sanitize_audio(&song.document, TRACK_COUNT).unwrap();
+        assert_eq!(serde_json::to_value(&opened).unwrap()["meter"], json!("7/8"));
+        let out = crate::session::midi(&crate::session::MidiOptions {
+            signature: Some(TimeSignature::new(7, 8).unwrap()),
+            ..Default::default()
+        });
+        assert!(out.windows(6).any(|w| w == [255, 88, 4, 7, 3, 12]), "7/8, a click an eighth");
     }
 
     #[test]

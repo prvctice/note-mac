@@ -1,6 +1,7 @@
 // Unchanged original viewport statements versus actual Rust facade + promoted
 // host navigation. Extraction supplies platform values, never replacement math.
 import assert from 'node:assert/strict';
+import * as noteRoll from '../src/ui/note-roll.js'; // the close-up's arithmetic the timeline imports
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import {createRustTimelineNotesBackend,installRustTimelineNotes,createTimelineNotes} from '../src/ui/rust-timeline-notes.js';
@@ -38,7 +39,9 @@ const playerSplit='let committed=clamp(Number.isFinite(+splitAt)?+splitAt:.5,SPL
 function host(reference,count=3,followAt=true,splitAt=.5){
  const s=reference?original:actual,trace=[],hooks={},data={state:'playing',length:32,beat:0,position:0,loop:true,notes:()=>[],pass:()=>[],trackInfo:()=>[],armed:0,regions:()=>[]};
  let api;
- const looper=new Proxy(data,{get(o,k){trace.push('get:'+String(k));if(hooks.get)hooks.get(k,api);return o[k];}});
+ const looper=new Proxy(data,{get(o,k){
+ // The drawn playhead's two reads are the desktop host's (undefined here, so position is read as before).
+ if(k!=='playhead'&&k!=='moving')trace.push('get:'+String(k));if(hooks.get)hooks.get(k,api);return o[k];}});
  const state=reference?between(s,'let zoom =','const widths ='): 'let drag=null,auto=null,reach=-Infinity,lanesY=0,lanesStep=0;const count=LANES,cancel=()=>{};'+between(s,'let userSplit =','let model =')+'const model=backend.create(LANES,followAt!==false,splitFor(LANES));';
  const axis=between(s,reference?'let bars = BAR;':'const xOf =','// Where the music is:');
  const nav=[...(reference?['zoomMin']:[]),'zoomTo','zoomFit','scrollBy','setFollow','setSplit'].map(n=>declaration(s,n)).join('\n')+'\n'+declaration(s,'zoomBy','variable');
@@ -133,8 +136,8 @@ function factory(fault=null){
  class ResizeObserver {constructor(f){observer=f;}observe(){hit('observer:observe');}disconnect(){observer=null;hit('observer:disconnect');}}
  const requestAnimationFrame=f=>{const n=next++;raf.set(n,f);return n;},cancelAnimationFrame=n=>{raf.delete(n);hit('raf:cancel');};
  const source=actual.replace(/^import .*;\n/gm,'').replace('export const NoteTimeline','const NoteTimeline');
- const NoteTimeline=new Function('NoteDeal','Edit','LANES','lane','clamp','fn','EPS','createTimelineViewport','createTimelineNotes','createNoteAudition','inPass','phaseOf','canvasScale','canvasSide','LIMITS','laneCount','setLanes','ENGINE_TRACKS','tracksShown','trackLabel','waveformColumns','takeEnd','desktopCapabilities','createFrameCap','globalThis','document','matchMedia','ResizeObserver','requestAnimationFrame','cancelAnimationFrame','getComputedStyle',source+';return NoteTimeline;')(
-  NoteDeal,{gridStep:(pixelsPerBeat,bar)=>core.note_timeline_edit_grid_step(pixelsPerBeat,bar)},3,t=>Number.isInteger(t)&&t>0&&t<laneCount()?t:0,new Function('return '+clamp)(),(o,k)=>!!o&&typeof o[k]==='function',1e-3,createTimelineViewport,createTimelineNotes,createNoteAudition,inPass,phaseOf,canvasScale,canvasSide,LIMITS,laneCount,setLanes,ENGINE_TRACKS,tracksShown,trackLabel,waveformColumns,takeEnd,desktopCapabilities,createFrameCap,root,{createElement:()=>canvas},()=>motion,ResizeObserver,requestAnimationFrame,cancelAnimationFrame,()=>({getPropertyValue:()=>''}));
+ const NoteTimeline=new Function('NoteDeal','Edit','LANES','lane','clamp','fn','EPS','createTimelineViewport','createTimelineNotes','createNoteAudition','inPass','phaseOf','canvasScale','canvasSide','LIMITS','laneCount','setLanes','ENGINE_TRACKS','tracksShown','trackLabel','waveformColumns','takeEnd','desktopCapabilities','createFrameCap','globalThis','document','matchMedia','ResizeObserver','requestAnimationFrame','cancelAnimationFrame','getComputedStyle',...Object.keys(noteRoll),source+';return NoteTimeline;')(
+  NoteDeal,{gridStep:(pixelsPerBeat,bar,beat=1)=>core.note_timeline_edit_grid_step(pixelsPerBeat,bar,beat)},3,t=>Number.isInteger(t)&&t>0&&t<laneCount()?t:0,new Function('return '+clamp)(),(o,k)=>!!o&&typeof o[k]==='function',1e-3,createTimelineViewport,createTimelineNotes,createNoteAudition,inPass,phaseOf,canvasScale,canvasSide,LIMITS,laneCount,setLanes,ENGINE_TRACKS,tracksShown,trackLabel,waveformColumns,takeEnd,desktopCapabilities,createFrameCap,root,{createElement:()=>canvas},()=>motion,ResizeObserver,requestAnimationFrame,cancelAnimationFrame,()=>({getPropertyValue:()=>''}),...Object.values(noteRoll));
  const options={looper:{state:'empty',length:0,beat:null,position:0,notes:()=>[],regions:()=>[]},meter:()=>4};
  return {log,held,raf,canvas,options,create(){view=NoteTimeline.create(element,options);return view;},dispatch(type,event={},target='canvas'){listeners.get(target+':'+type)?.({preventDefault(){},pointerId:1,pointerType:'mouse',button:0,shiftKey:false,altKey:false,...event});},frame(){const [id,frame]=raf.entries().next().value;raf.delete(id);frame();},setFault(v){fault=v;},get removed(){return removed;},get observer(){return observer;},get view(){return view;}};
 }

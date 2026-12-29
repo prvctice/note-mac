@@ -89,8 +89,8 @@ const whole = (v: unknown, lo: number, hi: number): v is number => finite(v) && 
 export function defaultVoice(index: number): DrumVoice {
   return {level: 0.8, pan: 0, tune: 0, decay: 0.5, tone: 0.5, drive: 0, mute: false, solo: false, choke: index === 4 || index === 5 ? HAT_CHOKE : 0};
 }
-export function blankPattern(slot: number): DrumPattern {
-  return {slot, length: 16, swing: MIN_SWING, lanes: Array.from({length: VOICES}, () => ({}))};
+export function blankPattern(slot: number, length = 16): DrumPattern {
+  return {slot, length, swing: MIN_SWING, lanes: Array.from({length: VOICES}, () => ({}))};
 }
 export function blankMachine(): DrumMachine {
   return {kit: DEFAULT_KIT, mode: 'pattern', selected: 0, seed: 0x5eed, accent: 0.25, voices: Array.from({length: VOICES}, (_, i) => defaultVoice(i)), patterns: []};
@@ -153,7 +153,7 @@ export function normalMachine(m: DrumMachine): DrumMachine {
   const chain = [...(m.chain || [])];
   while (chain.length && chain[chain.length - 1] == null) chain.pop();
   if (chain.length) out.chain = chain;
-  const s = stripOf(m), strip: DrumStrip = {level: s.level, pan: s.pan, mute: s.mute, solo: s.solo};
+  const s = stripOf(m), strip: DrumStrip = {level: s.level, pan: s.pan, mute: s.mute, solo: s.solo, ...(s.reverb ? {reverb: s.reverb} : {}), ...(s.lowCut ? {lowCut: s.lowCut} : {})};
   const plain = JSON.stringify(strip) === JSON.stringify(DEFAULT_STRIP);
   // Field order as serde writes it, so JSON comparisons hold.
   return {kit: out.kit, mode: out.mode, selected: out.selected, seed: out.seed, accent: out.accent,
@@ -165,7 +165,7 @@ export const sameMachine = (a: DrumMachine | null, b: DrumMachine | null): boole
 // ===== Reading
 /** The pattern in a slot: the stored one, or a blank one. */
 export function patternOf(m: DrumMachine | null, slot: number): DrumPattern {
-  return m?.patterns.find(p => p.slot === slot) || blankPattern(slot);
+  return m?.patterns.find(p => p.slot === slot) || blankPattern(slot, m?.barSteps || 16);
 }
 export function stored(m: DrumMachine | null, slot: number): boolean { return !!m?.patterns.some(p => p.slot === slot); }
 /** The drums have a beat to play (DrumMachine::has_beat): Pattern mode, the selected pattern holds a step; Song mode, a
@@ -423,6 +423,8 @@ function edit(m: Mutable, e: DrumEdit): number | null | false {
       if (c.pan != null) { const v = clamp(c.pan, -1, 1); if (v != null) s.pan = v; }
       if (c.mute != null) s.mute = c.mute;
       if (c.solo != null) s.solo = c.solo;
+      if (c.reverb != null) { const v = clamp(c.reverb, 0, 1); if (v != null) { if (v) s.reverb = v; else delete s.reverb; } }
+      if (c.lowCut != null && !Number.isNaN(c.lowCut)) { if (c.lowCut >= 20) s.lowCut = Math.min(400, c.lowCut); else delete s.lowCut; }
       m.strip = s;
       return null;
     }
@@ -592,6 +594,22 @@ export function viewAt(m: DrumMachine, beat: number, play: DrumPlayback): DrumVi
   const view: DrumView = {mode: m.mode, selected: m.selected, pattern: run ? run.slot : null, steps, fill: fillAt(m, beat, play)};
   if (play.switch && beat < play.switch.at) view.queued = m.selected;
   return view;
+}
+/** A view published at song beat `from`, moved to `to` (the beat being heard, a little before or after it): each
+ *  voice's step follows the grid; the pattern and fill stay as published. A run's anchor is on the grid, so steps
+ *  counted between two beats need no anchor. `cycle` (beats, 0: none): the two may sit either side of its turn. */
+export function advanceView(m: DrumMachine, view: DrumView, from: number, to: number, cycle = 0): DrumView {
+  if (view.pattern == null) return view;
+  let delta = to - from;
+  if (cycle > 0) delta -= Math.round(delta / cycle) * cycle;
+  const p = patternOf(m, view.pattern);
+  const steps = view.steps.map((step, v) => {
+    if (step == null) return step;
+    const d = 0.25 / laneRate(p, v), n = laneLength(p, v);
+    const moved = step + Math.floor((from + delta) / d + EPS) - Math.floor(from / d + EPS);
+    return ((moved % n) + n) % n;
+  });
+  return {...view, steps};
 }
 /** One step that sounds on the grid: its song beat (before swing and nudge), pattern, step and lane pass. */
 export interface DrumGridHit { beat: number; voice: number; slot: number; step: number; pass: number; velocity: number; ratchet: number; fill: boolean }

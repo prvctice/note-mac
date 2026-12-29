@@ -2,7 +2,7 @@
 //! actions a page sends (`RackAction`) and the state it draws
 //! (`RackState`). The song keeps the racks themselves
 //! (`loop_format::SongRacks`); `note_instrument::rack` knows the blocks.
-pub use crate::loop_format::{Rack, RackStrip, RackUnit, SongRacks};
+pub use crate::loop_format::{Rack, RackStrip, RackUnit, SharedChannel, SharedControl, SharedEdit, SongRacks};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -20,6 +20,16 @@ pub enum RackAction {
     /// Replace a whole automation lane on release, guarded by song revision.
     Volume {
         strip: RackStrip,
+        points: Vec<[f64; 2]>,
+        #[cfg_attr(feature = "typescript", ts(type = "number"))]
+        revision: u64,
+    },
+    /// Replace the lane that moves another control, as `Volume` does: `to`
+    /// is `pan`, `reverb`, `lowCut`, `send<id>` or `fx:<unit>.<param>`, its
+    /// points 0 to 1 along the control's travel.
+    Lane {
+        strip: RackStrip,
+        to: String,
         points: Vec<[f64; 2]>,
         #[cfg_attr(feature = "typescript", ts(type = "number"))]
         revision: u64,
@@ -83,6 +93,11 @@ pub enum RackAction {
     /// renamed or deleted: `src-tauri/src/library_files.rs`). No strip
     /// changes: a strip that loaded a chain holds its own copy of the units.
     ReadChains,
+    /// Add, remove or set one of the song's shared channels, or what a strip
+    /// sends it.
+    Shared {
+        edit: SharedEdit,
+    },
     /// The drag of the message's `gesture` let go: recorded movement it was
     /// held over plays again from the next cycle. No strip changes.
     LetGo,
@@ -92,6 +107,7 @@ impl RackAction {
     pub fn strip(&self) -> Option<RackStrip> {
         match self {
             Self::Volume { strip, .. }
+            | Self::Lane { strip, .. }
             | Self::Add { strip, .. }
             | Self::Remove { strip, .. }
             | Self::Move { strip, .. }
@@ -101,7 +117,7 @@ impl RackAction {
             | Self::Load { strip, .. }
             | Self::SaveAs { strip, .. }
             | Self::Clear { strip } => Some(*strip),
-            Self::ReadChains | Self::LetGo => None,
+            Self::ReadChains | Self::LetGo | Self::Shared { .. } => None,
         }
     }
 }
@@ -225,8 +241,12 @@ pub struct RackChainInfo {
 pub struct RackState {
     /// Moves with every change.
     pub revision: u64,
-    /// Track 1…4, the drums, the master (a page shows the strips in use).
+    /// The tracks, the drums, the master (a page shows the strips in use),
+    /// then the song's shared channels.
     pub strips: Vec<RackStripView>,
+    /// The song's shared channels: their names, controls and what each strip
+    /// sends them. Their racks are among `strips`.
+    pub shared: Vec<SharedChannel>,
     pub menu: Vec<RackMenuGroup>,
     pub chains: Vec<RackChainInfo>,
     pub max_units: usize,

@@ -481,8 +481,8 @@ impl NoteBus {
             unused,
         }
     }
-    /// Desktop and web playback share the same limit. When the player and
-    /// song compete for a slot, release one backing voice through its normal
+    /// Desktop and web playback share this policy, each with its own limit.
+    /// When the player and song compete for a slot, release one backing voice through its normal
     /// envelope. Keep the usual oldest-pitch rule for song-only, player-only
     /// or no eligible backing voice. Never take the incoming pitch.
     pub fn for_playback(max_voices: usize) -> Self {

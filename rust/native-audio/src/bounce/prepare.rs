@@ -5,7 +5,7 @@
 use super::render::pull_frames;
 use super::song::custom_ids;
 use super::takes::{missing_takes, playing_takes, Links};
-use super::{Bounce, Result, Setup, Song, Stop, BOUNCE_BAR, STOPPED, TAIL_CAP_SECONDS};
+use super::{Bounce, Result, Setup, Song, Stop, STOPPED, TAIL_CAP_SECONDS};
 use crate::control::{audio_tracks::TakeState, Host, LoopLoadGuard, PlanOutcome, PutError};
 use crate::library;
 use crate::render::{Renderer, SeededEntropy};
@@ -123,7 +123,7 @@ impl Bounce {
             document.end_set = true;
             range[1]
         } else {
-            document.music_end(BOUNCE_BAR, true)
+            document.music_end(document.bar(), true)
         };
         // Drums in Pattern mode repeat their pattern to the song's end
         // (`Document::pattern_end`) and stop there, as a song played

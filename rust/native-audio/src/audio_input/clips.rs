@@ -49,6 +49,60 @@ pub struct PlayRequest {
     /// [`FADE_SECONDS`]. One voice taking over from another takes the other's
     /// `stop_over` length, so the two always sum to one.
     pub fade_in: u64,
+    /// The part's volume and fades.
+    pub shape: Shape,
+}
+
+/// A part's volume and its fades in output frames, each `[from, to)` with a
+/// quarter-sine shape (an empty range: no fade). The default leaves a take's
+/// samples exactly as they are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    pub gain: f32,
+    pub fade_in: [i64; 2],
+    pub fade_out: [i64; 2],
+}
+
+// The gain is always finite.
+impl Eq for Shape {}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            fade_in: [0, 0],
+            fade_out: [0, 0],
+        }
+    }
+}
+
+impl Shape {
+    pub fn plain(&self) -> bool {
+        self.gain == 1.0 && self.fade_in[1] <= self.fade_in[0] && self.fade_out[1] <= self.fade_out[0]
+    }
+
+    /// The gain at output frame `frame`.
+    pub fn at(&self, frame: i64) -> f32 {
+        let ramp = |part: f32| (part * std::f32::consts::FRAC_PI_2).sin();
+        let mut gain = self.gain;
+        let [from, to] = self.fade_in;
+        if to > from && frame < to {
+            gain *= if frame < from {
+                0.0
+            } else {
+                ramp(((frame - from) as f32 + 0.5) / (to - from) as f32)
+            };
+        }
+        let [from, to] = self.fade_out;
+        if to > from && frame >= from {
+            gain *= if frame >= to {
+                0.0
+            } else {
+                ramp(((to - frame) as f32 - 0.5) / (to - from) as f32)
+            };
+        }
+        gain
+    }
 }
 
 enum Command {
@@ -139,6 +193,7 @@ struct Voice {
     /// Frames of fade at each end (0: none).
     fade_in: u64,
     fade_out: u64,
+    shape: Shape,
 }
 
 pub struct ClipPlayer {
@@ -432,6 +487,7 @@ impl ClipPlayer {
                     origin: r.origin_frame,
                     start: r.start_frame,
                     end: r.end_frame,
+                    shape: r.shape,
                     // Fade only where the voice cuts into the file.
                     fade_in: match r.fade_in {
                         _ if r.start_frame as i128 <= r.origin_frame as i128 => 0,
@@ -508,6 +564,7 @@ impl ClipPlayer {
             if lo < hi {
                 used[voice.track] = true;
             }
+            let shaped = !voice.shape.plain();
             for f in lo..hi {
                 let p = (f - voice.origin as i128) as usize;
                 let i = (f - frame0 as i128) as usize;
@@ -517,12 +574,12 @@ impl ClipPlayer {
                     [clip.pcm[p]; 2]
                 };
                 let dst = &mut track[i];
-                if f >= fade_in_end && f < fade_out_start {
+                if !shaped && f >= fade_in_end && f < fade_out_start {
                     // Interior: an exact copy, no gain applied.
                     dst[0] += sample[0];
                     dst[1] += sample[1];
                 } else {
-                    let mut gain = 1.0f32;
+                    let mut gain = if shaped { voice.shape.at(f as i64) } else { 1.0 };
                     if f < fade_in_end {
                         gain *= ((f - voice.start as i128) as f32 + 0.5) * in_step;
                     }
@@ -616,6 +673,7 @@ mod tests {
             start_frame: start,
             end_frame: end,
             fade_in: 0,
+            shape: Shape::default(),
         }
     }
 
@@ -699,6 +757,7 @@ mod tests {
         control
             .play(PlayRequest {
                 fade_in: 720,
+                shape: Default::default(),
                 ..play(3, h, 0, 0, 5000, 12_000)
             })
             .unwrap();

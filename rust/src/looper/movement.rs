@@ -364,7 +364,7 @@ impl Looper {
             .launch
             .map_or((s.beat, s.last_time), |l| (l.resume, l.when));
         let at = origin + (seconds - time) * tempo / 60.;
-        let mut beat = if at < 0.0 { start } else { s.real(at) };
+        let mut beat = if at < 0.0 { start } else { s.beat_in_pass(at) };
         if let Some([lo, hi]) = s.punch_window() {
             if beat < lo || beat >= hi {
                 return false;

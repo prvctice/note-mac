@@ -160,6 +160,8 @@ export function createSceneHost(o: SceneTableOptions): SceneHost {
   // Murmuration records each held drawing once, including the original cobalt opening.
   sceneHost.define({id: 'murmuration', label: catalog.byId('murmuration')!.name, replay: 'enter', quality: true, capture: {cadence: 'film'},
     load: host => importScene(moduleOf('murmuration')).then(module => cancelled(host) ? null : (module as HostModule).create(host))});
+  sceneHost.define({id: 'phosphor-cat', label: catalog.byId('phosphor-cat')!.name, replay: 'enter', quality: true,
+    load: host => importScene(moduleOf('phosphor-cat')).then(module => cancelled(host) ? null : (module as HostModule).create(host))});
   sceneHost.define({id: 'aquarium', label: 'Aquarium', replay: 'enter', quality: true, ready: 'dataset', load: sceneModule('aquarium')});
   sceneHost.define({id: 'garden', label: 'Living Garden', replay: 'enter', ready: 'loaded', load: sceneModule('garden')});
   // Fingers play the whole scene, even where a Prism object fills the screen; a mouse on the object spins it.

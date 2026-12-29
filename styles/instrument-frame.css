@@ -8,7 +8,7 @@
    larger opening's size (--canvas-l, --canvas-b) so no scene reallocates each frame, and is moved by half the travel so far
    and cropped by that half on each side: its middle stays the opening's middle and its visible part is the opening as it
    is now. At rest --canvas-* are the opening and both terms are 0. */
-body.instrument-frame :is(#light-canvas,#shared-pool-canvas,#paper-canvas,#ink-canvas,#prism-canvas,#sketch-canvas,#signal-canvas,#shimmer-canvas,#static-canvas,#halation-canvas,#cumulus-canvas,#murmuration-canvas,#blue-hour-canvas,#passage-canvas,#aquarium-canvas,#garden-canvas,#skate-canvas,#constellation-canvas){cursor:crosshair;
+body.instrument-frame :is(#light-canvas,#shared-pool-canvas,#paper-canvas,#ink-canvas,#prism-canvas,#sketch-canvas,#signal-canvas,#shimmer-canvas,#static-canvas,#halation-canvas,#phosphor-cat-canvas,#cumulus-canvas,#murmuration-canvas,#blue-hour-canvas,#passage-canvas,#aquarium-canvas,#garden-canvas,#skate-canvas,#constellation-canvas){cursor:crosshair;
   --hold-x:calc((var(--scene-l-now) - var(--canvas-l)) / 2);--hold-y:calc((var(--visual-bottom-now) - var(--canvas-b)) / 2);
   inset:var(--frame-t) var(--frame-r) var(--canvas-b) var(--canvas-l)!important;width:calc(100% - var(--canvas-l) - var(--frame-r))!important;height:calc(100% - var(--canvas-b) - var(--frame-t))!important;
   translate:var(--hold-x) calc(-1 * var(--hold-y));clip-path:inset(var(--hold-y) var(--hold-x) var(--hold-y) var(--hold-x) round var(--note-radius-frame))}

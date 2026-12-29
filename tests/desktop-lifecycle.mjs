@@ -60,6 +60,17 @@ await client.desktopSelectOutput(null);await client.desktopTestOutput();
 assert.deepEqual(invoked.slice(-2), ['selectOutput', 'testOutput']);
 assert.equal((await client.desktopAudioPeaks('take-1')).id, 'take-1');
 
+// A window that loses focus lets go only the notes it started itself: a MIDI key held meanwhile is the native side's.
+const {createDesktopBus} = await import('../src/desktop/bus.js');
+const bus = createDesktopBus({ready: () => true, normalizer: {normalize: raw => raw, position: () => ({x: 0, y: 0})}});
+bus.on({source: 'computer', midi: 60, velocity: .7}); bus.on({source: 'computer', midi: 62, velocity: .7});
+bus.off({source: 'computer', midi: 60}); await settle();
+const sent = invoked.length;
+bus.releaseOwn(); await settle();
+assert.deepEqual(invoked.slice(sent), ['off'], 'one note of its own still down');
+bus.releaseOwn(); await settle();
+assert.equal(invoked.length, sent + 1, 'nothing left to release, and no release of every note');
+
 // Degraded: no output works. Edit and choose an output; no playing.
 native.phase = 'degraded'; await poll();
 assert.deepEqual(answers(), {play: false, edit: true, device: true});

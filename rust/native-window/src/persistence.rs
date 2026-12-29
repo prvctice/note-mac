@@ -205,12 +205,21 @@ enum Work {
     /// The player kept what they played over a held saved loop: its file
     /// moves under `songs/cleared/` before anything is written over it.
     SetAside,
+    /// The saved file could not be read just now: read it again.
+    Reread,
+    /// The file read, but its music would not load: move it out of the way.
+    Refuse,
+    /// Keep a copy of the file before a save replaces it, then say what could
+    /// not be restored and where the copy is.
+    KeepCopy(&'static str),
     Shutdown,
 }
 enum Reply {
+    /// Err: the file could not be got at. It is untouched.
     Read(Result<Option<Stored>, String>),
-    RecoveryNotice,
+    Notice(String),
     SetAside(Result<(), String>),
+    Refused(Result<(), String>),
     Prepared {
         id: u32,
         result: Result<(), String>,
@@ -235,11 +244,33 @@ enum Restore {
     Held(Stored),
     /// Setting the held loop's file aside, as the player chose.
     SettingAside(Stored),
+    /// The file could not be got at (permission, I/O). It is left exactly as
+    /// it is, nothing is saved over it, and it is read again.
+    Unread,
+    /// Moving a file whose music would not load out of the way.
+    Refused,
     /// Restored, nothing saved, set aside, or unreadable (`read_error`).
     Done { restored: bool },
 }
 /// What the player is told while a saved loop is held.
 const HELD: &str = "Your saved song is waiting: NOTE had music before it loaded. Clear all to load it; nothing is saved until then.";
+/// How long until a file that could not be got at is read again.
+const REREAD_EVERY: f64 = 5.0;
+/// The status label while a saved file cannot be got at: the page offers Try
+/// again with it (src/ui/storage-retry.ts).
+pub const NOT_READ: &str = "Not read";
+/// Where the person finds a file that was set aside (Settings → General →
+/// Songs → Show in Finder opens the songs folder).
+const WHERE: &str = "in the songs folder, under “unreadable”";
+const SONG_DAMAGED: &str = "Your open song could not be read, so this one starts empty.";
+const SONG_NEWER: &str = "Your open song is from a newer NOTE, so this one starts empty. Open it with that newer NOTE.";
+const SONG_PARTLY: &str = "Your song opened, but its mix or tempo could not be restored.";
+const SETTINGS_DAMAGED: &str = "Your settings could not be read, so they are back to the defaults.";
+const SETTINGS_NEWER: &str = "Your settings are from a newer NOTE, so this one starts with the defaults.";
+const SETTINGS_PARTLY: &str = "Some saved settings could not be restored.";
+fn kept(what: &str, file: &str) -> String {
+    format!("{what} {file} is kept {WHERE}.")
+}
 /// The storage thread's own life. Whether the session is closing, and
 /// whether the player chose to close without saving, are the session
 /// lifecycle's (`Persistence::session`), read where they matter, never
@@ -300,6 +331,11 @@ pub struct Persistence {
     saved: Option<Key>,
     restore: Restore,
     read_error: Option<String>,
+    /// A read again is asked and not yet answered, and when the next may be.
+    rereading: bool,
+    reread_at: f64,
+    /// The file was not readable at first: what it holds arrives late.
+    late: bool,
     write_error: Option<String>,
     /// What the preferences' read gave back to its defaults (read_preferences).
     notice: Option<String>,
@@ -365,6 +401,9 @@ impl Persistence {
             saved: None,
             restore: Restore::Reading,
             read_error: None,
+            rereading: false,
+            reread_at: 0.0,
+            late: false,
             write_error: None,
             notice: None,
             changed_since_start: false,
@@ -441,18 +480,23 @@ impl Persistence {
         while let Ok(reply) = self.rx.try_recv() {
             match reply {
                 Reply::Read(result) => {
+                    self.rereading = false;
                     self.restore = Restore::Done { restored: false };
                     match result {
                         // A saved loop is never skipped: held until the looper
                         // is free (below), autosave waiting meanwhile.
                         Ok(Some(record)) if self.kind == RecordKind::Loop => {
+                            self.read_error = None;
                             self.restore = Restore::Held(record);
                         }
                         // Saved preferences yield to a choice the player made
-                        // before they were read, as they always have.
+                        // before they were read, as they always have. Ones
+                        // that could only be read later still apply, or are
+                        // copied before anything replaces them.
                         Ok(Some(record)) => {
+                            self.read_error = None;
                             if !self.closing()
-                                && self.model.restore_can_read_state(true)
+                                && (self.late || self.model.restore_can_read_state(true))
                                 && host.as_deref().is_some_and(|host| {
                                     host.loop_snapshot()
                                         .is_some_and(|s| s.state.state == looper::Mode::Empty)
@@ -461,21 +505,42 @@ impl Persistence {
                                 let host =
                                     host.as_deref_mut().expect("restore has a live music host");
                                 self.restore_now(host, record, wall);
+                            } else if self.late {
+                                self.keep_copy(SETTINGS_PARTLY);
                             }
                         }
                         Ok(None) => {
+                            self.read_error = None;
                             if !self.changed_since_start {
                                 self.saved = Some(self.latest.key);
                             }
                         }
-                        Err(error) => self.read_failed(error),
+                        Err(error) => self.unread(error, wall),
                     }
                     if matches!(self.restore, Restore::Done { .. }) && self.model.restore_finished() {
                         self.changed(wall);
                     }
                 }
-                Reply::RecoveryNotice => {
-                    self.notice = Some("An interrupted save is available. In Library, choose Version history to restore a copy.".into());
+                Reply::Notice(text) => self.say(text),
+                Reply::Refused(result) => {
+                    self.restore = Restore::Done { restored: false };
+                    match result {
+                        Ok(()) => {
+                            self.say(match self.kind {
+                                RecordKind::Loop => kept(SONG_DAMAGED, "The file"),
+                                RecordKind::Preferences => kept(SETTINGS_DAMAGED, "The file"),
+                            });
+                            if !self.changed_since_start {
+                                self.saved = Some(self.latest.key);
+                            }
+                            if self.model.restore_finished() {
+                                self.changed(wall);
+                            }
+                        }
+                        Err(error) => self.read_failed(format!(
+                            "Your saved song would not load and could not be moved aside ({error}). It has not been touched."
+                        )),
+                    }
                 }
                 Reply::SetAside(result) => {
                     match (std::mem::replace(&mut self.restore, Restore::Done { restored: false }), result) {
@@ -553,6 +618,9 @@ impl Persistence {
         // what was waiting to be written.
         if self.discarded() {
             self.drop_unsaved();
+        }
+        if matches!(self.restore, Restore::Unread) && !self.closing() && wall >= self.reread_at {
+            self.reread();
         }
         self.try_restore(host.as_deref_mut(), wall);
         if self.deadline.is_some_and(|at| self.closing() || wall >= at)
@@ -692,48 +760,98 @@ impl Persistence {
             unreachable!()
         };
         self.restore_now(host, record, wall);
-        if self.model.restore_finished() {
+        if matches!(self.restore, Restore::Done { .. }) && self.model.restore_finished() {
             self.changed(wall);
         }
     }
     fn restore_now(&mut self, host: &mut Host, record: Stored, wall: f64) {
         self.model.load_started();
-        let result = (|| match record {
+        // Err: nothing loaded. Ok(Some): it loaded, but not all of it.
+        let result: Result<Option<String>, String> = (|| match record {
             Stored::Preferences(value) => {
-                let (settings, notice) = read_preferences(&value, &host.music_settings())?;
-                self.notice = notice;
-                host.restore_music_settings(settings)?;
-                let positions = value["instrumentPositions"].as_array().into_iter().flatten()
-                    .filter_map(|v| serde_json::from_value(v.clone()).ok());
-                host.restore_empty_positions(positions, value["positionInstrument"].as_str());
-                Ok(())
+                let restored = read_preferences(&value, &host.music_settings()).and_then(
+                    |(settings, notice)| {
+                        self.notice = notice.or(self.notice.take());
+                        host.restore_music_settings(settings)?;
+                        let positions = value["instrumentPositions"].as_array().into_iter().flatten()
+                            .filter_map(|v| serde_json::from_value(v.clone()).ok());
+                        host.restore_empty_positions(positions, value["positionInstrument"].as_str());
+                        Ok(())
+                    },
+                );
+                Ok(restored.err())
             }
             Stored::Loop(record) => {
                 match host.loop_command(looper::Command::Load(record.data, String::new()))? {
-                    looper::Response::Bool(true) => {
-                        if let Some(bpm) = record.bpm {
-                            host.set_loop_tempo(bpm)?;
-                        }
-                        if let Some(mix) = record.mix.as_ref() {
-                            host.restore_startup_mix(mix)?;
-                        }
-                        Ok(())
-                    }
-                    _ => Err("The saved loop could not be restored.".into()),
+                    looper::Response::Bool(true) => {}
+                    _ => return Err("The saved loop could not be restored.".into()),
                 }
+                // The music is in. A tempo or mix that will not go on is
+                // never a reason to lose it.
+                let tempo = record.bpm.map_or(Ok(()), |bpm| host.set_loop_tempo(bpm));
+                let mix = record.mix.as_ref().map_or(Ok(()), |mix| host.restore_startup_mix(mix));
+                Ok(tempo.and(mix).err())
             }
         })();
         self.observe(host, wall); // load-triggered changes are suppressed by shared policy
         self.model.load_finished();
         match result {
-            Ok(()) => {
+            Ok(partly) => {
                 self.restore = Restore::Done { restored: true };
                 self.saved = Some(self.latest.key);
                 self.changed_since_start = false;
+                if let Some(error) = partly {
+                    note_native_audio::report!("NOTE restore: {error}");
+                    self.keep_copy(match self.kind {
+                        RecordKind::Loop => SONG_PARTLY,
+                        RecordKind::Preferences => SETTINGS_PARTLY,
+                    });
+                }
             }
-            Err(error) => self.read_failed(error),
+            Err(error) => {
+                note_native_audio::report!("NOTE restore: {error}");
+                self.failures += 1;
+                if self.send(Work::Refuse) {
+                    self.restore = Restore::Refused;
+                } else {
+                    self.read_failed(error);
+                }
+            }
         }
     }
+    fn keep_copy(&mut self, what: &'static str) {
+        if !self.send(Work::KeepCopy(what)) {
+            self.say(what.into());
+        }
+    }
+    /// Said once, in the one voice, beside whatever was already said.
+    fn say(&mut self, text: String) {
+        match &mut self.notice {
+            Some(said) if said.contains(&text) => {}
+            Some(said) => {
+                said.push('\n');
+                said.push_str(&text);
+            }
+            None => self.notice = Some(text),
+        }
+    }
+    /// The file could not be got at: it stays as it is, the shared model stays
+    /// not ready (so nothing is written), and it is read again.
+    fn unread(&mut self, error: String, wall: f64) {
+        self.restore = Restore::Unread;
+        self.late = true;
+        self.reread_at = wall + REREAD_EVERY;
+        if self.read_error.as_ref() != Some(&error) {
+            self.failures += 1;
+        }
+        self.read_error = Some(error);
+    }
+    fn reread(&mut self) {
+        if !self.rereading && self.send(Work::Reread) {
+            self.rereading = true;
+        }
+    }
+    /// The file can be neither used nor moved: protected for this run.
     fn read_failed(&mut self, error: String) {
         self.model.restore_failed();
         self.read_error = Some(error);
@@ -754,7 +872,9 @@ impl Persistence {
         self.observe(host, wall);
         // A held loop is set aside only when the player asks (retry).
         let held = matches!(self.restore, Restore::Held(_) | Restore::SettingAside(_));
-        if self.write_error.is_some() && self.read_error.is_none() && !held {
+        if matches!(self.restore, Restore::Unread)
+            || (self.write_error.is_some() && self.read_error.is_none() && !held)
+        {
             self.retry(wall);
         }
         if self.deadline.is_some() {
@@ -783,6 +903,10 @@ impl Persistence {
             }
             return;
         }
+        if matches!(self.restore, Restore::Unread) {
+            self.reread();
+            return;
+        }
         if self.read_error.is_none() {
             self.write_error = None;
             self.changed(wall);
@@ -803,7 +927,8 @@ impl Persistence {
         self.captures.clear();
     }
     fn pending(&self) -> bool {
-        matches!(self.restore, Restore::Reading | Restore::SettingAside(_))
+        matches!(self.restore, Restore::Reading | Restore::SettingAside(_) | Restore::Refused)
+            || self.rereading
             || self.deadline.is_some()
             || !self.captures.is_empty()
             || self.preparing.is_some()
@@ -819,7 +944,9 @@ impl Persistence {
         let pending = self.pending();
         let unsaved = self.changed_since_start && self.saved != Some(self.latest.key);
         StorageStatus {
-            label: if error.is_some() {
+            label: if matches!(self.restore, Restore::Unread) {
+                NOT_READ
+            } else if error.is_some() {
                 "Not saved"
             } else if self.reading() {
                 if self.kind == RecordKind::Loop {
@@ -843,7 +970,7 @@ impl Persistence {
                 && self.thread_life == Thread::Running
                 && unsaved
                 && !pending,
-            can_retry: self.read_error.is_none(),
+            can_retry: self.read_error.is_none() || matches!(self.restore, Restore::Unread),
         }
     }
     /// One turn of the session's saved records: preferences first, the
@@ -894,7 +1021,10 @@ impl Persistence {
             combined.pending |= status.pending;
             combined.needs_decision |= status.needs_decision;
             combined.can_retry |= status.error.is_some() && status.can_retry;
-            combined.notice = combined.notice.take().or(status.notice);
+            combined.notice = match (combined.notice.take(), status.notice) {
+                (Some(said), Some(more)) => Some(format!("{said}\n{more}")),
+                (said, more) => said.or(more),
+            };
             if let Some(error) = status.error {
                 // A message in the player's words ("Your song …") says
                 // which record it is about; any other names its record.
@@ -917,7 +1047,9 @@ impl Persistence {
             }
             saved |= record.restored() || record.written > 0;
         }
-        combined.label = if combined.error.is_some() {
+        combined.label = if records.iter().any(|r| matches!(r.restore, Restore::Unread)) {
+            NOT_READ
+        } else if combined.error.is_some() {
             "Not saved"
         } else if combined.loading {
             "Loading session…"
@@ -980,29 +1112,12 @@ fn file_worker(
     kind: RecordKind,
     defaults: Option<Arc<Preferences>>,
 ) {
-    let backend = files::Files::open_record(dir.clone(), kind);
+    let mut backend = files::Files::open_record(dir.clone(), kind);
     if kind == RecordKind::Loop && backend.is_ok() && crate::songs::history::interrupted(&dir) {
-        let _ = replies.send(Reply::RecoveryNotice);
+        let _ = replies.send(Reply::Notice("An interrupted save is available. In Library, choose Version history to restore a copy.".into()));
     }
-    let read = backend
-        .as_ref()
-        .map_err(Clone::clone)
-        .and_then(|files| match kind {
-            RecordKind::Loop => files.read().map(|r| r.map(Stored::Loop)),
-            RecordKind::Preferences => files.read_value().and_then(|record| {
-                if let Some(value) = &record {
-                    // Only a document that cannot be preferences is refused; a
-                    // field that cannot be used goes back to its default.
-                    read_preferences(value, &defaults.as_ref().expect("preference defaults").music)?;
-                }
-                Ok(record.map(Stored::Preferences))
-            }),
-        });
-    let mut base = match &read {
-        Ok(Some(Stored::Preferences(value))) => value.clone(),
-        _ => json!({}),
-    };
-    if replies.send(Reply::Read(read)).is_err() {
+    let mut base = json!({});
+    if !read_record(&backend, kind, defaults.as_deref(), &mut base, &replies) {
         return;
     }
     let mut prepared = BTreeMap::new();
@@ -1057,6 +1172,30 @@ fn file_worker(
                     .map_err(Clone::clone)
                     .and_then(|files| files.set_aside()),
             ),
+            Work::Reread => {
+                if backend.is_err() {
+                    backend = files::Files::open_record(dir.clone(), kind);
+                }
+                if !read_record(&backend, kind, defaults.as_deref(), &mut base, &replies) {
+                    return;
+                }
+                continue;
+            }
+            Work::Refuse => Reply::Refused(
+                backend
+                    .as_ref()
+                    .map_err(Clone::clone)
+                    .and_then(|files| files.set_unusable_aside()),
+            ),
+            Work::KeepCopy(what) => {
+                match backend.as_ref().map_err(Clone::clone).and_then(|files| files.keep_copy()) {
+                    Ok(()) => Reply::Notice(kept(what, "A copy of the file as it was")),
+                    Err(error) => {
+                        note_native_audio::report!("NOTE could not keep a copy: {error}");
+                        Reply::Notice(what.into())
+                    }
+                }
+            }
             Work::Shutdown => {
                 let _ = replies.send(Reply::Stopped);
                 return;
@@ -1066,4 +1205,72 @@ fn file_worker(
             return;
         }
     }
+}
+/// Read the record and answer. A file that cannot be used is moved aside,
+/// so NOTE starts with a working one and saving on; a file that cannot be got
+/// at is left alone. False: nobody is listening.
+fn read_record(
+    backend: &Result<files::Files, String>,
+    kind: RecordKind,
+    defaults: Option<&Preferences>,
+    base: &mut Value,
+    replies: &mpsc::Sender<Reply>,
+) -> bool {
+    use files::ReadError;
+    let what = match kind {
+        RecordKind::Loop => "Your saved song",
+        RecordKind::Preferences => "Your settings",
+    };
+    let not_now = |error: &str| {
+        format!("{what} could not be read just now ({error}). The file has not been touched, nothing is saved over it, and NOTE keeps trying.")
+    };
+    let read = backend
+        .as_ref()
+        .map_err(|e| ReadError::Unreadable(e.clone()))
+        .and_then(|files| match kind {
+            RecordKind::Loop => files.read().map(|r| r.map(Stored::Loop)),
+            RecordKind::Preferences => files.read_value().and_then(|record| {
+                if let Some(value) = &record {
+                    // Only a document that cannot be preferences is refused; a
+                    // field that cannot be used goes back to its default.
+                    read_preferences(value, &defaults.expect("preference defaults").music).map_err(|error| {
+                        if value["schemaVersion"].as_u64().is_some_and(|v| v > note_core::settings::schema_version() as u64) {
+                            ReadError::Newer
+                        } else {
+                            ReadError::Damaged(error)
+                        }
+                    })?;
+                }
+                Ok(record.map(Stored::Preferences))
+            }),
+        });
+    let (result, notice) = match read {
+        Ok(record) => (Ok(record), None),
+        Err(ReadError::Unreadable(error)) => (Err(not_now(&error)), None),
+        Err(unusable) => {
+            let newer = matches!(unusable, ReadError::Newer);
+            if let ReadError::Damaged(why) = &unusable {
+                note_native_audio::report!("NOTE set a file aside: {why}");
+            }
+            let words = match (kind, newer) {
+                (RecordKind::Loop, false) => SONG_DAMAGED,
+                (RecordKind::Loop, true) => SONG_NEWER,
+                (RecordKind::Preferences, false) => SETTINGS_DAMAGED,
+                (RecordKind::Preferences, true) => SETTINGS_NEWER,
+            };
+            match backend.as_ref().map_err(Clone::clone).and_then(|files| files.set_unusable_aside()) {
+                Ok(()) => (Ok(None), Some(kept(words, "The file"))),
+                Err(error) => (Err(not_now(&error)), None),
+            }
+        }
+    };
+    if let Some(notice) = notice {
+        if replies.send(Reply::Notice(notice)).is_err() {
+            return false;
+        }
+    }
+    if let Ok(Some(Stored::Preferences(value))) = &result {
+        *base = value.clone();
+    }
+    replies.send(Reply::Read(result)).is_ok()
 }

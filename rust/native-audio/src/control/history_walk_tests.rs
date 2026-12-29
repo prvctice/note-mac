@@ -52,7 +52,12 @@ impl Walk {
             serde_json::to_string(&*view.document).unwrap(),
             format!("{} {:?} {:?}", host.click_tempo(), view.state.cycle, view.quantize),
             format!("{}", view.state.beats),
-            format!("{:?}", host.mixer.strips()),
+            // The strips of the tracks there are, and the master.
+            {
+                let strips = host.mixer_view().strips().to_vec();
+                let used = view.state.tracks_in_use.unwrap();
+                format!("{:?} {:?}", &strips[..used], strips.last())
+            },
             format!("{:?}", view.state.racks),
             format!("{:?}", host.sound_fields.room()),
         ];

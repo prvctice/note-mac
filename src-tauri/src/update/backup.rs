@@ -1,6 +1,12 @@
 //! A complete Library snapshot. History refers to immutable takes, so copying
 //! just the song documents would not be enough to recover a Library.
-use super::{exchange, private_dir, scratch, Result};
+//!
+//! Two kinds, one layout: `Library-<ms>` before an update or a restore (never
+//! removed), and `Daily-<ms>`, made by NOTE itself once a day while it is
+//! quiet (the newest [`KEPT_DAILY`] stay). A daily one must cost almost no
+//! disk, so audio goes in only as an APFS clone; where the disk cannot clone,
+//! it is left out and the manifest says so.
+use super::{exchange, left_by_an_ended_note, private_dir, scratch, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -60,11 +66,18 @@ struct Manifest {
     created_ms: u64,
     reader: String,
     entries: Inventory,
+    /// Made by NOTE itself, and so the only kind it may remove.
+    #[serde(default)]
+    daily: bool,
+    #[serde(default)]
+    audio_left_out: bool,
 }
 
 fn transient(relative: &Path) -> bool {
     // Only known runtime files. A user file with a .lock suffix is still data.
+    // The log of a chosen data folder (main.rs log_folder) is not the Library's.
     relative.file_name().is_some_and(|name| name == ".DS_Store")
+        || relative.starts_with("logs")
         || matches!(
             relative.to_str(),
             Some(
@@ -81,15 +94,76 @@ fn transient(relative: &Path) -> bool {
         )
 }
 
+/// Takes, samples and imports: large, and never changed once written.
+fn audio(relative: &Path) -> bool {
+    relative
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["wav", "aif", "aiff", "flac", "mp3", "m4a", "caf"]
+                .iter()
+                .any(|a| e.eq_ignore_ascii_case(a))
+        })
+}
+
+/// Copy a file as a clone: true when it now exists at no cost in disk.
+#[cfg(target_os = "macos")]
+fn clone_file(from: &Path, to: &Path) -> bool {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let (Ok(from), Ok(to)) = (
+        CString::new(from.as_os_str().as_bytes()),
+        CString::new(to.as_os_str().as_bytes()),
+    ) else {
+        return false;
+    };
+    // <sys/clonefile.h>, which the libc crate does not carry.
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    // SAFETY: two owned NUL-terminated names remain alive through the call.
+    unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), CLONE_NOFOLLOW) == 0 }
+}
+#[cfg(not(target_os = "macos"))]
+fn clone_file(_from: &Path, _to: &Path) -> bool {
+    false
+}
+
+/// How one walk over a Library treats its files.
+struct Walk<'a> {
+    /// A daily backup lists audio by its size alone (an empty hash): reading
+    /// hours of takes every day would not be worth it.
+    audio_by_size: bool,
+    /// A daily copy takes audio only as a clone (this makes one).
+    clone_audio: Option<&'a dyn Fn(&Path, &Path) -> bool>,
+    audio_left_out: bool,
+    /// Give up: the player needs the machine.
+    stop: &'a dyn Fn() -> bool,
+}
+impl Walk<'_> {
+    fn whole() -> Walk<'static> {
+        Walk {
+            audio_by_size: false,
+            clone_audio: None,
+            audio_left_out: false,
+            stop: &|| false,
+        }
+    }
+}
+
 // Paths in the manifest are only compared with names read from disk. They
 // never supply a file name to open or a destination to write.
-fn inventory(folder: &Path) -> Result<Inventory> {
+fn inventory(folder: &Path, audio_by_size: bool) -> Result<Inventory> {
     let mut entries = Inventory::new();
-    walk(folder, Path::new(""), None, &mut entries)?;
+    let mut walk_as = Walk { audio_by_size, ..Walk::whole() };
+    walk(folder, Path::new(""), None, &mut entries, &mut walk_as)?;
     Ok(entries)
 }
 
-fn walk(from: &Path, relative: &Path, to: Option<&Path>, entries: &mut Inventory) -> Result<()> {
+fn walk(
+    from: &Path,
+    relative: &Path,
+    to: Option<&Path>,
+    entries: &mut Inventory,
+    how: &mut Walk,
+) -> Result<()> {
     if !fs::symlink_metadata(from)?.is_dir() {
         return Err("Expected a Library folder.".into());
     }
@@ -97,14 +171,17 @@ fn walk(from: &Path, relative: &Path, to: Option<&Path>, entries: &mut Inventory
         private_dir(dest)?;
     }
     for entry in fs::read_dir(from)? {
+        if (how.stop)() {
+            return Err("The backup was put off.".into());
+        }
         let entry = entry?;
         let name = relative.join(entry.file_name());
         let dest = to.map(|folder| folder.join(entry.file_name()));
         let kind = entry.file_type()?;
         if kind.is_dir() {
             entries.insert(name.clone(), Entry::Directory);
-            walk(&entry.path(), &name, dest.as_deref(), entries)?;
-        } else if kind.is_file() && transient(&name) {
+            walk(&entry.path(), &name, dest.as_deref(), entries, how)?;
+        } else if transient(&name) {
             continue;
         } else if kind.is_file() {
             let mut file = OpenOptions::new()
@@ -112,23 +189,32 @@ fn walk(from: &Path, relative: &Path, to: Option<&Path>, entries: &mut Inventory
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(entry.path())?;
             let len = file.metadata()?.len();
-            let mut hash = Sha256::new();
-            let bytes = std::io::copy(&mut file, &mut hash)?;
-            if bytes != len {
-                return Err("A Library file changed during backup.".into());
-            }
-            if let Some(dest) = dest {
-                if fs::copy(entry.path(), dest)? != bytes {
+            let is_audio = audio(&name);
+            let cloned = match (&dest, how.clone_audio) {
+                (Some(dest), Some(clone)) if is_audio => {
+                    if !clone(&entry.path(), dest) {
+                        how.audio_left_out = true;
+                        continue;
+                    }
+                    true
+                }
+                _ => false,
+            };
+            let sha256 = if is_audio && how.audio_by_size {
+                String::new()
+            } else {
+                let mut hash = Sha256::new();
+                if std::io::copy(&mut file, &mut hash)? != len {
+                    return Err("A Library file changed during backup.".into());
+                }
+                format!("{:x}", hash.finalize())
+            };
+            if let Some(dest) = dest.filter(|_| !cloned) {
+                if fs::copy(entry.path(), dest)? != len {
                     return Err("The Library copy is incomplete.".into());
                 }
             }
-            entries.insert(
-                name,
-                Entry::File {
-                    bytes,
-                    sha256: format!("{:x}", hash.finalize()),
-                },
-            );
+            entries.insert(name, Entry::File { bytes: len, sha256 });
         } else {
             return Err(format!(
                 "Cannot include a link or special file in the Library backup ({name:?})."
@@ -139,10 +225,17 @@ fn walk(from: &Path, relative: &Path, to: Option<&Path>, entries: &mut Inventory
     Ok(())
 }
 
-fn verified_copy(from: &Path, to: &Path, expected: Option<&Inventory>) -> Result<Inventory> {
+fn verified_copy(
+    from: &Path,
+    to: &Path,
+    expected: Option<&Inventory>,
+    how: &mut Walk,
+) -> Result<Inventory> {
     let mut entries = Inventory::new();
-    walk(from, Path::new(""), Some(to), &mut entries)?;
-    if expected.is_some_and(|saved| saved != &entries) || inventory(to)? != entries {
+    walk(from, Path::new(""), Some(to), &mut entries, how)?;
+    if expected.is_some_and(|saved| saved != &entries)
+        || inventory(to, how.audio_by_size)? != entries
+    {
         return Err(
             "A Library file is missing, changed or incomplete. The current Library is unchanged."
                 .into(),
@@ -177,37 +270,179 @@ fn exclusive(data: &Path) -> Result<Vec<File>> {
     Ok(locks)
 }
 
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 // Called only after the final save barrier, or with all three locks held.
 pub(super) fn snapshot(data: &Path) -> Result<PathBuf> {
     require_local_library(data, &note_native_audio::library::Paths::resolve(data).root)?;
+    write_snapshot(data, now_ms(), false, &mut Walk::whole())
+}
+
+fn write_snapshot(data: &Path, stamp: u64, daily: bool, how: &mut Walk) -> Result<PathBuf> {
     let root = root(data)?;
-    let temp = scratch(&root, ".snapshot")?;
+    let temp = scratch(&root, SCRATCH)?;
     let folder = temp.path();
-    let entries = verified_copy(data, &folder.join("Library"), None)?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis();
-    let final_path = root.join(format!("Library-{stamp}"));
+    let entries = verified_copy(data, &folder.join("Library"), None, how)?;
+    let prefix = if daily { DAILY } else { MADE };
+    let final_path = root.join(format!("{prefix}{stamp}"));
     if final_path.try_exists()? {
         return Err("Another snapshot is being written.".into());
     }
     let manifest = Manifest {
         schema: 2,
-        created_ms: stamp as u64,
+        created_ms: stamp,
         reader: env!("CARGO_PKG_VERSION").into(),
         entries,
+        daily,
+        audio_left_out: how.audio_left_out,
     };
     fs::write(folder.join("snapshot.json"), serde_json::to_vec(&manifest)?)?;
     fs::rename(folder, &final_path)?;
     Ok(final_path)
 }
 
+// ===== Daily backups
+//
+// Taken while NOTE runs: every file NOTE keeps lands by rename, so a copy made
+// between two of them is what a power cut would have left, which NOTE reads.
+const MADE: &str = "Library-";
+const DAILY: &str = "Daily-";
+const SCRATCH: &str = ".snapshot";
+const KEPT_DAILY: usize = 7;
+const DAY_MS: u64 = 86_400_000;
+/// Left free on the disk beyond what the backup itself may write.
+const SPARE: u64 = 2 << 30;
+
+/// The time in a backup folder's name, of either kind.
+fn stamp_of(name: &str) -> Option<u64> {
+    let rest = name.strip_prefix(MADE).or_else(|| name.strip_prefix(DAILY))?;
+    digits(rest).then(|| rest.parse().ok())?
+}
+fn manifest_of(folder: &Path, name: &str) -> Option<Manifest> {
+    let index = folder.join("snapshot.json");
+    if !fs::symlink_metadata(&index).ok()?.is_file() {
+        return None;
+    }
+    let manifest: Manifest = serde_json::from_slice(&fs::read(index).ok()?).ok()?;
+    (manifest.schema == 2 && stamp_of(name) == Some(manifest.created_ms)).then_some(manifest)
+}
+
+/// A backup as Settings offers it.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    pub name: String,
+    pub made_ms: u64,
+    pub daily: bool,
+    pub audio_left_out: bool,
+}
+
+/// Every whole backup, the newest first.
+pub(super) fn list(data: &Path) -> Result<Vec<Listed>> {
+    let mut found: Vec<Listed> = folders(&folder(data)?)
+        .into_iter()
+        .filter_map(|(name, folder)| {
+            let manifest = manifest_of(&folder, &name)?;
+            Some(Listed {
+                name,
+                made_ms: manifest.created_ms,
+                daily: manifest.daily,
+                audio_left_out: manifest.audio_left_out,
+            })
+        })
+        .collect();
+    found.sort_by_key(|b| std::cmp::Reverse(b.made_ms));
+    Ok(found)
+}
+
+/// Bytes a copy may really write: everything but audio, which is cloned or
+/// left out.
+fn weight(folder: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(kind) if kind.is_dir() => weight(&e.path()),
+            Ok(kind) if kind.is_file() && !audio(&e.path()) => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Make today's backup when a day has passed since the last, then remove the
+/// daily ones beyond the newest [`KEPT_DAILY`]. None: not due, or no Library.
+pub(super) fn daily(
+    data: &Path,
+    now: u64,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<PathBuf>> {
+    daily_with(data, now, stop, &clone_file, &|path| {
+        super::feed::disk(path).map(|(_, free, _)| free)
+    })
+}
+
+fn daily_with(
+    data: &Path,
+    now: u64,
+    stop: &dyn Fn() -> bool,
+    clone: &dyn Fn(&Path, &Path) -> bool,
+    free: &dyn Fn(&Path) -> Result<u64>,
+) -> Result<Option<PathBuf>> {
+    if !data.try_exists()?
+        || require_local_library(data, &note_native_audio::library::Paths::resolve(data).root)
+            .is_err()
+        || list(data)?
+            .iter()
+            .any(|b| b.daily && now.saturating_sub(b.made_ms) < DAY_MS)
+    {
+        return Ok(None);
+    }
+    let root = root(data)?;
+    // What a NOTE that quit mid-copy left behind.
+    for (name, left) in folders(&root) {
+        if left_by_an_ended_note(&name, SCRATCH) {
+            let _ = fs::remove_dir_all(left);
+        }
+    }
+    if free(&root)? < weight(data).saturating_add(SPARE) {
+        return Err("Not enough free disk space for a backup.".into());
+    }
+    let mut how = Walk {
+        audio_by_size: true,
+        clone_audio: Some(clone),
+        audio_left_out: false,
+        stop,
+    };
+    let made = write_snapshot(data, now, true, &mut how)?;
+    prune_daily(data)?;
+    Ok(Some(made))
+}
+
+/// Only folders that are named and recorded as daily backups ever go.
+fn prune_daily(data: &Path) -> Result<()> {
+    let root = folder(data)?;
+    for old in list(data)?
+        .into_iter()
+        .filter(|b| b.daily && b.name.starts_with(DAILY))
+        .skip(KEPT_DAILY)
+    {
+        fs::remove_dir_all(root.join(old.name))?;
+    }
+    Ok(())
+}
+
 // Restore through a staging directory on the same volume. Both the selected
 // backup and the user's newer work survive the switch.
-fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
+pub(super) fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
     require_local_library(data, &note_native_audio::library::Paths::resolve(data).root)?;
-    if !is_snapshot(choice) {
-        return Err("Specify the Library-… folder name from NOTE Backups.".into());
+    if stamp_of(choice).is_none() {
+        return Err("Specify a backup folder name from NOTE Backups.".into());
     }
     let src = root(data)?.join(choice);
     if !fs::symlink_metadata(&src)?.is_dir() {
@@ -220,7 +455,7 @@ fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(index)?).map_err(|_| {
         "This backup has no valid file inventory. Choose a verified Library backup."
     })?;
-    if manifest.schema != 2 || format!("Library-{}", manifest.created_ms) != choice {
+    if manifest.schema != 2 || stamp_of(choice) != Some(manifest.created_ms) {
         return Err("Invalid Library backup inventory.".into());
     }
     // The backup may be all that remains after a disk failure. Create the
@@ -229,11 +464,85 @@ fn restore(data: &Path, choice: &str) -> Result<PathBuf> {
     let _guard = exclusive(data)?;
     let staging = scratch(data.parent().unwrap(), ".restore")?;
     let copy = staging.path().join("Library");
-    verified_copy(&src.join("Library"), &copy, Some(&manifest.entries))?;
+    let mut how = Walk {
+        audio_by_size: manifest.daily,
+        ..Walk::whole()
+    };
+    verified_copy(&src.join("Library"), &copy, Some(&manifest.entries), &mut how)?;
+    // A backup without audio must not take away the audio that is here.
+    if manifest.audio_left_out {
+        carry_audio(data, &copy)?;
+    }
     let _new = exclusive(&copy)?;
     let retained = snapshot(data)?;
     exchange(&copy, data)?;
     Ok(retained)
+}
+
+/// Put the current Library's audio that `into` lacks into it.
+fn carry_audio(from: &Path, into: &Path) -> Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let (path, to) = (entry.path(), into.join(entry.file_name()));
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            private_dir(&to)?;
+            carry_audio(&path, &to)?;
+        } else if kind.is_file() && audio(&path) && !to.try_exists()? {
+            fs::hard_link(&path, &to).or_else(|_| fs::copy(&path, &to).map(|_| ()))?;
+        }
+    }
+    Ok(())
+}
+
+/// The restore Settings asked for, done by the fresh NOTE it started, before
+/// anything opens the Library: the words to say once it is up.
+pub fn restore_asked() -> Option<String> {
+    let choice = std::env::var(RESTORE_ENV).ok()?;
+    std::env::remove_var(RESTORE_ENV);
+    let quiet = crate::qa::var("NOTE_DESKTOP_QA_DIR").is_some() || crate::qa::in_qa_bundle();
+    let _shown = (!quiet).then(crate::restoring::Shown::start);
+    let restored = asked_data().and_then(|data| restore(&data, &choice));
+    Some(match restored {
+        Ok(_) => "The backup is restored. The Library you had before is kept as a backup too.".into(),
+        Err(error) => {
+            format!("NOTE could not restore that backup, so your Library is unchanged. {error}")
+        }
+    })
+}
+pub(super) const RESTORE_ENV: &str = "NOTE_RESTORE_LIBRARY";
+fn asked_data() -> Result<PathBuf> {
+    cli_data(
+        std::env::var_os("NOTE_DESKTOP_DATA_DIR").map(PathBuf::from),
+        crate::qa::var("NOTE_DESKTOP_QA_DIR").map(PathBuf::from),
+    )
+}
+
+/// Beside the backups: a restore was asked for and nobody began it.
+const NOT_BEGUN: &str = ".restore-not-begun";
+/// NOTE closed for a restore, and the NOTE that was to do it never ran: the
+/// next one says so.
+pub(super) fn never_began(data: &Path) {
+    if let Err(error) = root(data).and_then(|root| Ok(fs::write(root.join(NOT_BEGUN), b"")?)) {
+        note_native_audio::report!("NOTE could not note that a restore never began. {error}");
+    }
+}
+/// The NOTE that was to restore a backup gives up waiting for the last one.
+pub(super) fn gave_up_waiting() {
+    if std::env::var_os(RESTORE_ENV).is_some() {
+        if let Ok(data) = asked_data() {
+            never_began(&data);
+        }
+    }
+}
+/// The words for that, once.
+pub fn not_begun(data: &Path) -> Option<String> {
+    fs::remove_file(folder(data).ok()?.join(NOT_BEGUN)).ok()?;
+    Some("The backup could not be restored. Your Library is as it was.".into())
+}
+/// Whether `name` is a whole backup Settings may ask to restore.
+pub(super) fn offers(data: &Path, name: &str) -> bool {
+    list(data).is_ok_and(|all| all.iter().any(|b| b.name == name))
 }
 
 // ===== Previous apps
@@ -379,10 +688,7 @@ pub fn cli() -> Option<Result<()>> {
         return None;
     }
     Some((|| {
-        let data = cli_data(
-            std::env::var_os("NOTE_DESKTOP_DATA_DIR").map(PathBuf::from),
-            crate::qa::var("NOTE_DESKTOP_QA_DIR").map(PathBuf::from),
-        )?;
+        let data = asked_data()?;
         require_local_library(
             &data,
             &note_native_audio::library::Paths::resolve(&data).root,
@@ -546,6 +852,80 @@ mod tests {
         // No backups at all.
         keep_newest_apps(&temp.path().join("New/NOTE"), "0.9.32")?;
         assert!(!temp.path().join("New").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_daily_backup_is_made_once_a_day_keeps_seven_and_leaves_update_ones_alone() -> Result<()> {
+        let temp = scratch(&std::env::temp_dir(), "note-daily")?;
+        let data = temp.path().join("NOTE");
+        let free = |_: &Path| Ok(u64::MAX);
+        let never = || false;
+        let daily = |now: u64| daily_with(&data, now, &never, &clone_file, &free);
+        assert!(daily(1)?.is_none(), "no Library yet");
+        assert!(!temp.path().join("NOTE Backups").exists());
+        fs::create_dir_all(data.join("audio"))?;
+        fs::write(data.join("current-loop.json"), b"one")?;
+        fs::write(data.join("audio/take.wav"), b"take")?;
+        let updates = snapshot(&data)?;
+        let start = 10 * DAY_MS;
+        let mut made = vec![];
+        for day in 0..9 {
+            made.push(daily(start + day * DAY_MS)?.expect("due"));
+            assert!(daily(start + day * DAY_MS + DAY_MS / 2)?.is_none(), "not twice a day");
+        }
+        let kept: Vec<_> = made.iter().filter(|p| p.exists()).collect();
+        assert_eq!(kept, made[2..].iter().collect::<Vec<_>>());
+        assert!(updates.exists());
+        let listed = list(&data)?;
+        assert_eq!(listed.iter().filter(|b| b.daily).count(), KEPT_DAILY);
+        assert!(listed.iter().all(|b| !b.audio_left_out));
+        // Put off, or no room: nothing half made is left.
+        assert!(daily_with(&data, start + 20 * DAY_MS, &|| true, &clone_file, &free).is_err());
+        assert!(daily_with(&data, start + 20 * DAY_MS, &never, &clone_file, &|_| Ok(0)).is_err());
+        assert_eq!(fs::read_dir(root(&data)?)?.count(), KEPT_DAILY + 1);
+        // And it restores, through the same door as the others.
+        fs::write(data.join("current-loop.json"), b"two")?;
+        let choice = made[8].file_name().unwrap().to_str().unwrap();
+        assert!(offers(&data, choice) && !offers(&data, "Daily-5"));
+        let retained = restore(&data, choice)?;
+        assert_eq!(fs::read(data.join("current-loop.json"))?, b"one");
+        assert_eq!(fs::read(data.join("audio/take.wav"))?, b"take");
+        assert_eq!(fs::read(retained.join("Library/current-loop.json"))?, b"two");
+        Ok(())
+    }
+
+    #[test]
+    fn without_clones_audio_is_left_out_and_a_restore_keeps_what_is_here() -> Result<()> {
+        let temp = scratch(&std::env::temp_dir(), "note-daily-noclone")?;
+        let data = temp.path().join("NOTE");
+        fs::create_dir_all(data.join("audio/song"))?;
+        fs::write(data.join("current-loop.json"), b"then")?;
+        fs::write(data.join("audio/song/take.wav"), b"take")?;
+        let saved = daily_with(&data, DAY_MS, &|| false, &|_, _| false, &|_| Ok(u64::MAX))?.unwrap();
+        assert!(!saved.join("Library/audio/song/take.wav").exists());
+        assert!(list(&data)?[0].audio_left_out);
+        fs::write(data.join("current-loop.json"), b"now")?;
+        fs::write(data.join("audio/song/later.WAV"), b"later")?;
+        restore(&data, saved.file_name().unwrap().to_str().unwrap())?;
+        assert_eq!(fs::read(data.join("current-loop.json"))?, b"then");
+        assert_eq!(fs::read(data.join("audio/song/take.wav"))?, b"take");
+        assert_eq!(fs::read(data.join("audio/song/later.WAV"))?, b"later");
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_that_never_began_is_said_once_when_note_next_opens() -> Result<()> {
+        let temp = scratch(&std::env::temp_dir(), "note-restore-test")?;
+        let data = temp.path().join("NOTE");
+        fs::create_dir_all(&data)?;
+        fs::write(data.join("current-loop.json"), b"song")?;
+        assert_eq!(not_begun(&data), None);
+        never_began(&data);
+        assert!(not_begun(&data).is_some_and(|words| words.contains("Your Library is as it was.")));
+        assert_eq!(not_begun(&data), None);
+        assert_eq!(fs::read(data.join("current-loop.json"))?, b"song");
+        assert!(list(&data)?.is_empty(), "the note is no backup");
         Ok(())
     }
 

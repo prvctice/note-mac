@@ -14,7 +14,7 @@
 
    Its header (transport-ui.ts) carries the drums' Mute and Solo, as a track's header does: the
    song's drums strip's (drum_machine.rs DrumStrip), the same switches as the Mixer's Drums strip. strip() reads them,
-   latch() sets one (the engine's setStrip; like a track's, no undo step of its own). */
+   latch() sets one (the engine's setStrip; like a track's, one undo step). */
 import type {DrumMachine} from '../platform/protocol.generated.js';
 import type {DrumClient} from '../drums/drum-client.js';
 import {NoteDeal} from './note-deal.js';

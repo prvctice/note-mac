@@ -34,6 +34,19 @@
 .kit .kit-key.strip-key { height: 22px; min-width: 0; padding: 0 9px; font-size: var(--note-text-xs); line-height: 16px; }
 .kit .kit-key.strip-key.icon { width: 22px; padding: 0; }
 
+/* A problem that goes on (src/ui/message-strip.ts): the same quiet line, right before the Messages key, on the case in the
+   case's own type. Its words give way first; the keys never do. While one waits, the update notice gives it the strip. */
+#title-strip .kit.strip-problem { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: 14px; }
+#title-strip .kit.strip-problem[hidden], #title-strip.has-problem .kit.update-notice { display: none; }
+.kit.strip-problem > .lamp { flex: none; background: var(--deal-on); }
+.strip-problem-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--note-text-muted); font: var(--note-weight-text) var(--note-text-xs)/16px var(--note-font); white-space: nowrap; }
+#title-strip .kit.strip-problem > .strip-key { flex: none; }
+/* Red's muted ink is too close to red for words this small. */
+[data-case=red] :is(.update-notice-words, .strip-problem-words) { color: var(--note-text); }
+/* The Messages key: there only while something is unread. */
+#title-strip .messages-key-root { flex: none; display: flex; align-items: center; margin-right: 6px; }
+#title-strip .messages-key-root[hidden] { display: none; }
+
 /* ---------- The plate (home-plate.ts): the casing, floating over the scene as the guide's plate and the toasts float
    (no scrim, nothing dimmed); placed by home.ts. Its size is fixed per window: it never grows with the songs. */
 .kit.home-plate {

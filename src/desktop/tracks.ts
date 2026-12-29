@@ -1,6 +1,6 @@
 // Original Tracks view over native snapshots; no frontend looper is created.
 import type { LooperHost, LooperHostOptions, Looper, LooperState } from '../record/looper-host.js';
-import { snapshot, subscribe, fail, desktopEnsure, desktopSend, desktopSave, desktopEdit, desktopStatus, desktopCaptureLoop, desktopLoadLoop, desktopFresh } from './client.js';
+import { snapshot, subscribe, fail, desktopEnsure, desktopSend, desktopSave, desktopEdit, desktopStatus, desktopCaptureLoop, desktopLoadLoop, desktopFresh, desktopStateNow, playhead } from './client.js';
 import type {TimelineAction,EditReceipt} from '../platform/protocol.generated.js';
 import {desktopSongs} from './songs.js';
 import {phaseOf, editGate, INTENT_MS, PASS_REFUSAL, type TransportIntent} from '../record/transport-phase.js';
@@ -14,7 +14,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
     const initial: LooperState = { state: 'empty', layers: 0, beats: 0, beat: 0, cycle: { start: 0, end: 0 }, waiting: false, countIn: false, message: '', armed: 0, loop: true, playable: false, tracks: Array.from({length: o.tracks || snapshot.configuration.tracks}, (_, i) => i).map(() => ({ notes: 0, layers: 0, muted: false, soloed: false })) };
     const subscribers = new Set<(s: LooperState) => void>();
     const failures = new Set<(text: string) => void>();
-    let lastFailure = '', restorePending = true, restored!: (value: boolean) => void;
+    let restorePending = true, restored!: (value: boolean) => void;
     const restoration = new Promise<boolean>(resolve => { restored = resolve; });
     const view = () => snapshot.audio?.loop;
     let noteSource: NonNullable<ReturnType<typeof view>>['notes']|undefined;
@@ -41,8 +41,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
     let hint: {label: string; at: string; spent: boolean} | null = null;
     const stateKey = (s: LooperState) => [phaseOf(s), s.layers, s.armed].join(' ');
     const state = () => {
-        const s = view()?.state || initial, storage = snapshot.storage;
-        if (storage.error) return {...s, message: storage.error};
+        const s = view()?.state || initial;
         const undo = songs?.undoesFirst ? songs.undoLabel : null;
         if (!undo) { hint = null; return s; }
         if (hint?.label !== undo) hint = {label: undo, at: stateKey(s), spent: false};
@@ -68,16 +67,16 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
     const latest = (...actions: string[]) => { const list = pending(); for (let i = list.length - 1; i >= 0; i--) if (actions.includes(list[i].action)) return list[i]; return undefined; };
     // A track's mute or solo as requested, until the engine answers (a quick second press flips the requested value).
     const asked = (action: string, track: number) => { const list = pending(); for (let i = list.length - 1; i >= 0; i--) if (list[i].action === action && list[i].track === track) return list[i]; return undefined; };
-    const command = (action: string, track?: number, value?: number) => {
+    const command = (action: string, track?: number, value?: number, gesture?: number) => {
         desktopEnsure();
         // Tickets only grow, across a page reload too: a new page starts above what the engine last answered, so it
         // issues none before it has read that (its first loop state). A press before then goes without a ticket and
         // stands for nothing (no request shows); one that is never answered would read as answered at once.
-        if (!view()) { void desktopSend({ type: 'loop', action, track: track ?? null, value: value ?? null, ticket: null }).catch(fail); return; }
+        if (!view()) { void desktopSend({ type: 'loop', action, track: track ?? null, value: value ?? null, ticket: null, gesture: gesture ?? null }).catch(fail); return; }
         const ticket = tickets = Math.max(tickets, answered()) + 1;
         const intent: TransportIntent = {action, track: track ?? null, value: value ?? null, ticket, at: performance.now()};
         intents.push(intent);
-        void desktopSend({ type: 'loop', action, track: track ?? null, value: value ?? null, ticket }).catch(error => {
+        void desktopSend({ type: 'loop', action, track: track ?? null, value: value ?? null, ticket, gesture: gesture ?? null }).catch(error => {
             const at = intents.indexOf(intent); if (at >= 0) intents.splice(at, 1);
             publish(); fail(error);
         });
@@ -121,7 +120,9 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         while((view()?.revision??-1)<result.revision) {
             if(snapshot.error)throw Error(snapshot.error);
             if(performance.now()-start>FRESH_MS)throw Error(STILL_UPDATING);
-            await new Promise<void>(resolve=>setTimeout(resolve,20));
+            // Read now; the pause is for an engine that had not published yet.
+            await desktopStateNow();
+            if((view()?.revision??-1)<result.revision)await new Promise<void>(resolve=>setTimeout(resolve,16));
         }
         return result;
     }
@@ -155,12 +156,13 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
             while ((view()?.revision ?? -1) < receipt.revision) {
                 if (snapshot.error) throw Error(snapshot.error);
                 if (performance.now() - start > 15000) throw Error('The arrangement opened, but its view is still updating. Check it before trying again.');
-                await new Promise<void>(resolve => setTimeout(resolve,20));
+                await desktopStateNow();
+                if ((view()?.revision ?? -1) < receipt.revision) await new Promise<void>(resolve => setTimeout(resolve,16));
             }
             return true;
         },
         notes, pass: () => view()?.pass || [], regions: () => view()?.regions || [], takes: t => view()?.takes[t] || [], chooseTake: (group,take)=>submit({kind:'chooseTake',group,take}),
-        setInstrument: (track, id) => { desktopEnsure(); void desktopSend({ type: 'trackInstrument', track, id: String(id) }).catch(fail); }, trackInfo: () => state().tracks, setLoop: on => command('loop', undefined, Number(!!on)), quantize: (t, d) => command('quantize', t, Number(d)), setLength: v => command('length', undefined, v), locate: v => command('locate', undefined, v),
+        setInstrument: (track, id) => { desktopEnsure(); void desktopSend({ type: 'trackInstrument', track, id: String(id) }).catch(fail); }, trackInfo: () => state().tracks, setLoop: on => command('loop', undefined, Number(!!on)), quantize: (t, d) => command('quantize', t, Number(d)), setQuantizeStrength: (t, v, g) => command('quantizeStrength', t, v, g), setLength: v => command('length', undefined, v), locate: v => command('locate', undefined, v),
         editNote: (id,change)=>editNotes([{id,...(change||{})}])>0, editNotes, deleteNote: id=>deleteNotes([id])>0, deleteNotes,
         addNote: (track,note={})=>{
             if(note.beat==null||note.midi==null)return null;
@@ -172,11 +174,15 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         regionDuplicate: layer=>{submit({kind:'regionDuplicate',layer});return null;}, regionSplit: (layer,at)=>submit({kind:'regionSplit',layer,at}),
         regionLoop: (layer,times)=>submit({kind:'regionLoop',layer,times:Number(times)}), regionTrim: (layer,start,end)=>submit({kind:'regionTrim',layer,start,end}),
         deleteTake: (group,take)=>submit({kind:'deleteTake',group,take}),
+        get meter() { return state().meter; }, setMeter: signature => { const [over, under] = signature.split('/').map(Number); command('meter', undefined, over * 100 + under); },
+        section: (op, to) => submit({kind:'section',op,...(to!=null?{to}:{})}),
+        shapeAudio: (layer, change, gesture) => submit({kind:'audioShape',layer,...change,...(gesture!=null?{gesture}:{})}),
         clearMovement: layer => command('clearMovement', undefined, layer),
         // Region copies come back on the edit's receipt (the timeline's copy); there is no synchronous clipboard here.
         regionsCopy: () => null, regionsPaste: (clip,{track,beat}={})=>{if(clip==null||track==null||beat==null)return null;submit({kind:'regionPaste',clip,track,at:beat});return null;},
-        get cycle() { return state().cycle; }, muted: t => { const a = asked('mute', t); return a ? !!a.value : !!state().tracks[t]?.muted; }, soloed: t => { const a = asked('solo', t); return a ? !!a.value : !!state().tracks[t]?.soloed; }, quantized: t => view()?.quantize[t] || 0, instrument: t => view()?.instruments[t] || null,
-        get canUndo() { return !!songs?.undoesFirst || view()?.canUndo || false; }, get canRedo() { return view()?.canRedo || false; }, get loop() { const asked = latest('loop'); return asked ? !!asked.value : state().loop; }, get position() { return view()?.position || 0; }, get state() { return state().state; }, get tracks() { return snapshot.configuration.tracks; },
+        get cycle() { return state().cycle; }, muted: t => { const a = asked('mute', t); return a ? !!a.value : !!state().tracks[t]?.muted; }, soloed: t => { const a = asked('solo', t); return a ? !!a.value : !!state().tracks[t]?.soloed; }, quantized: t => view()?.quantize[t] || 0, quantizeStrength: t => view()?.quantizeStrength[t] ?? 1, instrument: t => view()?.instruments[t] || null,
+        get canUndo() { return !!songs?.undoesFirst || view()?.canUndo || false; }, get canRedo() { return view()?.canRedo || false; }, get loop() { const asked = latest('loop'); return asked ? !!asked.value : state().loop; }, get position() { return view()?.position || 0; },
+        get playhead() { return view() ? playhead.read(performance.now()) : 0; }, get moving() { return playhead.moving; }, get state() { return state().state; }, get tracks() { return snapshot.configuration.tracks; },
         get layerCount() { return state().layers; }, get playable() { return !!state().playable; }, get length() { return state().beats; }, get armed() { const asked = latest('arm', 'targets'); return asked?.track ?? state().armed; }, get countIn() { return state().countIn; }, get beat() { return state().beat; },
         get revision(){return view()?.revision||0;},commitTimeline, pending,
         // The song's own number of tracks (1 up to snapshot.configuration.tracks): the engine's answer, and one more or
@@ -196,14 +202,12 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
         if (restorePending && !storage.loading && snapshot.audio?.initialized) {
             restorePending = false;restored(!!view()?.document);
         }
-        if (storage.error && storage.error !== lastFailure) {
-            lastFailure = storage.error;
-            for (const fn of [...failures]) { try {fn(storage.error);} catch (error) {fail(error);} }
-        } else if (!storage.error) lastFailure = '';
         settle();
         // The tracks' instruments are part of what the band shows (each header's word): a change to one that is not
         // the armed track's moves nothing else in the looper's state, and must still reach the headers.
-        const s = state(), key = JSON.stringify(s) + intents.map(i => i.ticket).join(',') + '|' + (view()?.instruments || []).join(',');
+        // The playhead's own movement is drawn per frame; setting off, stopping or being placed at rest wakes the picture.
+        const s = state(), key = JSON.stringify(s) + intents.map(i => i.ticket).join(',') + '|' + (view()?.instruments || []).join(',')
+            + '|' + (playhead.moving ? '' : view()?.position ?? '');
         if (key === last)
             return;
         last = key;
@@ -215,7 +219,7 @@ export function createDesktopLooperHost(o: LooperHostOptions): LooperHost {
     songs?.onChange(() => { if (snapshot.audio) publish(); }); // the song-level undo's words in the band's status
     return {
         looper, subscribe(fn) { subscribers.add(fn); fn(state()); return () => { subscribers.delete(fn); }; },
-        onFailure(fn) { failures.add(fn); if (lastFailure) fn(lastFailure); return () => {failures.delete(fn);}; },
+        onFailure(fn) { failures.add(fn); return () => {failures.delete(fn);}; },
         flush: () => desktopSave(), restored: restoration,
     };
 }

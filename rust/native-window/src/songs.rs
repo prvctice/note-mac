@@ -12,7 +12,7 @@
 //! current-loop.json        the open song (absent: it is empty)
 //! songs/index.json         the list, the open song, the deleted songs, an open in progress
 //! songs/<id>.json          each other song (absent: it is empty)
-//! songs/trash/<id>.json    a deleted song while its undo stands, then in the Mac's Trash (see `let_go`)
+//! songs/trash/<id>.json    a recently deleted song, then in the Mac's Trash (see `let_go`)
 //! songs/cleared/*.json     what Clear all emptied (the persistence moves it here)
 //! audio/take-<n>.wav       every song's audio takes, by unique id
 //! ```
@@ -49,8 +49,11 @@
 //! it instead of keeping their own.
 //!
 //! Nothing here deletes a song's only copy: Delete moves the file to
-//! `songs/trash/`, [`Songs::let_go`] hands it to the Mac's Trash once its undo
-//! ends, and every other removal is of a byte-identical duplicate.
+//! `songs/trash/`, where it stays restorable ("Recently deleted") until the
+//! player removes it or [`KEEP_DELETED_MS`] pass; either way
+//! [`Songs::let_go`] hands it to the Mac's Trash. Every other removal is of a
+//! byte-identical duplicate. A list that is damaged is kept under
+//! `songs/unreadable/` and rebuilt from the song files.
 //! The storage thread is the other writer of `current-loop.json`; both take
 //! [`crate::persistence::loop_file_lock`] around every look-then-move.
 pub(crate) mod history;
@@ -68,10 +71,15 @@ pub const INDEX: &str = "index.json";
 pub const TRASH: &str = "trash";
 /// Where the loop persistence moves the open song's file when it is emptied.
 pub const CLEARED: &str = "cleared";
+/// Where a saved file that cannot be used is kept, for the person to find.
+pub const UNREADABLE: &str = "unreadable";
 const LOCK: &str = "index.lock";
 const VERSION: u64 = 1;
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 80;
+/// How long a deleted song stays in Recently deleted.
+pub const KEEP_DELETED_MS: u64 = 30 * 86_400_000;
+const REBUILT: &str = "The list of your songs was damaged, so NOTE rebuilt it from your song files. Some names or dates may have changed. The old list is kept in the songs folder, under “unreadable”.";
 
 /// Milliseconds since the Unix epoch.
 pub fn now_ms() -> u64 {
@@ -135,6 +143,14 @@ pub struct Trashed {
     pub entry: Entry,
     pub deleted: u64,
 }
+impl Trashed {
+    /// As the list file and the Library read it.
+    pub fn value(&self) -> Value {
+        let mut v = self.entry.value();
+        v["deleted"] = json!(self.deleted);
+        v
+    }
+}
 /// The steps of an open, as the journal names them. Each is written before
 /// the step it names begins, so a journal found later says how far the open
 /// got and which way it resolves (see [`Songs::open_song`]).
@@ -194,7 +210,7 @@ impl Index {
             "version": VERSION,
             "current": self.current,
             "songs": self.songs.iter().map(Entry::value).collect::<Vec<_>>(),
-            "trash": self.trash.iter().map(|t| { let mut v = t.entry.value(); v["deleted"] = json!(t.deleted); v }).collect::<Vec<_>>(),
+            "trash": self.trash.iter().map(Trashed::value).collect::<Vec<_>>(),
             "opening": self.opening.as_ref().map(|o| {
                 let mut v = json!({"from": o.from, "to": o.to, "fromEmpty": o.from_empty});
                 if let Some(phase) = o.phase { v["phase"] = json!(phase.word()); }
@@ -364,6 +380,8 @@ pub struct Songs {
     dir: PathBuf,
     _lock: File,
     index: Index,
+    /// Said once to the page: the list was rebuilt.
+    notice: Option<String>,
     /// The song deleted last since NOTE started, while it can still be undone.
     deleted: Option<String>,
     next: u32,
@@ -473,6 +491,119 @@ fn first_take_guess(dir: &Path, loop_file: &Path) -> Option<u64> {
     }
 }
 
+/// The ids of the song files in `folder` (the list itself is not one).
+fn song_ids(folder: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.strip_suffix(".json")?.to_owned();
+            (valid_id(&id) && id != "index").then_some(id)
+        })
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Every entry still readable in a damaged list, wherever the damage is: each
+/// object that parses on its own and names a song.
+fn salvage(text: &str) -> std::collections::BTreeMap<String, (Entry, Option<u64>)> {
+    text.match_indices('{')
+        .filter_map(|(at, _)| {
+            let value = serde_json::Deserializer::from_str(&text[at..])
+                .into_iter::<Value>()
+                .next()?
+                .ok()?;
+            let entry = Entry::read(&value)?;
+            Some((entry.id.clone(), (entry, value["deleted"].as_u64())))
+        })
+        .collect()
+}
+/// The open song a damaged list named, if that much of it is left.
+fn salvaged_current(text: &str) -> Option<String> {
+    let rest = text.split_once("\"current\"")?.1.trim_start().strip_prefix(':')?;
+    let id = rest.trim_start().strip_prefix('"')?.split_once('"')?.0;
+    valid_id(id).then(|| id.to_owned())
+}
+/// An entry for a song only its file tells of: no name (the page words one
+/// from the date), made when its id says, else when its file does.
+fn found(dir: &Path, id: &str, file: &Path) -> Entry {
+    let modified = fs::metadata(file)
+        .ok()
+        .and_then(|m| ms(m.modified()))
+        .unwrap_or_else(now_ms);
+    let made = id
+        .strip_prefix("song-")
+        .and_then(|rest| u64::from_str_radix(rest.split('-').next()?, 16).ok())
+        // A time that could be a date of this century.
+        .filter(|at| (946_684_800_000..4_102_444_800_000).contains(at));
+    let first = first_take_guess(dir, file);
+    Entry {
+        id: id.to_owned(),
+        name: None,
+        created: made.or(first).unwrap_or(modified),
+        modified,
+        first_take: first,
+    }
+}
+/// The list again, from the song files and what `text` (the damaged list)
+/// still says. Every file gets a row; the autosave is the open song.
+fn rebuild(dir: &Path, text: &str) -> Index {
+    let songs_dir = dir.join(DIR);
+    let trash_dir = songs_dir.join(TRASH);
+    let mut known = salvage(text);
+    let files = song_ids(&songs_dir);
+    let deleted: Vec<String> = song_ids(&trash_dir)
+        .into_iter()
+        .filter(|id| !files.contains(id))
+        .collect();
+    let loop_file = dir.join(crate::persistence::FILE_NAME);
+    let has_loop = regular(&loop_file).unwrap_or(false);
+    // The autosave is the song the list named, unless that song has a file of
+    // its own saying otherwise; else the one whose history holds this music;
+    // else a song of its own, so nothing is taken for another's.
+    let may = |id: &str| {
+        !deleted.iter().any(|d| d == id)
+            && (!has_loop
+                || !files.iter().any(|f| f == id)
+                || same_song(&songs_dir.join(format!("{id}.json")), &loop_file))
+    };
+    let current = salvaged_current(text)
+        .filter(|id| may(id))
+        .or_else(|| {
+            let bytes = has_loop.then(|| fs::read(&loop_file).ok()).flatten()?;
+            history::song_with(dir, &bytes, may)
+        })
+        .unwrap_or_else(|| Songs::make_id(now_ms(), 0));
+    let mut songs = vec![];
+    let mut trash = vec![];
+    for id in &files {
+        let entry = known.remove(id).map(|(entry, _)| entry);
+        songs.push(entry.unwrap_or_else(|| found(dir, id, &songs_dir.join(format!("{id}.json")))));
+    }
+    for id in &deleted {
+        let (entry, at) = known.remove(id).unwrap_or_else(|| {
+            (found(dir, id, &trash_dir.join(format!("{id}.json"))), None)
+        });
+        // An unknown day counts from now: nothing leaves early.
+        trash.push(Trashed { entry, deleted: at.unwrap_or_else(now_ms) });
+    }
+    if !songs.iter().any(|s| s.id == current) {
+        let entry = known.remove(&current).map(|(entry, _)| entry);
+        songs.push(entry.unwrap_or_else(|| found(dir, &current, &loop_file)));
+    }
+    // Songs without music have no file: only the old list knows of them.
+    for (_, (entry, at)) in known {
+        match at {
+            Some(deleted) => trash.push(Trashed { entry, deleted }),
+            None => songs.push(entry),
+        }
+    }
+    Index { current, songs, trash, opening: None }
+}
+
 /// How a journal in [`OpenPhase::Loading`] found at start-up resolves: the
 /// files say whether the looper took the target before NOTE stopped.
 enum Interrupted {
@@ -505,46 +636,12 @@ impl Songs {
             .map_err(|e| e.to_string())?;
         lock.try_lock()
             .map_err(|e| format!("The song list is open in another NOTE: {e}"))?;
-        let index = match read_json(&songs.join(INDEX), MAX_INDEX_BYTES)? {
-            Some(value) => Index::read(&value)?,
-            None => {
-                // First use: the one autosave (if any) is the first song.
-                let loop_file = dir.join(crate::persistence::FILE_NAME);
-                let now = now_ms();
-                let entry = if regular(&loop_file)? {
-                    let modified = fs::metadata(&loop_file)
-                        .ok()
-                        .and_then(|m| ms(m.modified()))
-                        .unwrap_or(now);
-                    let first = first_take_guess(dir, &loop_file);
-                    Entry {
-                        id: Self::make_id(now, 0),
-                        name: None,
-                        created: first.unwrap_or(modified),
-                        modified,
-                        first_take: first,
-                    }
-                } else {
-                    Entry {
-                        id: Self::make_id(now, 0),
-                        name: None,
-                        created: now,
-                        modified: now,
-                        first_take: None,
-                    }
-                };
-                Index {
-                    current: entry.id.clone(),
-                    songs: vec![entry],
-                    trash: vec![],
-                    opening: None,
-                }
-            }
-        };
+        let (index, notice) = Self::read_or_rebuild(dir)?;
         let mut store = Self {
             dir: dir.to_path_buf(),
             _lock: lock,
             index,
+            notice,
             deleted: None,
             next: 1,
             published: Published::default(),
@@ -555,6 +652,80 @@ impl Songs {
         store.write_index(&store.index)?;
         store.publish();
         Ok(store)
+    }
+    /// The list as it is on disk. One that is damaged, or missing beside
+    /// songs, is rebuilt (the damaged one is copied aside first, so a stop
+    /// before the new list lands changes nothing). One from a newer NOTE, or
+    /// one that cannot be got at, is left alone and the songs wait.
+    fn read_or_rebuild(dir: &Path) -> Result<(Index, Option<String>), String> {
+        let songs = dir.join(DIR);
+        let path = songs.join(INDEX);
+        if !regular(&path)? {
+            if !song_ids(&songs).is_empty() || !song_ids(&songs.join(TRASH)).is_empty() {
+                return Ok((rebuild(dir, ""), Some(REBUILT.into())));
+            }
+            return Ok((Self::first_index(dir)?, None));
+        }
+        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+        let value: Option<Value> = (bytes.len() as u64 <= MAX_INDEX_BYTES)
+            .then(|| serde_json::from_slice(&bytes).ok())
+            .flatten();
+        if let Some(value) = &value {
+            match Index::read(value) {
+                Ok(index) => return Ok((index, None)),
+                Err(error) if value["version"].as_u64().is_some_and(|v| v > VERSION) => {
+                    return Err(error)
+                }
+                Err(_) => {}
+            }
+        }
+        let aside = songs.join(UNREADABLE).join(format!("index-{}.json", now_ms()));
+        write_atomic(&aside, &bytes)?;
+        Ok((rebuild(dir, &String::from_utf8_lossy(&bytes)), Some(REBUILT.into())))
+    }
+    /// First use: the one autosave (if any) is the first song.
+    fn first_index(dir: &Path) -> Result<Index, String> {
+        let loop_file = dir.join(crate::persistence::FILE_NAME);
+        let now = now_ms();
+        let entry = if regular(&loop_file)? {
+            let modified = fs::metadata(&loop_file)
+                .ok()
+                .and_then(|m| ms(m.modified()))
+                .unwrap_or(now);
+            let first = first_take_guess(dir, &loop_file);
+            Entry {
+                id: Self::make_id(now, 0),
+                name: None,
+                created: first.unwrap_or(modified),
+                modified,
+                first_take: first,
+            }
+        } else {
+            Entry {
+                id: Self::make_id(now, 0),
+                name: None,
+                created: now,
+                modified: now,
+                first_take: None,
+            }
+        };
+        Ok(Index {
+            current: entry.id.clone(),
+            songs: vec![entry],
+            trash: vec![],
+            opening: None,
+        })
+    }
+    /// Something else to tell the person with the list, once.
+    pub fn say(&mut self, words: String) {
+        self.notice = Some(match self.notice.take() {
+            Some(said) => format!("{said}\n{words}"),
+            None => words,
+        });
+    }
+    /// What happened to the list as it was read, told once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
     }
     fn make_id(now: u64, n: u32) -> String {
         format!("song-{now:x}-{n:x}")
@@ -800,27 +971,57 @@ impl Songs {
         });
         list
     }
-    pub fn trashed(&self) -> &[Trashed] {
-        &self.index.trash
+    /// Recently deleted, the latest first.
+    pub fn trashed(&self) -> Vec<&Trashed> {
+        let mut trash: Vec<&Trashed> = self.index.trash.iter().collect();
+        trash.sort_by_key(|t| std::cmp::Reverse(t.deleted));
+        trash
     }
     /// The deleted song the Library's Undo brings back. It stands until the
-    /// next deletion or until NOTE quits; the caller then lets it go.
+    /// next deletion or until NOTE quits.
     pub fn undoable(&self) -> Option<&str> {
         self.deleted.as_deref()
     }
-    /// Deleted song `id` can no longer be undone: `trash` takes its file to
-    /// the Mac's Trash and the list forgets it. When `trash` fails, the file
-    /// and its entry stay in `songs/trash/`.
-    pub fn let_go(&mut self, id: &str, trash: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    /// Deleted song `id` leaves Recently deleted: `trash` takes its file (and
+    /// its version history) to the Mac's Trash and the list forgets it. When
+    /// `trash` fails on the file, it and its entry stay.
+    pub fn let_go(
+        &mut self,
+        id: &str,
+        mut trash: impl FnMut(&Path) -> Result<(), String>,
+    ) -> Result<(), String> {
+        if !self.index.trash.iter().any(|t| t.entry.id == id) {
+            return Err("That song is not in Recently deleted.".into());
+        }
         self.deleted.take_if(|deleted| deleted == id);
         let file = self.trash_file(id);
         if regular(&file)? {
             trash(&file)?;
         }
+        let history = history::folder(&self.dir, id);
+        if history.is_some_and(|folder| trash(&folder).is_err()) {
+            note_native_audio::report!("NOTE songs: a removed song's version history stays in songs/history.");
+        }
         self.change(|next| {
             next.trash.retain(|t| t.entry.id != id);
             Ok(())
         })
+    }
+    /// Let go of every song deleted [`KEEP_DELETED_MS`] before `now`. One
+    /// that cannot go stays listed and is tried again.
+    pub fn expire(&mut self, now: u64, mut trash: impl FnMut(&Path) -> Result<(), String>) {
+        let due: Vec<String> = self
+            .index
+            .trash
+            .iter()
+            .filter(|t| now.saturating_sub(t.deleted) >= KEEP_DELETED_MS)
+            .map(|t| t.entry.id.clone())
+            .collect();
+        for id in due {
+            if let Err(error) = self.let_go(&id, &mut trash) {
+                note_native_audio::report!("NOTE songs: a deleted song stays in songs/trash: {error}");
+            }
+        }
     }
     /// An id no song, kept or deleted, has.
     fn fresh_id(&mut self, now: u64) -> String {

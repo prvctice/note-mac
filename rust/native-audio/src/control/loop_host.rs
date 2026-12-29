@@ -20,6 +20,10 @@ fn validate_loop_instrument(id: &looper::InstrumentId) -> Result<Choice> {
 pub struct LoopSnapshot {
     pub state: looper::Publication,
     pub position: f64,
+    /// The renderer seconds `position` is for and its beats a second
+    /// ([`looper::Looper::motion`]); both 0 while it rests.
+    pub at: f64,
+    pub rate: f64,
     pub tempo: f64,
     pub notes: Arc<[looper::DrawnNote]>,
     pub pass: Arc<[looper::DrawnNote]>,
@@ -35,6 +39,7 @@ pub struct LoopSnapshot {
     pub instrument_ids: Arc<[Option<String>]>,
     /// Query the model even when an empty track has no serializable document.
     pub quantize: [f64; note_core::config::TRACK_COUNT],
+    pub quantize_strength: [f64; note_core::config::TRACK_COUNT],
     pub takes: Arc<[Vec<looper::TakeGroup>]>,
     /// The newest page transport request handled or refused.
     pub answered: u32,
@@ -152,6 +157,12 @@ impl LoopHost {
             clock: None,
             strike: None,
         }
+    }
+}
+impl LoopHost {
+    /// The output stream's timing cell, for a reader on another thread.
+    pub(super) fn anchor_cell(&self) -> Option<Arc<crate::audio_input::AnchorCell>> {
+        self.clock.clone()
     }
 }
 impl LoopSnapshot {
@@ -493,7 +504,7 @@ impl Host {
         };
         match &host.snapshot {
             Some(s) => {
-                json!({"disposed":host.disposed,"state":s.state,"position":s.position,"tempo":s.tempo,"notes":&*s.notes,"regions":&*s.regions,"quantize":s.quantize,"canUndo":s.can_undo,"canRedo":s.can_redo})
+                json!({"disposed":host.disposed,"state":s.state,"position":s.position,"tempo":s.tempo,"notes":&*s.notes,"regions":&*s.regions,"quantize":s.quantize,"quantizeStrength":s.quantize_strength,"canUndo":s.can_undo,"canRedo":s.can_redo})
             }
             None => json!({"disposed":host.disposed}),
         }
@@ -1410,10 +1421,22 @@ impl Host {
             };
             *division = value;
         }
+        let mut quantize_strength = [1.0; note_core::config::TRACK_COUNT];
+        for (track, strength) in quantize_strength.iter_mut().enumerate() {
+            let Response::Number(value) =
+                self.run_loop(Command::Query(looper::Query::QuantizeStrength(track as f64)))?
+            else {
+                return Err("Native looper did not return its quantize strength.".into());
+            };
+            *strength = value;
+        }
         let state = self.looping.as_mut().unwrap();
+        let (at, rate) = state.core.motion(state.tempo);
         state.snapshot = Some(LoopSnapshot {
             state: publication,
             position,
+            at,
+            rate,
             tempo: state.tempo,
             notes: state.notes.clone(),
             pass: state.pass.clone(),
@@ -1425,6 +1448,7 @@ impl Host {
             instruments: state.instruments.clone(),
             instrument_ids: state.instrument_ids.clone(),
             quantize,
+            quantize_strength,
             takes: state.takes.clone(),
             answered: state.answered,
         });
@@ -1841,7 +1865,10 @@ mod tests {
                     length: 4.0,
                     looping: true,
                     quantize: before.quantize,
+                    strength: [1.0; note_core::config::TRACK_COUNT],
+                    snap_step: 0.0,
                     bar: 4.0,
+                    beat: 1.0,
                 },
             };
             let mut editor = NoteEditor::default();

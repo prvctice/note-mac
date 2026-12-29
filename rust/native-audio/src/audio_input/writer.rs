@@ -473,6 +473,11 @@ struct Active {
     last_progress: Instant,
     /// Gap frames already reported as overflow.
     reported_gaps: u64,
+    /// The file on its way to the drive, on a thread of its own: a stalled
+    /// drive never keeps this one from the record ring. True: the start note
+    /// is there too.
+    syncing: Option<JoinHandle<bool>>,
+    note_synced: bool,
     /// The take's input gain as it glides to the track's (`gain::Ramp`).
     gain: super::gain::Ramp,
 }
@@ -543,6 +548,8 @@ impl Worker {
                     stopping_since: None,
                     last_progress: Instant::now(),
                     reported_gaps: 0,
+                    syncing: None,
+                    note_synced: false,
                     gain,
                 });
                 self.shared.takes_active.store(true, Ordering::Release);
@@ -592,6 +599,7 @@ impl Worker {
     }
 
     fn abort(&mut self) {
+        // (A sync under way ends by itself, on the file as it goes.)
         for active in std::mem::take(&mut self.active) {
             let id = active.writer.spec().id.clone();
             drop(active.wav);
@@ -607,6 +615,7 @@ impl Worker {
     /// Finish take `at`: what is pending goes to its file, which takes its
     /// name.
     fn finish(&mut self, at: usize) {
+        self.active[at].synced();
         if let Err(error) = flush(&mut self.active[at]) {
             return self.salvage(at, error);
         }
@@ -702,6 +711,7 @@ impl Worker {
         let disconnected = self.shared.disconnected.load(Ordering::Acquire);
         self.drain();
         let mut at = 0;
+        let mut waiting = false;
         while at < self.active.len() {
             if let Err(error) = flush(&mut self.active[at]) {
                 self.salvage(at, error);
@@ -726,9 +736,17 @@ impl Worker {
                 .stopping_since
                 .is_some_and(|since| since.elapsed() > STOP_GRACE);
             if active.writer.is_done() || stalled {
-                self.finish(at);
+                // Not while its file is on its way to the drive (another take
+                // may be recording), nor before an older one.
+                waiting |= active.is_syncing();
+                if waiting {
+                    at += 1;
+                } else {
+                    self.finish(at);
+                }
                 continue;
             }
+            active.sync_if_due();
             if active.last_progress.elapsed() >= PROGRESS_EVERY {
                 active.last_progress = Instant::now();
                 let event = RecorderEvent::Progress {
@@ -742,7 +760,51 @@ impl Worker {
     }
 }
 
+impl Active {
+    fn is_syncing(&self) -> bool {
+        self.syncing.as_ref().is_some_and(|s| !s.is_finished())
+    }
+    /// Wait for the sync under way, if any.
+    fn synced(&mut self) {
+        if let Some(sync) = self.syncing.take() {
+            self.note_synced |= sync.join().unwrap_or(false);
+        }
+    }
+    /// Start putting the take on the drive when enough of it is new: one
+    /// sync at a time.
+    fn sync_if_due(&mut self) {
+        if self.is_syncing() || !self.wav.sync_due() {
+            return;
+        }
+        self.synced();
+        let note = (!self.note_synced).then(|| self.writer.spec().path.clone());
+        let started = self.wav.begin_sync().and_then(|file| {
+            std::thread::Builder::new()
+                .name("note-audio-sync".into())
+                .spawn(move || {
+                    crate::thread_class::enter(crate::thread_class::ThreadClass::Initiated);
+                    // A drive that will not sync is still written to: a real
+                    // fault shows at the next write.
+                    if let Err(error) = file.run() {
+                        crate::report!("NOTE take: {error}");
+                    }
+                    note.is_some_and(|take| sync_start_note(&take))
+                })
+                .map_err(|e| format!("Start take sync: {e}"))
+        });
+        match started {
+            Ok(sync) => self.syncing = Some(sync),
+            Err(error) => crate::report!("NOTE take: {error}"),
+        }
+    }
+}
+
+/// What the take has pending goes to its file, or stays pending while the
+/// file is on its way to the drive (`WavWriter::begin_sync`).
 fn flush(active: &mut Active) -> Result<()> {
+    if active.is_syncing() {
+        return Ok(());
+    }
     let rate = active.writer.rate();
     if rate != 0 && rate != active.wav.rate() {
         active.wav.set_rate(rate)?;
@@ -755,6 +817,18 @@ fn flush(active: &mut Active) -> Result<()> {
         active.writer.clear_pending();
     }
     Ok(())
+}
+
+/// The take's start note (control/audio_tracks_recovery.rs) and the folder
+/// that names both files, put on the drive from the sync's thread so the music
+/// thread never waits for it. True once done.
+fn sync_start_note(take: &std::path::Path) -> bool {
+    let note = take.with_extension("start.json");
+    let synced = std::fs::File::open(&note).and_then(|f| f.sync_all());
+    if let Some(Ok(folder)) = take.parent().map(std::fs::File::open) {
+        let _ = folder.sync_all();
+    }
+    synced.is_ok()
 }
 
 impl Recorder {
@@ -1355,6 +1429,72 @@ mod tests {
         let wav = read_wav(&path).unwrap();
         assert!(wav.samples[kept..kept + dropped].iter().all(|x| *x == 0.0));
         assert_eq!(wav.samples[kept + dropped], 0.5);
+        recorder.shutdown().unwrap();
+    }
+
+    /// A drive that stalls while a take is put on it: the record ring is
+    /// still emptied, a take cut there is recovered up to its header, and the
+    /// finished one holds every frame. A take begun meanwhile loses none.
+    #[test]
+    fn audio_input_a_stalled_drive_loses_no_frames() {
+        let dir = TempDir::new("recorder-stalled");
+        let (mut p, rec, _mon, shared) = input_rings();
+        p.attach(RATE, 2);
+        let recorder = Recorder::spawn(rec, shared.clone()).unwrap();
+        let (path, next) = (dir.path("take-1.wav"), dir.path("take-2.wav"));
+        let partial = partial_path(&path);
+        super::super::wav::tests::stall_syncs(&partial);
+        let start = 1_000_000_000i128;
+        begin(&recorder, "take-1", &path, start, Source::Stereo);
+        wait_for(&recorder, |e| matches!(e, RecorderEvent::Started { .. }));
+        // Three rings of audio, each piece once the last ones were taken.
+        let chunks = 3 * RECORD_BLOCKS * BLOCK_FRAMES / 480;
+        let mut feed_paced = |chunks: std::ops::Range<usize>| {
+            for i in chunks {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while p.record_room() < RECORD_BLOCKS - 64 {
+                    assert!(Instant::now() < deadline, "the record ring is not emptied");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                feed(&mut p, i * 480, 480, start as u64);
+            }
+        };
+        feed_paced(0..chunks);
+        // The first sync, after a second, is still waiting.
+        let snapshot = std::fs::read(&partial).unwrap();
+        let declared = u32::from_le_bytes(snapshot[52..56].try_into().unwrap()) as usize / 8;
+        assert!((RATE as usize..chunks * 480).contains(&declared), "{declared}");
+        assert_eq!(snapshot.len(), 56 + declared * 8, "no more in the file than its header says");
+        let cut = dir.path("cut.wav.partial");
+        std::fs::write(&cut, &snapshot).unwrap();
+        let got = super::super::wav::recover(&cut, &dir.path("cut.wav")).unwrap().unwrap();
+        assert_eq!(got.frames as usize, declared);
+        // It stops, and the next begins there, with the drive still stalled.
+        let at = |chunk: usize| start + (chunk * 480) as i128 * 1_000_000_000 / RATE as i128;
+        recorder.send(RecorderCommand::StopAt(at(chunks))).unwrap();
+        begin(&recorder, "take-2", &next, at(chunks), Source::Stereo);
+        wait_for(&recorder, |e| matches!(e, RecorderEvent::Started { .. }));
+        feed_paced(chunks..chunks + 400);
+        assert!(!path.exists(), "not finished before it is on the drive");
+        super::super::wav::tests::release_syncs(&partial);
+        recorder.send(RecorderCommand::StopAt(at(chunks + 400))).unwrap();
+        feed_paced(chunks + 400..chunks + 410);
+        for (path, first, frames) in [(&path, 0, chunks * 480), (&next, chunks * 480, 400 * 480)] {
+            let RecorderEvent::Finished(report) =
+                wait_for(&recorder, |e| matches!(e, RecorderEvent::Finished(_)))
+            else {
+                unreachable!()
+            };
+            assert_eq!((&report.path, report.frames, report.gap_frames), (path, frames as u64, 0));
+            let wav = read_wav(path).unwrap();
+            assert_eq!(wav.frames, frames);
+            for (n, frame) in wav.samples.chunks(2).enumerate() {
+                let i = (first + n) as f32 * 1e-5;
+                assert_eq!(frame, [i, -i], "frame {n}");
+            }
+        }
+        assert_eq!(shared.dropped_frames.load(Ordering::Relaxed), 0);
+        assert!(!partial.exists());
         recorder.shutdown().unwrap();
     }
 

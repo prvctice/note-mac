@@ -344,6 +344,7 @@ mod tests {
             tempo: None,
             beat,
             lead,
+            envelope: Default::default(),
         }
     }
 

@@ -11,6 +11,7 @@ pub mod device;
 pub mod drum_sample;
 pub mod library;
 pub mod lifecycle;
+pub mod logbook;
 pub mod preview;
 pub mod render;
 pub mod saved_instrument;

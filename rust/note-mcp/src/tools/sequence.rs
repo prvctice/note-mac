@@ -2,7 +2,7 @@
 //! No live edits. A failed recipe leaves the original and previous exports alone.
 use super::{drums, object, Ctx, Output, Tool};
 use crate::error::{ToolError, ToolResult};
-use note_core::{config::TRACK_COUNT, loop_format};
+use note_core::{config::TRACK_COUNT, loop_format, signature::TimeSignature};
 use note_file::{pack_song, About, DataDir};
 use note_native_audio::bounce;
 use serde_json::{json, Value};
@@ -116,15 +116,20 @@ fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
     }
     let tracks = doc["instruments"].as_array().map_or(0, Vec::len);
     let bars = number(&args["bars"]);
-    let length = (bars * 4) as f64;
+    let bar = doc["meter"]
+        .as_str()
+        .and_then(|m| serde_json::from_value::<TimeSignature>(json!(m)).ok())
+        .unwrap_or_default()
+        .bar();
+    let length = bars as f64 * bar;
     let mut layers = vec![];
     let mut groups = 0;
     let mut id = 0;
     for (i, p) in args["parts"].as_array().unwrap().iter().enumerate() {
         let invalid = |s: &str| ToolError::arg(&format!("parts[{i}]"), s);
         let track = number(&p["track"]);
-        let start = ((number(&p["start_bar"]) - 1) * 4) as f64;
-        let width = (number(&p["bars"]) * 4) as f64;
+        let start = (number(&p["start_bar"]) - 1) as f64 * bar;
+        let width = number(&p["bars"]) as f64 * bar;
         if track >= tracks || start + width > length {
             return Err(invalid("Part outside the selected tracks or song length."));
         }
@@ -219,6 +224,9 @@ fn compose(snapshot: &Value, args: &Value) -> ToolResult<Value> {
         doc["soloed"] = json!(vec![false; tracks]);
         if doc["drums"]["strip"].is_object() {
             doc["drums"]["strip"]["solo"] = json!(false)
+        }
+        for channel in doc.pointer_mut("/racks/shared").and_then(Value::as_array_mut).into_iter().flatten() {
+            channel["solo"] = json!(false);
         }
     }
     for (i, v) in args["levels_db"]
@@ -399,6 +407,20 @@ mod tests {
         args["parts"][0]["source_layer"] = json!(0);
         args["parts"][1]["start_bar"] = json!(3);
         assert!(compose(&source, &args).is_err());
+    }
+
+    #[test]
+    fn bars_are_as_long_as_the_songs_time_signature() {
+        for (meter, bar) in [("3/4", 3.0), ("7/8", 3.5)] {
+            let source = json!({"tempo":106,"song_mix":{},"document":{"version":10,"length":bar,"meter":meter,
+                "instruments":["glass"],"layers":[]}});
+            let args = json!({"name":"Example","bars":3,"parts":[
+                {"start_bar":3,"bars":1,"track":0,"notes":[{"beat":1,"duration":9,"midi":62,"velocity":0.8}]}]});
+            let doc = compose(&source, &args).unwrap();
+            assert_eq!(doc["length"], bar * 3.0);
+            assert_eq!(doc["layers"][0]["notes"][0]["beat"], bar * 2.0 + 1.0);
+            assert_eq!(doc["layers"][0]["notes"][0]["duration"], bar - 1.0);
+        }
     }
 
     #[test]

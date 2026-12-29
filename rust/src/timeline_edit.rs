@@ -317,9 +317,10 @@ pub const GRID_PX: f64 = 12.0;
 /// How near (pixels) a neighbouring part's edge pulls a dragged edge onto it.
 pub const MAGNET_PX: f64 = 8.0;
 /// The editing grid at a zoom, shared by notes, parts, trims, loops,
-/// paste, split and the grid lines drawn: a sixteenth, an eighth, a beat or
-/// a bar (`bar` beats), the finest whose lines stand [`GRID_PX`] apart.
-pub fn grid_step(pixels_per_beat: f64, bar: f64) -> f64 {
+/// paste, split and the grid lines drawn: a sixteenth, an eighth, a felt
+/// beat (`beat`: a quarter note, a dotted one in 6/8, an eighth in 7/8) or a
+/// bar (`bar` beats), the finest whose lines stand [`GRID_PX`] apart.
+pub fn grid_step(pixels_per_beat: f64, bar: f64, beat: f64) -> f64 {
     let bar = if bar.is_finite() && bar >= 1.0 {
         bar
     } else {
@@ -328,7 +329,8 @@ pub fn grid_step(pixels_per_beat: f64, bar: f64) -> f64 {
     if !(pixels_per_beat.is_finite() && pixels_per_beat > 0.0) {
         return 0.25;
     }
-    [0.25, 0.5, 1.0]
+    let beat = if beat == 0.5 || beat == 1.5 { beat } else { 1.0 };
+    [0.25, 0.5, beat]
         .into_iter()
         .find(|step| step * pixels_per_beat >= GRID_PX - 1e-9)
         .unwrap_or(bar)
@@ -863,8 +865,8 @@ pub extern "C" fn note_timeline_edit_clamp(v: f64, a: f64, b: f64) -> f64 {
 }
 /// [`grid_step`]: the editing grid at `pixels_per_beat` with `bar` beats a bar.
 #[no_mangle]
-pub extern "C" fn note_timeline_edit_grid_step(pixels_per_beat: f64, bar: f64) -> f64 {
-    grid_step(pixels_per_beat, bar)
+pub extern "C" fn note_timeline_edit_grid_step(pixels_per_beat: f64, bar: f64, beat: f64) -> f64 {
+    grid_step(pixels_per_beat, bar, beat)
 }
 /// [`snap_beat`] without neighbours: `beat` on `grid`, or as it is when
 /// `free` is nonzero.
@@ -1282,12 +1284,15 @@ mod tests {
     #[test]
     fn one_grid_follows_the_zoom_and_snaps_where_a_part_lands() {
         // A sixteenth zoomed in, then an eighth, a beat and a bar.
-        assert_eq!(grid_step(100.0, 4.0), 0.25);
-        assert_eq!(grid_step(48.0, 4.0), 0.25);
-        assert_eq!(grid_step(30.0, 4.0), 0.5);
-        assert_eq!(grid_step(15.0, 3.0), 1.0);
-        assert_eq!(grid_step(5.0, 3.0), 3.0);
-        assert_eq!(grid_step(f64::NAN, 4.0), 0.25);
+        assert_eq!(grid_step(100.0, 4.0, 1.0), 0.25);
+        assert_eq!(grid_step(48.0, 4.0, 1.0), 0.25);
+        assert_eq!(grid_step(30.0, 4.0, 1.0), 0.5);
+        assert_eq!(grid_step(15.0, 3.0, 1.0), 1.0);
+        assert_eq!(grid_step(5.0, 3.0, 1.0), 3.0);
+        assert_eq!(grid_step(f64::NAN, 4.0, 1.0), 0.25);
+        // 6/8 counts dotted beats, 7/8 eighths: every line falls on a bar line.
+        assert_eq!(grid_step(10.0, 3.0, 1.5), 1.5);
+        assert_eq!(grid_step(15.0, 3.5, 0.5), 3.5);
         // The landing position snaps, not the travel: an off-grid part lands
         // on the grid.
         assert_eq!(snap_part(1.37, 2.0, 0.25, &[], 0.0, false), 1.25);

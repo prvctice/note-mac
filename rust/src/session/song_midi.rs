@@ -12,8 +12,6 @@ use crate::drum_machine::DrumMachine;
 use crate::looper::{Document, DrawnNote, Publication};
 use crate::{instrument_catalog, loop_format};
 
-/// The export's bar in beats: a song is in 4/4.
-pub const MIDI_BAR: f64 = 4.0;
 /// The built-in whose program a track carries when its instrument is not a
 /// built-in (a stock or library instrument) or it names none: the
 /// desktop's fallback, the Glass.
@@ -105,11 +103,12 @@ pub fn song_midi_options(
     // Hits wrap round the song's own length, as they sound when it loops;
     // a Pattern-mode beat repeats to the song's end and wraps round it
     // (`Document::pattern_end`), not the timeline's end.
+    let bar = document.map_or(4.0, Document::bar);
     let drums = document.and_then(|d| d.drums.as_deref().map(|machine| (d, machine))).map(
         |(d, machine)| {
             let beats = match machine.mode {
                 crate::drum_machine::Mode::Pattern => {
-                    d.pattern_end(MIDI_BAR).min(publication.beats)
+                    d.pattern_end(bar).min(publication.beats)
                 }
                 crate::drum_machine::Mode::Song => publication.beats,
             };
@@ -124,6 +123,7 @@ pub fn song_midi_options(
         drums.as_ref(),
         title,
     )?;
+    score.signature = document.and_then(|d| d.meter);
     if let Some(doc) = document {
         use super::TrackEvent;
         let frames = score.rate * 60. / tempo;
@@ -167,7 +167,8 @@ pub fn midi_end(length: f64, document: Option<&Document>, drums: Option<&DrumPar
     let Some(document) = document else {
         return length;
     };
-    let end = document.midi_end(MIDI_BAR).min(length);
+    let bar = document.bar();
+    let end = document.midi_end(bar).min(length);
     // A Pattern-mode beat ends with the song ([`Document::pattern_end`]):
     // its next repeat is not a late hit.
     let pattern = document
@@ -183,7 +184,7 @@ pub fn midi_end(length: f64, document: Option<&Document>, drums: Option<&DrumPar
         .fold(end, f64::max);
     if late > end {
         // The bar line after it (a hit on a bar line opens that bar).
-        (((late / MIDI_BAR).floor() + 1.0) * MIDI_BAR).min(length)
+        (((late / bar).floor() + 1.0) * bar).min(length)
     } else if end > 0.0 {
         end
     } else {
@@ -192,12 +193,12 @@ pub fn midi_end(length: f64, document: Option<&Document>, drums: Option<&DrumPar
 }
 /// The song's drums as a MIDI export's channel-10 part, named `kit`: every
 /// hit of its `beats`, as one play of the song hears them (conditions and
-/// probability by the song's seed; 4/4). A hit that falls past the end (a
+/// probability by the song's seed). A hit that falls past the end (a
 /// late last step) or before the start (a first step's flam) wraps round,
 /// as it sounds when the song loops.
 pub fn drum_part(machine: &DrumMachine, beats: f64, kit: String) -> DrumPart {
     use crate::drum_machine::{Playback, Repeat, REACH};
-    let mut play = Playback::new(4.0);
+    let mut play = Playback::new(machine.bar_beats());
     play.repeat = Some(Repeat {
         lo: 0.0,
         hi: beats,

@@ -203,7 +203,8 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await press(UNDO);
   await waitRows(`rows.length === 3 && rows.some(r => r.dataset.songId === ${J(victim.id)})`, 'the song restored by Undo after a loop change');
   // Renaming, making and opening songs leave it standing, however long ago it was deleted, and it follows the Library
-  // into a window opened since. The next deletion ends it: that song is offered instead, the earlier one is in the Trash.
+  // into a window opened since. The next deletion ends it: that song is offered instead, the earlier one stays in
+  // Recently deleted.
   await menuWord(1, 'Delete song');
   await waitRows(`rows.length === 2`, 'deleted a fourth time');
   const kept = (await rows())[0];
@@ -230,9 +231,9 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await waitRows(`rows.length === 2`, 'another song deleted');
   assert.equal(await read(`document.querySelector(${J(UNDO)}).title`), '“' + extra.name + '” deleted', 'the newest deletion is the one offered');
   const store2 = (await fake.state()).songs;
-  assert.deepEqual([store2.macTrash.map(s => s.id), store2.trash.map(s => s.id)], [[victim.id], [extra.id]], 'the earlier one went to the Trash');
-  // For what follows, the song put back in place of the new one.
-  Object.assign(store2, {songs: [...store2.songs, store2.macTrash[0]], macTrash: [], trash: [], undoable: null});
+  assert.deepEqual(store2.trash.map(s => s.id), [victim.id, extra.id], 'both stay in Recently deleted');
+  // For what follows, the earlier song put back in place of the new one.
+  Object.assign(store2, {songs: [...store2.songs, store2.trash[0]], trash: [], undoable: null});
   await fake.set({songs: store2}); await press('#library-toggle'); await closed('library-toggle');
   await press('#library-toggle'); await placed(); await waitRows(`rows.length === 3`, 'three songs again');
 

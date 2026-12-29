@@ -32,9 +32,11 @@ import {FOLDER_CHANNEL} from './input/video-folder.js';
 import './record/note-looper.js';
 import {NoteDeal} from './ui/note-deal.js';
 import {BLACK_CASING} from './ui/cases.js';
+// The messages (src/ui/notify.ts): the desktop bridge below imports them, so they evaluate here, ahead of it.
+import {toast as notifyToast, alert as notifyAlert, notice, dismiss as dismissToast, messages} from './ui/notify.js';
 // The desktop bridge and what its host can do (src/desktop/capabilities.ts): the timeline reads the host's capabilities,
 // so both evaluate here, ahead of it (and of the Sound panel, which imports them too).
-import {desktop, onMenu, subscribe as onDesktopState, subscribeEvents as onDesktopEvents, snapshot as desktopSnapshot, webExportMidi, webSongFileBridge, desktopSend, desktopEnsure, desktopEditMenu, desktopCanPlay, fail as desktopFail} from './desktop/client.js';
+import {desktop, onMenu, subscribe as onDesktopState, subscribeEvents as onDesktopEvents, snapshot as desktopSnapshot, webExportMidi, webSongFileBridge, desktopSend, desktopLog, desktopEnsure, desktopEditMenu, desktopCanPlay, fail as desktopFail} from './desktop/client.js';
 import {createPicturePressureFeed} from './core/picture-pressure.js';
 import {applyDesktopCapabilities, desktopCapabilities} from './desktop/capabilities.js';
 // The desktop app's page: the frame's own margins (styles/instrument-tokens.css, note-desktop).
@@ -82,7 +84,6 @@ import {instrument, parts, testReadings, connectInterface,platform, soundPanels}
 // The interface's factories, in the order the surfaces are made.
 import {createNoteUI} from './ui/note-ui.js';
 import {createRecordMenu} from './ui/design-system.js';
-import {toast as notifyToast, alert as notifyAlert, notice, dismiss as dismissToast} from './ui/notify.js';
 import {createTransport} from './ui/transport-ui.js';
 import {connectMixer, serveMixer} from './ui/panels/mixer-panel.js';
 import {serveControls} from './ui/panels/controls-bridge.js';
@@ -111,6 +112,10 @@ import {connectGuide} from './ui/first-run-guide.js';
 import type {DrumClient} from './drums/drum-client.js';
 import {createNavigation} from './ui/release-ui.js';
 import {connectUnheard} from './ui/unheard-notice.js';
+import {connectDropoutNotice} from './ui/dropout-notice.js';
+import {connectProblems} from './ui/problems.js';
+import {connectMessageStrip} from './ui/message-strip.js';
+import {receiveMessages} from './ui/message-relay.js';
 import {keysTarget} from './input/keys-target.js';
 import {connectWebAbout, soundStartHint} from './ui/web-about.js';
 // The test facade (?test only).
@@ -198,7 +203,7 @@ if (desktop && desktopCapabilities.popOut) serveMixer({instrument, looperHost: p
 // panels run on, served.
 if (desktop && desktopCapabilities.popOut) serveControls({...soundPanels, tempo: () => instrument.tempo, range: NoteTransport.TEMPO, clickOn: () => !!NoteStore.get().session.metronomeOn,
   clickVolume: () => instrument.metronomeVolume, setClickVolume: percent => { instrument.metronomeVolume = percent; },
-  setTempo: bpm => instrument.setTempo(bpm), clickBeat: () => instrument.clickBeat, meter: () => Number(instrument.loopTiming?.meter?.()) || 4, bus: parts.bus,
+  setTempo: bpm => instrument.setTempo(bpm), clickBeat: () => instrument.clickBeat, bus: parts.bus,
   floating: () => sidePanel.shows('sound') === 'floating' || sidePanel.shows('play') === 'floating',
   open: (id, page) => { sidePanel.show(id as Parameters<SidePanelHost['show']>[0], page ? {page} : undefined); }});
 // The Visual panel popped out into its own window shows and chooses the scenes, looks and subjects of this one (its
@@ -271,6 +276,10 @@ if (desktop) {
       help: run('help'), settings: run('settings'), assistant: () => { sidePanel.show('settings', {page: 'assistant'}); }},
     openSong: id => { void songsOnDesktop?.open(id).catch(error => voice(String((error as Error)?.message ?? error).replace(/^Error: /, ''), false, true)); },
     library: () => { sidePanel.show('library'); }});
+  // The messages' part of the title strip, and every window's messages in this one's list (src/core/messages.ts). A
+  // problem goes to the app's log too, once, without a name.
+  connectMessageStrip(document); receiveMessages();
+  messages.onLog((level, words) => desktopLog(level + ': ' + words));
   // The update notice (src/ui/update-notice.ts): in the title strip, before the Home key, when a newer NOTE is out. Only
   // the app has the native side that says whether this is a release build; only a release build ever checks.
   { const settings = desktopCapabilities.desktopApp ? settingsBridge() : null;
@@ -291,8 +300,10 @@ if (desktop) {
   // read_preferences): said once, in the one voice.
   // A failure to read them: an alert.
   { const said = new Set<string>(); onDesktopState(state => { const n = state.storage?.notice; if (n && !said.has(n)) { said.add(n); voice(n, false, true); } }); }
-  // The output's device was lost, or came back, by itself: a loss is an alert, a return is news.
-  { let said: string | null = null; onDesktopState(state => { const n = state.output?.notice ?? null; if (n !== said) { said = n; if (n) voice(n, false, !!state.output?.error); } }); }
+  // What goes wrong by itself: saving, the output, a controller, a song's missing sounds, the backup (src/ui/problems.ts).
+  if (desktopCapabilities.desktopApp) connectProblems(onDesktopState, window);
+  // The output came back by itself: news. (On the website, a loss is an alert.)
+  { let said: string | null = null; onDesktopState(state => { const n = state.output?.notice ?? null; if (n !== said) { said = n; const lost = !!state.output?.error; if (n && !(lost && desktopCapabilities.desktopApp)) voice(n, false, lost); } }); }
   // The picture gives way to the sound (src/core/picture-pressure.ts): the host's audio pressure (the web worklet's
   // relief; the desktop's overrun and late-note counts once the engine publishes them) and a take that records reach the
   // picture governor on every events poll; it reports only changes.
@@ -306,6 +317,8 @@ if (desktop) {
 // The armed track cannot be heard: the Display, the Mixer key and, once played into, a line (src/ui/unheard-notice.ts).
 if (desktop && transport) connectUnheard({document, window, bus: parts.bus, instrument, looperHost: parts.looperHost, display: transport.display,
   keys: keysTarget(), panels: sidePanel, snapshot: () => desktopSnapshot, subscribe: onDesktopState, canPlay: desktopCanPlay});
+// Sound that breaks up, and a take with a gap (src/ui/dropout-notice.ts).
+if (desktop) connectDropoutNotice(onDesktopEvents);
 // A recording dropped on the window (desktop): one quiet line on the scene while it is captured, then the result. The
 // new instrument is selected (main.ts) and plays at once; nothing opens over the scene.
 // The capture's lines (src/desktop/make.ts): carried while its window is closed as a keyed toast that stays; how it

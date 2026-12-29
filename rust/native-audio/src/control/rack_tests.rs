@@ -96,18 +96,18 @@ fn a_rack_sent_while_the_queue_is_full_plays_once_there_is_room() {
     r.until(0.5);
     while r.host.port.commands.sustain(false).is_ok() {}
     r.rack(add("saturation"));
-    assert!(r.host.racks.refused[0].is_none(), "busy is not refused");
+    assert!(r.host.racks.refused.is_empty(), "busy is not refused");
     assert!(r.host.racks.notice.is_none(), "{:?}", r.host.racks.notice);
     assert!(!r.host.racks_settled(), "a bounce waits for it");
     r.until(0.6);
-    assert!(r.host.racks.running[0].is_some(), "it plays once the queue has room");
+    assert!(r.host.racks.running.contains_key(&T0), "it plays once the queue has room");
     assert!(r.host.racks_settled());
     // A values-only change while the queue is full is sent later, not lost
     // (the running record must not move before the send).
     while r.host.port.commands.sustain(false).is_ok() {}
     r.rack(set("saturation", "output_db", -12.0));
     r.until(0.7);
-    let running = r.host.racks.running[0].as_ref().unwrap();
+    let running = r.host.racks.running.get(&T0).unwrap();
     assert_eq!(running.rack.units[0].values.get("output_db"), Some(&-12.0));
     assert!(r.host.racks_settled());
     r.close();

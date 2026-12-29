@@ -75,6 +75,11 @@
         },
         // ---- Light ----
         {
+          id: 'phosphor-cat', name: 'Whiskers', group: 'Light', poster: poster('phosphor-cat'), module: 'scenes/phosphor-cat/app-scene.js',
+          tagline: 'A cat on an old black and white screen', accent: '#d9dde2',
+          howTo: 'Play and it looks. Stop for a while and it falls asleep.'
+        },
+        {
           id: 'static', name: 'Static', group: 'Light', poster: poster('static'), module: 'scenes/static/app-scene.js',
           tagline: 'Analog video feedback', accent: '#8e9cff',
           howTo: 'Play a few chords to pull a new picture out of the static.'
@@ -169,6 +174,7 @@
           look('hot', 'High', {halationHeat: 1.3})
         ],
         static: [],
+        'phosphor-cat': [],
         cumulus: [],
         murmuration: [],
         'blue-hour': [],
@@ -437,7 +443,7 @@
             s.subject = SUBJECTS[s.id];
     });
     // Scene picker and tour order.
-    var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+    var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow', 'phosphor-cat'];
     SCENES.sort(function (a, b) { return ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
     var GROUP_NAMES = ['Water', 'Film', 'Worlds', 'Light'];
     var GROUPS = GROUP_NAMES.map(function (name) {

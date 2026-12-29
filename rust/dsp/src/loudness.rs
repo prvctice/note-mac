@@ -62,6 +62,9 @@ pub fn k_weighting(rate: f64) -> [Section; 2] {
     [shelf, highpass]
 }
 
+/// Short-term loudness looks back this many 100 ms hops (3 s).
+const SHORT_HOPS: usize = 30;
+
 /// Gated integrated loudness, fed a frame at a time (400 ms blocks every
 /// 100 ms, absolute gate -70 LUFS, relative gate -10 LU), stereo with unit
 /// channel weights. Keeps the block's weighted powers in a ring; only one
@@ -74,6 +77,10 @@ pub struct Loudness {
     sum: f64,
     index: usize,
     powers: Vec<f64>,
+    /// The mean power of each of the last 3 s of hops, and the running one.
+    recent: [f64; SHORT_HOPS],
+    hops: usize,
+    hop: f64,
 }
 impl Loudness {
     pub fn new(rate: f64) -> Self {
@@ -84,6 +91,9 @@ impl Loudness {
             sum: 0.0,
             index: 0,
             powers: Vec::new(),
+            recent: [0.0; SHORT_HOPS],
+            hops: 0,
+            hop: 0.0,
         }
     }
     pub fn push(&mut self, left: f32, right: f32) {
@@ -96,9 +106,29 @@ impl Loudness {
         let index = self.index;
         self.sum += power - std::mem::replace(&mut self.ring[index % block], power);
         if index + 1 >= block && (index + 1 - block) % self.step == 0 {
-            self.powers.push(self.sum / block as f64);
+            // A block under the absolute gate never counts: not kept, so a
+            // meter left running on silence does not grow.
+            let mean = self.sum / block as f64;
+            if mean > ABSOLUTE_GATE_POWER {
+                self.powers.push(mean);
+            }
+        }
+        self.hop += power;
+        if (index + 1) % self.step == 0 {
+            self.recent[self.hops % SHORT_HOPS] = self.hop / self.step as f64;
+            self.hops += 1;
+            self.hop = 0.0;
         }
         self.index += 1;
+    }
+    /// Short-term loudness, LUFS: the last 3 s, ungated; `None` before 3 s
+    /// have been heard, or when they are under -70 LUFS.
+    pub fn short_term(&self) -> Option<f64> {
+        if self.hops < SHORT_HOPS {
+            return None;
+        }
+        let mean = self.recent.iter().sum::<f64>() / SHORT_HOPS as f64;
+        (mean > ABSOLUTE_GATE_POWER).then(|| -0.691 + 10.0 * mean.log10())
     }
     /// LUFS; `None` when no block passes the gates (silence, or shorter
     /// than one block).
@@ -132,6 +162,9 @@ pub fn integrated_loudness(left: &[f32], right: &[f32], rate: f64) -> Option<f64
     }
     meter.integrated()
 }
+
+/// The power at -70 LUFS.
+const ABSOLUTE_GATE_POWER: f64 = 1.1724e-7;
 
 const PHASES: usize = 4;
 const TAPS: usize = 32;
@@ -211,4 +244,62 @@ pub fn true_peak_db(left: &[f32], right: &[f32]) -> f64 {
         meter.push(l, r);
     }
     meter.db()
+}
+
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    const RATE: f64 = 48_000.0;
+    fn sine(frequency: f64, db: f64, seconds: f64, phase: f64) -> Vec<f32> {
+        let a = 10f64.powf(db / 20.0);
+        (0..(seconds * RATE) as usize)
+            .map(|n| (a * (2.0 * PI * frequency * n as f64 / RATE + phase).sin()) as f32)
+            .collect()
+    }
+    /// EBU Tech 3341 case 1 and BS.1770's own reference: a stereo 1 kHz sine
+    /// at -23 dBFS reads -23 LUFS, integrated and short-term; one channel of
+    /// 997 Hz at 0 dBFS reads -3.01.
+    #[test]
+    fn reference_sines_read_their_loudness() {
+        let tone = sine(1000.0, -23.0, 20.0, 0.0);
+        let mut meter = Loudness::new(RATE);
+        for (n, &x) in tone.iter().enumerate() {
+            meter.push(x, x);
+            if n == 2 * RATE as usize {
+                assert_eq!(meter.short_term(), None, "not 3 s yet");
+            }
+        }
+        let (i, s) = (meter.integrated().unwrap(), meter.short_term().unwrap());
+        assert!((i + 23.0).abs() < 0.1, "{i}");
+        assert!((s + 23.0).abs() < 0.1, "{s}");
+        let full = sine(997.0, 0.0, 5.0, 0.0);
+        let one = integrated_loudness(&full, &vec![0.0; full.len()], RATE).unwrap();
+        assert!((one + 3.01).abs() < 0.1, "{one}");
+    }
+    #[test]
+    fn silence_reads_nothing_and_keeps_nothing() {
+        let tone = sine(1000.0, -23.0, 5.0, 0.0);
+        let mut meter = Loudness::new(RATE);
+        for &x in &tone {
+            meter.push(x, x);
+        }
+        let heard = meter.integrated().unwrap();
+        for _ in 0..(60.0 * RATE) as usize {
+            meter.push(0.0, 0.0);
+        }
+        assert!(meter.powers.len() < 60, "{}", meter.powers.len());
+        assert_eq!(meter.short_term(), None);
+        // Only the three blocks straddling the end are added to it.
+        assert!((meter.integrated().unwrap() - heard).abs() < 0.2);
+    }
+    /// A sine at a quarter of the rate, sampled 45 degrees off its crests:
+    /// the samples peak 3 dB under the wave.
+    #[test]
+    fn true_peak_finds_what_lies_between_samples() {
+        let tone = sine(12_000.0, 0.0, 0.5, PI / 4.0);
+        let sample = tone.iter().fold(0f32, |p, x| p.max(x.abs()));
+        assert!((db_amplitude(f64::from(sample)) + 3.01).abs() < 0.05);
+        let peak = true_peak_db(&tone, &tone);
+        assert!(peak.abs() < 0.2, "{peak}");
+    }
 }

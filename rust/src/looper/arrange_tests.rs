@@ -394,12 +394,13 @@ fn butted_audio_parts_hand_over_on_the_same_beat() {
             {"track":0,"notes":[],"span":[4,6],"audio":{"id":"take-2","at":4}}]),
     );
     let played = played_audio(&mut host, &looper, 3.5);
-    assert_eq!(played.len(), 3, "each part plays once: {played:?}");
+    // The split take plays as one across its cut; the next take follows it.
+    assert_eq!(played.len(), 2, "{played:?}");
     for pair in played.windows(2) {
         // The next part starts on the frame the last one ends.
         assert!(close(pair[0].3, pair[1].1), "{pair:?}");
     }
-    assert!(close(played[1].2, 2.0) && close(played[2].2, 0.0));
+    assert!(close(played[0].2, 0.0) && close(played[1].2, 0.0), "{played:?}");
 }
 
 #[test]

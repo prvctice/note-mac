@@ -77,7 +77,7 @@ function choiceValues(key) {
 }
 
 // ================= Shape checks =================
-assert.equal(NoteScenes.list.length, 15, 'catalog must have 15 scenes');
+assert.equal(NoteScenes.list.length, 16, 'catalog must have 16 scenes');
 const ids = NoteScenes.list.map(s => s.id);
 assert.equal(new Set(ids).size, ids.length, 'scene ids must be unique');
 assert.equal(ids.indexOf('skate'), -1, 'Nature is taken out');
@@ -89,15 +89,15 @@ assert.equal(NoteScenes.groups.length, 4, 'catalog must have 4 groups');
 // Array constructor as this realm, so compare via JSON rather than deepEqual.
 assert.equal(JSON.stringify(NoteScenes.groups.map(g => g.name)), JSON.stringify(['Water', 'Film', 'Worlds', 'Light']));
 // The first visit and the welcome tour have their own order.
-assert.equal(JSON.stringify(ids), JSON.stringify(['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
+assert.equal(JSON.stringify(ids), JSON.stringify(['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow', 'phosphor-cat']));
 assert.equal(NoteScenes.groups.reduce((n, g) => n + g.scenes.length, 0), ids.length, 'every scene belongs to one group');
 // The Visual panel lists the same scenes, the newest first.
-assert.equal(JSON.stringify(NoteScenes.panel.map(s => s.id)), JSON.stringify(['halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
+assert.equal(JSON.stringify(NoteScenes.panel.map(s => s.id)), JSON.stringify(['phosphor-cat', 'halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow']));
 assert.equal(NoteScenes.panel.length, ids.length);
 assert.ok(NoteScenes.panel.every(s => NoteScenes.byId(s.id) === s));
 
 // MIDI assignments stay stable across display reorders.
-const programs = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation'];
+const programs = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation', 'phosphor-cat'];
 assert.deepEqual(programs.map((_, n) => NoteScenes.byProgram(n).id), programs);
 for (const n of [-1, 0.5, programs.length, NaN]) assert.equal(NoteScenes.byProgram(n), null);
 NoteScenes.list.forEach(function (s, i) { assert.equal(NoteScenes.index(s.id), i); });
@@ -111,7 +111,7 @@ NoteScenes.list.forEach(function (scene) {
 });
 
 // ================= Looks =================
-const NO_LOOKS = ['overflow', 'signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus', 'murmuration'];
+const NO_LOOKS = ['overflow', 'signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus', 'murmuration', 'phosphor-cat'];
 const close = (a, b) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= 0.001;
 // The settings a subject option applies: its `values`, else {[key]: value}.
 function optionValues(subject, option) {
@@ -250,7 +250,7 @@ NoteScenes.list.forEach(function (scene) {
   assert.equal(NoteScenes.subjectFor(scene.id, bogus), null, at + ' unknown values read as null');
 });
 // Owner decisions: no choices for Signal and Living Garden, no Sphere in Prism, Day/Night Aquarium.
-for (const id of ['signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus']) {
+for (const id of ['signal', 'shimmer', 'static', 'blue-hour', 'garden', 'cumulus', 'phosphor-cat']) {
   assert.equal(NoteScenes.byId(id).subject, undefined, id + ' has no subject');
   assert.equal(NoteScenes.byId(id).looks.length, 0, id + ' has no looks');
 }

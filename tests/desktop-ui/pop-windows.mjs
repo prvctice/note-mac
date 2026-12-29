@@ -18,7 +18,7 @@
 //     back docks it.
 //   - Visual: pops out; the window lists the scenes with the main window's lit; a scene chosen in either shows in both;
 //     Put back docks it.
-//   - Visual opens compact to fit all fifteen scenes, then returns to tall when enlarged. Other panels open tall.
+//   - Visual opens compact to fit all sixteen scenes, then returns to tall when enlarged. Other panels open tall.
 // Pictures of each popped-out panel in artifacts/usability/final/pop-windows/.
 //   node tests/desktop-ui/pop-windows.mjs        (needs npm run build:ts)
 import assert from 'node:assert/strict';
@@ -89,6 +89,8 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await lib.key('End'); await sleep(100); await lib.key('Enter');
   await page.waitFor(`__fakeDesktop.state().songs.songs.length === ${n2 - 1}`, {what: 'the song deleted in the window'});
   await lib.waitFor(`!document.getElementById('library-undo').hidden`, {what: 'the window offers Undo'});
+  // The main window hears of it from the app's next state, later than the window on a busy machine.
+  await page.waitFor(`document.body.textContent.includes('to undo')`, {what: 'the main window offers Undo too'});
   await read(`document.activeElement?.blur?.(), true`);
   await page.key('z', 4);
   await page.waitFor(`__fakeDesktop.state().songs.songs.some(s => s.id === ${J(victim)})`, {what: '⌘Z in the main window restores the song deleted in the window'});
@@ -250,7 +252,8 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await read(`__vizi.shell.visual.choose('constellation'), true`);
   await vi.waitFor(`document.querySelector('#side-panel .vis-row.lit')?.dataset.sceneId === 'constellation'`, {what: 'the main window\'s scene shows in the window'});
   await shoot(vi, 'visual');
-  await vi.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 860, deviceScaleFactor: 1, mobile: false});
+  // (The tall form of the sixteen visuals needs a window a little past 860.)
+  await vi.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 920, deviceScaleFactor: 1, mobile: false});
   await vi.waitFor(`!document.querySelector('#side-panel .kit-shell').classList.contains('short')`, {what: 'Visual returns to tall with room for every row'});
   assert.ok(await vi.eval(wholeList), 'all scenes fit the tall window');
   await putBack(vi, 'visual');

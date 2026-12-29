@@ -29,6 +29,7 @@ use note_instrument::Field;
 use note_instrument_lab::capture::{self, fit};
 use note_instrument_lab::{audio_file, Audio};
 use note_native_audio::library::{Catalog, Paths, Status};
+use note_native_audio::logbook;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -157,6 +158,7 @@ impl Maker {
                             .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()))
                             .unwrap_or_default();
                         eprintln!("NOTE capture of {}: panic {what}", path.display());
+                        kept(&path, "stopped", &what);
                         Err(format!("Couldn't make an instrument from {name}."))
                     });
                     match &outcome {
@@ -404,6 +406,7 @@ fn make(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire::Capture
                         .map(|i| i.message.clone())
                         .unwrap_or_default();
                     eprintln!("NOTE capture: the library refused {id}: {why}");
+                    logbook::write(format!("NOTE capture: the library refused the instrument: {}", why.replace(id, "…")));
                     return Err(format!("{name} is captured, but it can't play: {why}"));
                 }
                 _ => {}
@@ -414,6 +417,15 @@ fn make(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire::Capture
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A failed capture in the log, without the recording's name or place.
+fn kept(path: &Path, what: &str, error: &impl std::fmt::Display) {
+    let mut error = error.to_string().replace(&*path.to_string_lossy(), "…");
+    for name in [path.file_name(), path.file_stem()].into_iter().flatten() {
+        error = error.replace(&*name.to_string_lossy(), "…");
+    }
+    logbook::write(format!("NOTE capture {what}: {error}"));
 }
 
 /// Read, analyze, fit, write and publish into the library folder (the tests' way in: no steps said).
@@ -436,6 +448,7 @@ fn capture_steps(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire
     }
     let audio: Audio = audio_file::read(path).map_err(|e| {
         eprintln!("NOTE capture of {}: {e}", path.display());
+        kept(path, "could not read the recording", &e);
         format!("Couldn't read {file_name}. NOTE reads WAV, AIFF and FLAC.")
     })?;
     if audio.left.is_empty() {
@@ -488,6 +501,7 @@ fn capture_steps(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire
     step(wire::CaptureStep::Fitting);
     let mut result = fit::fit(&report, &audio, &options).map_err(|e| {
         eprintln!("NOTE capture of {}: {e}", path.display());
+        kept(path, "could not fit it", &e);
         couldnt()
     })?;
     drop(audio);
@@ -513,6 +527,7 @@ fn capture_steps(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire
     let stands_on = if result.definition.is_some() {
         fit::library::write_library(&result, &staging).map_err(|e| {
             eprintln!("NOTE capture of {}: {e}", path.display());
+            kept(path, "could not write it", &e);
             couldnt()
         })?;
         None
@@ -520,6 +535,7 @@ fn capture_steps(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire
         let builtin = closest_builtin(report.instrument.kind, report.attitude.tone.centroid_hz);
         write_character_only(&result, builtin, &name, &staging.join(&id)).map_err(|e| {
             eprintln!("NOTE capture of {}: {e}", path.display());
+            kept(path, "could not write it", &e);
             couldnt()
         })?;
         Some(builtin)
@@ -536,11 +552,13 @@ fn capture_steps(setup: &Setup, path: &Path, file_name: &str, step: &dyn Fn(wire
         let file = characters.join(format!("{}.json", shared::character_id(&id, field)));
         if let Err(e) = shared::write_atomic(&file, &pretty(doc)) {
             eprintln!("NOTE capture: {}: {e}", file.display());
+            kept(path, "could not keep a character", &e);
         }
     }
     let target = instruments.join(&id);
     std::fs::rename(staging.join(&id), &target).map_err(|e| {
         eprintln!("NOTE capture: publish {}: {e}", target.display());
+        kept(path, "could not publish it", &e);
         couldnt()
     })?;
     drop(cleanup);

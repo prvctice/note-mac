@@ -144,8 +144,7 @@ fn dispatch(
             .recv_timeout(WAIT)
             .map_err(|_| "NOTE did not answer the song read.")??;
         let view = &captured.arrangement.arrangement;
-        // A bar is four beats: the song has no other meter.
-        let meter = 4.0;
+        let meter = view.state.meter.unwrap_or_default().bar();
         let matches_read = args["session"] == session
             && args["song_id"] == id
             && args["revision"].as_u64() == Some(view.revision);
@@ -427,7 +426,8 @@ fn put_drums(
                 .ok_or("Invalid starting bar.")
         })
         .transpose()?;
-    let bars = (pattern.beats() / meter).ceil() as u16;
+    // The reference is in four-beat bars; each becomes a bar of the song.
+    let bars = (pattern.beats() / 4.0).ceil() as u16;
     let song_bars = (view.state.beats / meter).ceil() as u16;
     let edit = DrumEdit::PlaceReference {
         pattern,

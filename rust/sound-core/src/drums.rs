@@ -246,6 +246,8 @@ pub struct Fader {
     pub plan: Option<(usize, u64)>,
     pub gain: f64,
     pub pan: f64,
+    /// The low cut's corner in Hz (0: off).
+    pub cut: f64,
 }
 /// The drums' strip to send, if any: from the song's drums (`song`: their
 /// strip; unity and centre without drums), on the bound kit's bus (`plan`),
@@ -262,6 +264,7 @@ pub fn fader_to_send(
         plan,
         gain: note_core::mixer::gain(strip.level),
         pan: strip.pan,
+        cut: strip.low_cut,
     };
     if sent == Some(wanted) || (sent.is_none() && (song.is_none() || plan.is_none())) {
         return None;
@@ -503,7 +506,8 @@ mod tests {
             Fader {
                 plan: Some((3, 1)),
                 gain: 1.0,
-                pan: 0.0
+                pan: 0.0,
+                cut: 0.0
             }
         );
         assert_eq!(

@@ -1,6 +1,7 @@
 //! Portable beat looper. Rust owns the document, recording/playback state and
 //! edit history. An operation yields one typed host effect at a time. Reentrant
 //! operations share state, but no state borrow is held across a host callback.
+use crate::signature::TimeSignature;
 use crate::drum_machine::{self, DrumEdit, DrumMachine, DrumView, HitSound, Playback};
 use crate::loop_format::{
     self, AudioClip, Layer, LoopData, LoopNote, MoveLane, TrackKind, WheelPoint, MAX_BEATS,
@@ -103,10 +104,16 @@ pub struct Document {
     pub end_set: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cycle: Option<[f64; 2]>,
+    /// [`LoopData::meter`](loop_format::LoopData::meter).
+    #[serde(default)]
+    pub meter: Option<TimeSignature>,
     pub layers: Vec<Layer>,
     pub muted: Vec<bool>,
     pub soloed: Vec<bool>,
     pub quantize: Vec<f64>,
+    /// [`LoopData::strength`](loop_format::LoopData::strength).
+    #[serde(default, rename = "quantizeStrength")]
+    pub strength: Vec<f64>,
     pub instruments: Vec<Option<InstrumentId>>,
     #[serde(default)]
     pub kinds: Vec<TrackKind>,
@@ -179,10 +186,14 @@ impl Serialize for Document {
             end_set: bool,
             #[serde(skip_serializing_if = "Option::is_none")]
             cycle: Option<[f64; 2]>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            meter: Option<TimeSignature>,
             layers: Vec<SnapshotLayer<'a>>,
             muted: &'a [bool],
             soloed: &'a [bool],
             quantize: &'a [f64],
+            #[serde(rename = "quantizeStrength", skip_serializing_if = "loop_format::full_strength")]
+            strength: &'a [f64],
             instruments: &'a [Option<InstrumentId>],
             #[serde(skip_serializing_if = "loop_format::all_midi")]
             kinds: &'a [TrackKind],
@@ -207,6 +218,7 @@ impl Serialize for Document {
             length: self.length,
             end_set: self.end_set,
             cycle: self.cycle,
+            meter: self.meter,
             layers: self
                 .layers
                 .iter()
@@ -230,6 +242,7 @@ impl Serialize for Document {
             muted: &self.muted[..cut(self.muted.len())],
             soloed: &self.soloed[..cut(self.soloed.len())],
             quantize: &self.quantize[..cut(self.quantize.len())],
+            strength: &self.strength[..cut(self.strength.len())],
             instruments: &self.instruments[..cut(self.instruments.len())],
             kinds: &self.kinds[..cut(self.kinds.len())],
             sound: self.sound.as_deref().map(|sound| {
@@ -261,6 +274,7 @@ impl From<LoopData> for Document {
             length: value.length,
             end_set: value.end_set,
             cycle: value.cycle,
+            meter: value.meter,
             kinds: value.kinds,
             sound: value.sound.map(Box::new),
             drums: value.drums.map(Box::new),
@@ -268,6 +282,7 @@ impl From<LoopData> for Document {
             muted: value.muted,
             soloed: value.soloed,
             quantize: value.quantize,
+            strength: value.strength,
             instruments: value
                 .instruments
                 .into_iter()
@@ -344,6 +359,11 @@ impl Document {
         }
         changed
     }
+    /// A bar of this song in beats: its time signature's.
+    pub fn bar(&self) -> f64 {
+        self.meter.unwrap_or_default().bar()
+    }
+
     /// Where the song ends for an export, in beats (at most its length).
     ///
     /// A song whose end was set by hand ([`Self::end_set`]) ends there, at
@@ -371,8 +391,10 @@ impl Document {
         let pattern_end = self.pattern_end(bar);
         let flag = |list: &[bool], t: usize| list.get(t).copied().unwrap_or(false);
         let drums = self.drums.as_deref();
-        let any_solo = (0..self.soloed.len()).any(|t| flag(&self.soloed, t))
-            || drums.is_some_and(|d| d.strip.solo);
+        // A soloed shared channel alone keeps every strip playing into it.
+        let any_solo = ((0..self.soloed.len()).any(|t| flag(&self.soloed, t))
+            || drums.is_some_and(|d| d.strip.solo))
+            && !self.racks.as_ref().is_some_and(|r| r.shared_solo());
         let silent = |t: usize| flag(&self.muted, t) || (any_solo && !flag(&self.soloed, t));
         let end = |heard: bool| {
             let parts = self
@@ -462,7 +484,9 @@ fn validate_document(doc: Document, tracks: usize, audio: bool) -> Option<Docume
         muted: doc.muted,
         soloed: doc.soloed,
         quantize: doc.quantize,
+        strength: doc.strength,
         cycle: doc.cycle,
+        meter: doc.meter,
         kinds: doc.kinds,
         sound: doc.sound.map(|s| *s),
         instruments: instruments
@@ -595,6 +619,10 @@ pub struct Publication {
     /// Play has something to play: notes, or drums with a beat. The one
     /// answer to "can it play" ([`playable`]); Play does nothing without it.
     pub playable: bool,
+    /// The song's time signature, when it is not 4/4.
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meter: Option<TimeSignature>,
     /// The drum machine's playhead (songs with drums): the pattern playing,
     /// each voice's step, whether a fill plays and a queued pattern.
     /// Published with every state, as often as the beat (each sixteenth
@@ -729,6 +757,8 @@ mod arrange_tests;
 #[cfg(test)]
 mod drum_tests;
 #[cfg(test)]
+mod editing_tests;
+#[cfg(test)]
 mod editor_tests;
 #[cfg(test)]
 mod history_tests;
@@ -739,12 +769,24 @@ mod phase_tests;
 #[cfg(test)]
 mod recording_tests;
 #[cfg(test)]
+mod wrap_tests;
+#[cfg(test)]
 mod track_count_tests;
 #[cfg(test)]
 mod rack_tests;
+#[cfg(test)]
+mod shared_tests;
 mod bass;
 mod movement;
+mod section;
+#[cfg(test)]
+mod section_tests;
+#[cfg(test)]
+mod meter_tests;
+pub use section::SectionOp;
 mod settings;
+mod shared;
+pub use shared::{SharedGate, SharedGates};
 pub use settings::{Change, Setting};
 mod pass_copy;
 mod region_clip;
@@ -755,6 +797,7 @@ pub enum Query {
     Muted(f64),
     Soloed(f64),
     Quantized(f64),
+    QuantizeStrength(f64),
     Instrument(f64),
     CanUndo,
     CanRedo,
@@ -900,6 +943,23 @@ pub enum Command {
     TrackInfo,
     SetLoop(bool),
     Quantize(f64, f64),
+    /// How far the track's quantize moves a note, 0–1. The changes of one
+    /// drag (`gesture`) are one undo step.
+    /// An audio part's volume (dB) and fade lengths (beats), each left as it
+    /// is when absent; a drag's or a typed run's changes (`gesture`) are one
+    /// undo step. See `loop_format::AudioClip`.
+    AudioShape {
+        index: f64,
+        gain: Option<f64>,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        gesture: Option<u64>,
+    },
+    QuantizeStrength {
+        track: f64,
+        strength: f64,
+        gesture: Option<u64>,
+    },
     SetLength(f64),
     Locate(f64),
     EditNote(f64, NoteChange),
@@ -926,6 +986,10 @@ pub enum Command {
     /// for ahead. The song does not change. Replies whether it was running.
     Resync,
     SetCycle(Option<f64>, Option<f64>),
+    /// The song's time signature. Every note and part stays where it is in
+    /// time; bars are drawn, counted and clicked from it, and the drums'
+    /// patterns are laid out in its bars. One undo step.
+    Meter(TimeSignature),
     RegionMove {
         index: f64,
         delta: f64,
@@ -938,6 +1002,12 @@ pub enum Command {
         track: Option<f64>,
     },
     RegionSplit(f64, f64),
+    /// Move, duplicate, insert or delete the cycle range on every track
+    /// (`to`: where a moved range goes).
+    Section {
+        op: SectionOp,
+        to: Option<f64>,
+    },
     RegionLoop(f64, f64),
     /// Take the recorded knob movement off a part (every take of it). One
     /// undo step. Answers `Bool`: false when it had none.
@@ -1014,6 +1084,19 @@ pub enum Command {
     Volume {
         strip: loop_format::RackStrip,
         points: Vec<[f64; 2]>,
+    },
+    /// Another control's lane (`loop_format::LaneControl`).
+    Lane {
+        strip: loop_format::RackStrip,
+        to: String,
+        points: Vec<[f64; 2]>,
+    },
+    /// An edit of the song's shared channels: an undo step, one for a
+    /// gesture, as a rack's (mute and solo are none, as a track's).
+    /// Answers `Bool`: whether anything changed.
+    Shared {
+        edit: loop_format::SharedEdit,
+        gesture: Option<u64>,
     },
     Query(Query),
     Dispose,
@@ -1287,6 +1370,9 @@ impl<V: Clone> Ordered<V> {
         self.items.len()
     }
 }
+/// A key struck closer than this (beats) before the loop comes round, and
+/// held over it, waits for its release to say which pass it belongs to.
+const EARLY: f64 = 0.125;
 #[derive(Clone, Copy, Debug)]
 struct Input {
     beat: f64,
@@ -1320,7 +1406,9 @@ struct Saved {
     length: f64,
     end_set: bool,
     quant: Vec<f64>,
+    strength: Vec<f64>,
     cycle: Option<Cycle>,
+    meter: Option<TimeSignature>,
     kinds: Vec<TrackKind>,
     drums: Option<Box<DrumMachine>>,
     /// The tracks in use.
@@ -1536,6 +1624,27 @@ pub struct ClipCount {
     pub beat: f64,
     /// Beats from the take's first sample to where the part starts.
     pub lead: f64,
+    /// The part's volume and fades.
+    pub envelope: Envelope,
+}
+/// A part's volume and fades as a host plays them. Each fade is `[from, to]`
+/// in seconds from the `when` of the clip it comes with (before it when
+/// negative), with a quarter-sine shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Envelope {
+    /// Linear.
+    pub gain: f64,
+    pub fade_in: Option<[f64; 2]>,
+    pub fade_out: Option<[f64; 2]>,
+}
+impl Default for Envelope {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            fade_in: None,
+            fade_out: None,
+        }
+    }
 }
 /// One audio layer's sounding window inside the loop cycle.
 #[derive(Clone, Debug)]
@@ -1549,14 +1658,54 @@ struct ClipEvent {
     tempo: Option<f64>,
     /// Beats of the take before the part starts.
     lead: f64,
+    /// The part's volume in dB, and its fades in cycle-relative beats.
+    gain: f64,
+    fade_in: Option<[f64; 2]>,
+    fade_out: Option<[f64; 2]>,
 }
 impl ClipEvent {
-    fn count(&self, phase: f64) -> ClipCount {
+    fn count(&self, phase: f64, spb: f64) -> ClipCount {
+        let seconds = |r: Option<[f64; 2]>| r.map(|r| r.map(|beat| (beat - phase) * spb));
         ClipCount {
             tempo: self.tempo,
             beat: phase - self.at,
             lead: self.lead,
+            envelope: Envelope {
+                gain: if self.gain == 0.0 { 1.0 } else { 10f64.powf(self.gain / 20.0) },
+                fade_in: seconds(self.fade_in),
+                fade_out: seconds(self.fade_out),
+            },
         }
+    }
+    /// Takes in `next` when the two play on as one clip: the same take at the
+    /// same place, the same volume, and fades that agree at the join. A split
+    /// part then sounds exactly as it did whole.
+    fn join(&mut self, next: &ClipEvent) -> bool {
+        let at = next.beat;
+        if self.track != next.track
+            || (self.end - at).abs() > 1e-9
+            || self.id != next.id
+            || (self.at - next.at).abs() > 1e-9
+            || self.tempo != next.tempo
+            || self.gain != next.gain
+        {
+            return false;
+        }
+        let same = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9;
+        let fade_in = match (self.fade_in, next.fade_in) {
+            (None, None) => None,
+            (Some(a), Some(b)) if same(a, b) => Some(a),
+            (Some(a), None) if a[1] <= at + 1e-9 => Some(a),
+            _ => return false,
+        };
+        let fade_out = match (self.fade_out, next.fade_out) {
+            (None, None) => None,
+            (Some(a), Some(b)) if same(a, b) => Some(a),
+            (None, Some(b)) if b[0] >= at - 1e-9 => Some(b),
+            _ => return false,
+        };
+        (self.end, self.fade_in, self.fade_out) = (next.end, fade_in, fade_out);
+        true
     }
 }
 #[derive(Clone, Debug)]
@@ -1634,6 +1783,10 @@ struct Pass {
     cycle: f64,
     /// Where the current pass began (a real song beat).
     start: f64,
+    /// The notes this pass took on its downbeat that were struck just before
+    /// it, as the pass before would have them: it gets them back when this
+    /// one is dropped as a sliver.
+    early: Vec<LoopNote>,
     /// The bar length when the recording began: a recorded MIDI part
     /// starts at the bar where recording started.
     bar: f64,
@@ -1660,6 +1813,7 @@ impl Pass {
             cycled: false,
             cycle: 0.0,
             start: 0.0,
+            early: vec![],
             bar,
             lead: None,
             bass: bass::Take::default(),
@@ -1747,6 +1901,8 @@ impl Default for Schedule {
     }
 }
 struct State {
+    /// The song's time signature; `None`: 4/4 (the host's bar).
+    meter: Option<TimeSignature>,
     config: Config,
     /// Only a synchronized launch has a countdown. Keep the resume point
     /// separate from the projected beat until the first sound is due.
@@ -1779,6 +1935,12 @@ struct State {
     muted: Vec<bool>,
     soloed: Vec<bool>,
     quant: Vec<f64>,
+    /// How far each track's quantize moves a note, 0–1.
+    strength: Vec<f64>,
+    /// The gesture of the newest undo step, while it is a strength change's.
+    strength_gesture: Option<u64>,
+    /// And an audio part's volume or fade change's.
+    shape_gesture: Option<u64>,
     inst: Vec<Option<InstrumentId>>,
     /// Each track's own name (`None`: "Track N"), [`loop_format::track_name`].
     names: Vec<Option<String>>,
@@ -1813,6 +1975,8 @@ struct State {
     transport: Transport,
     beat: f64,
     last_time: f64,
+    /// The renderer time the last running [`Query::Position`] read was for.
+    position_time: f64,
     timer: Option<u32>,
     last_published: f64,
     looping: bool,
@@ -1863,12 +2027,16 @@ impl State {
             next_serial: 1,
             events: vec![],
             length: 0.0,
+            meter: None,
             end_set: false,
             armed: 0,
             in_use: if config.variable_tracks { 1 } else { tracks },
             muted: vec![false; tracks],
             soloed: vec![false; tracks],
             quant: vec![0.0; tracks],
+            strength: vec![1.0; tracks],
+            strength_gesture: None,
+            shape_gesture: None,
             inst: vec![None; tracks],
             names: vec![None; tracks],
             racks: loop_format::SongRacks {
@@ -1893,6 +2061,7 @@ impl State {
             transport: Transport::Empty,
             beat: 0.0,
             last_time: 0.0,
+            position_time: 0.0,
             timer: None,
             last_published: -1.0,
             looping: config.looping,
@@ -2243,7 +2412,10 @@ impl State {
     }
     /// Something is soloed: a track, or the drums' strip.
     fn any_solo(&self) -> bool {
-        self.soloed.iter().any(|x| *x) || self.drums.as_ref().is_some_and(|d| d.strip.solo)
+        // (A soloed shared channel keeps every strip playing: they feed it.
+        // The mixer closes their own sound: `Looper::shared_solos`.)
+        !self.racks.shared_solo()
+            && (self.soloed.iter().any(|x| *x) || self.drums.as_ref().is_some_and(|d| d.strip.solo))
     }
     fn silent(&self, t: usize) -> bool {
         self.muted[t] || (self.any_solo() && !self.soloed[t])
@@ -2550,7 +2722,9 @@ impl State {
             length: self.length,
             end_set: self.end_set,
             quant: self.quant.clone(),
+            strength: self.strength.clone(),
             cycle: self.cycle,
+            meter: self.meter,
             kinds: self.kinds.clone(),
             drums: self.drums.clone(),
             tracks: self.tracks_in_use(),
@@ -2640,9 +2814,12 @@ impl State {
         self.muted[t] = false;
         self.soloed[t] = false;
         self.quant[t] = 0.0;
+        self.strength[t] = 1.0;
         self.inst[t] = None;
         self.names[t] = None;
         self.racks.volume.remove(&loop_format::RackStrip::Track(t).volume_key());
+        self.racks.clear_sends(t);
+        self.racks.clear_lanes(loop_format::RackStrip::Track(t));
         if let Some(rack) = self.racks.tracks.get_mut(t) {
             *rack = None;
         }
@@ -2687,8 +2864,19 @@ impl State {
             recorded -= usize::from(oldest.state.is_some());
         }
     }
+    /// The quarter-note beats between two clicks.
+    fn click_unit(&self) -> f64 {
+        self.meter.map_or(1.0, TimeSignature::click)
+    }
+    /// The next click is the first at or after `beat`.
+    fn click_from(&mut self, beat: f64) {
+        let unit = self.click_unit();
+        self.sched.click_next = ((beat - 1e-9) / unit).ceil() * unit;
+    }
     fn remember(&mut self, kind: &'static str, before: Option<Saved>) {
         // Any other step ends a drum gesture's (and a rack gesture's).
+        self.strength_gesture = None;
+        self.shape_gesture = None;
         self.drum_gesture = None;
         self.rack_gesture = None;
         let joins = self.joins_batch();
@@ -2719,6 +2907,8 @@ impl State {
             && (!self.config.variable_tracks || self.tracks_in_use() == 1)
             && !self.muted.iter().chain(&self.soloed).any(|&on| on)
             && self.quant.iter().all(|&q| q == 0.0)
+            && self.meter.is_none()
+            && loop_format::full_strength(&self.strength)
             && self.names.iter().all(Option::is_none)
             && self.racks.is_empty()
     }
@@ -2819,6 +3009,11 @@ impl State {
                 // A repeat plays the take from the same place in the part.
                 let at = audio.at + offset;
                 let lead = l.span.map_or(0.0, |span| span[0] - audio.at);
+                // The fades are of the whole part: in at its start, out at the
+                // end of its last repeat.
+                let repeats = l.span.map_or(0.0, |span| l.loop_end.unwrap_or(span[1]) - span[1]);
+                let fade_in = audio.fade_in.map(|r| r.map(|b| audio.at + b - lo));
+                let fade_out = audio.fade_out.map(|r| r.map(|b| audio.at + b + repeats - lo));
                 for [start, end] in sounding {
                     let from = max(start, lo) - lo;
                     let to = min(end, lo + len) - lo;
@@ -2833,12 +3028,41 @@ impl State {
                         at: at - lo,
                         tempo: audio.tempo,
                         lead,
+                        gain: audio.gain,
+                        fade_in,
+                        fade_out,
                     });
                 }
             }
+            self.clips.sort_by(|a, b| a.track.cmp(&b.track).then(a.beat.total_cmp(&b.beat)));
+            self.clips.dedup_by(|next, kept| kept.join(next));
         }
     }
-    fn snap_list(list: &mut [LoopNote], d: f64, length: f64, looping: bool) {
+    /// Put track `t`'s notes where its quantize now says; whether it had any.
+    fn requantize(&mut self, t: usize) -> bool {
+        let quant = self.quant_of(t);
+        let (length, looping) = (self.length, self.looping);
+        let mut hit = false;
+        for l in &mut self.layers {
+            if l.track == t as f64 {
+                Self::snap_list(&mut l.notes, quant, length, looping);
+                hit = true;
+            }
+        }
+        if hit {
+            self.rebuild();
+        }
+        hit
+    }
+    /// Track `t`'s quantize.
+    fn quant_of(&self, t: usize) -> loop_format::Quant {
+        loop_format::Quant {
+            step: self.quant[t],
+            strength: self.strength[t],
+        }
+    }
+    fn snap_list(list: &mut [LoopNote], quant: impl Into<loop_format::Quant>, length: f64, looping: bool) {
+        let loop_format::Quant { step: d, strength } = quant.into();
         for n in list {
             if d == 0.0 {
                 if let Some(raw) = n.raw.take() {
@@ -2852,13 +3076,20 @@ impl State {
                 n.beat = raw;
                 continue;
             }
-            let mut b = round(raw / d) * d;
-            if raw < length && b >= length {
-                b = if looping {
-                    0.0
-                } else {
-                    ((length - 1e-9) / d).floor() * d
-                };
+            let mut target = round(raw / d) * d;
+            // A note before the end stays before it: where it would land on
+            // the end or past it, it goes to the top of a loop, or to the
+            // last line before the end.
+            if !looping && raw < length && target >= length {
+                target = ((length - 1e-9) / d).floor() * d;
+            }
+            let mut b = if strength >= 1.0 {
+                target
+            } else {
+                raw + strength * (target - raw)
+            };
+            if looping && raw < length && b >= length {
+                b = 0.0;
             }
             n.beat = b;
         }
@@ -2888,9 +3119,9 @@ impl State {
             l.take = Some(number);
             l.active = Some(false);
         }
-        let grid = self.quant[self.armed];
-        if grid != 0.0 {
-            Self::snap_list(&mut l.notes, grid, self.length, self.looping);
+        let quant = self.quant_of(self.armed);
+        if quant.step != 0.0 {
+            Self::snap_list(&mut l.notes, quant, self.length, self.looping);
         }
         l.set_span(self.recorded_span(&l.notes, cycle));
         let end = cycle.unwrap_or(MAX_BEATS);
@@ -2924,9 +3155,9 @@ impl State {
                     n.id = self.next_id;
                     self.next_id += 1.0;
                 }
-                let grid = self.quant[self.armed];
-                if grid != 0.0 {
-                    Self::snap_list(&mut notes, grid, self.length, self.looping);
+                let quant = self.quant_of(self.armed);
+                if quant.step != 0.0 {
+                    Self::snap_list(&mut notes, quant, self.length, self.looping);
                 }
                 let wheels = self.take_wheels();
                 let layer = &mut self.layers[index];
@@ -2999,21 +3230,64 @@ impl State {
         self.punch
             .filter(|_| matches!(self.transport, Transport::Overdubbing(_)))
     }
-    /// A note played before the current pass began (timestamped just before
-    /// the cycle wrapped, handled just after it) belongs to the pass the
-    /// player played it in. Merged passes are one part, so only the takes
-    /// policy needs this: the note joins the previous pass's take, ending
-    /// at the wrap. `start` is its unwrapped start beat.
-    fn record_note_before_pass(&mut self, note: LoopNote, start: f64) -> bool {
-        if self.merges_passes() || !self.looping || self.length == 0.0 {
-            return false;
-        }
-        let Some(pass) = self.pass() else {
-            return false;
+    /// The transport beat the current pass began at, going round a loop.
+    fn lap_start(&self) -> Option<f64> {
+        let pass = self.pass().filter(|_| self.looping && self.length != 0.0)?;
+        Some(pass.cycle * self.loop_len())
+    }
+    /// Transport beat `at` as a beat of the current pass. What was heard a
+    /// moment before the loop came round and is handled after it is at the
+    /// pass's start, not at its end.
+    fn beat_in_pass(&self, at: f64) -> f64 {
+        self.lap_start().map_or(at, |began| {
+            self.loop_lo() + (at - began).clamp(0.0, self.loop_len())
+        })
+    }
+    /// Where a played note over the start of its pass (`began`) goes: on the
+    /// downbeat when it mostly sounds after it, unless the punch range
+    /// starts later. Its length there.
+    fn on_downbeat(&self, from: f64, to: f64, began: f64) -> Option<f64> {
+        let lo = self.loop_lo();
+        let open = self
+            .punch_window()
+            .is_none_or(|[start, end]| lo >= start - 1e-9 && lo < end - 1e-9);
+        (open && to - began > began - from)
+            .then(|| max(0.02, min(to - began, self.loop_len())))
+    }
+    /// Keep a note played `from`..`to` (transport beats) in the pass that
+    /// began at `began` ([`Self::lap_start`]). One struck before that belongs
+    /// to the side it mostly sounds on: this pass, on its downbeat, or the
+    /// pass before, ending at the wrap. Never both, and never longer than
+    /// the pass.
+    fn keep_played(&mut self, midi: f64, input: Input, to: f64, began: Option<f64>) {
+        let from = input.beat;
+        let note = |beat: f64, duration: f64| LoopNote {
+            id: 0.0,
+            beat,
+            duration: max(0.02, duration),
+            midi,
+            velocity: input.velocity,
+            raw: None,
         };
-        let boundary = pass.cycle * self.loop_len();
-        let group = pass.runs[self.armed].group;
-        if start >= boundary - 1e-9 || group == 0.0 {
+        let Some(began) = began.filter(|began| from < began - 1e-9) else {
+            return self.record_note(note(self.real(from), self.span(to - from)));
+        };
+        let before = note(self.real(from), min(to, began) - from);
+        if let Some(duration) = self.on_downbeat(from, to, began) {
+            if let Some(pass) = self.transport.pass_mut() {
+                pass.early.push(before);
+            }
+            self.record_note(note(self.loop_lo(), duration));
+        } else if !self.record_note_before_pass(before.clone()) {
+            self.record_note(before);
+        }
+    }
+    /// Put `note`, played before the current pass began, in the previous
+    /// pass's take. False when there is none: merged passes are one part,
+    /// and a pass that kept nothing made no take.
+    fn record_note_before_pass(&mut self, mut note: LoopNote) -> bool {
+        let group = self.pass().map_or(0.0, |p| p.runs[self.armed].group);
+        if self.merges_passes() || group == 0.0 {
             return false;
         }
         let track = self.armed as f64;
@@ -3024,8 +3298,6 @@ impl State {
         else {
             return false;
         };
-        let mut note = note;
-        note.duration = max(0.02, min(note.duration, boundary - start));
         if let Some([punch_in, punch_out]) = self.punch_window() {
             if note.beat < punch_in - 1e-9 || note.beat >= punch_out - 1e-9 {
                 return true;
@@ -3034,10 +3306,10 @@ impl State {
         }
         note.id = self.next_id;
         self.next_id += 1.0;
-        let grid = self.quant[self.armed];
+        let quant = self.quant_of(self.armed);
         let mut notes = vec![note];
-        if grid != 0.0 {
-            Self::snap_list(&mut notes, grid, self.length, self.looping);
+        if quant.step != 0.0 {
+            Self::snap_list(&mut notes, quant, self.length, self.looping);
         }
         let layer = &mut self.layers[index];
         layer.notes.extend(notes);
@@ -3057,17 +3329,12 @@ impl State {
         }
         self.draft.push(note);
     }
-    fn close_input_at(&mut self, beat: f64) {
+    /// The notes held now end at transport beat `beat`, in the pass that
+    /// began at `began`.
+    fn close_input_at(&mut self, beat: f64, began: Option<f64>) {
         let items = std::mem::take(&mut self.input.items);
         for entry in items {
-            self.record_note(LoopNote {
-                id: 0.0,
-                beat: self.real(entry.value.beat),
-                duration: max(0.02, self.span(beat - entry.value.beat)),
-                midi: entry.key,
-                velocity: entry.value.velocity,
-                raw: None,
-            });
+            self.keep_played(entry.key, entry.value, beat, began);
         }
     }
     /// The recording ends: in each track's run of takes the newest is active.
@@ -3117,10 +3384,12 @@ impl State {
             length: self.stored_length(),
             end_set: self.end_set && self.length > 0.0,
             cycle: self.cycle.map(|c| [c.start, c.end]),
+            meter: self.meter,
             layers: self.layers.clone(),
             muted: self.muted.clone(),
             soloed: self.soloed.clone(),
             quantize: self.quant.clone(),
+            strength: self.strength.clone(),
             instruments: self.inst.clone(),
             names: self.names.clone(),
             racks: (!self.racks.is_empty()).then(|| Box::new(self.racks.clone())),
@@ -3132,6 +3401,16 @@ impl State {
                 loop_format::tidy(&mut doc.layers, 0.0);
             }
             doc.version = loop_format::with_racks(doc.version, doc.racks.as_deref());
+            if self.config.variable_tracks {
+                doc.version = loop_format::with_editing(
+                    doc.version,
+                    &doc.quantize[..tracks.min(doc.quantize.len())],
+                    &doc.strength,
+                    &doc.layers,
+                    doc.meter,
+                    doc.drums.as_deref(),
+                );
+            }
             doc
         })
     }
@@ -3185,6 +3464,11 @@ pub struct VolumeClock {
 }
 
 impl Looper {
+    /// The song's time signature, when it says one: what a host's own clicks,
+    /// count-in and bass read. `None`: 4/4.
+    pub fn meter(&self) -> Option<TimeSignature> {
+        self.state.borrow().meter
+    }
     pub fn new(mut config: Config) -> Self {
         if config.tracks == 0 {
             config.tracks = crate::config::TRACK_COUNT;
@@ -3284,7 +3568,7 @@ impl Looper {
         let start = s.pass().unwrap().start.max(0.);
         let (origin, time) = s.launch.map_or((s.beat, s.last_time), |l| (l.resume, l.when));
         let at = origin + (seconds - time) * tempo / 60.;
-        let mut beat = if s.waiting() || s.counting() || at < 0. { start } else { s.real(at) };
+        let mut beat = if s.waiting() || s.counting() || at < 0. { start } else { s.beat_in_pass(at) };
         if let Some([lo, hi]) = s.punch_window() {
             if beat >= hi { return; }
             beat = beat.max(lo);
@@ -3323,6 +3607,24 @@ impl Looper {
             if let Some(point) = layer.wheel_at(beat) {
                 if let Some(track) = tracks.get_mut(layer.track as usize) { *track = Some(point); }
             }
+        }
+    }
+    /// How the position last read by [`Query::Position`] moves: the renderer
+    /// time it was for and beats a second from there, so a picture can place
+    /// the playhead between reads. `(0, 0)` while it rests (stopped, waiting
+    /// for a first note, counting in, before a synchronized launch).
+    pub fn motion(&self, tempo: f64) -> (f64, f64) {
+        let s = self.state.borrow();
+        let resting = s.timer.is_none()
+            || s.mode() == Mode::Paused
+            || (s.mode() == Mode::Empty && s.length == 0.0)
+            || s.waiting()
+            || s.counting()
+            || s.launch.is_some();
+        if resting {
+            (0.0, 0.0)
+        } else {
+            (s.position_time, (tempo + s.rate_trim) / 60.0)
         }
     }
     /// Where the player heard a key against the running song. A read at
@@ -3378,7 +3680,14 @@ impl Looper {
 }
 /// Normalize preview and committed note changes through the same musical rules.
 /// Track quantize retains reversible raw timing.
-pub fn fit_note(note: &mut LoopNote, change: NoteChange, grid: f64, length: f64, looping: bool) {
+pub fn fit_note(
+    note: &mut LoopNote,
+    change: NoteChange,
+    quant: impl Into<loop_format::Quant>,
+    length: f64,
+    looping: bool,
+) {
+    let quant = quant.into();
     if let Some(midi) = finite(change.midi) {
         note.midi = min(127.0, max(0.0, round(midi)));
     }
@@ -3390,9 +3699,9 @@ pub fn fit_note(note: &mut LoopNote, change: NoteChange, grid: f64, length: f64,
     }
     if let Some(beat) = finite(change.beat) {
         let beat = min(MAX_BEATS - 0.02, max(0.0, beat));
-        if grid != 0.0 {
+        if quant.step != 0.0 {
             note.raw = Some(beat);
-            State::snap_list(std::slice::from_mut(note), grid, length, looping);
+            State::snap_list(std::slice::from_mut(note), quant, length, looping);
         } else {
             note.beat = beat;
             note.raw = None;
@@ -3458,9 +3767,15 @@ fn moved_part_note(layer: &Layer, note: &LoopNote, delta: f64) -> Option<LoopNot
     }
     moved_note(note, delta)
 }
-pub fn retarget_note(note: &mut LoopNote, grid: f64, length: f64, looping: bool) {
-    if grid != 0.0 {
-        State::snap_list(std::slice::from_mut(note), grid, length, looping);
+pub fn retarget_note(
+    note: &mut LoopNote,
+    quant: impl Into<loop_format::Quant>,
+    length: f64,
+    looping: bool,
+) {
+    let quant = quant.into();
+    if quant.step != 0.0 {
+        State::snap_list(std::slice::from_mut(note), quant, length, looping);
     } else {
         note.raw = None;
     }
@@ -3522,7 +3837,11 @@ impl Worker {
         let bpm = self.number(Effect::Tempo).await?;
         Ok(bpm + self.state.borrow().rate_trim)
     }
+    /// The bar in beats: the song's time signature, else the host's (4).
     async fn bar(&self) -> Result<f64> {
+        if let Some(meter) = self.state.borrow().meter {
+            return Ok(meter.bar());
+        }
         let value = self.number(Effect::Meter).await?;
         let value = if value == 0.0 || value.is_nan() {
             4.0
@@ -3571,6 +3890,8 @@ impl Worker {
         let delta = if active {
             let now = self.clock().await?;
             let last = self.state.borrow().last_time;
+            // A start timed just ahead holds `beat` until then.
+            self.state.borrow_mut().position_time = max(now, last);
             max(0.0, now - last) * self.tempo().await? / 60.0
         } else {
             0.0
@@ -3648,6 +3969,7 @@ impl Worker {
                 tracks_in_use: s.config.variable_tracks.then(|| s.tracks_in_use()),
                 track_ids: if s.config.variable_tracks { s.ids.clone() } else { Vec::new() },
                 playable: s.playable(),
+                meter: s.meter,
                 racks: (!s.racks.is_empty()).then(|| s.racks.clone()),
             }
         };
@@ -3718,7 +4040,8 @@ impl Worker {
         s.sched.queued.clear();
         s.sched.ahead = max(0.0, min(s.sched.ahead, s.beat));
         if s.sched.click_last > now {
-            s.sched.click_next = s.beat.floor() + 1.0;
+            let beat = s.beat;
+            s.click_from(beat + 2e-9);
             s.sched.click_last = f64::NEG_INFINITY;
         }
         Ok(())
@@ -3785,13 +4108,16 @@ impl Worker {
                 s.sched.click_last = when;
                 Effect::Click {
                     when,
-                    accent: ((at % meter) + meter) % meter == 0.0,
+                    accent: s.meter.map_or(((at % meter) + meter) % meter == 0.0, |m| m.accented(at)),
                     beat: at,
                     count,
                 }
             };
             self.unit(effect).await?;
-            self.state.borrow_mut().sched.click_next += 1.0;
+            {
+                let mut s = self.state.borrow_mut();
+                s.sched.click_next += s.click_unit();
+            }
         }
         Ok(())
     }
@@ -3830,7 +4156,7 @@ impl Worker {
         let spb = 60.0 / self.tempo().await?;
         for c in clips {
             if ph >= c.beat && ph < c.end {
-                let count = c.count(ph);
+                let count = c.count(ph, spb);
                 self.clip(
                     c.track,
                     c.id,
@@ -4226,7 +4552,7 @@ impl Worker {
                 if at > from && at <= to {
                     let beat = self.state.borrow().beat;
                     let when = now + (at - beat) * spb;
-                    let count = c.count(c.beat);
+                    let count = c.count(c.beat, spb);
                     self.clip(
                         c.track,
                         c.id,
@@ -4275,7 +4601,7 @@ impl Worker {
             if !l.queued {
                 self.sync_held(Some(l.resume), Some(l.when)).await?;
                 let mut s = self.state.borrow_mut();
-                s.sched.click_next = (l.resume - 1e-9).ceil();
+                s.click_from(l.resume);
                 s.launch = Some(Launch { queued: true, ..l });
             }
             let mut s = self.state.borrow_mut();
@@ -4417,7 +4743,7 @@ impl Worker {
             (lead != 0.0 || pre != 0.0).then_some(now + lead + pre * spb),
         )
         .await?;
-        self.state.borrow_mut().sched.click_next = (at - pre - 1e-9).ceil();
+        self.state.borrow_mut().click_from(at - pre);
         self.clicks().await
     }
     fn resume_at(&self) -> f64 {
@@ -4517,7 +4843,7 @@ impl Worker {
             for entry in &mut s.input.items {
                 entry.value.beat += shift;
             }
-            s.sched.click_next = (to - 1e-9).ceil();
+            s.click_from(to);
         }
         if self.state.borrow().running() {
             self.sync_held(None, None).await?;
@@ -4609,17 +4935,8 @@ impl Worker {
                 if s.counting() {
                     return Ok(());
                 }
-                let note = LoopNote {
-                    id: 0.0,
-                    beat: s.real(start.beat),
-                    duration: max(0.02, s.span(s.beat - late - start.beat)),
-                    midi,
-                    velocity: start.velocity,
-                    raw: None,
-                };
-                if !s.record_note_before_pass(note.clone(), start.beat) {
-                    s.record_note(note);
-                }
+                let (to, began) = (s.beat - late, s.lap_start());
+                s.keep_played(midi, start, to, began);
             }
         }
         if self.state.borrow().draft.len() >= 4096 {
@@ -4939,6 +5256,7 @@ impl Worker {
                 && s.batch == Batch::Closed
                 && matches!(&edit, DrumEdit::SetStrip { change } if s.live_mixer || (change.mute.is_none() && change.solo.is_none()));
             let mut machine = s.drums.as_deref().cloned().unwrap_or_default();
+            machine.refit(s.meter.unwrap_or_default().steps());
             let before = machine.selected;
             // The drums' Mute and Solo are as a track's: not an undo step of their
             // own (a step's snapshot holds them, as it holds the tracks'). Level and
@@ -5048,6 +5366,7 @@ impl Worker {
             }
             let play = s.drum_playback(bar, base, cycle);
             let mut machine = s.drums.as_deref().cloned().unwrap_or_default();
+            machine.refit(s.meter.unwrap_or_default().steps());
             let Some(rec) =
                 machine.record_hit(voice, song, velocity, quantize, strength, erase, &play)
             else {
@@ -5199,7 +5518,14 @@ impl Worker {
             pass.cycled = true;
             pass.cycle = next;
             let last_wheel = pass.wheels.last().copied();
-            s.close_input_at(boundary);
+            // A key struck a hair before the wrap and still down is most
+            // likely the next pass's downbeat: its release says.
+            let held = std::mem::take(&mut s.input.items);
+            let (early, held): (Vec<_>, Vec<_>) =
+                held.into_iter().partition(|e| boundary - e.value.beat < EARLY);
+            s.input.items = held;
+            s.close_input_at(boundary, Some(ended * length));
+            s.input.items = early;
             let before = s.save();
             let end = s.loop_lo() + length;
             let held = s.held_moves(s.loop_lo());
@@ -5221,6 +5547,7 @@ impl Worker {
             s.keep_bass(boundary, notes, Some(end), !merges);
             let lo = s.loop_lo();
             if let Some(pass) = s.transport.pass_mut() {
+                pass.early.clear();
                 pass.wheels.clear();
                 if let Some(p) = last_wheel { pass.wheels.push(WheelPoint {beat: lo, ..p}); }
                 pass.moves = held;
@@ -5261,7 +5588,8 @@ impl Worker {
         let held_end = self.held_end().await?;
         let (before, was, audio_end) = {
             let mut s = self.state.borrow_mut();
-            s.close_input_at(held_end);
+            let began = s.lap_start();
+            s.close_input_at(held_end, began);
             let audio = s.pass().is_some_and(|p| p.audio.is_some());
             // Where the final audio pass ends, before a first recording sets
             // the length (and so the wrap).
@@ -5356,6 +5684,10 @@ impl Worker {
                     let take = s.pass().is_some_and(|p| p.runs[s.armed].group != 0.0);
                     if take && sliver {
                         added = false;
+                        let early = s.transport.pass_mut().map(|p| std::mem::take(&mut p.early));
+                        for note in early.into_iter().flatten() {
+                            s.record_note_before_pass(note);
+                        }
                     } else {
                         s.add_layer(draft, take, part_end);
                     }
@@ -5522,7 +5854,7 @@ impl Worker {
     async fn restore(&self, saved: Saved, message: String) -> Result<()> {
         let resized = {
             let s = self.state.borrow();
-            (saved.length, saved.cycle) != (s.length, s.cycle)
+            (saved.length, saved.cycle, saved.meter) != (s.length, s.cycle, s.meter)
         };
         let unfitted = saved.unfitted;
         let from = if resized {
@@ -5536,10 +5868,14 @@ impl Worker {
             s.length = saved.length;
             s.end_set = saved.end_set;
             s.quant = saved.quant;
+            s.strength = saved.strength;
+            s.strength_gesture = None;
+            s.shape_gesture = None;
             if saved.names.len() == s.names.len() {
                 s.names = saved.names;
             }
-            s.racks = saved.racks;
+            let now = std::mem::replace(&mut s.racks, saved.racks);
+            s.racks.keep_shared_mutes(&now);
             s.rack_gesture = None;
             if saved.kinds.len() == s.kinds.len() {
                 s.kinds = saved.kinds;
@@ -5577,6 +5913,7 @@ impl Worker {
                 s.ids = saved.ids;
             }
             s.cycle = saved.cycle;
+            s.meter = saved.meter;
             // The drums' Mute and Solo stay as they are, as a track's do (they are
             // no undo step: Command::Drum SetStrip).
             let latches = s.drums.as_ref().map(|m| (m.strip.mute, m.strip.solo));
@@ -5800,6 +6137,8 @@ impl Worker {
         s.muted = vec![false; tracks];
         s.soloed = vec![false; tracks];
         s.quant = vec![0.0; tracks];
+        s.strength = vec![1.0; tracks];
+        s.meter = None;
         s.names.iter_mut().for_each(|n| *n = None);
         s.racks = loop_format::SongRacks {
             tracks: vec![None; tracks],
@@ -6072,6 +6411,7 @@ impl Worker {
             s.kinds[n] = s.kinds[track];
             s.inst[n] = s.inst[track].clone();
             s.quant[n] = s.quant[track];
+            s.strength[n] = s.strength[track];
             s.muted[n] = s.muted[track];
             s.soloed[n] = s.soloed[track];
             let name = s.names[track].clone().unwrap_or_else(|| format!("Track {}", track + 1));
@@ -6087,10 +6427,12 @@ impl Worker {
             if let Some(rack) = s.racks.get(src).cloned() {
                 s.racks.set(dst, Some(rack), tracks);
             }
+            s.racks.copy_sends(track, n);
             if content {
                 if let Some(points) = s.racks.volume.get(&src.volume_key()).cloned() {
                     s.racks.volume.insert(dst.volume_key(), points);
                 }
+                s.racks.copy_lanes(track, n);
                 // Keep takes grouped together within the copy. Audio regions
                 // reference the same immutable take files, with their own trims.
                 let mut groups = std::collections::BTreeMap::new();
@@ -6179,16 +6521,13 @@ impl Worker {
             shift(&mut s.muted, k, false);
             shift(&mut s.soloed, k, false);
             shift(&mut s.quant, k, 0.0);
+            shift(&mut s.strength, k, 1.0);
             shift(&mut s.inst, k, None);
             shift(&mut s.names, k, None);
             shift(&mut s.racks.tracks, k, None);
-            for t in k..n {
-                let key = loop_format::RackStrip::Track(t).volume_key();
-                s.racks.volume.remove(&key);
-                if let Some(points) = s.racks.volume.remove(&loop_format::RackStrip::Track(t + 1).volume_key()) {
-                    s.racks.volume.insert(key, points);
-                }
-            }
+            loop_format::shift_keys(&mut s.racks.volume, k, n);
+            s.racks.shift_sends(k, n);
+            s.racks.shift_lanes(k);
             shift(&mut s.kinds, k, TrackKind::Midi);
             // Rotate only the active places. use_tracks retires the identity at n - 1.
             if let Some(active) = s.ids.get_mut(k..n) {
@@ -6353,7 +6692,7 @@ impl Worker {
         {
             let mut s = self.state.borrow_mut();
             s.remember("edit", None);
-            let grid = s.quant[s.layers[layer].track as usize];
+            let grid = s.quant_of(s.layers[layer].track as usize);
             let length = s.length;
             let looping = s.looping;
             fit_note(
@@ -6459,7 +6798,7 @@ impl Worker {
                     duration: change.duration,
                     velocity: None,
                 },
-                s.quant[track],
+                s.quant_of(track),
                 s.length,
                 s.looping,
             );
@@ -6539,20 +6878,34 @@ impl Worker {
             s.remember("quantize", None);
             s.quant[track] = division;
             s.reach(track + 1);
-            let length = s.length;
-            let looping = s.looping;
-            let mut hit = false;
-            for l in &mut s.layers {
-                if l.track == track as f64 {
-                    State::snap_list(&mut l.notes, division, length, looping);
-                    hit = true;
-                }
-            }
-            if hit {
-                s.rebuild();
-            }
-            hit
+            s.requantize(track)
         };
+        self.requantized(hit).await
+    }
+    /// How far the track's quantize moves a note (0–1). The changes of one
+    /// drag (`gesture`) are one undo step.
+    async fn quantize_strength(&self, track: f64, strength: f64, gesture: Option<u64>) -> Result<()> {
+        let Some(track) = self.state.borrow().track(track) else {
+            return Ok(());
+        };
+        let strength = loop_format::clean_strength(strength);
+        if self.state.borrow().strength[track] == strength {
+            return Ok(());
+        }
+        let hit = {
+            let mut s = self.state.borrow_mut();
+            if !(gesture.is_some() && s.strength_gesture == gesture) {
+                s.remember("quantize", None);
+                s.strength_gesture = gesture;
+            }
+            s.strength[track] = strength;
+            s.reach(track + 1);
+            s.requantize(track)
+        };
+        self.requantized(hit).await
+    }
+    /// The notes moved by a quantize change sound where they are now.
+    async fn requantized(&self, hit: bool) -> Result<()> {
         if hit && self.state.borrow().running() {
             self.sync_held(None, None).await?;
         }
@@ -6653,7 +7006,9 @@ impl Worker {
         self.catch_up().await?;
         if self.state.borrow().mode() == Mode::Overdubbing {
             let held_end = self.held_end().await?;
-            self.state.borrow_mut().close_input_at(held_end);
+            let mut s = self.state.borrow_mut();
+            let began = s.lap_start();
+            s.close_input_at(held_end, began);
         }
         let to = {
             let s = self.state.borrow();
@@ -6673,6 +7028,50 @@ impl Worker {
         }
         self.state.borrow_mut().last_published = -1.0;
         self.publish(String::new()).await
+    }
+    async fn set_meter(&self, meter: TimeSignature) -> Result<bool> {
+        let next = (!meter.is_common()).then_some(meter);
+        {
+            let mut s = self.state.borrow_mut();
+            if s.recording() {
+                return Ok(false);
+            }
+            if s.meter == next {
+                return Ok(true);
+            }
+            s.remember("meter", None);
+            s.meter = next;
+            if let Some(drums) = &mut s.drums {
+                drums.refit(meter.steps());
+            }
+            let beat = s.beat;
+            s.click_from(beat);
+            s.invalidate();
+        }
+        // The range on the ruler moves to the new bar lines, so that what it
+        // shows is what plays and what section edits take.
+        let bar = self.bar().await?;
+        let range = self.state.borrow().cycle;
+        let fitted = range.and_then(|c| normalized_cycle(c.start, c.end, bar));
+        if fitted != range {
+            let place = self.leave_place().await?;
+            {
+                let mut s = self.state.borrow_mut();
+                s.cycle = fitted;
+                // Its last bar may end past a song that stopped inside it.
+                s.length = max(s.length, fitted.map_or(0.0, |c| c.end));
+                s.rebuild();
+            }
+            self.take_place(place).await?;
+            self.state.borrow_mut().last_published = -1.0;
+        }
+        // Drums alone are as long as their bars.
+        if self.state.borrow().layers.is_empty() {
+            self.fit_drums().await?;
+        }
+        self.publish(String::new()).await?;
+        self.changed_notice().await?;
+        Ok(true)
     }
     async fn set_cycle(&self, start: Option<f64>, end: Option<f64>) -> Result<bool> {
         // Changing the cycle under an open audio take would misalign it.
@@ -6758,6 +7157,7 @@ impl Worker {
             let mut s = self.state.borrow_mut();
             if s.recording() || !s.has_content() || !loop_format::valid_volume(&points)
                 || matches!(strip, loop_format::RackStrip::Track(t) if t >= s.tracks_in_use())
+                || matches!(strip, loop_format::RackStrip::Shared(id) if s.racks.channel(id).is_none())
             {
                 return Ok(false);
             }
@@ -6771,6 +7171,27 @@ impl Worker {
             } else {
                 s.racks.volume.insert(key, points);
             }
+        }
+        self.publish(String::new()).await?;
+        self.changed_notice().await?;
+        Ok(true)
+    }
+    /// Replace the lane that moves `to` on `strip`. The same history as a
+    /// volume lane's.
+    async fn set_lane(&self, strip: loop_format::RackStrip, to: String, points: Vec<[f64; 2]>) -> Result<bool> {
+        {
+            let mut s = self.state.borrow_mut();
+            if s.recording() || !s.has_content()
+                || matches!(strip, loop_format::RackStrip::Track(t) if t >= s.tracks_in_use())
+            {
+                return Ok(false);
+            }
+            let mut next = s.racks.clone();
+            if !next.set_lane(strip, &to, points) {
+                return Ok(false);
+            }
+            s.remember("volume", None);
+            s.racks = next;
         }
         self.publish(String::new()).await?;
         self.changed_notice().await?;
@@ -6794,7 +7215,9 @@ impl Worker {
                     return Ok(false);
                 }
             }
-            if s.racks.get(strip) == rack.as_ref() {
+            if s.racks.get(strip) == rack.as_ref()
+                || matches!(strip, loop_format::RackStrip::Shared(id) if s.racks.channel(id).is_none())
+            {
                 return Ok(false);
             }
             s.remember_rack(gesture);
@@ -6884,6 +7307,10 @@ impl Worker {
             s.muted = doc.muted;
             s.soloed = doc.soloed;
             s.quant = doc.quantize;
+            s.strength = doc.strength;
+            let count = s.config.tracks;
+            s.strength.resize(count, 1.0);
+            s.quant.resize(count, 0.0);
             s.inst = doc.instruments;
             let mut names = doc.names;
             names.resize(s.config.tracks, None);
@@ -6911,6 +7338,7 @@ impl Worker {
             }
             s.length = doc.length;
             s.end_set = doc.end_set;
+            s.meter = doc.meter;
             s.cycle = doc.cycle.map(|c| Cycle {
                 start: c[0],
                 end: c[1],
@@ -7004,7 +7432,7 @@ impl Worker {
     }
     fn retarget(&self, notes: &mut [LoopNote], track: usize) {
         let s = self.state.borrow();
-        let grid = s.quant[track];
+        let grid = s.quant_of(track);
         for n in notes {
             retarget_note(n, grid, s.length, s.looping);
         }
@@ -7018,13 +7446,13 @@ impl Worker {
                 continue;
             };
             let t = track.unwrap_or(layer.track as usize);
-            let grid = s.quant[t];
+            let grid = s.quant_of(t);
             let layer = &mut s.layers[i];
             for n in &mut layer.notes {
                 // Snapping a hidden pickup to the destination grid can
                 // push it over the cut and add a note to the performance.
                 if loop_format::before_trim(layer.trimmed, layer.span, n) {
-                    if grid == 0.0 {
+                    if grid.step == 0.0 {
                         n.raw = None;
                     }
                     continue;
@@ -7095,8 +7523,9 @@ impl Worker {
                     continue;
                 }
                 s.layers[i].set_span(Some([start, at]));
+                let halves = s.layers[i].audio.as_ref().map(|a| a.halves(at));
                 let original = &s.layers[i];
-                let new = Layer {
+                let mut new = Layer {
                     track: original.track,
                     notes: vec![],
                     group,
@@ -7107,6 +7536,10 @@ impl Worker {
                     audio: original.audio.clone(),
                     ..Layer::default()
                 };
+                if let Some((left, right)) = halves {
+                    s.layers[i].audio = Some(left);
+                    new.audio = Some(right);
+                }
                 s.layers.insert(pos, new);
                 pos += 1;
             }
@@ -7152,6 +7585,9 @@ impl Worker {
             s.remember("trim", None);
             for &i in &members {
                 let layer = &mut s.layers[i];
+                if let (Some(was), Some(audio)) = (layer.span, layer.audio.as_mut()) {
+                    audio.refade(was, [start, end]);
+                }
                 // A live loop keeps its end while its repeats still follow.
                 layer.set_span(Some([start, end]));
                 if layer.audio.is_none() {
@@ -7161,6 +7597,65 @@ impl Worker {
         }
         let extent = self.state.borrow().extent(members[0], Cycle { start, end });
         self.cover(&[], extent).await?;
+        self.changed().await?;
+        Ok(true)
+    }
+    /// See `Command::AudioShape`: every take of the part.
+    async fn audio_shape(
+        &self,
+        index: f64,
+        gain: Option<f64>,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        gesture: Option<u64>,
+    ) -> Result<bool> {
+        let Some(members) = self.members(index) else {
+            return Ok(false);
+        };
+        if !self.has_audio(&members) || !self.has_audio_only(&members) {
+            return Ok(false);
+        }
+        let finite = |v: Option<f64>| v.filter(|v| v.is_finite());
+        {
+            let mut s = self.state.borrow_mut();
+            if s.recording() {
+                return Ok(false);
+            }
+            let shaped: Vec<(usize, AudioClip)> = members
+                .iter()
+                .filter_map(|&i| {
+                    let layer = &s.layers[i];
+                    let (span, mut clip) = (layer.span?, layer.audio.clone()?);
+                    let room = span[1] - span[0];
+                    if let Some(db) = finite(gain) {
+                        clip.gain = loop_format::clean_gain(db);
+                    }
+                    // Only a length that differs is set: a fade split across a
+                    // cut keeps its shape otherwise.
+                    if let Some(beats) = finite(fade_in).map(|b| b.clamp(0.0, room)) {
+                        if (beats - clip.fade_in_beats(span)).abs() > 1e-9 {
+                            clip.set_fade_in(span[0], beats);
+                        }
+                    }
+                    if let Some(beats) = finite(fade_out).map(|b| b.clamp(0.0, room)) {
+                        if (beats - clip.fade_out_beats(span)).abs() > 1e-9 {
+                            clip.set_fade_out(span[1], beats);
+                        }
+                    }
+                    (Some(&clip) != layer.audio.as_ref()).then_some((i, clip))
+                })
+                .collect();
+            if shaped.is_empty() {
+                return Ok(false);
+            }
+            if !(gesture.is_some() && s.shape_gesture == gesture) {
+                s.remember("part sound", None);
+                s.shape_gesture = gesture;
+            }
+            for (i, clip) in shaped {
+                s.layers[i].audio = Some(clip);
+            }
+        }
         self.changed().await?;
         Ok(true)
     }
@@ -7219,6 +7714,9 @@ impl Worker {
                     track: t as f64,
                     span: Some([at, to]),
                     audio: Some(AudioClip {
+                        gain: 0.0,
+                        fade_in: None,
+                        fade_out: None,
                         id: part.take,
                         at,
                         tempo: part.tempo,
@@ -7278,10 +7776,14 @@ impl Worker {
                     .filter(|&l| loop_format::valid_loop([start, to], l));
                 layer.set_span(Some([start, to]));
                 layer.loop_end = loop_end;
+                // The fades stay on the same audio.
+                let scaled = |r: Option<[f64; 2]>| r.map(|r| r.map(|b| b * p.scale));
                 layer.audio = Some(AudioClip {
-                    id: clip.id,
                     at,
                     tempo: p.tempo,
+                    fade_in: scaled(clip.fade_in),
+                    fade_out: scaled(clip.fade_out),
+                    ..clip
                 });
                 end = max(end, loop_end.unwrap_or(to));
             }
@@ -7989,11 +8491,20 @@ impl Worker {
         if has_input {
             let now = self.live_beat().await?;
             let s = self.state.borrow();
+            let began = s.lap_start();
             for entry in &s.input.items {
+                let from = entry.value.beat;
+                let (beat, duration) = match began.filter(|began| from < began - 1e-9) {
+                    None => (s.real(from), s.span(max(0.0, now - from))),
+                    Some(began) => s.on_downbeat(from, now, began).map_or_else(
+                        || (s.real(from), min(now, began) - from),
+                        |duration| (s.loop_lo(), duration),
+                    ),
+                };
                 out.push(DrawnNote {
                     id: None,
-                    beat: s.real(entry.value.beat),
-                    duration: s.span(max(0.0, now - entry.value.beat)),
+                    beat,
+                    duration,
                     midi: entry.key,
                     velocity: entry.value.velocity,
                     track,
@@ -8207,6 +8718,10 @@ impl Worker {
             Query::Quantized(track) => {
                 let s = self.state.borrow();
                 Response::Number(s.track(track).map(|t| s.quant[t]).unwrap_or(0.0))
+            }
+            Query::QuantizeStrength(track) => {
+                let s = self.state.borrow();
+                Response::Number(s.track(track).map(|t| s.strength[t]).unwrap_or(1.0))
             }
             Query::Instrument(track) => {
                 let s = self.state.borrow();
@@ -8448,6 +8963,21 @@ impl Worker {
                 self.set_loop(on).await?;
                 Response::Unit
             }
+            Command::AudioShape {
+                index,
+                gain,
+                fade_in,
+                fade_out,
+                gesture,
+            } => Response::Bool(self.audio_shape(index, gain, fade_in, fade_out, gesture).await?),
+            Command::QuantizeStrength {
+                track,
+                strength,
+                gesture,
+            } => {
+                self.quantize_strength(track, strength, gesture).await?;
+                Response::Unit
+            }
             Command::Quantize(track, d) => {
                 self.quantize(track, d).await?;
                 Response::Unit
@@ -8473,6 +9003,7 @@ impl Worker {
                 Response::Unit
             }
             Command::SetCycle(start, end) => Response::Bool(self.set_cycle(start, end).await?),
+            Command::Meter(meter) => Response::Bool(self.set_meter(meter).await?),
             Command::RegionMove {
                 index,
                 delta,
@@ -8483,6 +9014,7 @@ impl Worker {
                 Response::OptionalNumber(self.region_duplicate(index, to, track).await?)
             }
             Command::RegionSplit(index, at) => Response::Bool(self.region_split(index, at).await?),
+            Command::Section { op, to } => Response::Bool(self.section(op, to).await?),
             Command::RegionClearMovement(index) => {
                 Response::Bool(self.region_clear_movement(index).await?)
             }
@@ -8527,6 +9059,8 @@ impl Worker {
                 self.drum_fill(on).await?;
                 Response::Unit
             }
+            Command::Shared { edit, gesture } => Response::Bool(self.edit_shared(edit, gesture).await?),
+            Command::Lane { strip, to, points } => Response::Bool(self.set_lane(strip, to, points).await?),
             Command::Volume { strip, points } => Response::Bool(self.set_volume_lane(strip, points).await?),
             Command::Rack {
                 strip,
@@ -8830,6 +9364,28 @@ fn command(kind: u32, a: f64, b: f64, c: f64, flags: u32, payload: &[u8]) -> Opt
         21 => Command::TrackInfo,
         22 => Command::SetLoop(a != 0.0),
         23 => Command::Quantize(a, b),
+        61 => Command::AudioShape {
+            index: a,
+            gain: value.get("gain").and_then(serde_json::Value::as_f64),
+            fade_in: value.get("fadeIn").and_then(serde_json::Value::as_f64),
+            fade_out: value.get("fadeOut").and_then(serde_json::Value::as_f64),
+            gesture: value.get("gesture").and_then(serde_json::Value::as_u64),
+        },
+        62 => Command::Section {
+            op: match a as u8 {
+                0 => SectionOp::Move,
+                1 => SectionOp::Duplicate,
+                2 => SectionOp::Insert,
+                3 => SectionOp::Delete,
+                _ => return None,
+            },
+            to: optional(1, b),
+        },
+        60 => Command::QuantizeStrength {
+            track: a,
+            strength: b,
+            gesture: optional(1, c).map(|g| g as u64),
+        },
         24 => Command::SetLength(a),
         25 => Command::Locate(a),
         26 => Command::EditNote(a, serde_json::from_value(value).ok()?),
@@ -8840,6 +9396,8 @@ fn command(kind: u32, a: f64, b: f64, c: f64, flags: u32, payload: &[u8]) -> Opt
         31 => Command::BatchBegin,
         32 => Command::BatchEnd,
         33 => Command::SetCycle(optional(1, a), optional(2, b)),
+        // The numbers as written: 6/8 is (6, 8).
+        63 => Command::Meter(TimeSignature::new(a as u8, b as u8)?),
         34 => Command::RegionMove {
             index: a,
             delta: b,
@@ -8948,6 +9506,7 @@ fn command(kind: u32, a: f64, b: f64, c: f64, flags: u32, payload: &[u8]) -> Opt
             1 => Query::Muted(b),
             2 => Query::Soloed(b),
             3 => Query::Quantized(b),
+            19 => Query::QuantizeStrength(b),
             4 => Query::Instrument(b),
             5 => Query::CanUndo,
             6 => Query::CanRedo,
@@ -10092,6 +10651,7 @@ mod tests {
             length: 4.0,
             end_set: false,
             cycle: None,
+            meter: None,
             layers: vec![Layer {
                 track: 99.0,
                 notes: vec![LoopNote {
@@ -10107,6 +10667,7 @@ mod tests {
             muted: vec![],
             soloed: vec![],
             quantize: vec![],
+            strength: vec![],
             instruments: vec![],
             tracks: None,
             kinds: vec![],

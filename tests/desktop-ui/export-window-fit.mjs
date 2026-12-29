@@ -80,6 +80,7 @@ try {
       await fake.set({exportHold: null, exportMs: 0});
       await open();
       await at('finished', `e.dataset.state === 'finished'`, 'finished');
+      { const shot = await win.send('Page.captureScreenshot', {format: 'png'}); if (process.env.SHOT) (await import('node:fs')).writeFileSync(process.env.SHOT, Buffer.from(shot.data ?? shot.result.data, 'base64')); }
       await close();
       await fake.set({exportMs: 300, exportFail: 'The file could not be written: the disk is full.'});
       await open();

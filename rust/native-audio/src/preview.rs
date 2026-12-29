@@ -98,6 +98,7 @@ impl PreviewControl {
             start_frame: now,
             end_frame: origin + self.frames,
             fade_in: 0,
+            shape: Default::default(),
         })?;
         self.playing = Some((index, origin, self.key));
         Ok(())

@@ -45,7 +45,7 @@ pub fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "get_song_sound",
         title: "Get the song's sound",
-        description: "Read-only: what each track of the person's open song plays now, from the app's own files (current-loop.json and settings.json in its support folder; nothing is written). Per track: the instrument, mute and solo, its attitude and environment as the Sound panel left them (a shipped or library character, or the instrument's own field, with the axes and any knobs set directly), the pad and knobs, the mixer strip (level, pan, low, mid, high) and its effects rack (the saved chain it came from, each unit's type, on or off, and the values changed from the unit as the Add menu adds it); and the master strip, the master and drums racks, the room's send and the song's shared environment. Says in plain words where a track does not play its instrument as made (for example Worn cassette in place of the instrument's own attitude). Pass a track number to render_phrase to render exactly that track's sound.",
+        description: "Read-only: what each track of the person's open song plays now, from the app's own files (current-loop.json and settings.json in its support folder; nothing is written). Per track: the instrument, mute and solo, its attitude and environment as the Sound panel left them (a shipped or library character, or the instrument's own field, with the axes and any knobs set directly), the pad and knobs, the mixer strip (level, pan, low, mid, high) and its effects rack (the saved chain it came from, each unit's type, on or off, and the values changed from the unit as the Add menu adds it); and the master strip, the master and drums racks, the song's shared effect channels (each one's level, pan, low cut, rack and what each track and the drums send it), the room's send and the song's shared environment. Says in plain words where a track does not play its instrument as made (for example Worn cassette in place of the instrument's own attitude). Pass a track number to render_phrase to render exactly that track's sound.",
         schema: || object(json!({}), &[]),
         read_only: true,
         destructive: false,
@@ -358,7 +358,28 @@ fn get_song_sound(ctx: &mut Ctx, _args: &Value) -> ToolResult<Output> {
     let other_racks = [("drums", racks.drums.as_ref()), ("master", racks.master.as_ref())]
         .into_iter()
         .filter_map(|(name, r)| Some(format!("; {name} rack {}", rack_words(r.filter(|r| !r.units.is_empty())?))))
+        .chain(racks.shared.iter().map(|c| {
+            let rack = c.rack.as_ref().map_or_else(|| "no effects".to_owned(), rack_words);
+            format!("; shared channel {} ({rack}) hears {}", c.name, sends_words(c))
+        }))
         .collect::<String>();
+    let shared: Vec<Value> = racks
+        .shared
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id,
+                "name": c.name,
+                "muted": c.mute,
+                "soloed": c.solo,
+                "level_db": c.level,
+                "pan": c.pan,
+                "low_cut_hz": c.low_cut,
+                "sends": c.sends,
+                "rack": rack_value(c.rack.as_ref()),
+            })
+        })
+        .collect();
     let summary = if files.song.is_none() {
         format!("No song is open in {} (no {SONG}: a new, empty song).", dir.display())
     } else {
@@ -385,12 +406,29 @@ fn get_song_sound(ctx: &mut Ctx, _args: &Value) -> ToolResult<Output> {
             "master": session.master.to_json(true),
             "master_rack": rack_value(racks.master.as_ref()),
             "drums_rack": rack_value(racks.drums.as_ref()),
+            "shared": shared,
             "room_send": session.reverb,
             "song_environment": session.song_environment.clone().unwrap_or(Value::Null),
             "output": {"makeup_db": MAKEUP_DB, "limiter_ceiling_dbtp": CEILING_DB},
             "selected_instrument": session.selected,
         }),
     ))
+}
+
+/// Who sends to a shared channel, and how much: "track 1 40%, drums 20%".
+fn sends_words(channel: &note_core::loop_format::SharedChannel) -> String {
+    let words: Vec<String> = channel
+        .sends
+        .iter()
+        .map(|(key, v)| {
+            let who = match key.strip_prefix("track").and_then(|n| n.parse::<usize>().ok()) {
+                Some(t) => format!("track {}", t + 1),
+                None => key.clone(),
+            };
+            format!("{who} {:.0}%", v * 100.0)
+        })
+        .collect();
+    if words.is_empty() { "nothing".into() } else { words.join(", ") }
 }
 
 // ------------------------------------------------- a live track's render
@@ -539,6 +577,12 @@ pub fn live(
     if track.muted {
         not_included.push("the track is muted in the song: live it is silent".into());
     }
+    for c in &session.racks.shared {
+        let sent = c.send(note_core::loop_format::RackStrip::Track(track.index));
+        if sent > 0.0 {
+            not_included.push(format!("what the track sends to the shared channel {} ({:.0}%)", c.name, sent * 100.0));
+        }
+    }
     // The racks, through the Mixer's own chain code (the worker's
     // post-stage): the track's after its sound, the master's after the
     // master strip.
@@ -660,6 +704,15 @@ mod tests {
             let files = Files { song: Some(song), settings: None };
             assert_eq!(tracks(&files, &session(&files)).len(), n);
         }
+    }
+    #[test]
+    fn shared_channels_say_who_sends_to_them() {
+        let files = Files {
+            song: Some(json!({"racks": {"shared": [{"id": 1, "name": "Echo", "sends": {"track0": 0.4, "drums": 0.25}}]}})),
+            settings: None,
+        };
+        let s = session(&files);
+        assert_eq!(sends_words(&s.racks.shared[0]), "drums 25%, track 1 40%");
     }
     #[test]
     fn the_files_read_as_the_app_keeps_them() {

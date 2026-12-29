@@ -11,6 +11,11 @@ use note_core::looper::Command;
 use note_native_audio::{control::Host, lifecycle::Lifecycle};
 use serde_json::{json, Value};
 
+/// Link's quantum: the song's bar in beats, from its time signature.
+#[cfg(target_os = "macos")]
+fn bar(host: &Host) -> f64 {
+    host.loop_snapshot().map_or(4., |s| s.state.meter.unwrap_or_default().bar())
+}
 pub(crate) fn tempo(host: &Host) -> f64 {
     host.loop_snapshot().map_or(120., |s| s.tempo)
 }
@@ -71,7 +76,6 @@ mod mac {
     use note_native_audio::audio_input::mono_ns;
     use std::sync::Arc;
 
-    const BAR: f64 = 4.;
     const POLL_US: i64 = 5_000;
 
     // Link keeps running even when every participant is stopped. Fold out-of-
@@ -91,8 +95,8 @@ mod mac {
         }
         Some(((raw * ratio).clamp(TEMPO_MIN, TEMPO_MAX), ratio))
     }
-    fn delta(beats: f64) -> f64 {
-        (beats + BAR / 2.).rem_euclid(BAR) - BAR / 2.
+    fn delta(beats: f64, bar: f64) -> f64 {
+        (beats + bar / 2.).rem_euclid(bar) - bar / 2.
     }
     fn phase(host: &Host) -> Phase {
         host.loop_snapshot().map_or(Phase::Empty, |s| s.state.phase)
@@ -129,7 +133,7 @@ mod mac {
             let mut state = SessionState::new();
             sdk.capture_app_session_state(&mut state);
             if let Some(beat) = host.link_playing_beat(mono_ns()) {
-                state.request_beat_at_time(beat, sdk.clock_micros(), BAR);
+                state.request_beat_at_time(beat, sdk.clock_micros(), bar(host));
                 sdk.commit_app_session_state(&state);
             }
             sdk.enable(true);
@@ -175,7 +179,7 @@ mod mac {
             let Some((_, ratio)) = grid(self.state.tempo()) else {
                 return Ok(());
             };
-            let quantum = BAR / ratio;
+            let quantum = bar(host) / ratio;
             // Measure the two clock epochs together. Ask for the next bar
             // after the renderer's safe lead, never rewrite a peer's timeline.
             let now = self.sdk.clock_micros();
@@ -198,8 +202,9 @@ mod mac {
             }
             let now = self.sdk.clock_micros();
             if let Some(local) = host.link_playing_beat(mono_ns()) {
-                let shared = self.state.beat_at_time(now, BAR / ratio) * ratio;
-                host.link_adjust_phase(delta(shared + self.offset - local));
+                let bar = bar(host);
+                let shared = self.state.beat_at_time(now, bar / ratio) * ratio;
+                host.link_adjust_phase(delta(shared + self.offset - local, bar));
             }
         }
     }
@@ -219,7 +224,7 @@ mod mac {
             };
             if enabled && s.audio.is_none() {
                 let tap = host.enable_audio_tap()?;
-                match SendMix::start(s.sdk.clone(), tap, BAR) {
+                match SendMix::start(s.sdk.clone(), tap, bar(host)) {
                     Ok(send) => s.audio = Some(send),
                     Err(e) => {
                         host.disable_audio_tap();
@@ -310,7 +315,7 @@ mod mac {
                     s.state.request_beat_at_time(
                         host.link_playing_beat(mono_ns()).unwrap_or_default(),
                         s.sdk.clock_micros(),
-                        BAR,
+                        bar(host),
                     );
                     s.sdk.commit_app_session_state(&s.state);
                     s.offset = 0.;
@@ -383,6 +388,9 @@ mod mac {
                     _ => {} // never close a take or launch an empty document
                 }
             }
+            if let Some(mix) = &s.audio {
+                mix.set_quantum(bar(host));
+            }
             if phase(host) == Phase::Playing {
                 s.align(host, ratio);
             }
@@ -415,8 +423,10 @@ mod mac {
         }
         #[test]
         fn phase_crosses_bar_and_clock_epochs() {
-            assert!((delta(3.999) + 0.001).abs() < 1e-9);
-            assert!((delta(-7.99) - 0.01).abs() < 1e-9);
+            assert!((delta(3.999, 4.) + 0.001).abs() < 1e-9);
+            assert!((delta(-7.99, 4.) - 0.01).abs() < 1e-9);
+            // 7/8.
+            assert!((delta(3.49, 3.5) + 0.01).abs() < 1e-9);
             assert_eq!(via_clock(50_000, -10), 40_000);
             assert_eq!(via_clock(500, -10), 0);
         }

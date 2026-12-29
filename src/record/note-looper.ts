@@ -13,8 +13,9 @@
    stop() pauses where the loop stands and play() goes on from there (from 0 at the end with loop off, and
    after clear or load); locate(beat) moves it. setLength(beats) changes the length in whole bars; notes at
    or past it are kept but silent, so lengthening again brings them back.
-   quantize(track, division): note starts snap to a 1/4, 1/8 or 1/16 grid (division 1, .5, .25 beats; 0 is
-   off), keeping durations; each note keeps its played beat as raw, so off restores it and a new grid snaps
+   quantize(track, division): note starts snap to a 1/4, 1/8 or 1/16 grid or its triplets (division 1, .5, .25,
+   2/3, 1/3, 1/6 beats; 0 is off), setQuantizeStrength(track, 0–1) of the way there (1, the whole way, by
+   default), keeping durations; each note keeps its played beat as raw, so off restores it and a new grid snaps
    from it. A quantized track snaps the passes recorded into it too.
    Every committed note has an id (unique in this looper, saved): editNote, deleteNote and addNote change single
    notes (batch(fn) and editNotes make many changes one step). undo/redo step through a history (not saved) of
@@ -70,6 +71,8 @@ export interface LooperState {
   state: string; layers: number; beats: number; beat: number; cycle: Cycle; waiting: boolean; countIn: boolean;
   /** While counting in: the count-in's length in beats, as the engine counts it (an audio take's floor included). */
   countBeats?: number;
+  /** The song's time signature (absent: 4/4). */
+  meter?: string;
   /** The engine's one transport phase (src/record/transport-phase.ts reads it; state, waiting and countIn are its views). */
   phase?: TransportPhase;
   message: string; armed: number; loop: boolean; tracks: TrackInfo[];
@@ -150,6 +153,10 @@ export interface LooperOptions {
 }
 /** Rust owns all musical state; the host supplies clocks and external effects. */
 export interface Looper {
+  /** Desktop host only: the position to draw this frame, as heard (desktop/playhead.ts), and whether it is travelling.
+      Edits and recording use `position`. */
+  readonly playhead?: number;
+  readonly moving?: boolean;
   record(): void; finish(message?: string): void; play(): void; stop(message?: string): void;
   undo(): void; redo(): void; clear(): void; capture(on: boolean, midi: number, velocity?: number): void;
   snapshot(): LoopData | null; load(data: StoredLoop | null | undefined, message?: string): boolean;
@@ -174,7 +181,9 @@ export interface Looper {
   notes(options?: false | {all?: boolean; pass?: boolean}): readonly DrawnNote[];
   pass(): readonly DrawnNote[]; regions(): Region[]; takes(track: number): TakeGroup[]; chooseTake(group: number, take: number): boolean;
   setInstrument(track: number, id: unknown): void; trackInfo(): TrackInfo[]; setLoop(on: unknown): void;
-  quantize(track: number, division: unknown): void; setLength(beats: number): void; locate(beat: number): void;
+  quantize(track: number, division: unknown): void;
+  /** How far the track's quantize moves a note, 0–1; a drag's changes (gesture) are one undo step. */
+  setQuantizeStrength?(track: number, strength: number, gesture?: number): void; setLength(beats: number): void; locate(beat: number): void;
   editNote(id: number, change: NoteChange | null | undefined): boolean;
   editNotes(list: readonly ({id: number} & NoteChange)[] | null | undefined): number;
   deleteNote(id: number): boolean; deleteNotes(ids: readonly number[] | null | undefined): number;
@@ -188,12 +197,18 @@ export interface Looper {
   regionTrim(index: number, start: number, end: number): boolean;
   /** Remove one take of a take group (undoable); the take before it plays if it was playing. */
   deleteTake(group: number, take: number): boolean;
+  /** An audio part's volume (dB) and fade lengths (beats), one undo step per `gesture`. */
+  shapeAudio?(layer: number, change: {gain?: number; fadeIn?: number; fadeOut?: number}, gesture?: number): boolean;
+  /** The song's time signature (absent: 4/4), and choosing one. */
+  readonly meter?: string; setMeter?(signature: string): void;
+  /** The cycle range on every track: moved (`to`), duplicated, opened as empty bars or deleted, as one step. */
+  section?(op: 'move' | 'duplicate' | 'insert' | 'delete', to?: number): boolean;
   /** Recorded knob movement off the part that owns `layer`. */
   clearMovement?(layer: number): boolean | void;
   regionsCopy(indexes: readonly number[] | null | undefined): Clip | null;
   regionsPaste(clip: PastedClip | null | undefined, options?: {track?: number; beat?: number}): number[] | null;
   readonly cycle: Cycle; muted(track: number): boolean; soloed(track: number): boolean;
-  quantized(track: number): number; instrument(track: number): string | null;
+  quantized(track: number): number; quantizeStrength?(track: number): number; instrument(track: number): string | null;
   readonly canUndo: boolean; readonly canRedo: boolean; readonly loop: boolean; readonly position: number;
   readonly state: string; readonly tracks: number; readonly layerCount: number; readonly length: number;
   /** Play has something to play (notes, or drums with a beat): the engine's answer, never worked out from layerCount. */

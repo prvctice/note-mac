@@ -19,7 +19,7 @@ const assert=(condition,message)=>{if(!condition)throw Error(message);};
 const document={version:2,length:4,bpm:137,savedAt:1,muted:[true,false],soloed:[false,false],quantize:[0,.25],instruments:['glass','rhodes'],
   layers:[{track:0,notes:[{id:1,midi:60,velocity:.7,beat:0,duration:1}]},{track:1,notes:[{id:2,midi:67,velocity:.6,beat:1,duration:1}]}]};
 const summary={success:false,output,executable,binaryHash:sha(executable),cases:[]};
-const cases=['held-record','held-reopen','held-record-piano','held-reopen-piano','held-record-organ','held-reopen-organ','failure-keep','failure-retry','failure-discard','unreadable-discard','unsupported-discard','pending-close','pending-timeout','pending-load'];
+const cases=['held-record','held-reopen','held-record-piano','held-reopen-piano','held-record-organ','held-reopen-organ','failure-keep','failure-retry','failure-discard','unreadable-aside','unsupported-aside','unreachable-discard','pending-close','pending-timeout','pending-load'];
 const selected=option('--case','');if(selected&&!cases.includes(selected))throw Error('Unknown native close case');
 try {
  for(const phase of cases.filter(phase=>!selected||phase===selected)) {
@@ -39,10 +39,17 @@ try {
    fs.writeFileSync(path.join(data,'current-loop.json'),JSON.stringify({...document,bpm:220,instruments:['Sampler (website)','glass']}));
    fs.writeFileSync(path.join(data,'settings.json'),JSON.stringify({schemaVersion:5,instrument:'glass',bpm:137,countIn:0}));
   }
+  const loopFile=path.join(data,'current-loop.json');
+  if(phase.startsWith('unreachable')) {
+   fs.writeFileSync(loopFile,JSON.stringify(document));
+   fs.writeFileSync(path.join(data,'settings.json'),JSON.stringify({schemaVersion:5,instrument:'glass',bpm:137,countIn:0}));
+  }
   const original=fs.existsSync(path.join(data,'current-loop.json'))?sha(path.join(data,'current-loop.json')):null;
+  if(phase.startsWith('unreachable'))fs.chmodSync(loopFile,0);
   const log=fs.openSync(path.join(dir,'app.log'),'w');
   const run=spawnSync(executable,[],{cwd:'/private/tmp',env:{...process.env,NOTE_LIBRARY_DIR:'',NOTE_DESKTOP_SILENT:'1',NOTE_DESKTOP_QA_AUTORUN:'1',
    NOTE_DESKTOP_QA_CLOSE:phase,NOTE_DESKTOP_QA_DIR:dir,NOTE_DESKTOP_DATA_DIR:data},stdio:['ignore',log,log],timeout:110000});fs.closeSync(log);
+  if(phase.startsWith('unreachable'))fs.chmodSync(loopFile,0o600);
   if(run.error)throw run.error;assert(run.status===0,`${phase}: native process exit ${run.status}`);
   const result=read(path.join(dir,'results.json')),native=read(path.join(dir,'native.json'));
   assert(result.success,`${phase}: ${result.error}`);assert(native.success,`${phase}: ${native.error}`);
@@ -50,14 +57,21 @@ try {
   for(const key of ['heldVoices','leases','lights','renderVoices'])assert(native.cleanup[key]===0,`${phase}: remaining ${key}`);
   assert(native.clock.callbackFault===0 && native.device.nonzeroOutputSamples===0,`${phase}: audio fault or non-silent output`);
   const trace=fs.readFileSync(path.join(dir,'close-events.jsonl'),'utf8').trim().split('\n').map(s=>JSON.parse(s));
-  if(phase.startsWith('failure')||phase.startsWith('unreadable')||phase.startsWith('unsupported')||phase==='pending-timeout')assert(trace.some(e=>e.stage==='save-failed'),`${phase}: no actual failed-close path`);
+  if(phase.startsWith('failure')||phase.startsWith('unreachable')||phase==='pending-timeout')assert(trace.some(e=>e.stage==='save-failed'),`${phase}: no actual failed-close path`);
   if(phase.endsWith('discard')) {
    assert(sha(path.join(data,'current-loop.json'))===original,'Discard altered the last good loop');
    assert(native.persistence.discarded,'Explicit discard was not applied');
+   if(phase.startsWith('unreachable'))assert(!fs.existsSync(path.join(data,'songs','unreadable')),'A file NOTE cannot get at is not moved');
   } else {
    assert(native.persistence.savedLatest && native.persistence.threadJoined,`${phase}: latest loop not committed/joined`);
    const saved=read(path.join(data,'current-loop.json'));
    if(phase.startsWith('held-record'))assert(saved.layers.flatMap(l=>l.notes).length===1,'Held recording committed more than once');
+   if(phase.endsWith('aside')) {
+    const folder=path.join(data,'songs','unreadable'),kept=fs.readdirSync(folder).filter(name=>!name.startsWith('.'));
+    assert(kept.length===1&&sha(path.join(folder,kept[0]))===original,`${phase}: the song set aside is kept, byte for byte`);
+    assert(saved.bpm===149&&saved.layers.flatMap(l=>l.notes).map(n=>n.midi).join(',')==='62',`${phase}: the new song saves in its place`);
+    assert(!trace.some(e=>e.stage==='save-failed'),`${phase}: closing asks nothing`);
+   }
    if(phase==='failure-keep')assert(saved.bpm===151 && trace.some(e=>e.stage==='kept-open'),'Keep open/edit/save did not recover');
    if(phase==='failure-retry')assert(saved.bpm===149 && trace.some(e=>e.stage==='retry'),'Retry did not save the new arrangement');
    if(phase==='pending-close')assert(saved.bpm===151&&saved.layers[0].notes[0].midi===61,'An immediate close must include the queued edit and final tempo gesture');

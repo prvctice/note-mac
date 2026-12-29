@@ -334,7 +334,7 @@ export const KIT_ICON: Record<KitIconName, Bitmap> = {
 // A cap's value beside its glyph (quantize's grid, the count-in's bars): figures three dots wide and five tall,
 // centred on the glyph two columns after it.
 export const VALUE = face({'0': '### #.# #.# #.# ###', '1': '.# ## .# .# .#', '2': '##. ..# .#. #.. ###', '4': '#.# #.# ### ..# ..#',
-  '6': '.## #.. ### #.# ###', '8': '### #.# ### #.# ###', '/': '..# ..# .#. #.. #..', '–': '... ... ### ... ...', ' ': '... ... ... ... ...'}, 5);
+  '6': '.## #.. ### #.# ###', '8': '### #.# ### #.# ###', 'T': '### .#. .#. .#. .#.', '/': '..# ..# .#. #.. #..', '–': '... ... ### ... ...', ' ': '... ... ... ... ...'}, 5);
 // A typographic dash or quote prints as the face's plain one (PLAIN: the Display's "velocity 64–110").
 export const glyph = (f: Face, ch: string) => f[ch] || (PLAIN[ch] && f[PLAIN[ch]]) || f['?'] || f[' '];
 /** Typographic quotes print as the faces' straight ones (a song's name in “quotes” on a panel's display), and the en and

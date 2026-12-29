@@ -109,9 +109,21 @@ pub fn write_audio_finished(
     };
     // The render, then the stop's last word and the file's finish.
     let mut render = |bounce: Bounce, sink: &mut dyn FnMut(&[[f32; 2]]) -> Result<()>| -> Result<Rendered> {
-        let rendered = finish::render(bounce, finish, rate, ceiling(codec), stop.clone(), sink, &mut |done| {
+        // Measured as it is written: a reading only.
+        let mut loudness = note_dsp::loudness::Loudness::new(f64::from(rate));
+        let mut peak = note_dsp::loudness::TruePeak::new();
+        let mut measured = |frames: &[[f32; 2]]| {
+            for &[l, r] in frames {
+                loudness.push(l, r);
+                peak.push(l, r);
+            }
+            sink(frames)
+        };
+        let mut rendered = finish::render(bounce, finish, rate, ceiling(codec), stop.clone(), &mut measured, &mut |done| {
             progress(Stage::Rendering(done))
         })?;
+        rendered.loudness = loudness.integrated().map(|v| v as f32);
+        rendered.true_peak = Some(peak.db() as f32).filter(|v| *v > -100.0);
         stopped()?;
         progress(Stage::Finishing);
         Ok(rendered)

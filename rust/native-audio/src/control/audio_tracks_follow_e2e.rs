@@ -720,3 +720,28 @@ fn measure_following() {
 
 #[path = "history_e2e.rs"]
 mod history;
+
+#[test]
+fn an_empty_take_says_so_and_the_others_play() {
+    let dir = folder("empty");
+    written(&dir, "nothing", &[], None);
+    take(&dir, "take-1", 16, None);
+    let mut rig = Rig::new(&dir);
+    let guard = LoopLoadGuard {
+        revision: rig.host.snapshot().looper.unwrap().revision,
+        settings_revision: rig.host.settings_revision(),
+    };
+    let parts = song(&[(1, "nothing", 0.0, [0.0, 16.0]), (2, "take-1", 0.0, [0.0, 16.0])]);
+    rig.host.replace_loop_document(parts, 120.0, guard).unwrap();
+    let find = |h: &Host, id: &str| input(h).takes.iter().find(|t| t.id == id).cloned().unwrap();
+    rig.until(|h| input(h).notice.is_some() && find(h, "take-1").loaded);
+    assert_eq!(input(&rig.host).notice.as_deref(), Some(EMPTY_TAKE));
+    // Played, it is silent: not read again, not short of memory, no error.
+    rig.host.loop_command(Command::Play).unwrap();
+    for _ in 0..20 {
+        rig.step(0.05);
+        let empty = find(&rig.host, "nothing");
+        assert!(empty.state == TakeState::Ready && !empty.loaded && !empty.no_room);
+    }
+    assert!(find(&rig.host, "take-1").loaded);
+}

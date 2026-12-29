@@ -221,7 +221,7 @@ export function releaseOutput(sources){
 // The ES module of every scene in scene-catalog.js, without its ?v= cache key. The hand list it
 // replaced must stay covered.
 const HAND_LISTED_SCENE_MODULES=['scenes/shared-pool/scene.js','scenes/living-garden/app-scene.js','scenes/aquarium/app-scene.js',
- 'scenes/night-passage/app-scene.js','scenes/constellation/app-scene.js','scenes/signal/app-scene.js','scenes/shimmer/app-scene.js','scenes/static/app-scene.js','scenes/halation/app-scene.js','scenes/clouds/sky-scene.js','scenes/murmuration/app-scene.js','scenes/blue-hour/app-scene.js'];
+ 'scenes/night-passage/app-scene.js','scenes/constellation/app-scene.js','scenes/signal/app-scene.js','scenes/shimmer/app-scene.js','scenes/static/app-scene.js','scenes/halation/app-scene.js','scenes/phosphor-cat/app-scene.js','scenes/clouds/sky-scene.js','scenes/murmuration/app-scene.js','scenes/blue-hour/app-scene.js'];
 export function sceneModules(){
  const context=vm.createContext({});vm.runInContext(fs.readFileSync(path.join(root,'src/core/scene-catalog.js'),'utf8'),context);
  const modules=context.NoteScenes.list.filter(s=>s.module).map(s=>s.module.split('?')[0]);
@@ -257,7 +257,7 @@ const files=new Set([
  'assets/walk/vendor/LICENSE','assets/note-logo.svg','assets/note-favicon.svg','assets/ducks/duck-v2-mesh.json','assets/ducks/beach-ball-mesh.json',
  'scenes/shared-pool/vendor/LICENSE',
  'assets/walk/vendor/GLTFLoader.js',
- 'assets/scenes/passage.jpg','assets/scenes/constellation.jpg','assets/scenes/signal.jpg','assets/scenes/shimmer.jpg','assets/scenes/static.jpg','assets/scenes/halation.jpg','assets/scenes/cumulus.jpg','assets/scenes/murmuration.jpg','assets/scenes/aquarium.jpg','assets/scenes/garden.png',
+ 'assets/scenes/passage.jpg','assets/scenes/constellation.jpg','assets/scenes/signal.jpg','assets/scenes/shimmer.jpg','assets/scenes/static.jpg','assets/scenes/halation.jpg','assets/scenes/phosphor-cat.jpg','assets/scenes/cumulus.jpg','assets/scenes/murmuration.jpg','assets/scenes/aquarium.jpg','assets/scenes/garden.png',
  'assets/scenes/blue-hour.jpg',
  'scenes/living-garden/assets/poppy-tissue.png'
 ]);

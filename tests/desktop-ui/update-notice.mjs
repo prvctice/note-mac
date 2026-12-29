@@ -53,7 +53,7 @@ const listen = p => p.on(m => {
 listen(page);
 const read = e => page.eval(e);
 const notice = () => read(`(e => e && {hidden: e.hidden, words: e.querySelector('.update-notice-words').textContent, version: e.dataset.version ?? null,
-  next: e.nextElementSibling?.className ?? null, inStrip: e.parentElement?.id ?? null})(document.getElementById('update-notice'))`);
+  next: [...e.parentElement.children].slice([...e.parentElement.children].indexOf(e) + 1).find(x => !x.hidden)?.className ?? null, inStrip: e.parentElement?.id ?? null})(document.getElementById('update-notice'))`);
 const run = (name, now = T) => read(`__noteUpdate.run({url: ${J(FILE(name))}, now: ${now}}).then(() => true)`);
 const memory = () => read(`JSON.parse(localStorage.getItem('note.update.v1') || 'null')`);
 const forget = () => read(`localStorage.removeItem('note.update.v1'), true`);
@@ -213,6 +213,18 @@ try {
   const shot = async (file, clip) => writeFileSync(join(SHOTS, file), Buffer.from((await page.send('Page.captureScreenshot', {format: 'png', ...(clip ? {clip: {...clip, scale: 1}} : {})})).data, 'base64'));
   await shot('update-notice.png', {x: 0, y: 0, width: 1440, height: 120});
   await shot('update-notice-window.png');
+  // It lies on the case, so its words are read against the case's color, dark and light.
+  const worn = await read(`(() => { const r = document.documentElement, was = [r.dataset.case, r.dataset.shade], out = {};
+    const lum = c => { const p = document.createElement('canvas').getContext('2d'); p.fillStyle = c; p.fillRect(0, 0, 1, 1);
+      const [x, y, z] = [...p.getImageData(0, 0, 1, 1).data].map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * x + .7152 * y + .0722 * z; };
+    const names = [...document.styleSheets].flatMap(s => [...s.cssRules]).flatMap(q => [...(q.selectorText ?? '').matchAll(/\\[data-case="?(\\w+)"?\\]/g)].map(m => m[1]));
+    for (const c of new Set(names)) for (const shade of ['dark', 'light']) { r.dataset.case = c; r.dataset.shade = shade;
+      const a = lum(getComputedStyle(document.querySelector('.update-notice-words')).color), b = lum(getComputedStyle(document.getElementById('title-strip')).backgroundColor);
+      out[c + ' ' + shade] = +((Math.max(a, b) + .05) / (Math.min(a, b) + .05)).toFixed(2); }
+    for (const [k, v] of [['case', was[0]], ['shade', was[1]]]) if (v === undefined) delete r.dataset[k]; else r.dataset[k] = v;
+    return out; })()`);
+  console.log('   contrast ' + J(worn));
+  assert.ok(Object.keys(worn).length >= 14 && Object.values(worn).every(x => x >= 4.5), 'readable on every case ' + J(worn));
   ok('a newer version: "NOTE 0.9.1 is out", Update and close in the strip before Home');
 
   // Within four hours: not asked again, still shown (from memory), whatever the file says now.

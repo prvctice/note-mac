@@ -1424,7 +1424,7 @@ fn merged_midi_passes_keep_a_note_struck_just_after_the_wrap() {
 }
 
 #[test]
-fn a_note_played_just_before_the_wrap_and_handled_after_it_joins_its_own_take() {
+fn a_note_played_just_before_the_wrap_and_handled_after_it_joins_the_take_it_sounds_in() {
     let looper = Looper::new(Config::default());
     let mut host = Host::new();
     one_bar_song(&mut host, &looper);
@@ -1452,12 +1452,12 @@ fn a_note_played_just_before_the_wrap_and_handled_after_it_joins_its_own_take() 
                 .collect()
         })
         .collect();
+    // It sounds to beat 4.16, mostly after the wrap: it is pass 2's downbeat.
     assert_eq!(takes.len(), 2, "{takes:?}");
-    assert_eq!(takes[0].len(), 2, "the late note is pass 1's: {takes:?}");
-    let (midi, beat, duration) = takes[0][1];
-    assert_eq!(midi, 66.0);
-    assert!(close(beat, 3.96) && close(duration, 0.04), "{takes:?}");
-    assert_eq!(takes[1].iter().map(|n| n.0).collect::<Vec<_>>(), [65.0]);
+    assert_eq!(takes[0].iter().map(|n| n.0).collect::<Vec<_>>(), [64.0]);
+    assert_eq!(takes[1].iter().map(|n| n.0).collect::<Vec<_>>(), [66.0, 65.0]);
+    let (_, beat, duration) = takes[1][0];
+    assert!(close(beat, 0.0) && close(duration, 0.16), "{takes:?}");
 }
 
 #[test]

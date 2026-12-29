@@ -35,10 +35,12 @@
 //                                          {level, pan, tune, decay, tone, drive, choke}: built ahead and queued as the
 //                                          desktop host's loop_hit (WebSession::hit)
 //   {type:'padHit', voice, pad, velocity, step, sound}   a live pad, sounding now (step: the one it recorded, or null)
-//   {type:'drums', kit, level, pan}        the song's drums: its kit's id (null: no drums) and the drums' strip (dB, pan)
+//   {type:'drums', kit, level, pan, reverb, lowCut} the song's drums: its kit's id (null: no drums) and the drums' strip (dB,
+//                                          pan, room amount 0..1)
 //   {type:'muteGates', mask, deferred}    mute/solo bits, one per track then drums; deferred applies at service
 //   {type:'strip', strip, key, value}      one Mixer strip control as the song control kept it (key 0 level, 1 pan, 2 low,
-//                                          3 mid, 4 high; dB, pan -1..1): the desktop host's set_mixer (WebSession::set_strip)
+//                                          3 mid, 4 high, 5 reverb; dB, pan -1..1, reverb 0..1): the desktop host's
+//                                          set_mixer (WebSession::set_strip)
 //   {type:'strips', strips}                every strip at once ([{level, pan, low, mid, high}], the master without pan), as
 //                                          the desktop host sends them when tracks moved
 //   {type:'spectrum', strip}               the strip the Mixer's display analyses (null: none)
@@ -107,7 +109,7 @@ export class EngineSession {
       case 'padHit': { const d = m.sound || {}; refused = x.note_suite_pad_hit(h, m.voice, m.pad, m.velocity, m.step ?? -1, d.level, d.pan, d.tune, d.decay, d.tone, d.drive, d.choke) !== 0; break; }
       // The song's kit by its index among the engine's kits (-1: no drums; -2: one this engine has not got, which plays
       // the default, as on the desktop).
-      case 'drums': { const k = m.kit == null ? -1 : this.kits.findIndex(c => c.id === m.kit); refused = x.note_suite_drums(h, m.kit == null ? -1 : k < 0 ? -2 : k, m.level ?? 0, m.pan ?? 0) !== 0; break; }
+      case 'drums': { const k = m.kit == null ? -1 : this.kits.findIndex(c => c.id === m.kit); refused = x.note_suite_drums(h, m.kit == null ? -1 : k < 0 ? -2 : k, m.level ?? 0, m.pan ?? 0, m.reverb ?? 0, m.lowCut ?? 0) !== 0; break; }
       // The Mixer (docs/web/WEB-MIXER.md): what the song control's mixer kept.
       case 'muteGates':
         refused = !Number.isInteger(m.mask) || m.mask < 0 || m.mask > 0xffffffff ||
@@ -116,7 +118,7 @@ export class EngineSession {
       case 'strip': refused = x.note_suite_strip(h, m.strip, m.key, m.value) !== 0; break;
       case 'strips': {
         refused = !Array.isArray(m.strips);
-        for (let i = 0; !refused && i < m.strips.length; i++) { const s = m.strips[i]; refused = x.note_suite_stage_strip(h, i, s.level, s.pan ?? NaN, s.low, s.mid, s.high) !== 0; }
+        for (let i = 0; !refused && i < m.strips.length; i++) { const s = m.strips[i]; refused = x.note_suite_stage_strip(h, i, s.level, s.pan ?? NaN, s.low, s.mid, s.high, s.reverb ?? NaN, s.reverbAdded ? 1 : 0, s.lowCut ?? 0) !== 0; }
         if (!refused) refused = x.note_suite_strips(h) !== 0;
         break;
       }

@@ -5,7 +5,7 @@
 use super::*;
 
 pub const MIX_BLOCK_FRAMES: usize = 256;
-const DESTINATIONS: usize = INPUT_BUSES + 1;
+const DESTINATIONS: usize = super::DESTINATIONS;
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct PreparedBus {
@@ -92,12 +92,15 @@ struct JobContext<'a> {
     beats: &'a [f32],
     volume_lanes: &'a StripVolumes,
     idle_frames: u64,
+    rate: f64,
 }
 pub struct MixJob<'a> {
     bus: &'a mut Bus,
     block: &'a mut BusBlock,
     strips: [Option<&'a mut Strip>; INPUT_BUSES],
     rack: Option<&'a mut Rack>,
+    /// Whose rack it is.
+    place: RackPlace,
     plan: BusPlan,
     ctx: &'a JobContext<'a>,
     ran: bool,
@@ -121,7 +124,9 @@ impl MixJob<'_> {
         for &dest in routes {
             if let Some(strip) = self.strips.get_mut(dest).and_then(Option::as_mut) {
                 for (i, x) in b.routes[dest][..c.len].iter_mut().enumerate() {
-                    *x = c.volume_lanes.apply(dest, strip.process(*x), c.start + i as u64);
+                    let frame = c.start + i as u64;
+                    c.volume_lanes.ride_strip(dest, strip, frame, false);
+                    *x = c.volume_lanes.apply(dest, strip.process(*x), frame);
                 }
             }
         }
@@ -164,7 +169,8 @@ impl MixJob<'_> {
                 out.chained = x;
             }
             if let Some(rack) = self.rack.as_deref_mut() {
-                out.racked = run_rack(rack, &mut [], 0, 0, x, 0, 0, 0, c.idle_frames).y;
+                c.volume_lanes.ride_rack(self.place, rack, c.start + i as u64, c.rate);
+                out.racked = run_rack(rack, &mut [], 0, Path::Rack(0), x, 0, 0, 0, c.idle_frames).y;
             }
         }
     }
@@ -275,6 +281,8 @@ impl Mixer {
         (plans, last_level)
     }
 
+    // Voices are staged in blocks only where tracks render on lanes (track_render.rs), never on the web.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn accepts_voice_block(&self, dest: usize, index: usize, frames: usize) -> bool {
         self.block_mix.as_ref().is_some_and(|b| b.capture == Some(0) && b.len == frames)
             && self.buses.get(index).is_some_and(|bus| {
@@ -285,6 +293,7 @@ impl Mixer {
     /// The same sums and feed bits as BlockMix::add, visiting consecutive
     /// samples of one validated route. An invalid sample always makes the
     /// sum non-finite, including when the previous value was finite.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn add_voice_block(
         &mut self,
         dest: usize,
@@ -376,6 +385,7 @@ impl Mixer {
             beats: &beats,
             volume_lanes: &self.volume_lanes,
             idle_frames: (CHAIN_IDLE_SECONDS * self.rate) as u64,
+            rate: self.rate,
         };
         let mut jobs: [Option<MixJob>; BUSES] = std::array::from_fn(|_| None);
         for (i, (bus, block)) in self.buses.iter_mut().zip(&mut b.buses).enumerate() {
@@ -389,6 +399,7 @@ impl Mixer {
                 block,
                 strips: Default::default(),
                 rack: None,
+                place: RackPlace::Fader,
                 plan: plans[i],
                 ctx: &ctx,
                 ran: false,
@@ -416,6 +427,7 @@ impl Mixer {
             // bus was selected for the fader. This matches the frame mixer.
             if job.plan.rack_ready && (i != FADER_RACK || bus < input_bus(0)) {
                 job.rack = Some(rack);
+                job.place = if i == FADER_RACK { RackPlace::Fader } else { RackPlace::Track(i) };
             }
         }
         // Keep the common independent case to one dispatch and no key copies.

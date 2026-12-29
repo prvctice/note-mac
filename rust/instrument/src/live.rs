@@ -183,6 +183,11 @@ pub enum Retired {
     Chain(Box<Chain>),
     /// Superseded song automation goes back to the control thread.
     Volume(Box<note_dsp::mixer::VolumeProgram>),
+    /// A shared channel that was removed (or refused), the storage a new one
+    /// replaced, and settings once they are taken.
+    SharedChannel(Box<note_dsp::mixer::SharedChannel>),
+    SharedRoom(note_dsp::mixer::SharedRoom),
+    SharedSettings(Box<note_dsp::mixer::SharedSettings>),
 }
 
 /// What an install, removal or poll did. The host acknowledges the events

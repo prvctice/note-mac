@@ -42,11 +42,11 @@ const J = JSON.stringify, ok = t => console.log('ok', t);
 const args = process.argv.slice(2), at = args.indexOf('--shots'), SHOTS = at >= 0 ? resolve(args[at + 1]) : null;
 if (SHOTS) mkdirSync(SHOTS, {recursive: true});
 /** The catalogue's order: the first visit's scene and the welcome tour (scene-catalog.ts ORDER). */
-const ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+const ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow', 'phosphor-cat'];
 /** The panel's order, the newest first (scene-catalog.ts PANEL). */
 // Blue Hour is its clips, which a source copy may lack (npm run fetch:media): listed always, opened when they are there.
 const BLUE_HOUR = existsSync(new URL('../../scenes/blue-hour/assets/01.mp4', import.meta.url)) ? ['blue-hour'] : [];
-const PANEL = ['halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+const PANEL = ['phosphor-cat', 'halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
 /** Every visual's Look and subject keys as the panel shows them (Signal and Living Garden have none). */
 const CHOICES = {
   constellation: [['1972', 'Aurora', 'Blacklight', 'Glacier'], ['NOTE logo', 'Tim', 'None']],
@@ -57,6 +57,7 @@ const CHOICES = {
   signal: [[], []],
   shimmer: [[], []],
   static: [[], []],
+  'phosphor-cat': [[], []],
   halation: [['Low', 'Medium', 'High'], ['Shuffle', 'All lights', 'Sunburst', 'Soft focus', 'Silver', 'Glitter']],
   'blue-hour': [[], []],
   cumulus: [[], []],
@@ -113,7 +114,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
 
   // ---- Choosing switches the scene; the canvas is the opening beside the panel; no rebuild.
   await read(`document.querySelector('#side-panel .vis-list').__mark = 1, true`);
-  for (const id of ['static', 'halation', ...BLUE_HOUR, 'aquarium', 'passage', 'pool']) {
+  for (const id of ['phosphor-cat', 'static', 'halation', ...BLUE_HOUR, 'aquarium', 'passage', 'pool']) {
     await page.clickOn(`#side-panel .vis-row[data-scene-id=${id}] > button.main`);
     await page.waitFor(`__vizi.sceneWorld === ${J(id)}`, {what: id + ' on screen'});
     await page.waitFor(`document.body.dataset.scene === ${J(id)}`, {what: id + ' the body\'s scene'});
@@ -127,15 +128,18 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     if (id === 'blue-hour') {
       await page.waitFor(`document.getElementById('blue-hour-canvas')?.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})`,
         {what: 'Blue Hour visible after its initial video frames decode'});
-    } else await sleep(900);
+    } else {
+      await sleep(900);
+      if (id === 'phosphor-cat') await page.waitFor(`document.getElementById('phosphor-cat-canvas')?.checkVisibility()`, {what: 'Whiskers on screen'});
+    }
     const c = await canvases(), panel = await box('#side-panel');
     assert.ok(c.out.length >= 1, id + ': a scene canvas shows');
-    if (['static', 'halation', 'blue-hour'].includes(id)) assert.ok(c.out.some(k => k.id === id + '-canvas'), name + ' renders on its own canvas');
+    if (['phosphor-cat', 'static', 'halation', 'blue-hour'].includes(id)) assert.ok(c.out.some(k => k.id === id + '-canvas'), name + ' renders on its own canvas');
     for (const k of c.out) assert.deepEqual(k.box, c.rim, id + ': ' + k.id + ' is the opening, whole ' + J(c));
     assert.ok(c.rim[0] >= panel[0] + panel[2] + 7, id + ': the opening beside the panel, never under it ' + J({rim: c.rim, panel}));
     await shot(page, 'docked-' + id);
   }
-  ok('a row chosen switches the scene at once (static, halation, blue-hour, aquarium, passage, pool): lit row, display, its canvas the opening beside the panel, no rebuild');
+  ok('a row chosen switches the scene at once (phosphor-cat, static, halation, blue-hour, aquarium, passage, pool): lit row, display, its canvas the opening beside the panel, no rebuild');
 
   // ---- The keyboard: arrows move and preview, Return switches.
   await page.eval(`document.querySelector('#side-panel .vis-row[data-scene-id=pool] > button.main').focus(), true`); await page.mouse('mouseMoved', 1430, 860); await sleep(200);
@@ -278,14 +282,14 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await sleep(900);
   assert.deepEqual((await rows(w)).map(([id]) => id), PANEL, 'the window lists every scene in order');
   assert.deepEqual(await lit(w), ['constellation'], 'the window lights the main window\'s scene');
-  // With fifteen rows the default 720 × 760 window uses the compact list.
+  // With sixteen rows the default 720 × 760 window uses the compact list.
   // All the rows still fit, and giving the window more height restores the heading.
   const compact = `document.querySelector('#side-panel .kit-shell').classList.contains('short')`;
   const wholeList = `(el => el.scrollHeight <= el.clientHeight + 1)(document.querySelector('.vis-list-col .kit-scroller > .scroll'))`;
   assert.equal(await w.eval(compact), true, 'compact at the native opening size');
   assert.ok(await w.eval(wholeList), 'every visual in view on opening');
   await shot(w, 'window-compact');
-  await w.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 860, deviceScaleFactor: 1, mobile: false});
+  await w.send('Emulation.setDeviceMetricsOverride', {width: 720, height: 894, deviceScaleFactor: 1, mobile: false});
   await w.waitFor(`!(${compact}) && ${wholeList}`, {what: 'tall layout with every visual in view'});
   assert.equal(await w.eval(`!!document.getElementById('side-panel-put-back')`), true, 'Put back in its head');
   await shot(w, 'window-constellation');
@@ -342,7 +346,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   // Next and previous go through the list as it shows, and wrap.
   const visit = async delta => { await read(`__vizi.shell.step(${delta})`); await sleep(150); return read(`__vizi.sceneWorld`); };
   await read(`__vizi.shell.visual.choose('pool'), true`); await page.waitFor(`__vizi.sceneWorld === 'pool'`);
-  assert.deepEqual([await visit(1), await visit(-1), await visit(-1), await visit(-1), await visit(-1), await visit(1)], ['halation', 'pool', 'aquarium', 'prism', 'overflow', 'prism'], 'next and previous');
+  assert.deepEqual([await visit(1), await visit(-1), await visit(-1), await visit(-1), await visit(-1), await visit(1)], ['phosphor-cat', 'pool', 'aquarium', 'prism', 'overflow', 'prism'], 'next and previous');
   // Off, a visual goes back to its place; the others keep their order.
   await star('aquarium'); assert.deepEqual(await shown(), folders('prism', 'pool'), 'aquarium back in its place in System');
   // The row's Menu does the same, by right-click and by key.
@@ -368,7 +372,7 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
   await read(`document.querySelector('#side-panel .vis-row[data-scene-id=prism] > button.main').focus(), true`);
   const at = () => read(`document.activeElement.dataset.sceneId || document.activeElement.dataset.folder`), walk = [];
   for (const key of ['ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'End', 'Home']) { await page.key(key); walk.push(await at()); }
-  assert.deepEqual(walk, ['favorites', 'prism', 'halation', 'system', 'static', 'overflow', 'favorites'], 'the arrows, Home and End');
+  assert.deepEqual(walk, ['favorites', 'prism', 'halation', 'system', 'phosphor-cat', 'overflow', 'favorites'], 'the arrows, Home and End');
 
   // The folders: Left closes, Right opens; closed over the scene on screen, a folder's lamp is lit; kept over a reload.
   await read(`__vizi.shell.visual.choose('prism'), true`); await page.waitFor(`__vizi.sceneWorld === 'prism'`);
@@ -440,11 +444,11 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.ok(await read(`__fav.off(${J(m.end)}, __fav.mid())`) < 1.01, 'and it ends where the list now stands'); assert.deepEqual(await shown(), folders('pool')); }
   // Pressed while it moves: from where things are on screen, whatever the press.
   { const m = await read(`(() => { const jumps = [], step = f => { const was = __fav.mid(); f(); __fav.stop(); jumps.push(__fav.off(was, __fav.mid())); };
-      step(() => ${fav('aquarium')}); __fav.on(180); step(() => ${fav('prism')}); __fav.on(180); step(() => ${fav('aquarium', false)}); __fav.on(60); step(() => ${fav('aquarium')}); __fav.on(200); step(() => ${fav('pool', false)});
+      step(() => ${fav('aquarium')}); __fav.on(180); step(() => ${fav('cloud')}); __fav.on(180); step(() => ${fav('aquarium', false)}); __fav.on(60); step(() => ${fav('aquarium')}); __fav.on(200); step(() => ${fav('pool', false)});
       const kept = localStorage.getItem('note.visual-favorites.v1'); __fav.play(); return {jumps, kept}; })()`);
-    assert.ok(m.jumps.every(j => j < 1.6), 'no row jumps at a press: ' + J(m.jumps)); assert.equal(m.kept, '["prism","aquarium"]', 'every press counts');
-    await still(); assert.deepEqual(await shown(), folders('prism', 'aquarium'), 'and the list ends as the last press left it');
-    await read(`${fav('prism', false)}, ${fav('aquarium', false)}`); await still(); assert.deepEqual(await shown(), PANEL); }
+    assert.ok(m.jumps.every(j => j < 1.6), 'no row jumps at a press: ' + J(m.jumps)); assert.equal(m.kept, '["cloud","aquarium"]', 'every press counts');
+    await still(); assert.deepEqual(await shown(), folders('cloud', 'aquarium'), 'and the list ends as the last press left it');
+    await read(`${fav('cloud', false)}, ${fav('aquarium', false)}`); await still(); assert.deepEqual(await shown(), PANEL); }
   ok('favorites move as one: from where the rows stand, after the star, over the others, to where the list now is; quick presses pick up from there and all count; nothing is left');
 
   // Three quick stars by the pointer, and a double click: one visual each.

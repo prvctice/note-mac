@@ -1,5 +1,6 @@
 //! Frame reference, local batches and worker batches play through the same host.
-//! Count allocations across the callback and its helpers in this single-test executable.
+//! Count allocations on the callback's thread and its helpers only: the test
+//! harness allocates on its own thread while a slow run renders.
 use note_core::{
     drum_machine::DrumEdit, loop_format::RackStrip, looper::Command, rack::RackAction,
 };
@@ -11,6 +12,7 @@ use note_native_audio::{
 use serde_json::json;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
@@ -19,18 +21,36 @@ static RENDERING: AtomicBool = AtomicBool::new(false);
 static HEAP_OPERATIONS: AtomicUsize = AtomicUsize::new(0);
 #[global_allocator]
 static ALLOCATOR: CallbackAllocator = CallbackAllocator;
+thread_local!(static CALLBACK: Cell<bool> = const { Cell::new(false) });
+extern "C" {
+    fn pthread_self() -> usize;
+    fn pthread_getname_np(thread: usize, name: *mut u8, len: usize) -> i32;
+}
+
+/// This thread is the callback's, or one of its track helpers (by the name
+/// the renderer gives them). Reading either allocates nothing.
+fn renders() -> bool {
+    if CALLBACK.get() {
+        return true;
+    }
+    let mut name = [0u8; 64];
+    let read = unsafe { pthread_getname_np(pthread_self(), name.as_mut_ptr(), name.len()) };
+    read == 0 && name.starts_with(b"note-render-")
+}
+
+fn count() {
+    if RENDERING.load(Ordering::Relaxed) && renders() {
+        HEAP_OPERATIONS.fetch_add(1, Ordering::Relaxed);
+    }
+}
 
 unsafe impl GlobalAlloc for CallbackAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if RENDERING.load(Ordering::Relaxed) {
-            HEAP_OPERATIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        count();
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if RENDERING.load(Ordering::Relaxed) {
-            HEAP_OPERATIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        count();
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -123,9 +143,11 @@ fn session(mode: Mode, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) {
     let mut output = [0.0f32; 1024];
     let mut pump = |host: &mut Host, count: usize, pcm: &mut Vec<u32>| {
         let chunk = &mut output[..count * 2];
+        CALLBACK.set(true);
         RENDERING.store(true, Ordering::SeqCst);
         renderer.output_to_device(chunk, 2);
         RENDERING.store(false, Ordering::SeqCst);
+        CALLBACK.set(false);
         pcm.extend(chunk.iter().map(|s| s.to_bits()));
         host.pump(host.now()).unwrap();
     };
@@ -244,6 +266,20 @@ fn session(mode: Mode, program: Song) -> (Vec<u32>, (u64, u64), (u64, u64)) {
 
 #[test]
 fn track_workers_preserve_live_device_samples_without_callback_heap_operations() {
+    // The count is of the render threads' own work: a helper's allocation
+    // while rendering counts, any other thread's does not.
+    for (name, counted) in [("note-render-9", true), ("something-else", false)] {
+        let before = HEAP_OPERATIONS.load(Ordering::Relaxed);
+        let thread = std::thread::Builder::new().name(name.into());
+        let thread = thread.spawn(|| {
+            RENDERING.store(true, Ordering::SeqCst);
+            drop(std::hint::black_box(Vec::<u8>::with_capacity(64)));
+            RENDERING.store(false, Ordering::SeqCst);
+        });
+        thread.unwrap().join().unwrap();
+        assert_eq!(HEAP_OPERATIONS.load(Ordering::Relaxed) > before, counted, "{name}");
+    }
+    HEAP_OPERATIONS.store(0, Ordering::Relaxed);
     let mixed = [
         "note-waves",
         "note-synth",

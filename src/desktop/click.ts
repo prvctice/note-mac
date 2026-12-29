@@ -11,6 +11,7 @@
 //   - the click: session.metronomeOn, which the Display, the panel's word and both buttons read.
 // A change the player makes is a request to the engine (engine-value.ts): it shows at once and stands until the
 // engine answers.
+import {songMeter} from '../ui/time-signature.js';
 import { DEFAULT_METRONOME_VOLUME } from '../audio/click.js';
 import type { Click, ClickHost } from '../audio/click.js';
 import { snapshot, subscribe, fail, desktopEnsure, desktopSend, canWritePreferences } from './client.js';
@@ -89,5 +90,5 @@ export function createDesktopClick(host: ClickHost): Click {
         tempo: shownTempo,
         volume: {value: () => volume.value() ?? host.settings().metronomeVolume ?? DEFAULT_METRONOME_VOLUME, set: percent => volume.request(percent), onChange: fn => volume.onChange(() => fn())},
         countIn: {value: () => countIn.value() ?? (Number(host.settings().countIn) || 0), set: bars => countIn.request(bars), onChange: fn => countIn.onChange(() => fn())},
-        loopTiming: () => ({ click: () => { }, countIn: () => countIn.value() ?? (Number(host.settings().countIn) || 0), cancel: () => { }, lookahead: host.Transport.timing.LOOKAHEAD, lead: host.Transport.timing.LEAD, interval: host.Transport.timing.TICK_MS, meter: () => 4 }) };
+        loopTiming: () => ({ click: () => { }, countIn: () => countIn.value() ?? (Number(host.settings().countIn) || 0), cancel: () => { }, lookahead: host.Transport.timing.LOOKAHEAD, lead: host.Transport.timing.LEAD, interval: host.Transport.timing.TICK_MS, meter: songMeter.beats }) };
 }

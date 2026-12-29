@@ -188,6 +188,12 @@ fn a_take_whose_recorder_is_gone_ends_with_a_notice_and_the_session_plays_on() {
     rig.host.hand_loop(Command::Record).unwrap();
     rig.step(0.4);
     assert!(input(&rig.host).recording.is_some());
+    // It goes while it is writing. The writer is a thread of its own, and on a
+    // busy machine it may not have read a block yet: that take would be empty.
+    let lease = rig.lease.as_ref().unwrap();
+    while lease.record_room() < crate::audio_input::RECORD_BLOCKS {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
     let recorder = &rig.host.audio.as_ref().unwrap().recorder;
     recorder.send(RecorderCommand::Shutdown).unwrap();
     while recorder.send(RecorderCommand::Abort).is_ok() {

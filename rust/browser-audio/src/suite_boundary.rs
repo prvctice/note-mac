@@ -161,7 +161,7 @@ pub unsafe extern "C" fn note_suite_pad_hit(
 /// # Safety
 /// A live handle.
 #[no_mangle]
-pub unsafe extern "C" fn note_suite_drums(h: *mut SuiteHandle, kit: i32, level: f64, pan: f64) -> u32 {
+pub unsafe extern "C" fn note_suite_drums(h: *mut SuiteHandle, kit: i32, level: f64, pan: f64, reverb: f64, cut: f64) -> u32 {
     let kits = note_web_session::drum_kits();
     let id = match kit {
         -1 => None,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn note_suite_drums(h: *mut SuiteHandle, kit: i32, level: 
         // Not a stock kit: the default plays it (`kit_for`).
         _ => Some(""),
     };
-    u32::from((*h).engine.set_drums(id, level, pan).is_err())
+    u32::from((*h).engine.set_drums(id, level, pan, reverb, cut).is_err())
 }
 /// The drum hits seen and not yet taken: how many, each four numbers at
 /// `note_suite_hits_ptr` (pad, voice, velocity, step or NaN).
@@ -496,7 +496,8 @@ pub unsafe extern "C" fn note_suite_mute_gates(h: *mut SuiteHandle, mask: u32, d
 pub unsafe extern "C" fn note_suite_strip(h: *mut SuiteHandle, strip: u32, key: u32, value: f64) -> u32 {
     u32::from((*h).engine.set_strip(strip as usize, key as usize, value).is_err())
 }
-/// Stage strip `strip`'s values (`pan` NaN: the master's, none) for
+/// Stage strip `strip`'s values (`pan` NaN: the master's, none; `reverb`
+/// NaN: no room amount of its own) for
 /// `note_suite_strips`. 0, or 1 refused.
 /// # Safety
 /// A live handle.
@@ -509,9 +510,13 @@ pub unsafe extern "C" fn note_suite_stage_strip(
     low: f64,
     mid: f64,
     high: f64,
+    reverb: f64,
+    added: u32,
+    cut: f64,
 ) -> u32 {
     let pan = (!pan.is_nan()).then_some(pan);
-    u32::from((*h).engine.stage_strip(strip as usize, level, pan, [low, mid, high]).is_err())
+    let room = ((!reverb.is_nan()).then_some(reverb), added != 0);
+    u32::from((*h).engine.stage_strip(strip as usize, level, pan, [low, mid, high], room, cut).is_err())
 }
 /// Every strip at once, as staged. 0, or 1 refused.
 /// # Safety

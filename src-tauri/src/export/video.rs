@@ -238,6 +238,9 @@ pub(super) async fn export(
         folder,
         seconds: rendered.seconds(),
         missing_takes: (rendered.missing_takes > 0).then_some(rendered.missing_takes),
+        float_for_headroom: None,
+        loudness: None,
+        true_peak: None,
     };
     Ok(Some((path, receipt)))
 }

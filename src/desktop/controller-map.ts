@@ -27,7 +27,9 @@ export type Target = keyof typeof labels;
 export const targetLabel = (t: Target): string => labels[t] ?? t;
 export type Mode = 'absolute' | 'relative';
 export type Binding = {target: Target; mode: Mode};
-export type Profile = {touch: number; custom?: number; usingCustom?: boolean; factory: boolean; bindings: Record<string, Binding>};
+export type Profile = {touch: number; custom?: number; usingCustom?: boolean; factory: boolean; bindings: Record<string, Binding>;
+  /** The channel this keyboard is heard on (null: all); absent until chosen. */
+  channel?: number | null};
 export interface ControllerView {
   device: string; factory: boolean; mini: boolean; learning: Target | null;
   touch: number; custom?: number; usingCustom?: boolean; touchError: string; strike: number | null; port: string;
@@ -68,7 +70,8 @@ export const mackie: Record<number, Target> = {46: 'loop', 91: 'previous', 92: '
 export function binding(profile: Profile, mini: boolean, channel: number, cc: number): Binding | undefined {
   const own = profile.bindings[channel + '/' + cc];
   if (own) return own;
-  const target = mini && profile.factory && arturia[cc];
+  // The mod wheel moves the Sound pad up and down on every controller; the MiniLab's factory map can turn it off.
+  const target = mini ? profile.factory && arturia[cc] : cc === 1 && 'pad_y';
   return target ? {target, mode: 'absolute'} : undefined;
 }
 function profiles(): Record<string, Profile> {
@@ -97,6 +100,8 @@ export function loadMap(device: string, uniqueName = ''): Profile {
   }
   const raw = maps[device];
   const profile: Profile = {touch: savedResponse(raw?.touch), factory: raw?.factory !== false, bindings: {}};
+  if (raw?.channel === null || typeof raw?.channel === 'number' && Number.isInteger(raw.channel) && raw.channel >= 0 && raw.channel < 16)
+    profile.channel = raw.channel;
   if (typeof raw?.custom === 'number' && Number.isInteger(raw.custom) && raw.custom >= 0 && raw.custom <= 100) {
     profile.custom = raw.custom;
     if (raw.usingCustom === true) {
@@ -112,6 +117,20 @@ export function loadMap(device: string, uniqueName = ''): Profile {
 }
 export function saveMap(device: string, profile: Profile): boolean {
   return NoteStorage.write('midiMappings', JSON.stringify({...profiles(), [device]: profile}));
+}
+
+/** A keyboard the player named: what `midiConnect` is given and the settings keep. */
+export type MidiName = {id: string; name: string};
+/** The saved `midiDevice` record. Version 2 keeps the ports turned off and the non-keyboard ports turned on;
+    before it, one chosen keyboard, `enabled: false` once the player had disconnected it (still off), and its channel. */
+export function midiChoices(saved: Record<string, unknown> | null): {off: MidiName[]; on: MidiName[]; disabled: boolean} {
+  const named = (v: unknown): MidiName[] => (Array.isArray(v) ? v : [v]).flatMap(d => {
+    const id = typeof d?.id === 'string' ? d.id : '', name = typeof d?.name === 'string' ? d.name : '';
+    return id || name ? [{id, name}] : [];
+  });
+  if (saved?.version === 2) return {off: named(saved.off ?? []), on: named(saved.on ?? []), disabled: saved.enabled === false};
+  const one = named(saved);
+  return saved?.enabled === false ? {off: one, on: [], disabled: false} : {off: [], on: one, disabled: false};
 }
 
 // Web MIDI listens on every connected input. The Sound menu follows

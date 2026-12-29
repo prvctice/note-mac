@@ -53,6 +53,7 @@ pub mod scene_registry;
 pub mod session;
 pub mod settings;
 pub mod setup;
+pub mod signature;
 pub mod song_control;
 pub mod song_mix;
 pub mod store;

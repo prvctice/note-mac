@@ -165,6 +165,11 @@ enum Packet {
     Volume(Option<Box<note_dsp::mixer::VolumeProgram>>),
     /// A strip's rack and its layout (`CommandPort::set_rack`).
     Rack(note_dsp::mixer::RackPlace, u64, Option<Box<note_dsp::chain::Chain>>),
+    /// A shared channel comes in, with storage for it and those there are
+    /// (`CommandPort::add_shared`).
+    AddShared(Box<note_dsp::mixer::SharedChannel>, note_dsp::mixer::SharedRoom),
+    RemoveShared(u32),
+    Shared(Box<note_dsp::mixer::SharedSettings>),
 }
 /// Both command kinds share one ordered bounded queue. Configuration has no
 /// fabricated voice token and cannot retire a source lease.
@@ -592,8 +597,6 @@ pub struct Renderer {
     /// environment (`TrackSound::layout`).
     track_layouts: [u64; TRACKS as usize],
     environment_layout: u64,
-    /// The layout of each strip's rack (`note_dsp::mixer::RackPlace::index`).
-    rack_layouts: [u64; note_dsp::mixer::RACKS],
 }
 impl Renderer {
     pub fn new(
@@ -756,7 +759,6 @@ impl Renderer {
                 organ_shares: [0.0; TRACKS as usize],
                 track_layouts: [0; TRACKS as usize],
                 environment_layout: 0,
-                rack_layouts: [0; note_dsp::mixer::RACKS],
             },
             Port {
                 click: click_port,
@@ -867,7 +869,9 @@ impl Renderer {
                     | Packet::Environment(..)
                     | Packet::TrackSound(..)
                     | Packet::Volume(..)
-                    | Packet::Rack(..))
+                    | Packet::Rack(..)
+                    | Packet::AddShared(..)
+                    | Packet::Shared(..))
             ) && !self.plan_packet_room()
             {
                 break;
@@ -946,6 +950,18 @@ impl Renderer {
                             Applied::Rejected
                         },
                     });
+                    continue;
+                }
+                Packet::AddShared(channel, room) => {
+                    self.add_shared(channel, room);
+                    continue;
+                }
+                Packet::RemoveShared(key) => {
+                    self.mixer.remove_shared(key);
+                    continue;
+                }
+                Packet::Shared(settings) => {
+                    self.set_shared(settings);
                     continue;
                 }
                 Packet::Environment(layout, chain) => {
@@ -1705,6 +1721,7 @@ impl Renderer {
                 self.meter_reduction_db = self.meter_reduction_db.max(reduction);
             }
             if meters_requested && self.engine.frame() >= self.meter_due {
+                self.mixer.read_shared_meters();
                 pcm.meters = Some(MeterFrame {
                     frame: self.engine.frame(),
                     strips: std::array::from_fn(|strip| self.mixer.meter(strip).unwrap()),

@@ -242,6 +242,11 @@ try {
   await page.waitFor(`document.querySelector('.skill-row.lit > .main')?.dataset.skill === 'master-my-song-mine'`, {what: 'the copy chosen'});
   assert.equal(await read(`document.querySelector('.skill-row.lit .name').textContent`), 'Master my song, my version');
   await set({confirmAnswer: false});
+  // The copy joins the end of Yours, below the list's window: scrolled to, as a person would.
+  // (Asked again until its ⋯ is what a click there would hit: the list may still be settling.)
+  await page.waitFor(`(() => { const row = document.querySelector('.skill-row[data-skill=master-my-song-mine]'); row.scrollIntoView({block: 'nearest'});
+    const more = row.querySelector('.skill-more'), r = more.getBoundingClientRect(); return more.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })()`, {what: 'the copy\'s menu key in view'});
+  await sleep(200);
   await page.clickOn('.skill-row[data-skill=master-my-song-mine] .skill-more'); await page.waitFor(`!!document.querySelector('.kit-pop [role=menuitem]')`, {what: 'the skill’s menu'});
   await read(`[...document.querySelectorAll('.kit-pop [role=menuitem]')].find(r => r.dataset.label === 'Remove…').click(), true`); await sleep(400);
   assert.equal((await fakeState()).alerts.at(-1).confirm, 'Remove', 'asked first');

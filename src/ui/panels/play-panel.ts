@@ -16,8 +16,9 @@
                    kitChoice draws sound-controls' choices as a selector, the octave with the scale lit on it, and a
                    picker), #key-help (the key line, kept as text for assistive tech; the display reads the key out).
                    Laid out as two zones: Tempo (the window, the beat lamps, Tap, Click) | Key (mode, octave, scale).
-   The display reads out the tempo, the meter, the key and the mode (tempo and key in the tempo ink); each control names
+   The display reads out the tempo, the time signature, the key and the mode (tempo and key in the tempo ink); each control names
    itself to it while touched. */
+import {SIGNATURES, clickBeats, songMeter, type Signature} from '../time-signature.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
 import {DEFAULT_METRONOME_VOLUME} from '../../audio/click.js';
 import {h, knob, key, iconKey, latch, selector, octave, picker, section, figures, reports} from '../kit.js';
@@ -56,7 +57,8 @@ const SCALE_STEPS: Record<string, number[]> = {major: [0, 2, 4, 5, 7, 9, 11], na
 
 /** What the page shows live (connectPlay fills it from the instrument): the sounding pitches (the note bus's lights, lit on
     the octave), the click's beat (null while it is silent) and the beats in a bar (the beat lamps). */
-const live = {sounding: new Set<number>(), beat: (): number | null => null, meter: (): number => 4, marks: (_pcs: Set<number>) => {}};
+const live = {sounding: new Set<number>(), beat: (): number | null => null, marks: (_pcs: Set<number>) => {}};
+let syncSignature = () => {};
 
 interface ClickLevel {
   metronomeVolume: number;
@@ -206,7 +208,12 @@ export function buildPlayView(doc: Document): PlayView {
     parse: text => /^\d{1,3}\s*%?$/.test(text.trim()) ? parseInt(text, 10) : NaN,
     hint: ['metronome and count-in volume', 'click and count-in']});
   volume.el.id = 'metronome-volume';
-  const time = section('Tempo', tempoGroup, beats, h('div', 'time-keys', tap, clickEl), volume.el); time.classList.add('play-time');
+  // The time signature, beside the tempo: its menu on the key.
+  const signature = picker<Signature>({label: 'Time signature', screen: false, options: SIGNATURES.map(value => ({value, label: value})), value: songMeter.value,
+    choose: songMeter.set, hint: ['the beats in a bar; notes stay where they are', 'the beats in a bar']});
+  signature.el.classList.add('play-signature'); syncSignature = () => { signature.el.hidden = !songMeter.settable(); signature.sync(); };
+  syncSignature();
+  const time = section('Tempo', tempoGroup, beats, h('div', 'time-keys', tap, clickEl, signature.el), volume.el); time.classList.add('play-time');
   const keyZone = section('Key', mode.el, root.el, h('div', 'scale-line', scale.el), keyHelp); keyZone.classList.add('play-key');
   const rule = h('i', 'col-rule');
   const keyPage = h('div', 'pg play-page', h('div', 'play-zones', time, rule, keyZone));
@@ -226,7 +233,7 @@ export function buildPlayView(doc: Document): PlayView {
   return {el, fit, beat: showBeat,
     connectLevel(control) { level = control; volume.sync(); control.onMetronomeVolume(volume.sync); },
     onChange(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    rest: () => [...timed ? [{label: 'tempo', value: (bpmNum.textContent || '') + ' bpm', ink: 'tempo'} as DisplayPart, {label: 'meter', value: live.meter() + '/4'} as DisplayPart] : [],
+    rest: () => [...timed ? [{label: 'tempo', value: (bpmNum.textContent || '') + ' bpm', ink: 'tempo'} as DisplayPart, {label: 'time signature', value: songMeter.value()} as DisplayPart] : [],
         {label: 'key', value: (root.label() || 'C') + (free() || String(scale.current || 'chromatic') === 'chromatic' ? '' : ' ' + lower(SCALE_NAMES[String(scale.current)] || scale.label())), ink: 'tempo'},
         {label: 'mode', value: chordMode() ? 'chords' : lower(mode.label() || 'free'), ink: free() ? undefined : 'on'}],
     hint: () => ''};   // Key & tempo reads out its parts alone; the key line stays as text (#key-help)
@@ -246,13 +253,12 @@ const pitchClasses = () => new Set([...live.sounding].map(m => ((m % 12) + 12) %
 /** The instrument's half of the view, once main.ts has made it (src/app.ts): Tap taps the tempo, and the tempo window's
     direct entry (sound-controls.ts dispatches note-edit-tempo on a tap or a click; Return or Space on the window): a
     number field over the window (Return sets it, Esc puts it back, leaving it sets it). */
-export function connectPlay(app: ClickLevel & {tapTempo(): void; readonly tempo: number; setTempo(bpm: number): void; readonly clickBeat?: number | null; readonly loopTiming?: {meter?(): number}},
+export function connectPlay(app: ClickLevel & {tapTempo(): void; readonly tempo: number; setTempo(bpm: number): void; readonly clickBeat?: number | null},
   TEMPO: {min: number; max: number}, doc: Document = document, bus?: {subscribe(d: NoteDestination): () => void}): void {
   // The live half: the click's beat and the bar's length (as the rail's metronome reads them), and the sounding pitches
   // (the note bus's lights, as the on-screen keys learn of them).
   playView?.connectLevel(app);
   live.beat = () => app.clickBeat ?? null;
-  live.meter = () => Math.round(Number(app.loopTiming?.meter?.()) || 4);
   bus?.subscribe({name: 'play-octave',
     lightOn(_note, event) { live.sounding.add(event.midi); live.marks(pitchClasses()); },
     lightOff(_note, midi) { if (live.sounding.delete(midi)) live.marks(pitchClasses()); }});
@@ -296,12 +302,16 @@ export function playPanel(_doc: Document): SidePanel {
     requestAnimationFrame(() => playView.fit());
   };
   // The beat lamps step with the click's beat: read each frame, set when the beat moves.
+  // A lamp per click of the bar (7/8: seven).
+  let signatureWas = '';
   const tick = () => {
     raf = requestAnimationFrame(tick);
-    const b = live.beat(), m = Math.max(1, Math.min(16, live.meter() || 4)), now = b == null ? '' : String(Math.floor(b)) + '/' + m;
-    if (now !== beatWas) {
-      beatWas = now; playView?.beat(b == null || b < 0 ? -1 : ((Math.floor(b) % m) + m) % m, m);
-    }
+    const signature = songMeter.value() + (songMeter.settable() ? '' : ' fixed');
+    if (signature !== signatureWas) { signatureWas = signature; syncSignature(); show(); }
+    const unit = clickBeats(songMeter.value()), m = Math.round(songMeter.beats() / unit);
+    const b = live.beat(), at = b == null || b < 0 ? -1 : Math.floor((((b % songMeter.beats()) + songMeter.beats()) % songMeter.beats()) / unit + 1e-6);
+    const now = at + '/' + m;
+    if (now !== beatWas) { beatWas = now; playView?.beat(at, m); }
   };
   return {
     id: 'play', title: 'Play',

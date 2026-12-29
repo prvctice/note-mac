@@ -75,6 +75,7 @@ fn parameters(values: &[f64]) -> Parameters {
         gain: values[0],
         pan: values[1],
         eq: [values[2], values[3], values[4]],
+        cut: 0.0,
     }
 }
 impl BrowserAudio {

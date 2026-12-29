@@ -146,6 +146,7 @@ fn stem(strip: usize, space: bool) -> Mix {
         isolate: Some(strip),
         master: false,
         space,
+        shared: None,
     }
 }
 fn run(mut m: Mixer, frames: usize) -> (Vec<[f32; 2]>, Mixer) {

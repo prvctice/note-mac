@@ -4,7 +4,8 @@
  * click then updates. Where it may not download by itself (a metered network,
  * little disk room, a folder NOTE cannot write, or the setting off), the strip
  * says the release is out and Update reviews it first. */
-import {h, key, iconKey, dealKit} from './kit.js';
+import {h, key, iconKey, dealKit, openMenu} from './kit.js';
+import type {MenuItem} from './kit.js';
 import {alert, confirm} from './notify.js';
 import {NoteStorage} from '../core/storage.js';
 import {checkForUpdate, due, isNewer, readMemory, writeMemory, noticeFor, FIRST_CHECK_MS, TICK_MS} from '../desktop/update-check.js';
@@ -24,7 +25,7 @@ export function setUpdateDownloads(on: boolean): void {
 }
 const memory = () => readMemory(NoteStorage.readText('update'));
 type Offer = {latest: string; available: boolean; digest: string; bytes: number; notes: string; location: string; downloaded: boolean};
-type Request = {action: 'check' | 'backups' | 'progress'} | {action: 'install' | 'fetch'; version: string; digest: string} | {action: 'stop'; discard: boolean};
+type Request = {action: 'check' | 'backups' | 'progress' | 'backupList'} | {action: 'restore'; name: string} | {action: 'install' | 'fetch'; version: string; digest: string} | {action: 'stop'; discard: boolean};
 function native<T>(request: Request): Promise<T> {
   const invoke = (window as unknown as {__TAURI__: {core: {invoke<T>(name: string, args: Record<string, unknown>): Promise<T>}}}).__TAURI__.core.invoke;
   return invoke<T>('desktop_update', {version: DESKTOP_BRIDGE_VERSION, request});
@@ -81,6 +82,34 @@ export function lastCheck(): string {
   return checked ? 'Last checked ' + new Date(checked).toLocaleString(undefined, {dateStyle: 'short', timeStyle: 'short'}) : 'No successful check yet';
 }
 export function showBackups(): Promise<void> {return native<void>({action: 'backups'});}
+
+/** A backup of the Library, as src-tauri/src/update/backup.rs lists them (the newest first). */
+export type Backup = {name: string; madeMs: number; daily: boolean; audioLeftOut: boolean};
+/** Choose a backup by its date, under `anchor`, and restore it. NOTE saves, keeps the current Library as a backup of
+    its own, and restarts. */
+export async function chooseBackup(anchor: HTMLElement): Promise<void> {
+  const all = await native<Backup[]>({action: 'backupList'});
+  if (!anchor.isConnected) return;
+  const backupDate = new Intl.DateTimeFormat(undefined, {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+  if (!all.length) { await alert('No backups yet.', {detail: 'NOTE makes one each day, and before each update.', kind: 'info'}); return; }
+  const page = Math.max(3, Math.min(8, Math.floor((anchor.ownerDocument.defaultView!.innerHeight - 152) / 32)));
+  const restore = async (b: Backup) => {
+    const detail = 'NOTE saves your work, keeps your Library as it is now as another backup, then restarts.' +
+      (b.audioLeftOut ? ' This backup has no recordings or samples; the ones you have now stay.' : '');
+    if (!await confirm('Restore the backup from ' + backupDate.format(b.madeMs) + '?', {detail, action: 'Restore & Restart'})) return;
+    await native({action: 'restore', name: b.name});
+  };
+  const show = (start: number) => {
+    const items: MenuItem[] = [{title: 'Restore a backup'}];
+    for (const b of all.slice(start, start + page)) items.push({label: backupDate.format(b.madeMs), shortcut: b.audioLeftOut ? 'No audio' : b.daily ? 'Daily' : undefined,
+      run: () => { void restore(b).catch(error => alert('NOTE couldn’t restore that backup.', {detail: String(error).replace(/^Error: /, ''), kind: 'warning'})); }});
+    if (start || start + page < all.length) items.push('-');
+    if (start) items.push({label: 'Newer backups', run: () => show(start - page)});
+    if (start + page < all.length) items.push({label: 'Older backups', run: () => show(start + page)});
+    openMenu(anchor, items, {label: 'Restore a backup', screen: false, keyboard: true});
+  };
+  show(0);
+}
 
 // What this window last heard. The notice uses it, so one look is one request.
 let answered: Offer | null = null;
@@ -189,7 +218,8 @@ export function connectUpdateNotice(o: UpdateNoticeOptions): UpdateNotice | null
   bar.setAttribute('aria-label', 'Update download');
   const el = dealKit(h('div', 'kit update-notice', lamp, words, bar, update, notes, dismiss));
   el.id = 'update-notice'; el.hidden = true; el.setAttribute('role', 'status');
-  strip.insertBefore(el, strip.querySelector('.home-key-root'));
+  // Left of a waiting problem and the Messages key (message-strip.ts), else of Home.
+  strip.insertBefore(el, strip.querySelector('.strip-problem, .messages-key-root, .home-key-root'));
 
   function render(): void {
     const working = busyWords(progress);

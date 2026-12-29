@@ -168,8 +168,10 @@ impl WebControl {
     /// instrument they belong to, which has them again when chosen again.
     pub(super) fn hand_instrument(&mut self, track: Option<usize>, id: &str) -> Result<()> {
         let at = track.unwrap_or_else(|| self.armed());
-        self.undoable(&[(What::Instrument, Some(at))], None, |c| {
+        self.undoable(&[(What::Instrument, Some(at)), (What::Mix, Some(at))], None, |c| {
             if c.plays(at) != id {
+                // Another instrument opens as itself: with its own room.
+                c.set_room(at, None, false);
                 let controls = c.track_sound(at)?.controls;
                 c.put_track_sound(at, TrackSound { controls, ..Default::default() })?;
             }
@@ -236,6 +238,8 @@ impl WebControl {
         let Response::Settings(settings) = self.run_loop(Command::TakeSettings)? else {
             return Err("The looper did not answer its undo step.".into());
         };
+        // Strips last: putting an instrument back opens it as itself.
+        let mut strips = Vec::new();
         for (track, setting) in settings {
             let t = track.unwrap_or(0);
             let latch = |mute, solo| DrumEdit::SetStrip {
@@ -264,14 +268,7 @@ impl WebControl {
                 }
                 Setting::Sound(sound) => self.put_track_sound(t, sound)?,
                 Setting::Room(room) => self.put_room(room)?,
-                Setting::Mix(strip) => {
-                    for key in mixer::KEYS {
-                        // The Master has no pan.
-                        if let Some(value) = strip.value(key) {
-                            self.set_mixer(track.unwrap_or(TRACK_COUNT), key, value)?;
-                        }
-                    }
-                }
+                Setting::Mix(strip) => strips.push((track.unwrap_or(TRACK_COUNT), strip)),
                 Setting::Tempo(bpm) => self.change_tempo(bpm)?,
                 Setting::Voice { id, sound } => self.ops.push(Op::Voice {
                     id: String::from_utf16_lossy(&id.0),
@@ -281,6 +278,16 @@ impl WebControl {
                     reverb: sound.reverb,
                 }),
             }
+        }
+        for (at, strip) in strips {
+            for key in mixer::KEYS {
+                // The Master has no pan.
+                if let Some(value) = strip.value(key) {
+                    self.set_mixer(at, key, value)?;
+                }
+            }
+            self.set_room(at, strip.reverb, strip.reverb_added);
+            self.set_mixer(at, mixer::Key::LowCut, strip.low_cut)?;
         }
         Ok(())
     }

@@ -40,8 +40,10 @@ pub(super) fn metadata(title: &str) -> String {
 }
 
 fn track_name(song: &Song, setup: &Setup, strip: Strip) -> String {
-    let Strip::Track(track) = strip else {
-        return "Drums".into();
+    let track = match strip {
+        Strip::Track(track) => track,
+        Strip::Drums => return "Drums".into(),
+        Strip::Shared(id) => return super::super::stems::shared_name(&song.document, id),
     };
     if let Some(name) = song.document.names.get(track).and_then(Option::as_ref) {
         return name.clone();
@@ -93,11 +95,17 @@ fn audio_clip(
     length: f64,
     offset: f64,
     enabled: bool,
+    // The lengths of its fade in and fade out, in beats (0: none).
+    [fade_in, fade_out]: [f64; 2],
 ) {
     if length <= 0.0 {
         return;
     }
-    writeln!(out, r#"<Clip time="{start}" duration="{length}" playStart="{offset}" contentTimeUnit="seconds" enable="{enabled}"><Audio timeUnit="seconds" channels="{}" sampleRate="{}" duration="{}"><File path="{}"/></Audio></Clip>"#, media.channels, media.rate, media.seconds, media.entry).unwrap();
+    let mut fades = String::new();
+    if fade_in > 0.0 || fade_out > 0.0 {
+        fades = format!(r#" fadeTimeUnit="beats" fadeInTime="{fade_in}" fadeOutTime="{fade_out}""#);
+    }
+    writeln!(out, r#"<Clip time="{start}" duration="{length}" playStart="{offset}" contentTimeUnit="seconds" enable="{enabled}"{fades}><Audio timeUnit="seconds" channels="{}" sampleRate="{}" duration="{}"><File path="{}"/></Audio></Clip>"#, media.channels, media.rate, media.seconds, media.entry).unwrap();
 }
 fn active(layer: &Layer) -> bool {
     layer.group.is_none_or(|g| g == 0.0) || layer.active == Some(true)
@@ -150,23 +158,24 @@ fn drum_clips(out: &mut String, song: &Song) {
     let d = &song.document;
     let Some(drums) = &d.drums else { return };
     let length = match drums.mode {
-        Mode::Pattern => d.pattern_end(4.).min(d.length),
+        Mode::Pattern => d.pattern_end(d.bar()).min(d.length),
         Mode::Song => d.length,
     };
     // The native MIDI exporter shares this exact timing, pad mapping, seed,
     // conditions and flam/swing expansion with the browser.
     let hits = session::song_midi::drum_part(drums, length, String::new()).hits;
+    let bar_beats = d.bar();
     let mut bars: BTreeMap<u32, Vec<_>> = BTreeMap::new();
     for (beat, key, vel) in hits {
         if beat < length {
-            bars.entry((beat / 4.).floor() as u32)
+            bars.entry((beat / bar_beats).floor() as u32)
                 .or_default()
                 .push((beat, key, vel));
         }
     }
     for (bar, hits) in bars {
-        let start = f64::from(bar) * 4.;
-        let end = (start + 4.).min(length);
+        let start = f64::from(bar) * bar_beats;
+        let end = (start + bar_beats).min(length);
         writeln!(
             out,
             r#"<Clip time="{start}" duration="{}" playStart="0"><Notes>"#,
@@ -196,7 +205,7 @@ fn recorded_clips(out: &mut String, song: &Song, track: usize, recordings: &Reco
         let Some(plan) = &recordings.plans[index] else {
             return;
         };
-        let Some(file) = recordings.files.get(&plan.sound) else {
+        let Some(file) = recordings.files.get(&Recordings::key(plan, clip)) else {
             return;
         };
         let begins = layer.span.map_or(clip.at, |span| span[0]);
@@ -212,6 +221,21 @@ fn recorded_clips(out: &mut String, song: &Song, track: usize, recordings: &Reco
             end - start,
             (start - at) / beats_per_second,
             active(layer),
+            // A part's own fades, on the stretch each falls in: a looped part
+            // fades in once and out at its last repeat.
+            {
+                let repeated = layer
+                    .span
+                    .zip(layer.loop_end)
+                    .map_or(0.0, |(span, to)| (to - span[1]).max(0.0));
+                let room = (end - start).max(0.0);
+                [
+                    clip.fade_in
+                        .map_or(0.0, |r| (clip.at + r[1] - start).clamp(0.0, room)),
+                    clip.fade_out
+                        .map_or(0.0, |r| (end - clip.at - r[0] - repeated).clamp(0.0, room)),
+                ]
+            },
         );
     };
     for (index, offset, spans) in loop_format::audio_cover(layers, |layer| {
@@ -241,10 +265,12 @@ pub(super) fn project(
 ) -> String {
     let d = &song.document;
     let mut out = format!(
-        r#"{DECLARATION}<Project version="1.0"><Application name="NOTE" version="{}"/><Transport><Tempo unit="bpm" value="{}"/><TimeSignature numerator="4" denominator="4"/></Transport><Structure>
+        r#"{DECLARATION}<Project version="1.0"><Application name="NOTE" version="{}"/><Transport><Tempo unit="bpm" value="{}"/><TimeSignature numerator="{}" denominator="{}"/></Transport><Structure>
 "#,
         env!("CARGO_PKG_VERSION"),
-        song.tempo
+        song.tempo,
+        d.meter.unwrap_or_default().parts().0,
+        d.meter.unwrap_or_default().parts().1,
     );
     let mut lanes = String::from("<Arrangement><Lanes timeUnit=\"beats\">\n");
     let mut budget = loop_format::repeat_budget(&d.layers);
@@ -288,8 +314,13 @@ pub(super) fn project(
                 strip.sound.seconds * beats_per_second,
                 0.,
                 true,
+                [0.; 2],
             )
         });
+        // A shared channel has nothing of its own to edit.
+        if matches!(strip.strip, Strip::Shared(_)) {
+            continue;
+        }
         let source_id = format!("source-{}", index + 1);
         let source_name = format!("{} ({})", name, if audio { "recordings" } else { "notes" });
         track(
@@ -302,6 +333,7 @@ pub(super) fn project(
         );
         lane(&mut lanes, &source_id, |clips| match strip.strip {
             Strip::Drums => drum_clips(clips, song),
+            Strip::Shared(_) => {}
             Strip::Track(i) if audio => recorded_clips(clips, song, i, recordings),
             Strip::Track(i) => {
                 for layer in d
@@ -332,7 +364,7 @@ pub(super) fn project(
         false,
     );
     lane(&mut lanes, "reference", |out| {
-        audio_clip(out, mix, 0., mix.seconds * beats_per_second, 0., true)
+        audio_clip(out, mix, 0., mix.seconds * beats_per_second, 0., true, [0.; 2])
     });
     out.push_str(r#"<Track id="master-track" name="Master" contentType="audio notes"><Channel id="master" role="master" audioChannels="2"><Volume unit="linear" value="1"/></Channel></Track></Structure>"#);
     out.push_str(&lanes);

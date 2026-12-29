@@ -8,7 +8,7 @@ use serde_json::json;
 
 pub(super) struct Host {
     time: f64,
-    events: Vec<Effect>,
+    pub(super) events: Vec<Effect>,
     /// It re-addresses held notes when tracks move (`MoveTracks`), as the
     /// desktop and web hosts do; without it the looper strikes them again.
     moves: bool,
@@ -119,6 +119,7 @@ pub(super) fn read(value: &serde_json::Value) -> Document {
 /// cut to the tracks in use).
 pub(super) fn stored(doc: &Document) -> serde_json::Value {
     let data = LoopData {
+        meter: doc.meter,
         version: doc.version,
         length: doc.length,
         end_set: doc.end_set,
@@ -126,6 +127,7 @@ pub(super) fn stored(doc: &Document) -> serde_json::Value {
         muted: doc.muted.clone(),
         soloed: doc.soloed.clone(),
         quantize: doc.quantize.clone(),
+        strength: doc.strength.clone(),
         instruments: doc
             .instruments
             .iter()

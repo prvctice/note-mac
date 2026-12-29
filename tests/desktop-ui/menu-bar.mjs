@@ -56,6 +56,8 @@ try {
   assert.equal(await read(`__vizi.sidePanel.state.docked`), null, 'nothing docked for it');
   await menu('help');
   assert.deepEqual([await shows('help'), await pageOf('help')], ['docked', 'playing'], 'help opens Help at Playing');
+  await page.clickOn('#side-panel .help-tutorials .kit-key'); await sleep(300);
+  assert.deepEqual(await read(`__fakeDesktop.state().menuForwarded`), ['tutorials'], 'its key asks the app for the website\'s tutorials');
   await menu('shortcuts');
   assert.deepEqual([await shows('help'), await pageOf('help')], ['docked', 'shortcuts'], 'shortcuts opens it at Keyboard shortcuts');
   await menu('view-play'); assert.equal(await shows('play'), 'docked', 'view-play opens Play');
@@ -263,7 +265,7 @@ try {
   await page.goto(page.url('panel.html?desktop=1&panel=settings&test&mute=1'));
   await page.waitFor(`!!document.querySelector('#side-panel:not([hidden]) .settings-view')`, {what: 'the floating Settings'});
   await read(`window.NoteDesktop.menu('undo'), window.NoteDesktop.menu('select-all'), true`); await sleep(300);
-  assert.deepEqual(await read(`__fakeDesktop.state().menuForwarded`), ['undo', 'select-all'], 'Settings has no undo: handed to the main window (desktop_menu)');
+  assert.deepEqual(await read(`__fakeDesktop.state().menuForwarded.filter(a => a !== 'tutorials')`), ['undo', 'select-all'], 'Settings has no undo: handed to the main window (desktop_menu)');
   ok('a floating window: Undo reaches the drum panel\'s own undo; from Settings it is handed to the main window');
 
   assert.deepEqual(errors, [], 'no page errors');

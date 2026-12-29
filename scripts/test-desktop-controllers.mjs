@@ -24,13 +24,14 @@ try {
   const result = read('results.json'), native = read('native.json');
   assert(result.success, result.error);
   assert.equal(result.phase, 'controllers');
-  assert.equal(result.stages.length, 2);
+  assert.equal(result.stages.length, 3);
   assert.deepEqual(result.diagnostics.errors, []);
   assert.equal(native.device.nonzeroOutputSamples, 0);
   assert.equal(native.clock.callbackFault, 0);
   assert.equal(native.cleanup.heldVoices, 0);
   assert.equal(native.midi.enabled, false);
-  assert(native.midi.messages >= 4);
+  // The learn, the knob's turns, both fast sweeps, the jump after a rest, and the key.
+  assert(native.midi.messages >= 133, 'Every packet of the sweeps arrived: ' + native.midi.messages);
   console.log('ok', result.stages.join(', '));
 } finally {
   rmSync(dir, {recursive:true, force:true});

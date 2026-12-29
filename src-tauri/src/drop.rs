@@ -222,6 +222,7 @@ pub async fn desktop_import_audio(
 }
 
 /// The pad's file types, as the chooser and a drop see them (a check for the page's words, not the engine's).
+#[cfg(test)]
 pub fn pad_file(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| PAD_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }

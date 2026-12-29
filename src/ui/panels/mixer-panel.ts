@@ -9,13 +9,18 @@
    a popped-out Mixer too: the bridge carries the count). Every strip has the same slots in the
    same places, so everything lines up across strips; a strip without a control keeps its slot empty:
      head    a flat chip in the strip's ink, the name (14/500), the instrument (12 muted)
-     left    compact knobs High, Mid, Low, Pan from the top (Drums: Pan only, in the fourth slot; Master: High, Mid,
-             Low), values printed in Helvetica without the unit; Mute and Solo latches and Reset anchored at the foot
+     left    compact knobs High, Mid, Low, Low cut, Pan, Reverb from the top (Drums: Low cut, Pan and Reverb only,
+             in their slots; Master: High, Mid, Low, Low cut), values printed in Helvetica without the unit; Mute and Solo latches and Reset anchored at the foot
              (Master shows input peak and limiter reduction in their place on the Mac)
      right   the fader and its meter over the full height, the level in a small matrix window at the foot, level with
              Reset
    Inks: each track strip in its pair's block ink from the live deal (NoteDeal.current.tracks), the Drums in its kit's
    selected pattern's ink, Master white; knob arcs, the fader's stripe, the meter and a lit Mute or Solo take it.
+
+   A song's shared channels (desktop; none at first, added from the racks' Add) stand between the Drums and Master: Low
+   cut, Pan, Mute, Solo, Reset and the fader, in white. They are the song's (snapshot.racks.shared) and are set through
+   the rack command; a right-click or a double-click on the name names one, and each strip's sends to them are with its
+   effects (mixer-rack.ts).
 
    Mute and Solo on a track strip are the Tracks band's (the looper's own mute and solo, which the band's headers show):
    toggling either place shows in the other at once. The Drums strip's are the song's drums strip's (a soloed track
@@ -43,10 +48,17 @@
    the strip's level (its peak, held 1.5 s) after its name. Silent, both go and the display is as it was. The Drums
    strip (no curve) gets the level only. The web host shows it too (its engine analyses the strip: docs/web/WEB-MIXER.md).
 
+   Reverb is the strip's own send into the room (the desktop shell only, the web player's too). It is the same value
+   as the track instrument's Reverb: the knob reads the engine's published preferences and sends the `mixer` message
+   itself (in either window), so a drag is one undo step. Reset leaves it (effects are kept); a double-click is 0 %.
+
+   Low cut is the strip's high-pass, 12 dB per octave, off until turned up, 20 to 400 Hz by equal ratios; sent and
+   read as Reverb is, and Reset turns it off with the EQ.
+
    Ids (the tests' and anything else's): each strip section is data-channel=<ch>; each knob's slider is
-   mixer-<ch>-<high|mid|low|pan>, each fader's slider mixer-<ch>-level. */
+   mixer-<ch>-<high|mid|low|lowCut|pan|reverb>, each fader's slider mixer-<ch>-level. */
 import type {SidePanel, PanelContext, SidePanelHost} from '../side-panel.js';
-import {h, knob, fader, latch, key, inked, FADER, FOOT, MORE_H, fmtDb, fmtPan} from '../kit.js';
+import {h, knob, fader, field, latch, key, contextMenu, inked, FADER, FOOT, MORE_H, fmtDb, fmtPan} from '../kit.js';
 import type {DisplayPart, TouchInfo, GraphicPainter, Words} from '../kit.js';
 import {ENGINE_TRACKS, TRACK_COUNT, trackChannel, trackIds, trackName, trackLabel, tracksShown} from '../../core/tracks.js';
 import {NoteDeal} from '../note-deal.js';
@@ -60,9 +72,10 @@ import {SPECTRUM_CENTRES} from '../../platform/protocol.generated.js';
 import {stripOf, inkFor} from '../../drums/drum-model.js';
 import {nextGesture} from '../../drums/drum-client.js';
 import {serveBridge, bridgeClient} from '../panel-bridge.js';
-import {connectRack, stripKey, listHeight, RACK_ROWS, RACK_FRAME} from './mixer-rack.js';
+import {connectRack, sharedChannels, stripKey, listHeight, RACK_ROWS, RACK_FRAME} from './mixer-rack.js';
 import {desktopCapabilities} from '../../desktop/capabilities.js';
 import {createFrameCap} from '../../core/frame-loop.js';
+import {FOLLOWS, cutAt, laneNow, lanesMark} from '../automation.js';
 import type {RackView} from './mixer-rack.js';
 import type {RackStrip} from '../../platform/protocol.generated.js';
 
@@ -72,9 +85,12 @@ declare module '../side-panel.js' {
 
 /** The note-mixer event's detail (src/audio/mixer.ts). */
 interface MixerEventDetail { channel?: string; values?: object | null }
-type Key = 'high' | 'mid' | 'low' | 'pan';
-interface Channel { id: string; name: string; track: number | null; drums?: boolean }
-interface Values { level: number; pan: number; low: number; mid: number; high: number; mute: boolean; solo: boolean }
+type Key = 'high' | 'mid' | 'low' | 'lowCut' | 'pan' | 'reverb';
+/** The controls the page's mixer object does not keep: published and sent by the shell (desktop). */
+type Extra = 'reverb' | 'lowCut';
+/** shared: a shared channel's id. first: the name its controls were built with. */
+interface Channel { id: string; name: string; track: number | null; drums?: boolean; shared?: number; first?: string }
+interface Values { level: number; pan: number; low: number; mid: number; high: number; lowCut: number; reverb: number; mute: boolean; solo: boolean }
 interface Strip {
   ch: Channel;
   el: HTMLElement;
@@ -86,6 +102,8 @@ interface Strip {
   reset: HTMLButtonElement;
   meter: {rms: number; peak: number} | null;
   lamps: HTMLElement;
+  /** Its knobs that a lane may have, each drawn again while one does. */
+  rides: (() => void)[];
 }
 export interface MixerOptions {
   instrument: Pick<Instrument, 'mixer' | 'trackInstrument'>;
@@ -119,7 +137,7 @@ export interface MixerView {
 /** The Mixer's pages on the desktop: the strips (with the chosen strip's slim rack when there is room) and the racks. */
 export const MIXER_PAGES = [{id: 'mix', title: 'Mix'}, {id: 'effects', title: 'Effects'}] as const;
 /** The strips in their short rhythm (Mute and Solo first), as the slim rack sits under them (styles/panels.css). */
-const STRIPS_SHORT = 302;
+const STRIPS_SHORT = 324;
 /** The least width the slim rack's row of units needs whole (its name key, four compact knobs with their values, ⋯). */
 const SLIM_W = 560;
 /** The Effects page's display in its tall form: its curve and live spectrum, at least this high. */
@@ -129,10 +147,18 @@ const {FLOOR} = FADER;
 const MINUS = '−';
 const parseDb = (text: string): number => { const t = String(text).trim().replace(MINUS, '-').replace(/\s*dB$/i, ''); if (/^-?(inf|∞)$/i.test(t)) return FLOOR; return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) ? Number(t) : NaN; };
 const parsePan = (text: string): number => { const t = String(text).trim().toUpperCase(); if (t === 'C' || t === '0') return 0; const m = t.match(/^([LR])\s*(\d+(?:\.\d+)?)$/); if (m) return (m[1] === 'L' ? -1 : 1) * Math.min(100, +m[2]) / 100; const n = Number(t); return Number.isFinite(n) ? Math.max(-1, Math.min(1, Math.abs(n) > 1 ? n / 100 : n)) : NaN; };
-const DEFAULTS: Values = {level: 0, pan: 0, low: 0, mid: 0, high: 0, mute: false, solo: false};
+const DEFAULTS: Values = {level: 0, pan: 0, low: 0, mid: 0, high: 0, lowCut: 0, reverb: 0, mute: false, solo: false};
+const fmtRoom = (v: number): string => Math.round(v * 100) + '%';
+const parseRoom = (text: string): number => { const n = Number(String(text).trim().replace(/\s*%$/, '') || NaN); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) / 100 : NaN; };
+/** The low cut's knob runs in steps: 0 is off, then 20 to 400 Hz by equal ratios. */
+const CUT_STEPS = 50;
+const cutHz = (step: number): number => step < 1 ? 0 : Math.round(20 * 20 ** ((Math.min(CUT_STEPS, step) - 1) / (CUT_STEPS - 1)));
+const cutStep = (hz: number): number => hz < 20 ? 0 : 1 + Math.round(Math.log(Math.min(400, hz) / 20) / Math.log(20) * (CUT_STEPS - 1));
+const fmtCut = (hz: number): string => hz ? String(Math.round(hz)) : 'Off';
+const parseCut = (text: string): number => { const t = String(text).trim().replace(/\s*hz$/i, ''); if (/^off$/i.test(t)) return 0; const n = Number(t || NaN); return Number.isFinite(n) ? cutStep(n) : NaN; };
 /** A strip's least height in its full rhythm (styles/panels.css): the page declares it (data-tall), and a shorter body
     makes the shell short (kit.ts, the kit's rule), where the strips take the short rhythm (Mute and Solo first). */
-const FULL = 360;
+const FULL = 366;
 
 /** The strips' EQ as the engine builds it (rust/src/mixer.rs BANDS, the one definition both engines read: the web mixer
     through note_mixer_band, the desktop's through note_core::mixer): a low shelf, a peak and a high shelf, RBJ biquads
@@ -163,10 +189,10 @@ function bandDb(type: 'lowshelf' | 'peaking' | 'highshelf', f0: number, q: numbe
   const w = 2 * Math.PI * f / EQ_RATE, mag = (x0: number, x1: number, x2: number) => (x0 + x1 * Math.cos(w) + x2 * Math.cos(2 * w)) ** 2 + (x1 * Math.sin(w) + x2 * Math.sin(2 * w)) ** 2;
   return 10 * Math.log10(mag(b0, b1, b2) / mag(a0, a1, a2));
 }
-/** The three bands summed (dB) at f. */
-export function eqDb(f: number, g: {low: number; mid: number; high: number}): number {
+/** The three bands and the low cut summed (dB) at f. */
+export function eqDb(f: number, g: {low: number; mid: number; high: number; lowCut?: number}): number {
   const B = MIXER_EQ_BANDS;
-  return bandDb(B.low.type, B.low.hz, 1, g.low, f) + bandDb(B.mid.type, B.mid.hz, B.mid.q, g.mid, f) + bandDb(B.high.type, B.high.hz, 1, g.high, f);
+  return (g.lowCut ? -10 * Math.log10(1 + (g.lowCut / f) ** 4) : 0) + bandDb(B.low.type, B.low.hz, 1, g.low, f) + bandDb(B.mid.type, B.mid.hz, B.mid.q, g.mid, f) + bandDb(B.high.type, B.high.hz, 1, g.high, f);
 }
 /** The curve on the display's lamp grid: one line of lamps across 20 Hz–20 kHz (log), over a quiet 0 dB line and the
     ±6 dB lines, the scale at the left, the bands marked along the foot (low · mid · high). */
@@ -194,7 +220,7 @@ function bandsOf(pw: number): Int8Array {
   if (columnBands.size > 8) columnBands.clear();
   columnBands.set(pw, out); return out;
 }
-function eqCurve(g: GraphicPainter, name: string, ink: string, gains: {low: number; mid: number; high: number}, live: readonly number[] | null = null): string {
+function eqCurve(g: GraphicPainter, name: string, ink: string, gains: {low: number; mid: number; high: number; lowCut?: number}, live: readonly number[] | null = null): string {
   // The knobs reach ±12 dB. Keep detail near flat and give larger moves room too.
   const range = Math.max(Math.abs(gains.low), Math.abs(gains.mid), Math.abs(gains.high)) > 6 ? 12 : 6;
   const W = g.lampCols, H = g.lampRows, x0 = range === 6 ? 8 : 12, pw = W - x0, top = 1, bot = H - 6, mid = Math.round((top + bot) / 2), half = (bot - top) / 2;
@@ -228,7 +254,7 @@ function eqCurve(g: GraphicPainter, name: string, ink: string, gains: {low: numb
     curve.push(x, y); prev = y;
   }
   g.lamps(curve, ink);
-  return `strip ${name} low ${fmtDb(gains.low)} mid ${fmtDb(gains.mid)} high ${fmtDb(gains.high)}${heights}`;
+  return `strip ${name} low ${fmtDb(gains.low)} mid ${fmtDb(gains.mid)} high ${fmtDb(gains.high)}${gains.lowCut ? ' low cut ' + gains.lowCut : ''}${heights}`;
 }
 
 let view: MixerView | null = null;
@@ -259,12 +285,69 @@ export function connectMixer(o: MixerOptions): MixerView {
     const next = drumQueued; drumQueued = null; drumBusy = true;
     void desktopDrum({kind: 'setStrip', change: next}, drumGesture).catch(fail).finally(() => { drumBusy = false; if (drumQueued) sendDrums({}); });
   }
-  const enabled = (ch: Channel) => ch.drums ? !!drums() : !!api();
+  // ===== A strip's reverb and low cut: published with the engine's preferences, set by the engine's own mixer message
+  // (the page's mixer object keeps level, pan and EQ only). A movement still on its way is not overwritten by an older
+  // state.
+  const publishedOf = (channel: string, k: Extra): number => {
+    const mixer = desktopSnapshot.audio?.preferences?.mixer as Record<string, Partial<Record<Extra, unknown>> | undefined> | undefined;
+    const value = mixer?.[channel]?.[k];
+    return typeof value === 'number' ? value : 0;
+  };
+  const extraMoved = new Map<string, number>();
+  const EXTRA_SETTLE_MS = 400;
+  const since = (channel: string, k: Extra) => performance.now() - (extraMoved.get(channel + k) ?? -Infinity);
+  function sendExtra(channel: string, k: Extra, value: number) {
+    const strip = desktopSnapshot.configuration.mixerStrips.indexOf(channel);
+    if (strip < 0) return;
+    extraMoved.set(channel + k, performance.now());
+    const gesture = handGesture();
+    void desktopSend({type: 'mixer', strip, key: k, value, ...(gesture == null ? {} : {gesture})}).catch(fail);
+  }
+  /** Which of them a strip has: the Master has no send. */
+  const extrasOf = (ch: Channel): readonly Extra[] => ch.id === 'master' ? ['lowCut'] : ['reverb', 'lowCut'];
+  const enabled = (ch: Channel) => ch.drums ? !!drums() : ch.shared != null || !!api();
+  /** The strips without an EQ of their own. */
+  const plain = (ch: Channel) => !!ch.drums || ch.shared != null;
+  // ===== A shared channel's strip. A press is one undo gesture; so are the wheel's moves with less than 600 ms between.
+  let sharedGesture = 0, sharedMoved = -Infinity;
+  function sendShared(id: number, patch: Partial<Values>) {
+    const now = performance.now(), press = handGesture();
+    if (press !== undefined) sharedGesture = press;
+    else if (!sharedGesture || now - sharedMoved > 600) sharedGesture = nextGesture();
+    sharedMoved = press === undefined ? now : -Infinity;
+    for (const k of ['level', 'pan', 'lowCut'] as const) if (patch[k] !== undefined) rack?.setShared(id, k, patch[k], sharedGesture);
+    if (patch.mute !== undefined) void rack?.shared({kind: 'mute', id, on: patch.mute});
+    if (patch.solo !== undefined) void rack?.shared({kind: 'solo', id, on: patch.solo});
+  }
   const write = (s: Strip, patch: Partial<Values>) => {
     Object.assign(s.vals, patch);
-    if (s.ch.drums) sendDrums(patch as DrumStripChange); else api()?.set(s.ch.id, patch);
+    if (s.ch.drums) sendDrums(patch as DrumStripChange);
+    else if (s.ch.shared != null) sendShared(s.ch.shared, patch);
+    else if (patch.reverb !== undefined) sendExtra(s.ch.id, 'reverb', patch.reverb);
+    else if (patch.lowCut !== undefined) sendExtra(s.ch.id, 'lowCut', patch.lowCut);
+    else api()?.set(s.ch.id, patch);
     changed();
   };
+
+  // ===== Automation: where a lane has a control, null when none does. The strip keeps its own setting under it.
+  const laneOf = (ch: Channel, k: Key): number | null => !desktop || (k !== 'pan' && k !== 'reverb' && k !== 'lowCut') ? null
+    : laneNow(ch.track != null ? 'track' + ch.track : ch.shared != null ? 'shared' + ch.shared : ch.drums ? 'drums' : 'master', k);
+  /** A control's value as it is heard. */
+  const valueOf = (s: Strip, k: Key): number => {
+    const u = laneOf(s.ch, k);
+    return u == null ? s.vals[k] : k === 'pan' ? 2 * u - 1 : k === 'lowCut' ? cutAt(u) : u;
+  };
+  let lanesSeen: readonly unknown[] = [];
+  function followLanes() {
+    if (!showing()) return;
+    const now = lanesMark(), had = lanesSeen;
+    if (now.every((v, i) => v === had[i])) return;
+    lanesSeen = now;
+    if (!now[0] && !had[0]) return;
+    for (const s of strips) if (!s.el.hidden) for (const fn of s.rides) fn();
+    rack?.follow();
+    changed();
+  }
 
   // A track strip's name follows the track's (its own, else "Track N"): the title, and every label that says it.
   function named(s: Strip, name: string) {
@@ -284,6 +367,29 @@ export function connectMixer(o: MixerOptions): MixerView {
   const meterText = (db: number) => Number.isFinite(db) ? (db <= FLOOR ? MINUS + Math.abs(db).toFixed(1) : fmtDb(db)) : '—';
   const masterPeak = h('strong', null, '—'), masterReduction = h('strong', null, '—');
   const holdInput = peakHold(1500), holdLimiter = peakHold(800);
+  // The finished music's loudness since Play (ITU-R BS.1770): a reading only.
+  const loudIntegrated = h('strong', null, '—'), loudShort = h('strong', null, '—'), loudPeak = h('strong', null, '—');
+  function loudnessReadings(l: {integrated: number | null; shortTerm: number | null; truePeak: number | null} | null | undefined) {
+    for (const [e, v] of [[loudIntegrated, l?.integrated], [loudShort, l?.shortTerm], [loudPeak, l?.truePeak]] as const) {
+      const text = v == null ? '—' : v.toFixed(1).replace('-', MINUS);
+      if (e.textContent !== text) e.textContent = text;
+    }
+  }
+  /** Master's two empty knob slots: three small lines. */
+  function loudnessCell(): HTMLElement {
+    const line = (label: string, value: HTMLElement, help: string) => {
+      const row = h('div', 'mx-loud-line', h('span', null, label), value);
+      row.title = help;
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', help);
+      return row;
+    };
+    const cell = h('div', 'mx-loud', line('LUFS', loudIntegrated, 'Integrated loudness since Play, in LUFS'),
+      line('Short', loudShort, 'Short-term loudness over the last 3 seconds, in LUFS'),
+      line('True', loudPeak, 'True peak since Play, in dBTP'));
+    cell.dataset.live = '';
+    return cell;
+  }
   function outputReadings(peak: number | null, reduction: number | null) {
     const t = performance.now(), input = holdInput(peak, t), cut = holdLimiter(reduction, t);
     const pk = input > -90 ? meterText(input) : '—';
@@ -311,24 +417,31 @@ export function connectMixer(o: MixerOptions): MixerView {
     heading.title = desktop ? 'Select this channel for the display and effects' : 'Select this channel for the display';
     heading.setAttribute('aria-description', heading.title);
     el.append(h('div', 'mx-head', heading, what, lamps));
-    const s = {ch, el, what, lamps, ink: NoteDeal.INK.white, vals: {...DEFAULTS}, syncs: [], meter: null} as unknown as Strip;
+    const s = {ch, el, what, lamps, ink: NoteDeal.INK.white, vals: {...DEFAULTS}, syncs: [], rides: [], meter: null} as unknown as Strip;
     const off = () => !enabled(ch);
     // The knobs, four slots from the top.
     const knobs = h('div', 'mx-knobs');
     const dial = (k: Key, label: string) => {
-      const pan = k === 'pan';
-      const kn = knob({label, min: pan ? -1 : -12, max: pan ? 1 : 12, step: pan ? .01 : .5, bipolar: true, setting: 'compact', disabled: off,
-        read: () => ({value: s.vals[k], text: pan ? fmtPan(s.vals[k]) : fmtDb(s.vals[k])}),
-        input: v => write(s, {[k]: v} as Partial<Values>), reset: () => write(s, {[k]: 0} as Partial<Values>), parse: pan ? parsePan : parseDb});
+      const pan = k === 'pan', room = k === 'reverb', cut = k === 'lowCut';
+      const led = () => laneOf(ch, k);
+      const kn = knob({label, min: room || cut ? 0 : pan ? -1 : -12, max: cut ? CUT_STEPS : room || pan ? 1 : 12, step: cut ? 1 : room || pan ? .01 : .5, bipolar: !room && !cut, setting: 'compact', disabled: off,
+        read: () => { const v = valueOf(s, k), follows = led() != null; return cut ? {value: cutStep(v), text: fmtCut(v), follows} : {value: v, text: room ? fmtRoom(v) : pan ? fmtPan(v) : fmtDb(v), follows}; },
+        input: v => write(s, {[k]: cut ? cutHz(v) : v} as Partial<Values>), reset: () => write(s, {[k]: 0} as Partial<Values>), parse: cut ? parseCut : room ? parseRoom : pan ? parsePan : parseDb});
       kn.el.id = 'mixer-' + ch.id + '-' + k; kn.el.setAttribute('aria-label', ch.name + ' ' + label.toLowerCase());
-      if (!ch.drums) kn.el.dataset.midiTarget = ch.id + '-' + k;
-      if (!pan) kn.el.dataset.unit = 'dB';
-      s.syncs.push(kn.sync);
+      // (A controller learns the fader, pan and EQ's bands.)
+      if (eq && !room && !cut) kn.el.dataset.midiTarget = ch.id + '-' + k;
+      if (!pan && !room && !cut) kn.el.dataset.unit = 'dB';
+      const show = !cut ? kn.sync : () => { if (valueOf(s, k)) kn.el.dataset.unit = 'Hz'; else delete kn.el.dataset.unit; kn.sync(); };
+      s.syncs.push(show);
+      if (pan || room || cut) s.rides.push(() => { if (led() != null || kn.el.classList.contains('follows')) show(); });
       return kn.el;
     };
-    const eq = !ch.drums;
+    const eq = !plain(ch);
+    const own = ch.id !== 'master', send = own && ch.shared == null;
     knobs.append(eq ? dial('high', 'High') : empty(), eq ? dial('mid', 'Mid') : empty(), eq ? dial('low', 'Low') : empty(),
-      ch.track != null || ch.drums ? dial('pan', 'Pan') : empty());
+      ...(desktop ? [dial('lowCut', 'Low cut')] : []));
+    if (ch.id === 'master' && desktopCapabilities.desktopApp) knobs.append(loudnessCell());
+    else knobs.append(own ? dial('pan', 'Pan') : empty(), ...(desktop ? [send ? dial('reverb', 'Reverb') : empty()] : []));
     // Mute and Solo: a track's are the looper's (the Tracks band's), the drums' the song's drums strip's.
     const ms = h('div', 'mx-ms');
     if (ch.id !== 'master') {
@@ -355,11 +468,13 @@ export function connectMixer(o: MixerOptions): MixerView {
     }
     const reset = key('Reset', {compact: true, run: () => {
       if (off()) return;
-      if (ch.drums) { write(s, {level: 0, pan: 0}); syncStrip(s); return; }
-      const m = api(); if (m) { m.reset(ch.id); pull(s); syncStrip(s); changed(); }
+      if (plain(ch)) { write(s, {level: 0, pan: 0, ...(s.vals.lowCut ? {lowCut: 0} : {})}); syncStrip(s); return; }
+      const m = api(); if (!m) return;
+      if (s.vals.lowCut) { s.vals.lowCut = 0; sendExtra(ch.id, 'lowCut', 0); }
+      m.reset(ch.id); pull(s); syncStrip(s); changed();
     }});
     reset.setAttribute('aria-label', 'Reset ' + ch.name);
-    reset.title = ch.drums ? 'Reset level and pan. Keep effects.' :
+    reset.title = plain(ch) ? 'Reset level and pan. Keep effects.' :
       ch.id === 'master' ? 'Reset level and EQ. Keep effects.' : 'Reset level, EQ and pan. Keep effects.';
     s.reset = reset;
     const left = h('div', 'mx-left', knobs, ms, h('div', 'mx-reset', reset));
@@ -368,7 +483,7 @@ export function connectMixer(o: MixerOptions): MixerView {
       read: () => ({db: s.vals.level, text: fmtDb(s.vals.level)}),
       input: db => write(s, {level: db}), parse: parseDb,
       meter: () => s.meter ? {level: [s.meter.rms], peak: [s.meter.peak]} : {level: [-Infinity], peak: [-Infinity]}});
-    if (!ch.drums) s.level.el.dataset.midiTarget = ch.id === 'master' ? 'master' : ch.id + '-level';
+    if (eq) s.level.el.dataset.midiTarget = ch.id === 'master' ? 'master' : ch.id + '-level';
     s.level.el.querySelector<HTMLElement>('[role=slider]')!.id = 'mixer-' + ch.id + '-level';
     s.syncs.push(s.level.sync);
     el.append(h('div', 'mx-body', left, h('div', 'mx-right', s.level.el)));
@@ -376,7 +491,7 @@ export function connectMixer(o: MixerOptions): MixerView {
     el.addEventListener('kit-touch', e => {
       const d = (e as CustomEvent<TouchInfo>).detail, t = e.target as HTMLElement; if (!d) return;
       // Its controls were labelled with the strip's first name ("Track 1 level"): the track's name now leads.
-      const first = ch.track != null ? trackName(ch.track) : ch.name;
+      const first = ch.track != null ? trackName(ch.track) : ch.first ?? ch.name;
       if (first !== ch.name && d.label.startsWith(first)) d.label = ch.name + d.label.slice(first.length);
       if (!d.label.toLowerCase().startsWith(ch.name.toLowerCase())) d.label = ch.name + ' ' + d.label;
       d.ink = s.ink;
@@ -386,7 +501,7 @@ export function connectMixer(o: MixerOptions): MixerView {
         const hz = band && MIXER_EQ_BANDS[band].hz;
         const context = hz ? (hz >= 1000 ? hz / 1000 + ' kHz' : hz + ' Hz') :
           ch.id === 'master' ? 'Before master effects' : '';
-        d.hint = context ? [context + ' · double-click resets', context] : 'double-click resets';
+        d.hint = t.classList.contains('follows') ? FOLLOWS : context ? [context + ' · double-click resets', context] : 'double-click resets';
       }
     });
     // Used (pressed, turned by keys or the wheel): the display's curve is this strip's. Hover and focus alone do not move it.
@@ -395,6 +510,12 @@ export function connectMixer(o: MixerOptions): MixerView {
       if (last !== s) { last = s; syncSelection(); changed(); }
     };
     heading.addEventListener('click', use);
+    if (ch.shared != null) {
+      const id = ch.shared;
+      contextMenu(el.querySelector<HTMLElement>('.mx-head')!, () => rack!.sharedMenu(id, () => renameStrip(s)), {label: ch.name});
+      heading.addEventListener('dblclick', e => { e.preventDefault(); renameStrip(s); });
+      heading.title += '. Double-click to rename';
+    }
     // Scrolling through a strip or tabbing past it must not retarget the rack.
     // Let the fader read the lane the user actually pressed. Selecting a different
     // rack can resize every lane synchronously, before the next paint.
@@ -402,6 +523,26 @@ export function connectMixer(o: MixerOptions): MixerView {
     el.addEventListener('keydown', e => { if (e.key !== 'Tab' && e.key !== 'Escape' && !e.metaKey && !e.ctrlKey) use(); }, true);
     el.addEventListener('wheel', e => { if (e.defaultPrevented) use(); }, {passive: true});
     return s;
+  }
+  /** Name a shared channel in its strip's head: Return keeps it, Esc puts it back. */
+  function renameStrip(s: Strip) {
+    const heading = s.el.querySelector<HTMLElement>('.mx-title')!;
+    if (heading.hidden) return;
+    const f = field({label: 'Name of ' + s.ch.name, search: false, value: () => s.ch.name});
+    f.el.classList.add('mx-rename'); f.input.maxLength = 48;
+    heading.hidden = true; heading.after(f.el);
+    f.input.focus({preventScroll: true}); f.input.select();
+    let over = false;
+    const finish = (keep: boolean) => {
+      if (over) return; over = true;
+      f.el.remove(); heading.hidden = false; heading.focus({preventScroll: true});
+      if (keep) rack?.rename(s.ch.shared!, f.input.value);
+    };
+    f.input.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+    }, true);
+    f.input.addEventListener('blur', () => finish(true));
   }
   for (const ch of CHANNELS) strips.push(build(ch));
   const row = h('div', 'mx-strips');
@@ -412,7 +553,7 @@ export function connectMixer(o: MixerOptions): MixerView {
   el.dataset.page = 'mix';
 
   // ===== The racks (desktop).
-  const rackStrip = (s: Strip): RackStrip => s.ch.track != null ? {kind: 'track', track: s.ch.track} : s.ch.drums ? {kind: 'drums'} : {kind: 'master'};
+  const rackStrip = (s: Strip): RackStrip => s.ch.track != null ? {kind: 'track', track: s.ch.track} : s.ch.shared != null ? {kind: 'shared', track: s.ch.shared} : s.ch.drums ? {kind: 'drums'} : {kind: 'master'};
   const theChosen = (): Strip => chosen && !chosen.el.hidden ? chosen : strips.find(s => !s.el.hidden) ?? strips[strips.length - 1];
   const infoOf = (s: Strip) => ({strip: rackStrip(s), name: s.ch.name, ink: s.ink, pair: s.el.style.getPropertyValue('--kit-ink-pair') || '#151515'});
   let slimOn = false;
@@ -426,11 +567,35 @@ export function connectMixer(o: MixerOptions): MixerView {
       choose: strip => { const s = strips.find(x => stripKey(rackStrip(x)) === stripKey(strip)); if (s) { chosen = s; last = s; rack?.sync(); syncSelection(); changed(); } },
       say: words => { said = {words, until: performance.now() + 6000}; saidCount++; changed(); setTimeout(() => { if (said && performance.now() >= said.until) { said = null; changed(); } }, 6050); },
       moving: m => { moving = m; changed(); },
-      changed: () => { lampStrips(); fitRack(); changed(); },
+      changed: () => { followShared(); lampStrips(); fitRack(); changed(); },
     });
     rack.slim.classList.add('mx-slim'); rack.big.classList.add('mx-fx');
     el.append(rack.slim, rack.big);
     rack.big.hidden = true;
+  }
+  /** The song's shared channels: a strip each before Master, its values the state's but for a move on its way. */
+  function followShared() {
+    if (!rack) return;
+    const song = sharedChannels();
+    let moved = false;
+    for (const s of strips.filter(s => s.ch.shared != null && !song.some(c => c.id === s.ch.shared))) {
+      strips.splice(strips.indexOf(s), 1); s.el.remove(); moved = true;
+      if (chosen === s) chosen = null;
+      if (last === s) last = null;
+    }
+    for (const c of song) {
+      let s = strips.find(s => s.ch.shared === c.id);
+      if (!s) {
+        s = build({id: 'shared' + c.id, name: c.name, first: c.name, track: null, shared: c.id});
+        strips.splice(strips.indexOf(master), 0, s); master.el.before(s.el); moved = true;
+      }
+      named(s, c.name);
+      const next = {level: c.level ?? 0, pan: c.pan ?? 0, lowCut: c.lowCut ?? 0, mute: !!c.mute, solo: !!c.solo};
+      for (const k of ['level', 'pan', 'lowCut'] as const) next[k] = rack.sharedPending(c.id, k) ?? next[k];
+      Object.assign(s.vals, next);
+      for (const fn of s.syncs) fn();
+    }
+    if (moved) { count(); dress(); syncSelection(); }
   }
   /** Each strip's head: a lamp per unit of its rack (lit while it plays). */
   function lampStrips() {
@@ -458,7 +623,7 @@ export function connectMixer(o: MixerOptions): MixerView {
       const head = shell.querySelector<HTMLElement>(':scope > .head'), rowEl = shell.querySelector<HTMLElement>(':scope > .display-row'), disp = rowEl?.querySelector<HTMLElement>(':scope > .kit-display') ?? null;
       body = shell.clientHeight - (head?.offsetHeight ?? 56) - (rowEl && disp ? rowEl.offsetHeight - disp.offsetHeight + FOOT.line : 0);
     }
-    const n = rack.count(), {slim: SLIM, big: PLATE, gap: GAP} = RACK_ROWS;
+    const n = rack.count(), sends = rack.sendsHeight('short', page === 'effects' ? 12 : 10), {slim: SLIM, big: PLATE, gap: GAP} = RACK_ROWS;
     const fits = (room: number, row: number) => Math.floor((room + GAP) / (row + GAP));
     if (page === 'effects') {
       slimOn = false; rack.slim.hidden = true; el.classList.remove('with-slim', 'slim-short');
@@ -466,13 +631,23 @@ export function connectMixer(o: MixerOptions): MixerView {
       // (FX_DISPLAY); the rest of the plates scroll in their list. Short: the strips a row of keys over the units in
       // their slim rows, as many whole rows as fit, the display one line.
       // (Under 600 wide the strips are a row of keys in the tall form too: styles/panels.css.)
-      const tallRoom = body - RACK_FRAME.tall - (FX_DISPLAY - FOOT.line) - (el.clientWidth < 600 ? 48 : 0);
-      let rows = fits(tallRoom, PLATE);
-      if (n > rows) rows = fits(tallRoom - MORE_H, PLATE);
-      // Tall needs room for three plates (whatever the rack holds), so the page does not change form as units come and go.
-      const tall = body > 0 && rows >= 3;
+      // More strips than a row of keys holds take another row.
+      const wrapped = () => { const keys = rack!.big.querySelector<HTMLElement>('.rk-strips .kit-list'); return keys ? Math.max(0, keys.offsetHeight - 36) : 0; };
+      const tallRoom = body - RACK_FRAME.tall - (FX_DISPLAY - FOOT.line) - (el.clientWidth < 600 ? 48 + wrapped() : 0);
+      const tallSends = rack.sendsHeight('tall', 12);
+      let rows = fits(tallRoom - tallSends, PLATE);
+      if (n > rows) rows = fits(tallRoom - tallSends - MORE_H, PLATE);
+      // Tall needs room for three plates (whatever the rack holds, its sends aside), so the page does not change form as
+      // units come and go or another strip is chosen.
+      const tall = body > 0 && fits(tallRoom, PLATE) >= 3;
       if (tall) rack.layoutBig('tall', Math.max(1, rows));
-      else { let r = fits(body - RACK_FRAME.short, SLIM); if (n > r) r = fits(body - RACK_FRAME.short - MORE_H, SLIM); rack.layoutBig('short', Math.max(1, r)); }
+      else for (let over = 0, pass = 0; pass < 2; pass++) {
+        const room = body - over - sends - RACK_FRAME.short;
+        let r = fits(room, SLIM); if (n > r) r = fits(room - MORE_H, SLIM);
+        // No room for a unit over the sends: the page scrolls, not a list within it.
+        rack.layoutBig('short', r < 1 && sends ? Infinity : Math.max(1, r));
+        over = wrapped(); if (!over) break;
+      }
       const need = String(Math.ceil(rack.big.offsetHeight + 8));
       if (rack.big.offsetHeight && el.dataset.natural !== need) { el.dataset.natural = need; el.dataset.tall = need; }
       return;
@@ -484,14 +659,14 @@ export function connectMixer(o: MixerOptions): MixerView {
     let on = false, full = false, need = FULL;
     const wide = el.clientWidth >= SLIM_W;
     if (body > 0 && wide) {
-      const whole = RACK_FRAME.slim + listHeight(n, Infinity, SLIM) + (n ? 0 : FOOT.least);
+      const frame = RACK_FRAME.slim + sends, whole = frame + listHeight(n, Infinity, SLIM) + (n ? 0 : FOOT.least);
       if (body >= FULL + whole) { on = full = true; rack.layoutSlim(Infinity); }
       else if (body >= STRIPS_SHORT + whole) { on = true; rack.layoutSlim(Infinity); }
       else if (n) {
-        const rows = fits(body - STRIPS_SHORT - RACK_FRAME.slim - MORE_H, SLIM);
+        const rows = fits(body - STRIPS_SHORT - frame - MORE_H, SLIM);
         if (rows >= 2) { on = true; rack.layoutSlim(rows); }
       }
-      if (on) need = (full ? FULL : STRIPS_SHORT) + RACK_FRAME.slim + rack.slim.querySelector<HTMLElement>('.rk-list')!.offsetHeight;
+      if (on) need = (full ? FULL : STRIPS_SHORT) + frame + rack.slim.querySelector<HTMLElement>('.rk-list')!.offsetHeight;
     }
     const wasSlim = slimOn;
     slimOn = on; rack.slim.hidden = !on; el.classList.toggle('with-slim', on); el.classList.toggle('slim-short', on && !full);
@@ -503,8 +678,10 @@ export function connectMixer(o: MixerOptions): MixerView {
 
   // ===== Values, inks, states.
   function pull(s: Strip) {
-    if (s.ch.drums) { const d = stripOf(drums()); Object.assign(s.vals, {level: d.level, pan: d.pan, mute: !!d.mute, solo: !!d.solo}); return; }
-    const m = api(); Object.assign(s.vals, {...DEFAULTS, ...(m ? m.get(s.ch.id) : null)});
+    if (s.ch.drums) { const d = stripOf(drums()); Object.assign(s.vals, {level: d.level, pan: d.pan, reverb: d.reverb ?? 0, lowCut: d.lowCut ?? 0, mute: !!d.mute, solo: !!d.solo}); return; }
+    if (s.ch.shared != null) return;   // followShared
+    const m = api(), held = {reverb: s.vals.reverb, lowCut: s.vals.lowCut}; Object.assign(s.vals, {...DEFAULTS, ...(m ? m.get(s.ch.id) : null)});
+    for (const k of extrasOf(s.ch)) s.vals[k] = since(s.ch.id, k) < EXTRA_SETTLE_MS ? held[k] : publishedOf(s.ch.id, k);
   }
   const syncStrip = (s: Strip) => { for (const fn of s.syncs) fn(); s.reset.disabled = !enabled(s.ch); };
   // A track's ink (its pair's block ink in the deal) and the instrument it plays; the drums in their selected pattern's
@@ -518,7 +695,8 @@ export function connectMixer(o: MixerOptions): MixerView {
         const p = machine ? inkFor(machine.selected) : null;
         if (p) { ink = p.ink; pair = p.pair; }
         what = desktopSnapshot.drumKits?.find(k => k.id === machine?.kit)?.name ?? 'Drum machine';
-      } else if (t != null) {
+      } else if (s.ch.shared != null) what = 'Effects';
+      else if (t != null) {
         if (tracks[t]) { ink = tracks[t].bg; pair = tracks[t].fg; }
         named(s, o.trackLabel ? o.trackLabel(t) : trackLabel(looper() as Parameters<typeof trackLabel>[0], t));
         what = o.instrumentName ? o.instrumentName(t) : NoteInstruments.resolve(host.trackInstrument(t)).name;
@@ -529,6 +707,10 @@ export function connectMixer(o: MixerOptions): MixerView {
       if (s.what.textContent !== what) s.what.textContent = what;
     }
   }
+  const count = () => {
+    row.dataset.count = String(strips.filter(s => !s.el.hidden).length);
+    el.style.setProperty('--mx-count', row.dataset.count);
+  };
   let counted = -1;
   function sync() {
     const n = counted = inUse();
@@ -538,8 +720,7 @@ export function connectMixer(o: MixerOptions): MixerView {
       s.el.toggleAttribute('data-disabled', !enabled(s.ch));
       pull(s); syncStrip(s);
     }
-    row.dataset.count = String(strips.filter(s => !s.el.hidden).length);
-    el.style.setProperty('--mx-count', row.dataset.count);
+    count();
     dress(); lampStrips(); rack?.sync(); syncSelection(); changed();
   }
   window.addEventListener('note-mixer', event => {
@@ -608,6 +789,7 @@ export function connectMixer(o: MixerOptions): MixerView {
   function liveOff() {
     if (live.raf) cancelAnimationFrame(live.raf);
     outputReadings(null, null);
+    loudnessReadings(null);
     rack?.meter(null);
     const had = live.key !== '' && live.key !== '|null';
     Object.assign(live, {bands: null, shown: null, at: 0, raf: 0, key: '', held: -Infinity, heldAt: 0, strip: null});
@@ -624,11 +806,14 @@ export function connectMixer(o: MixerOptions): MixerView {
     for (const s of strips) {
       if (s.el.hidden) continue;
       if (s.ch.drums) { const d = desktopSnapshot.audio?.drumsMeter; s.meter = {peak: d?.peak ?? -Infinity, rms: d?.rms ?? -Infinity}; }
+      else if (s.ch.shared != null) { const c = desktopSnapshot.audio?.shared?.find(c => c.id === s.ch.shared); s.meter = {peak: c?.peak ?? -Infinity, rms: c?.rms ?? -Infinity}; }
       else try { s.meter = m.meter(s.ch.id); } catch (_) { s.meter = null; }
       if (s.ch.id === 'master' && desktop) outputReadings(s.meter?.peak ?? -Infinity, desktopSnapshot.audio?.outputReductionDb ?? null);
       s.level.tick();
     }
     rack?.meter(desktopSnapshot.audio?.rackReductionsDb ?? null);
+    loudnessReadings(desktopSnapshot.audio?.loudness);
+    followLanes();
     liveTick();
   }
   function follow() {
@@ -644,8 +829,26 @@ export function connectMixer(o: MixerOptions): MixerView {
   // The song's drums come and go and their strip moves with the machine the engine publishes (not over the user's own
   // movement still on its way).
   if (desktop) {
-    let lastDrums = desktopSnapshot.drums, lastKits = desktopSnapshot.drumKits;
+    let lastDrums = desktopSnapshot.drums, lastKits = desktopSnapshot.drumKits, lastRooms = '', roomCheck = 0;
+    // The reverbs and low cuts as the engine publishes them (an instrument chosen, an undo, a song opened).
+    const followRooms = () => {
+      roomCheck = 0;
+      let next = false;
+      for (const s of strips) {
+        if (plain(s.ch)) continue;
+        for (const k of extrasOf(s.ch)) {
+          const wait = EXTRA_SETTLE_MS - since(s.ch.id, k);
+          if (wait > 0) { if (!roomCheck) roomCheck = window.setTimeout(followRooms, wait + 1); continue; }
+          const value = publishedOf(s.ch.id, k);
+          if (value !== s.vals[k]) { s.vals[k] = value; syncStrip(s); next = true; }
+        }
+      }
+      if (next) changed();
+    };
     desktopSubscribe(snap => {
+      followLanes();
+      const rooms = strips.filter(s => !plain(s.ch)).flatMap(s => extrasOf(s.ch).map(k => publishedOf(s.ch.id, k))).join();
+      if (rooms !== lastRooms) { lastRooms = rooms; if (roomCheck) clearTimeout(roomCheck); followRooms(); }
       if (snap.drums === lastDrums && snap.drumKits === lastKits) return;
       const had = !!lastDrums?.machine;
       lastDrums = snap.drums; lastKits = snap.drumKits;
@@ -691,10 +894,11 @@ export function connectMixer(o: MixerOptions): MixerView {
         ...(page === 'mix' && slimOn ? fx : [])];
       if (s === master && page === 'effects' && masterReduction.textContent !== '—')
         head.push({label: 'limiter', value: masterReduction.textContent! + ' dB'});
-      return s.ch.drums ? [...head, {label: 'pan', value: fmtPan(s.vals.pan)}]
-        : [...head, ...(['low', 'mid', 'high'] as const).map(k => ({label: k, value: fmtDb(s.vals[k])}))];
+      const cut: DisplayPart[] = valueOf(s, 'lowCut') ? [{label: 'low cut', value: Math.round(valueOf(s, 'lowCut')) + ' Hz'}] : [];
+      return plain(s.ch) ? [...head, {label: 'pan', value: fmtPan(valueOf(s, 'pan'))}, ...cut]
+        : [...head, ...(['low', 'mid', 'high'] as const).map(k => ({label: k, value: fmtDb(s.vals[k])})), ...cut];
     },
-    graphic: () => { const s = shown(), bands = live.strip === s ? live.shown : null; return s.ch.drums ? null : g => eqCurve(g, s.ch.name, s.ink, {low: s.vals.low, mid: s.vals.mid, high: s.vals.high}, bands); },
+    graphic: () => { const s = shown(), bands = live.strip === s ? live.shown : null; return plain(s.ch) ? null : g => eqCurve(g, s.ch.name, s.ink, {low: s.vals.low, mid: s.vals.mid, high: s.vals.high, lowCut: valueOf(s, 'lowCut')}, bands); },
     hint: () => said && performance.now() < said.until ? said.words : api() ? '' : ['The mixer arrives with the next audio engine update.', 'The mixer comes with the next engine update.', 'No mixer in this engine yet.']};
   return view;
 }

@@ -14,7 +14,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(process.argv[2] || resolve(ROOT, 'artifacts/ui-pass/settings'));
 mkdirSync(OUT, {recursive: true});
 const J = JSON.stringify;
-const KEYBOARDS = {enabled: true, devices: [{id: 'keystep', name: 'Arturia KeyStep 37'}, {id: 'iac', name: 'IAC Driver Bus 1'}], input: {id: 'keystep', name: 'Arturia KeyStep 37'}};
+const KEYBOARDS = {enabled: true, devices: [{id: 'keystep', name: 'Arturia KeyStep 37'}, {id: 'iac', name: 'IAC Driver Bus 1'}], inputs: [{id: 'keystep', name: 'Arturia KeyStep 37', handle: 1, channel: null, arrived: false}]};
 
 async function shoot(page, name) {
   await page.eval(`document.activeElement?.blur?.(), true`); await page.mouse('mouseMoved', 1, 1); await sleep(350);
@@ -65,7 +65,7 @@ async function settings(deal, {width = 720, height = 760, extras = false} = {}) 
     writeFileSync(resolve(OUT, `settings-picker-menu-${deal}.png`), Buffer.from(data, 'base64')); console.log(resolve(OUT, `settings-picker-menu-${deal}.png`));
     await page.key('Escape'); await sleep(300);
     // MIDI with no keyboards.
-    await page.eval(`__fakeDesktop.set(${J({midi: {enabled: true, devices: [], input: null}})}), true`);
+    await page.eval(`__fakeDesktop.set(${J({midi: {enabled: true, devices: [], inputs: []}})}), true`);
     await turn('midi'); await shoot(page, `settings-midi-empty-${deal}.png`);
   } finally { close(); }
 }

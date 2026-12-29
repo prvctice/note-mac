@@ -66,6 +66,8 @@ export function controllerSettings() {
       h('p', 'set-note', 'Option-click a Sound knob or Mixer control, then move a hardware control. Or choose an action below.'), setting('MIDI input', input.el, status),
       setting('Action', targets.el, 'Choose what to control.'), kind,
       setting('MIDI Learn', h('div', 'controller-keys', learn, clear), assigned)),
+    /** The channel of the keyboard shown here (null: all). */
+    channel(value: number | null) { bridge.ask('channel', value); },
     visible(on: boolean) { bridge.ask('watch', on); },
     dispose() { custom.dispose(); bridge.ask('watch', false); off(); }
   };

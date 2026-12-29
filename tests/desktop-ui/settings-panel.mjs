@@ -9,7 +9,7 @@
 //     that is gone is let go quietly. Test sound sends testOutput. The input picker lists the engine's inputs and
 //     follows its audio tracks both ways (available, then not). The display reads out output · rate · buffer, and
 //     drops the buffer when the engine reports none.
-//   - MIDI: the keyboards are rows; the lit row is the connected one; a press connects (midiConnect, then midiSelect),
+//   - MIDI: the keyboards are rows; every one that plays is lit; a press turns one off or on (midiSwitch),
 //     a press on the lit row disconnects; Look again scans; the empty state says so; Channel and Release reach the
 //     engine; the display reads keyboard · channel.
 //   - Export: the format and the WAV depth persist; float reaches desktop_export for 32-bit; MP3 only with the add-on.
@@ -163,31 +163,39 @@ try {
   const enabled = await read(`window.NoteDesktop.snapshot().midi.enabled`);
   await fake.clearCommands(); await win.clickOn('#settings-midi-look'); await settle();
   assert.equal((await messages(fake, enabled ? 'midiRefresh' : 'midiConnect')).length, 1, 'Look again scans (connecting MIDI first while it is off)');
-  // The scan finds two; the engine connects the first (as it reconnects the last one used).
-  await fake.set({midi: {enabled: true, devices: [{id: 'keystep', name: 'Arturia KeyStep 37'}, {id: 'iac', name: 'IAC Driver Bus 1'}], input: {id: 'keystep', name: 'Arturia KeyStep 37'}}});
+  // The scan finds two; the engine opens both.
+  const found = [{id: 'keystep', name: 'Arturia KeyStep 37'}, {id: 'pads', name: 'MPD218'}];
+  await fake.set({midi: {enabled: true, devices: found, inputs: found.map((d, i) => ({...d, handle: i + 1, channel: null}))}});
   const rows = `[...document.querySelectorAll('.settings-page[data-page=midi] .kit-row')]`;
+  const litRows = `${rows}.filter(r => r.classList.contains('lit')).map(r => r.textContent).join()`;
   await win.waitFor(`${rows}.length === 2`, {what: 'the keyboards as rows'});
-  await win.waitFor(`${rows}.filter(r => r.classList.contains('lit')).map(r => r.textContent).join() === 'Arturia KeyStep 37'`, {what: 'the connected one lit'});
+  await win.waitFor(`${litRows} === 'Arturia KeyStep 37,MPD218'`, {what: 'both lit'});
   await fake.clearCommands();
   await read(`${rows}[1].querySelector('button.main').click(), true`); await settle();
-  assert.deepEqual((await messages(fake, 'midiSelect')).map(m => m.id), ['iac'], 'a press on another row connects it');
-  await win.waitFor(`${rows}.filter(r => r.classList.contains('lit')).map(r => r.textContent).join() === 'IAC Driver Bus 1'`, {what: 'its row lit'});
+  assert.deepEqual((await messages(fake, 'midiSwitch')).map(m => [m.id, m.on]), [['pads', false]], 'a press on a lit row turns it off');
+  await win.waitFor(`${litRows} === 'Arturia KeyStep 37'`, {what: 'its row unlit'});
   await untouched();
-  assert.equal(await status(), 'keyboard IAC Driver Bus 1, channel all');
+  assert.equal(await status(), 'keyboard Arturia KeyStep 37, channel all');
+  await fake.clearCommands();
   await read(`${rows}[1].querySelector('button.main').click(), true`); await settle();
-  assert.equal((await messages(fake, 'midiDisconnect')).length, 1, 'a press on the lit row disconnects');
+  assert.deepEqual((await messages(fake, 'midiSwitch')).map(m => [m.id, m.on]), [['pads', true]], 'and again turns it on');
+  await win.waitFor(`${litRows} === 'Arturia KeyStep 37,MPD218'`, {what: 'both lit again'});
+  await read(`window.NoteDesktop.send({type: 'midiDisconnect'}), true`);
   await win.waitFor(`${rows}.every(r => !r.classList.contains('lit'))`, {what: 'no row lit'});
+  await fake.clearCommands();
   await read(`${rows}[0].querySelector('button.main').click(), true`); await settle();
-  assert.deepEqual((await messages(fake, 'midiConnect')).map(m => m.chosen?.id), ['keystep'], 'with MIDI off, a press connects that keyboard');
+  assert.deepEqual((await messages(fake, 'midiConnect')).map(m => m.off.map(d => d.id)), [[]], 'with MIDI off, a press turns it on');
+  await win.waitFor(`${litRows} === 'Arturia KeyStep 37,MPD218'`, {what: 'every keyboard back'});
   await fake.clearCommands(); await win.clickOn('#settings-midi-look'); await settle();
   assert.equal((await messages(fake, 'midiRefresh')).length, 1, 'Look again scans while connected');
+  await fake.clearCommands();
   await pick('#settings-midi-channel', 'Channel 3');
-  await win.waitFor(`window.NoteDesktop.snapshot().midi.configuration.channel === 2`, {what: 'the channel reaches the engine'});
-  // A key change (the main window's own configure) keeps the channel the engine holds.
+  await win.waitFor(`window.NoteDesktop.snapshot().midi.inputs[0].channel === 2`, {what: 'the channel reaches the engine'});
+  assert.deepEqual((await messages(fake, 'midiChannel')).map(m => [m.device.id, m.channel]), [['keystep', 2]], 'for the keyboard shown');
+  // A key change (the main window's own configure) leaves each keyboard's channel alone.
   await fake.clearCommands();
   await main(`[...document.querySelectorAll('#root-grid [role=radio]')].find(b => (b.getAttribute('aria-label') || b.textContent) === 'D').click(), true`); await settle();
   await page.waitFor(`__fakeDesktop.messages('midiConfigure').some(m => m.configuration.root === 2)`, {what: 'the key change reconfigures MIDI'});
-  assert.deepEqual((await messages(fake, 'midiConfigure')).map(m => m.configuration.channel), [2], 'the channel stays the engine\'s');
   await untouched();
   assert.equal(await status(), 'keyboard Arturia KeyStep 37, channel 3');
   await fake.clearCommands(); await win.clickOn('#settings-midi-release'); await settle();
@@ -198,7 +206,7 @@ try {
   await fake.set({midi: {held: []}}); await sleep(400);
   assert.match(keysHeld, /^midi held \d+,\d+$/, 'the screen: 88 keys, two held MIDI notes lit');
   assert.equal(await read(`document.querySelector('#side-panel .kit-display').dataset.graphic || ''`), 'midi held -', 'then let go');
-  ok('MIDI: empty state, rows lit by the connected keyboard, connect, switch, disconnect, Look again, Channel and Release; held notes on the screen');
+  ok('MIDI: empty state, a lit row per keyboard that plays, off and on, Look again, Channel and Release; held notes on the screen');
 
   // ---- Link is owned by the session, independently of MIDI and the floating Settings window.
   assert.equal(await read("document.querySelector('#settings-link-enabled').offsetWidth"), 0);

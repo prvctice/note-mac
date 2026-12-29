@@ -103,6 +103,7 @@ fn render_kit(id: &str, _parallel: bool) -> Vec<[u32; 2]> {
                         plan: Some((0, generation)),
                         gain,
                         pan,
+                        cut: 0.0,
                     })
                     .unwrap();
                 faders += 1;

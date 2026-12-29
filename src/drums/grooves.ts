@@ -34,15 +34,17 @@ export const GROOVES: Groove[] = [
   ]},
 ];
 
-export function startGroove(p: DrumPattern, groove: Groove): DrumPattern | null {
+/** The groove on an empty pattern, a bar of `bar` steps at a time: a short bar takes its start, a long one goes round
+    into it again. */
+export function startGroove(p: DrumPattern, groove: Groove, bar = 16): DrumPattern | null {
   if (p.lanes.some(l => l.steps?.length)) return null;
   const lanes = p.lanes.map(l => ({...l}));
   for (const [voice, nudge, ...pairs] of groove.parts) {
     const steps: DrumStep[] = [], length = laneLength(p, voice);
-    for (let offset = 0; offset < length; offset += 16) {
+    for (let start = 0; start < length; start += bar) for (let offset = 0; offset < bar; offset += 16) {
       for (let i = 0; i < pairs.length; i += 2) {
-        const at = offset + pairs[i];
-        if (at < length) steps.push({at, velocity: pairs[i + 1] / 100, ...(nudge && at > 0 ? {nudge} : {})});
+        const at = start + offset + pairs[i];
+        if (offset + pairs[i] < bar && at < length) steps.push({at, velocity: pairs[i + 1] / 100, ...(nudge && at > 0 ? {nudge} : {})});
       }
     }
     if (steps.length) lanes[voice] = {...lanes[voice], steps};

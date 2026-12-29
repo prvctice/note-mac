@@ -326,8 +326,11 @@ impl Operation {
                 }
             }
             Step::Released(midi) => match midi {
-                Some(midi) => self.effect(Step::Done, Effect::Release(midi)),
-                None => Ok(None),
+                // Two keys can snap to one pitch (In key): the last one up ends it.
+                Some(midi) if !self.state.borrow().held.entries().any(|e| e.value == Some(midi)) => {
+                    self.effect(Step::Done, Effect::Release(midi))
+                }
+                _ => Ok(None),
             },
             Step::Done => Ok(None),
         }

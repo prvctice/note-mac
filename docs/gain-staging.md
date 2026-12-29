@@ -2,6 +2,31 @@
 
 The signal chain is drawn in [AUDIO_SUITE.md](../AUDIO_SUITE.md#signal-chain-and-gain-staging).
 
+## Shared channels
+
+```
+track:  strip -> fader -> instrument chain -> rack -> its bus -> master
+                                                   \-> send -> shared channel
+drums:  machine -> kit chain -> rack -> fader ------> its bus -> master
+                                                   \-> send -> shared channel
+shared channel:  sends -> low cut -> rack -> fader and pan -> master
+```
+
+- A send taps the strip where it joins the mix, after its fader, pan, mute and effects, and is a linear gain from 0 to 1. A shared channel cannot send to another, so there is no loop.
+- Everything that joins the master strip waits for the slowest rack, shared ones included, so an effect with look-ahead on a shared channel keeps in time with the sound it was sent.
+- An effect with a mix starts fully wet on a shared channel: the strips already give the dry sound.
+- Soloing a strip keeps the shared channels it sends to, hearing only it. Soloing a shared channel plays that channel alone. Muting a strip silences its sends.
+
+## Automation
+
+A lane is up to 512 points on the song's clock, straight between them and held outside them (`rust/dsp/src/mixer/lanes.rs`, `rust/native-audio/src/control/lane_host.rs`).
+
+- **Volume** multiplies the strip after its fader, which stays free: the tracks, the drums, the shared channels and the master.
+- **Pan, reverb, low cut, a send, an effect's parameter** are held where the lane is, from 0 to 1 along the control's own travel. The control's setting waits underneath and comes back when the points go. A held control does not move under the hand, and recorded movement of the same parameter is not played.
+- Low cut is off below 0.02, then 20 to 400 Hz by equal ratios. An effect's parameter in Hz, seconds or milliseconds with a wide range runs by equal ratios too, the rest evenly.
+- Live, looped, after a locate, in an export and in stems the values are the same. An effect's parameter keeps the effect's own glide.
+- At rest, the lanes hold their controls at the playhead. Volume lets go, so a tried key is heard.
+
 ## Output stage
 
 ```
@@ -37,3 +62,7 @@ The monitor **Level** is stored as a linear gain from 0 to 1, so a saved value k
 
 - **Peak** is the sample peak over both channels unless true peak is named.
 - **LUFS-M** is the highest 400 ms K-weighted loudness; it follows how loud a struck note sounds for both decaying and sustained voices.
+
+## Readings
+
+The Mixer's Master strip shows integrated loudness since Play, short-term loudness over the last 3 seconds and true peak, and the Export window shows a finished audio file's integrated loudness. A shared channel is a stem of its own, as the mix plays it, and the strips' stems leave it out, so the set still adds up. Stems are not limited: when a 24-bit set would go over full scale the whole set is written as 32-bit float, so it still adds up to the mix.

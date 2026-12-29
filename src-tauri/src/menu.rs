@@ -7,7 +7,7 @@
 //! Record ⌘R, To start, Click, Loop, Count-in); View (Home ⇧⌘H, the panels,
 //! Drums ⌘B, the Tracks band, the Keys, Enter Full Screen); Window (the system's: its
 //! list names the pop-out panels' windows); Help (NOTE help, Keyboard
-//! shortcuts).
+//! shortcuts, Tutorials on the web).
 //!
 //! Keys reach the page first. WebKit hands every key-down to the focused
 //! page and gives a key equivalent to this menu only when the page did not
@@ -81,6 +81,8 @@ pub const HOME_KEYS: &str = "Shift+CmdOrCtrl+H";
 pub const DUPLICATE: &str = "note-duplicate";
 pub const SPLIT: &str = "note-split";
 pub const DELETE: &str = "note-delete";
+/// Edit → Section: the ruler's range on every track.
+pub const SECTION: [&str; 4] = ["note-section-duplicate", "note-section-move", "note-section-insert", "note-section-delete"];
 pub const CLICK: &str = "note-click";
 pub const LOOP: &str = "note-loop";
 /// Count-in: off, one bar, two bars (the engine's `countIn`, in bars).
@@ -139,6 +141,10 @@ pub const ITEMS: &[Item] = &[
     front("note-redo", "redo", "Redo", Some("Shift+CmdOrCtrl+Z"), Some("redo")),
     front(DUPLICATE, "duplicate", "Duplicate", Some("CmdOrCtrl+D"), None),
     item(SPLIT, "split", "Split", Some("CmdOrCtrl+E")),
+    item(SECTION[0], "section-duplicate", "Duplicate section", None),
+    item(SECTION[1], "section-move", "Move section to bar…", None),
+    item(SECTION[2], "section-insert", "Insert empty bars", None),
+    item(SECTION[3], "section-delete", "Delete section", None),
     front(DELETE, "delete", "Delete", None, Some("delete")),
     front("note-select-all", "select-all", "Select All", Some("CmdOrCtrl+A"), Some("selectAll")),
     // Transport
@@ -163,7 +169,24 @@ pub const ITEMS: &[Item] = &[
     // Help
     item("note-help", "help", "NOTE help", None),
     item("note-shortcuts", "shortcuts", "Keyboard shortcuts", None),
+    // Opened here, in the person's browser: no page takes it.
+    item(TUTORIALS, "tutorials", "Tutorials on the web", None),
 ];
+const TUTORIALS: &str = "note-tutorials";
+/// The help section of the website: what the Tutorials item opens, and the
+/// only address a page can have opened ([`desktop_menu`]).
+pub const TUTORIALS_URL: &str = "https://prvctice.com/note/help/";
+fn open_tutorials() -> Result<(), String> {
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg(TUTORIALS_URL)
+        .status()
+        .map_err(|e| format!("The tutorials could not be opened: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("The tutorials could not be opened. They are at {TUTORIALS_URL}"))
+    }
+}
 /// The item with this menu id.
 pub fn find(id: &str) -> Option<&'static Item> {
     ITEMS.iter().find(|item| item.id == id)
@@ -326,6 +349,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                     &edits[1],
                     &edits[2],
                     &separator()?,
+                    &Submenu::with_items(
+                        app,
+                        "Section",
+                        true,
+                        &[&plain(SECTION[0])?, &plain(SECTION[1])?, &plain(SECTION[2])?, &separator()?, &plain(SECTION[3])?],
+                    )?,
                     &plain("note-select-all")?,
                 ],
             )?,
@@ -385,7 +414,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
                 HELP_SUBMENU_ID,
                 "Help",
                 true,
-                &[&plain("note-help")?, &plain("note-shortcuts")?],
+                &[&plain("note-help")?, &plain("note-shortcuts")?, &separator()?, &plain(TUTORIALS)?],
             )?,
         ],
     )?;
@@ -415,6 +444,9 @@ pub fn desktop_menu<R: Runtime>(version: u32, action: String, app: AppHandle<R>)
         return Err("Unsupported NOTE desktop bridge version".into());
     }
     let item = by_action(&action).ok_or("Unknown menu action.")?;
+    if item.id == TUTORIALS {
+        return open_tutorials();
+    }
     if let Some(main) = app.get_webview_window("main") {
         main.eval(page_call(item.action)).map_err(|e| e.to_string())?;
     }
@@ -486,6 +518,12 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let (Some(action), Some(item)) = (action(id), find(id)) else {
         return;
     };
+    if item.id == TUTORIALS {
+        if let Err(e) = open_tutorials() {
+            eprintln!("NOTE: {e}");
+        }
+        return;
+    }
     if item.check {
         // The item marked itself; the engine's state is the mark (next sync).
         if let Some(synced) = app.try_state::<Synced<R>>() {
@@ -621,6 +659,8 @@ mod tests {
         assert_eq!(find(EXPORT_STEMS).unwrap().keys, None, "stems take no key: ⇧⌘E stays the mix's");
         assert_eq!(action("note-home"), Some("home"));
         assert_eq!(find("note-home").unwrap().keys, Some(HOME_KEYS));
+        assert_eq!(by_action("tutorials").map(|i| i.id), Some(TUTORIALS), "the Help panel's key asks for it");
+        assert!(TUTORIALS_URL.starts_with("https://prvctice.com/note/"));
         assert_eq!(action("quit"), None);
         assert_eq!(by_action("undo").map(|i| i.id), Some("note-undo"));
         assert_eq!(by_action("export-audio").map(|i| i.id), Some(EXPORT_AUDIO));

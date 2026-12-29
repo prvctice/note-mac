@@ -8,13 +8,15 @@ use super::{
     publish_new, stems, Bounce, Format, Rendered, Result, Setup, Song, Stop, Strip, STOPPED,
 };
 use crate::audio_follow::{self, Plan, Sound};
+use crate::audio_input::{gain, WavWriter};
 use crate::control::audio_tracks::take_path;
-use note_core::loop_format;
-use note_dsp::mixer::Mix;
+use note_core::loop_format::{self, AudioClip};
+
 use note_file::container::{self, Body, Crc32, Item};
+use note_instrument::library::wav;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -28,7 +30,7 @@ struct Media {
 
 impl Media {
     fn wav(entry: String, file: PathBuf) -> Result<Self> {
-        let info = note_instrument::library::wav::info(&file).map_err(|e| e.message)?;
+        let info = wav::info(&file).map_err(|e| e.message)?;
         Ok(Self {
             entry,
             file,
@@ -87,13 +89,43 @@ impl Write for StoppableWriter<'_> {
 }
 
 /// The files the song's audio parts play at its tempo, and which each part
-/// plays.
+/// plays. DAWproject has fades on a clip but no volume, so a part turned up or
+/// down plays a copy of its take at that volume (parts alike share one).
 struct Recordings {
-    files: BTreeMap<Sound, Media>,
+    files: BTreeMap<(Sound, u64), Media>,
     plans: Vec<Option<Plan>>,
 }
+impl Recordings {
+    /// The file `clip` plays: its sound, and its volume in dB as bits.
+    fn key(plan: &Plan, clip: &AudioClip) -> (Sound, u64) {
+        // (Adding 0 makes -0 the same as 0.)
+        (plan.sound.clone(), (clip.gain + 0.0).to_bits())
+    }
+}
 
-fn recordings(song: &Song, setup: &Setup, stop: Option<&Stop>) -> Result<Recordings> {
+/// Write the take `source` at `gain` to `target`, in float: a part turned up
+/// past full scale is not clipped.
+fn at_volume(source: &Path, target: &Path, gain: f32, stop: Option<&Stop>) -> Result<()> {
+    let info = wav::info(source).map_err(|e| e.message)?;
+    let mut input = File::open(source).map_err(|e| e.to_string())?;
+    input.seek(SeekFrom::Start(info.data_at)).map_err(|e| e.to_string())?;
+    let mut output = WavWriter::create(target, info.rate, info.channels)?;
+    let frame = usize::from(info.channels) * usize::from(info.bits / 8);
+    let mut bytes = vec![0; 16 * 1024 * frame];
+    let mut left = info.data_len as usize;
+    while left > 0 {
+        check_stop(stop)?;
+        let bytes = &mut bytes[..left.min(16 * 1024 * frame)];
+        input.read_exact(bytes).map_err(|e| e.to_string())?;
+        let mut samples = wav::samples(&info, bytes);
+        samples.iter_mut().for_each(|x| *x *= gain);
+        output.write_frames(&samples)?;
+        left -= bytes.len();
+    }
+    output.finish().map(|_| ())
+}
+
+fn recordings(song: &Song, setup: &Setup, dir: &Path, stop: Option<&Stop>) -> Result<Recordings> {
     let mut files = BTreeMap::new();
     let mut plans = Vec::new();
     for layer in &song.document.layers {
@@ -113,16 +145,22 @@ fn recordings(song: &Song, setup: &Setup, stop: Option<&Stop>) -> Result<Recordi
         }
         let source = audio_follow::source_of(takes, &take.id);
         let plan = Plan::new(&take.id, &source, take.tempo, song.tempo);
-        if !files.contains_key(&plan.sound) {
+        let key = Recordings::key(&plan, take);
+        if !files.contains_key(&key) {
             if !plan.sound.is_own() {
                 // The bounces above made what plays; a take left aside may
                 // still be missing its own.
                 audio_follow::make(takes, &plan.sound, &mut |_| check_stop(stop).is_ok())
                     .map_err(|e| check_stop(stop).err().unwrap_or(e.to_string()))?;
             }
-            let entry = format!("audio/recording-{}.wav", files.len() + 1);
-            let media = Media::wav(entry, plan.sound.files(takes).0)?;
-            files.insert(plan.sound.clone(), media);
+            let name = format!("recording-{}.wav", files.len() + 1);
+            let mut file = plan.sound.files(takes).0;
+            if take.gain != 0.0 {
+                let copy = dir.join(&name);
+                at_volume(&file, &copy, gain::linear(take.gain), stop)?;
+                file = copy;
+            }
+            files.insert(key, Media::wav(format!("audio/{name}"), file)?);
         }
         plans.push(Some(plan));
     }
@@ -152,29 +190,26 @@ pub fn write_dawproject(
     let total = strips.len() + 2; // reference, strips, archive
     progress(0, total);
     let reference_path = dir.0.join("mix.wav");
-    let reference = stems::render_into(&reference_path, Format::Pcm24, setup.rate, |sink| {
-        Bounce::prepare_stoppable(song.clone(), setup, stop.clone())?.render(sink, &mut |_| {})
+    // As stems: rendered in float, made 24-bit if nothing goes over.
+    let mut peak = 0.0f32;
+    let mut reference = stems::render_into(&reference_path, Format::Float32, setup.rate, |sink| {
+        Bounce::prepare_stoppable(song.clone(), setup, stop.clone())?.render(&mut stems::heard(sink, &mut peak), &mut |_| {})
     })?;
-    let mix = Media::wav("audio/mix.wav".into(), reference_path)?;
     progress(1, total);
     let all_parts = stems::unmuted(song.clone());
-    let soloed = any_solo(&song);
-    let mut sounds = Vec::new();
+    let mut rendered = Vec::new();
     for strip in strips {
         let name = match strip {
             Strip::Track(i) => format!("track-{}", i + 1),
             Strip::Drums => "drums".to_owned(),
+            Strip::Shared(id) => format!("shared-{id}"),
         };
         let file = dir.0.join(format!("{name}.wav"));
-        let isolate = Mix {
-            isolate: Some(strip.destination()),
-            master: false,
-            space: true,
-        };
-        stems::render_into(&file, Format::Pcm24, setup.rate, |sink| {
-            let bounce = Bounce::prepare_mix(all_parts.clone(), setup, stop.clone(), isolate)?;
-            let (mute, solo) = strip_flags(&song, strip);
-            if mute || (soloed && !solo) {
+        stems::render_into(&file, Format::Float32, setup.rate, |sink| {
+            let sink = &mut stems::heard(sink, &mut peak);
+            let source = strip.source(&song, &all_parts).clone();
+            let bounce = Bounce::prepare_mix(source, setup, stop.clone(), strip.alone(true))?;
+            if stems::silent(&song, strip) {
                 // A muted or solo-excluded part may outlast the audible reference.
                 bounce.render(sink, &mut |_| {})
             } else {
@@ -183,13 +218,23 @@ pub fn write_dawproject(
                 bounce.render_exact(reference.frames, sink, &mut |_| {})
             }
         })?;
+        rendered.push((strip, name, file));
+        progress(rendered.len() + 1, total);
+    }
+    let paths: Vec<&Path> = std::iter::once(reference_path.as_path())
+        .chain(rendered.iter().map(|(_, _, file)| file.as_path()))
+        .collect();
+    let format = stems::settle_depth(&paths, Format::Pcm24, peak, setup.rate, stop.as_ref())?;
+    reference.float_for_headroom = format == Format::Float32;
+    let mix = Media::wav("audio/mix.wav".into(), reference_path)?;
+    let mut sounds = Vec::new();
+    for (strip, name, file) in rendered {
         sounds.push(StripMedia {
             strip,
             sound: Media::wav(format!("audio/{name}.wav"), file)?,
         });
-        progress(sounds.len() + 1, total);
     }
-    let recordings = recordings(&song, setup, stop.as_ref())?;
+    let recordings = recordings(&song, setup, &dir.0, stop.as_ref())?;
     let project = xml::project(&song, setup, &sounds, &recordings, &mix);
     let mut items = vec![
         Item {
@@ -346,6 +391,46 @@ mod tests {
         let xml = std::str::from_utf8(files["project.xml"]).unwrap();
         let clip = r#"time="2.5" duration="1" playStart="0.5" contentTimeUnit="seconds""#;
         assert!(xml.contains(clip), "{xml}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_recorded_part_keeps_its_volume() {
+        let dir = scratch("dawproject-gain");
+        let (mut song, setup) = fixture(&dir, 1);
+        // One take in three parts: up past full scale, as it was, and down;
+        // and another part turned down as much.
+        let part = |span: [f64; 2], gain: f64| {
+            let mut layer = song.document.layers[1].clone();
+            layer.span = Some(span);
+            layer.audio.as_mut().unwrap().gain = gain;
+            layer
+        };
+        let parts = [part([0., 0.5], 12.), part([0.5, 1.], 0.), part([1., 1.5], -6.), part([1.5, 2.], -6.)];
+        song.document.layers.splice(1..2, parts);
+        let path = dir.join("export.dawproject");
+        write_dawproject(song, &setup, "Song", &path, None, &mut |_, _| {}).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        let files = entries(&bytes);
+        let xml = std::str::from_utf8(files["project.xml"]).unwrap();
+        let take = fs::read(dir.join("take-1.wav")).unwrap();
+        let original = wav::parse(&take).unwrap();
+        for (at, name, gain) in [("0", 1, 12.0), ("0.5", 2, 0.0), ("1", 3, -6.0), ("1.5", 3, -6.0)] {
+            let clip = xml
+                .lines()
+                .find(|l| l.starts_with(&format!("<Clip time=\"{at}\" duration=\"0.5\"")) && l.contains("recording-"))
+                .unwrap_or_else(|| panic!("no part at {at}: {xml}"));
+            let entry = format!("audio/recording-{name}.wav");
+            assert!(clip.contains(&entry), "{clip}");
+            let heard = wav::parse(files[entry.as_str()]).unwrap();
+            assert_eq!((heard.rate, heard.channels, heard.frames), (original.rate, original.channels, original.frames));
+            let level = gain::linear(gain);
+            assert!(heard.samples.iter().zip(&original.samples).all(|(a, b)| (a - b * level).abs() < 1e-6));
+        }
+        // Left as it was, it is the take itself.
+        assert!(files["audio/recording-2.wav"] == take);
+        // The three of take 1 and the other part's take.
+        assert_eq!(files.keys().filter(|n| n.starts_with("audio/recording-")).count(), 4);
         fs::remove_dir_all(dir).unwrap();
     }
 

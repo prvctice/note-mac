@@ -82,7 +82,7 @@ fn each_transport_and_track_message_is_one_looper_command() {
         ("locate", None, Some(0.0), "Locate(0.0)"),
     ];
     for (action, track, value, expected) in cases {
-        let command = loop_command(action, *track, *value)
+        let command = loop_command(action, *track, *value, None)
             .unwrap_or_else(|why| panic!("{action} {track:?} {value:?}: {why}"));
         assert_eq!(debug(command), *expected, "{action} {track:?} {value:?}");
     }
@@ -131,7 +131,7 @@ fn a_track_message_out_of_range_is_refused_with_its_reason() {
         ),
     ];
     for (action, track, value, expected) in cases {
-        let why = loop_command(action, *track, *value)
+        let why = loop_command(action, *track, *value, None)
             .map(debug)
             .expect_err(&format!("{action} {track:?} {value:?} was taken"));
         assert_eq!(why, *expected, "{action} {track:?} {value:?}");

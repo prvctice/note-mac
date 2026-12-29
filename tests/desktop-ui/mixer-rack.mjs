@@ -84,7 +84,7 @@ function kit(page, fake) {
     await page.clickOn('#side-panel .rk-slim .rk-add');
     await page.waitFor(`!!document.querySelector('.kit-pop .menu-title')`, {what: 'effect groups'});
     assert.deepEqual(await read(`[...document.querySelectorAll('.kit-pop .menu-title')].map(t => t.textContent)`),
-      ['Level and tone', 'Color', 'Movement', 'Space']);
+      ['Level and tone', 'Color', 'Movement', 'Space', 'Shared']);
     await menuPick('Phaser');
     await page.waitFor(`!!document.querySelector('#side-panel .rk-slim .rk-unit[data-unit=phaser]')`, {what: 'the phaser on screen'});
     assert.deepEqual((await units()).map(u => u.type), ['phaser']);
@@ -184,6 +184,17 @@ function kit(page, fake) {
     await page.waitFor(`[...document.querySelectorAll('#side-panel .rk-slim .rk-unit')].map(u => u.dataset.unit).join() === 'phaser,plate'`, {what: 'the undo drawn'});
     ok('undo: the screen is the state\'s (the removed plate is back)');
 
+    // ---- The knobs a redraw replaces are let go, in a song with no automation too.
+    await read(`window.__drawn = [], true`);
+    for (let i = 0; i < 12; i++) {
+      await rack(i % 2 ? {kind: 'move', strip: T0, from: 0, to: 1} : {kind: 'move', strip: T0, from: 1, to: 0}); await sleep(120);
+      await read(`__drawn.push(...[...document.querySelectorAll('#side-panel .rk-slim .kit-knob')].map(k => new WeakRef(k))), true`);
+    }
+    await sleep(400); await page.send('HeapProfiler.collectGarbage');
+    const kept = await read(`__drawn.filter(k => k.deref() && !k.deref().isConnected).length`), drawn = await read(`__drawn.length`);
+    assert.ok(drawn > 60 && kept < drawn / 4, `the knobs drawn before go: ${kept} of ${drawn} kept`);
+    ok(`redraws: ${kept} of ${drawn} replaced knobs kept`);
+
     // ---- Saved chains: load a shipped one; save as; clear.
     await page.clickOn('#side-panel .rk-slim .rk-chain'); await menuPick('Phased seventies');
     await page.waitFor(`NoteDesktop.snapshot().racks.strips[0].name === 'Phased seventies'`, {what: 'the chain loaded'});
@@ -232,7 +243,7 @@ function kit(page, fake) {
     // Eight under the strips: whole rows only, the rest in the list's own scroll with its More tab.
     await page.waitFor(`document.querySelectorAll('#side-panel .rk-slim .rk-unit').length === 8`, {what: 'eight on screen'});
     const list = await read(`(() => { const l = document.querySelector('#side-panel .rk-slim .rk-list'), r = l.getBoundingClientRect(), b = document.querySelector('#side-panel .kit-shell > .body').getBoundingClientRect();
-      const inView = [...l.querySelectorAll('.rk-unit')].map(u => u.getBoundingClientRect()).filter(u => u.top < r.bottom - 1 && u.bottom > r.top);
+      const inView = [...l.querySelectorAll('.rk-unit')].map(u => u.getBoundingClientRect()).filter(u => u.top < r.bottom - (l.classList.contains('scrolls') ? 20 : 0) - 1 && u.bottom > r.top);   // (the rest is clipped under the More tab)
       return {cut: inView.filter(u => u.bottom > r.bottom - (l.classList.contains('scrolls') ? 20 : 0) + 1).length, shown: inView.length, scrolls: l.classList.contains('scrolls'), more: !l.querySelector('.kit-more')?.hidden, inBody: r.bottom <= b.bottom + 1}; })()`);
     assert.equal(list.cut, 0, 'no row cut: ' + J(list)); assert.ok(list.inBody, 'the list inside the body');
     if (list.scrolls) assert.ok(list.more && list.shown >= 2, 'the rest behind its More tab, at least two rows shown: ' + J(list));

@@ -22,7 +22,7 @@ pub fn start(data_dir: &Path) -> Option<Library> {
     match Library::start(paths, Budget::DEFAULT, Timing::default()) {
         Ok(library) => Some(library),
         Err(error) => {
-            eprintln!("NOTE library: {error}");
+            note_native_audio::report!("NOTE library: {error}");
             None
         }
     }

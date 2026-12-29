@@ -511,5 +511,96 @@ fn an_instrument_chosen_again_has_its_knobs_as_they_were_left() {
     }
 }
 
+/// A drag of a strip's Reverb is one step, moves only that track, and undo
+/// puts the amount back; another instrument brings its own, undone with it.
+#[test]
+fn a_tracks_room_is_its_own_and_its_changes_are_steps() {
+    let mut r = Rig::new();
+    r.note();
+    r.command(Command::AddTrack);
+    r.command(Command::Arm(0.0));
+    r.wait(0.05);
+    let rooms = |r: &Rig| -> Vec<(Option<f64>, bool)> {
+        r.host.mixer.strips()[..2].iter().map(|s| (s.reverb, s.reverb_added)).collect()
+    };
+    for value in [0.3, 0.5, 0.7] {
+        r.host.hand_mixer(1, Key::Reverb, value, Some(4)).unwrap();
+        r.wait(0.05);
+    }
+    assert_eq!(rooms(&r)[1], (Some(0.7), true));
+    let armed = rooms(&r)[0];
+    assert_eq!(armed, (None, false), "the other track, in a room of its own, has no amount to keep");
+    r.undo();
+    assert_eq!(rooms(&r), [armed, (None, false)], "one step for the drag: following again");
+    assert_eq!(r.host.snapshot().mixer.strips()[1].reverb, Some(0.0), "in its instrument's own room");
+    r.redo();
+    assert_eq!(rooms(&r)[1], (Some(0.7), true));
+    // The armed track's strip and the Sound panel's Reverb are one value.
+    r.host.hand_mixer(0, Key::Reverb, 0.4, None).unwrap();
+    r.wait(0.05);
+    r.host.hand_voice(SoundSettings { reverb: 0.9, ..r.host.sound }, None).unwrap();
+    r.wait(0.05);
+    assert_eq!(rooms(&r), [(Some(0.9), true), (Some(0.7), true)]);
+    r.undo();
+    assert_eq!(rooms(&r)[0], (Some(0.4), true));
+    // Another instrument on the armed track takes its own room, on that
+    // track alone, and undo brings both back.
+    r.host.hand_instrument(None, Choice::Custom("note-bass".into())).unwrap();
+    r.wait(0.05);
+    assert_eq!(rooms(&r), [(None, false), (Some(0.7), true)]);
+    assert_eq!(r.host.snapshot().mixer.strips()[0].reverb, Some(0.0), "its own room: nothing sent");
+    r.undo();
+    assert_eq!(r.instrument(), "note-synth");
+    assert_eq!(rooms(&r), [(Some(0.4), true), (Some(0.7), true)]);
+}
+
+/// A drag of a strip's Low cut is one step, saved with the song, off again
+/// by undo; under its lowest corner it is off.
+#[test]
+fn a_low_cut_is_a_step_and_is_kept_with_the_song() {
+    let mut r = Rig::new();
+    r.note();
+    let cut = |r: &Rig| r.host.mixer.strips()[0].low_cut;
+    for value in [40.0, 90.0, 120.0] {
+        r.host.hand_mixer(0, Key::LowCut, value, Some(4)).unwrap();
+        r.wait(0.05);
+    }
+    assert_eq!(cut(&r), 120.0);
+    let saved = r.host.music_settings().mixer;
+    let mut read = r.host.mixer.clone();
+    read.load_json(&saved.merge_json(serde_json::json!({})));
+    assert_eq!(read.strips()[0].low_cut, 120.0);
+    r.undo();
+    assert_eq!(cut(&r), 0.0);
+    let off = r.host.music_settings().mixer.merge_json(saved.merge_json(serde_json::json!({})));
+    assert!(off["track1"].get("lowCut").is_none(), "off leaves no key: {off}");
+    r.redo();
+    assert_eq!(cut(&r), 120.0);
+    r.host.hand_mixer(0, Key::LowCut, 12.0, None).unwrap();
+    assert_eq!(cut(&r), 0.0);
+}
+
+/// The Master's loudness reads the finished music while the meters are on,
+/// and starts over at Play.
+#[test]
+fn the_loudness_reading_follows_the_music_and_starts_over_at_play() {
+    let mut r = Rig::new();
+    assert!(r.host.snapshot().loudness.is_none(), "no meters, no reading");
+    r.host.set_metering(true);
+    r.wait(0.2);
+    assert_eq!(r.host.snapshot().loudness.unwrap().true_peak, None, "silence");
+    r.note();
+    let read = r.host.snapshot().loudness.unwrap();
+    assert!(read.true_peak.is_some_and(|v| v > -60.0 && v < 0.0), "{read:?}");
+    assert!(read.integrated.is_some_and(|v| v > -70.0 && v < 0.0), "{read:?}");
+    r.wait(3.0);
+    r.command(Command::Play);
+    let after = r.host.snapshot().loudness.unwrap();
+    assert_eq!(after.integrated, None, "started over: {after:?}");
+    r.wait(6.0);
+    let after = r.host.snapshot().loudness.unwrap();
+    assert!(after.true_peak.is_some(), "the loop is heard again: {after:?}");
+}
+
 #[path = "history_walk_tests.rs"]
 mod walk;

@@ -3,7 +3,7 @@
 //   - Its door: the rail's Mixer docks it (its cap's aria-expanded, aria-controls), focus on Track 1's fader; again,
 //     it closes and its strips leave the page. It pops out (pop-windows.mjs).
 //   - The strips: Track 1, Track 2, Drums (while the song has drums), Master; each named, with its instrument; Drums
-//     has Pan only, Master no Mute or Solo; every slot lines up across strips (knob rows, latches, Reset and the
+//     has Pan and Reverb only, Master no Mute or Solo; every slot lines up across strips (knob rows, latches, Reset and the
 //     fader's window); nothing overlaps or leaves its strip.
 //   - Inks from the deal: each track strip's chip, arc, fader stripe and lit Mute in its pair's block ink, the drums
 //     in their pattern's, Master white; in two deals (sunny, pink), so no ink is fixed.
@@ -101,15 +101,15 @@ try {
   assert.deepEqual(await read(`[...document.querySelectorAll('#side-panel .mx-strip:not([hidden])')].map(s => [s.querySelector('.mx-name').textContent, s.querySelector('.mx-what').textContent])`),
     [['Track 1', 'Electric piano'], ['Track 2', 'Bells'], ['Drums', 'Basement'], ['Master', 'All sound']], 'each named, with what it plays');
   const sliders = ch => read(`[...document.querySelectorAll('#side-panel .mx-strip[data-channel=${ch}] [role=slider]')].map(e => e.getAttribute('aria-label'))`);
-  assert.deepEqual(await sliders('track0'), ['Track 1 high', 'Track 1 mid', 'Track 1 low', 'Track 1 pan', 'Track 1 level']);
-  assert.deepEqual(await sliders('drums'), ['Drums pan', 'Drums level'], 'Drums: Pan only');
-  assert.deepEqual(await sliders('master'), ['Master high', 'Master mid', 'Master low', 'Master level'], 'Master: no Pan');
+  assert.deepEqual(await sliders('track0'), ['Track 1 high', 'Track 1 mid', 'Track 1 low', 'Track 1 low cut', 'Track 1 pan', 'Track 1 reverb', 'Track 1 level']);
+  assert.deepEqual(await sliders('drums'), ['Drums low cut', 'Drums pan', 'Drums reverb', 'Drums level'], 'Drums: Low cut, Pan and Reverb only');
+  assert.deepEqual(await sliders('master'), ['Master high', 'Master mid', 'Master low', 'Master low cut', 'Master level'], 'Master: no Pan');
   assert.equal(await read(`document.querySelectorAll('#side-panel .mx-strip[data-channel=master] [data-kit=latch]').length`), 0, 'Master has no Mute or Solo');
   // Every slot lines up across strips.
   const tops = sel => read(`[...document.querySelectorAll('#side-panel .mx-strip:not([hidden])')].map(s => { const e = s.querySelector(${J(sel)}); return e ? Math.round(e.getBoundingClientRect().top) : null; })`);
   const same = (list, what) => { const xs = list.filter(v => v != null); assert.ok(xs.length >= 2 && xs.every(v => v === xs[0]), what + ' line up: ' + J(list)); return xs[0]; };
   same(await tops('[aria-label$=" high"]'), 'the High knobs');
-  same(await tops('[aria-label$=" pan"]'), 'the Pan knobs (Drums\' in the fourth slot)');
+  same(await tops('[aria-label$=" pan"]'), 'the Pan knobs (Drums\' in the fifth slot)');
   same(await tops('.mx-ms'), 'the latches\' slots (Master\'s kept)');
   const resetTop = same(await tops('.mx-reset > .kit-key'), 'Reset');
   same(await tops('.kit-fader > .kit-win'), 'the faders\' windows');
@@ -203,6 +203,49 @@ try {
   assert.deepEqual(await columns(), before, 'and move no fader');
   await read(`__vizi.mixer.reset('track1'), true`); await settle();
   ok('knobs (keys, a drag, typed, a double-click), the fader (keys, off, unity, a double-click) and Reset: the engine follows each');
+
+  // ---- Reverb: each track's own, sent to the engine as the mixer's message, the drums' as their strip's edit; a
+  // double-click is dry, Reset leaves it.
+  const published = t => read(`NoteDesktop.snapshot().audio.preferences.mixer?.track${t}?.reverb ?? null`);
+  await focusOn(slider('Track 2 reverb'));
+  await page.key('ArrowUp'); await page.key('ArrowUp'); await settle();
+  const sent = await published(1);
+  assert.ok(sent > 0 && sent <= .05, 'the arrow keys set Track 2\'s reverb: ' + sent);
+  assert.ok(!(await published(0) > 0), 'Track 1\'s is as it was');
+  assert.equal(await read(`document.querySelector(${J(slider('Track 2 reverb'))}).getAttribute('aria-valuetext')`), Math.round(sent * 100) + '%');
+  await page.clickOn('#side-panel button[aria-label="Reset Track 2"]'); await settle();
+  assert.equal(await published(1), sent, 'Reset keeps the reverb');
+  await dblclick(slider('Track 2 reverb') + ' .dial');
+  assert.equal(await published(1), 0, 'a double-click: dry');
+  await focusOn(slider('Drums reverb'));
+  await page.key('ArrowUp'); await sleep(700);
+  assert.ok(await read(`NoteDesktop.snapshot().drums.machine.strip?.reverb`) > 0, 'the drums\' reverb is the song\'s');
+  ok('reverb: each strip\'s own; a double-click is dry; Reset keeps it');
+  // Low cut: off until turned up, each strip's own (the Master too); Reset turns it off.
+  const cutOf = ch => read(`NoteDesktop.snapshot().audio.preferences.mixer?.${ch}?.lowCut ?? 0`);
+  const cutText = label => read(`document.querySelector(${J(slider(label))}).getAttribute('aria-valuetext')`);
+  assert.equal(await cutText('Track 2 low cut'), 'Off');
+  await focusOn(slider('Track 2 low cut'));
+  await page.key('ArrowRight'); await settle();
+  assert.equal(await cutOf('track1'), 20, 'the first step is 20 Hz');
+  await page.key('End'); await settle();
+  assert.equal(await cutOf('track1'), 400, 'the last is 400 Hz');
+  assert.match(await cutText('Track 2 low cut'), /^400/);
+  assert.equal(await cutOf('track0'), 0, 'Track 1 keeps its own');
+  await page.clickOn('#side-panel button[aria-label="Reset Track 2"]'); await settle();
+  assert.equal(await cutOf('track1'), 0, 'Reset turns it off with the EQ');
+  assert.equal(await cutText('Track 2 low cut'), 'Off');
+  await focusOn(slider('Master low cut'));
+  await page.key('ArrowRight'); await settle();
+  assert.equal(await cutOf('master'), 20);
+  await dblclick(slider('Master low cut') + ' .dial');
+  assert.equal(await cutOf('master'), 0, 'a double-click is off');
+  await focusOn(slider('Drums low cut'));
+  await page.key('End'); await settle(); await sleep(300);
+  assert.equal(await read(`NoteDesktop.snapshot().drums.machine.strip?.lowCut`), 400, 'the drums\' low cut is the song\'s');
+  await dblclick(slider('Drums low cut') + ' .dial'); await sleep(300);
+  assert.equal(await read(`NoteDesktop.snapshot().drums.machine.strip?.lowCut ?? 0`), 0);
+  ok('low cut: off until turned up, 20 to 400 Hz, each strip\'s own; Reset and a double-click turn it off');
 
   // ---- A scroll moves a fader only once it is chosen (pressed, tabbed to or keyed, and still focused).
   const level = () => engine('track0', 'level');

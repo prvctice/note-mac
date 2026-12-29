@@ -83,7 +83,7 @@ pub struct CommandInput {
 impl CommandInput {
     /// The shared editing grid at this zoom and meter.
     pub fn grid(&self) -> f64 {
-        edit::grid_step(self.pixels_per_beat, self.meter)
+        self.context.zoom_grid(self.pixels_per_beat, self.meter)
     }
     /// The playhead on the grid: where a paste lands and a split cuts.
     pub fn snapped_play(&self) -> f64 {
@@ -150,6 +150,17 @@ pub enum NoteAction {
         layer: usize,
     },
     /// Trim an audio part to `[start, end]` (desktop audio tracks).
+    AudioShape {
+        layer: usize,
+        gain: Option<f64>,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        gesture: Option<u64>,
+    },
+    Section {
+        op: crate::looper::SectionOp,
+        to: Option<f64>,
+    },
     RegionTrim {
         layer: usize,
         start: f64,
@@ -681,7 +692,10 @@ mod tests {
                 length: 8.0,
                 looping: true,
                 quantize: std::array::from_fn(|i| if i == 0 { 0.5 } else { 0.0 }),
+                strength: [1.0; crate::config::TRACK_COUNT],
+                snap_step: 0.0,
                 bar: 4.0,
+                beat: 1.0,
             },
             play: 0.86,
             meter: 4.0,

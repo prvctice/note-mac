@@ -15,6 +15,29 @@ function release(version, {added = [], fixed = []}) {
 
 /** @type {readonly Release[]} */
 export const releases = [
+  release('0.12.0', {
+    added: [
+      'Whiskers, a visual',
+      'Time signatures',
+      'A piano roll with velocities',
+      'Triplets and quantize strength',
+      'Move, copy, insert or delete bars across every track',
+      'Reverb and low cut for each track',
+      'Shared effects with sends',
+      'Automation for most controls',
+      'Volume and fades on recordings',
+      'Loudness in the Mixer and Export',
+      'Several MIDI controllers at once',
+      'Daily backups and Recently deleted',
+    ],
+    fixed: [
+      'Loop takes lost pitch and mod wheel moves',
+      'Choosing an instrument changed the reverb on recordings',
+      'Notes stuck when changing windows',
+      'A damaged song could stop NOTE from saving',
+      'The playhead moved unevenly',
+    ],
+  }),
   release('0.11.0', {
     added: [
       'Eight colors for NOTE in Settings → Look',

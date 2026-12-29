@@ -126,7 +126,7 @@ async function visualRules(c) {
     return {layout: view.dataset.layout, rows: rows.length, seen, lit: !!litRow && (two ? L.visible(litRow) : L.reachable(litRow)), bodyScrolls: two && L.scrolls(L.scroll),
       says: !scrolls || list.scrollTop + list.clientHeight >= list.scrollHeight - 1 || (L.shown(cue) && !cue.hidden)}; })()`);
   const least = c.pop ? (c.width < 480 ? 3 : 8) : 4;
-  return [['every scene listed', v.rows === 15, J(v)], ['the lit row in view', v.lit, J(v)], [least + ' rows in view', v.seen >= least, J(v)],
+  return [['every scene listed', v.rows === 16, J(v)], ['the lit row in view', v.lit, J(v)], [least + ' rows in view', v.seen >= least, J(v)],
     ['side by side, the list the one scroller in its column, and it says it scrolls', !v.bodyScrolls && v.says, J(v)],
     // Docked on Constellation (the windows show the boot's Galaxy: its Look).
     ...(c.pop ? await named(c.page, [['Look', '#side-panel .vis-look']], ['Look'])

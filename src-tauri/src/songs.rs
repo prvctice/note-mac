@@ -37,7 +37,7 @@ pub struct State {
 pub fn start(data_dir: &Path) -> State {
     let songs = Songs::open(data_dir);
     if let Err(error) = &songs {
-        eprintln!("NOTE songs: {error}");
+        note_native_audio::report!("NOTE songs: {error}");
     }
     let published = songs.as_ref().map(Songs::published).unwrap_or_default();
     State {
@@ -60,6 +60,12 @@ pub fn passing(status: &Status) -> bool {
 }
 
 impl State {
+    /// Words for the page, said when it first reads the list.
+    pub fn say(&self, words: String) {
+        if let Ok(songs) = self.songs.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            songs.say(words);
+        }
+    }
     /// Keep the current song stable through a live assistant read or edit.
     pub fn with_current<T>(&self, run: impl FnOnce(&str) -> Result<T, String>) -> Result<T, String> {
         let guard = self.songs.try_lock().map_err(|_| "NOTE is switching or saving songs. Try again.")?;
@@ -83,14 +89,6 @@ impl State {
                 return false;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-    /// NOTE quits: a deleted song can no longer be undone and goes to the Trash.
-    pub fn quit(&self) {
-        let Ok(mut guard) = self.songs.try_lock() else { return };
-        let Ok(songs) = guard.as_mut() else { return };
-        if let Some(id) = songs.undoable().map(str::to_owned) {
-            let_go(songs, &id);
         }
     }
     /// The songs' one rule (`songs::admit`), for `act` now.
@@ -125,7 +123,7 @@ impl State {
         if let Ok(mut guard) = self.songs.try_lock() {
             if let Ok(songs) = guard.as_mut() {
                 if let Err(error) = songs.reconcile() {
-                    eprintln!("NOTE songs: {error}");
+                    note_native_audio::report!("NOTE songs: {error}");
                 }
             }
         }
@@ -174,6 +172,8 @@ pub enum Action {
     RestoreVersion { id: String, name: String, version: String },
     /// Recoverably; the open song first gives way to another.
     Delete { id: String },
+    /// Take a deleted song out of Recently deleted for good: to the Mac's Trash.
+    Remove { id: String },
     /// Undo a delete; `open`: it was the open song, and opens again.
     Restore {
         id: String,
@@ -238,12 +238,13 @@ impl State {
     }
 }
 
-/// A deleted song whose undo has ended goes to the Trash, as deleted
-/// instruments and chains do. One that cannot stays in `songs/trash/`.
-fn let_go(songs: &mut Songs, id: &str) {
+/// A removed song goes to the Mac's Trash, as deleted instruments and chains
+/// do, never straight off the disk.
+fn to_trash() -> impl FnMut(&Path) -> Result<(), String> {
     let stand_in = crate::instrument_file::qa_trash();
-    if let Err(error) = songs.let_go(id, |file| crate::instrument_file::trash(file, stand_in.as_deref())) {
-        eprintln!("NOTE songs: a deleted song stays in songs/trash: {error}");
+    move |path: &Path| {
+        note_native_audio::trash::move_to_trash(path, stand_in.as_deref())
+            .map_err(|_| "macOS couldn't move the song to the Trash. Nothing was deleted.".to_owned())
     }
 }
 
@@ -252,6 +253,7 @@ fn list(songs: &Songs) -> Value {
         "current": songs.current(),
         "undoable": songs.undoable(),
         "songs": songs.list().iter().map(Listed::value).collect::<Vec<_>>(),
+        "deleted": songs.trashed().iter().map(|t| t.value()).collect::<Vec<_>>(),
     })
 }
 
@@ -296,7 +298,15 @@ pub async fn desktop_songs(
         // An action that opened a song answers with the looper's revision once
         // it held it: the page's view waits for that before going on.
         let revision = match action {
-            Action::List => None,
+            Action::List => {
+                songs.expire(songs::now_ms(), to_trash());
+                let mut reply = list(songs);
+                if let Some(notice) = songs.take_notice() {
+                    reply["notice"] = json!(notice);
+                }
+                return Ok(reply);
+            }
+            Action::Remove { id } => songs.let_go(&id, to_trash()).map(|_| None)?,
             Action::New => {
                 let (id, revision) = songs.new_song(&mut engine)?;
                 return Ok(json!({"id": id, "list": list(songs), "revision": revision}));
@@ -322,14 +332,7 @@ pub async fn desktop_songs(
                 let id = songs.duplicate(&id, &name, &mut engine)?;
                 return Ok(json!({"id": id, "list": list(songs)}));
             }
-            Action::Delete { id } => {
-                let earlier = songs.undoable().map(str::to_owned);
-                let revision = songs.delete_song(&id, &mut engine)?;
-                if let Some(earlier) = earlier {
-                    let_go(songs, &earlier);
-                }
-                revision
-            }
+            Action::Delete { id } => songs.delete_song(&id, &mut engine)?,
             Action::Restore { id, open } => songs.restore_song(&id, open, &mut engine)?,
             Action::Touch { first_take } => songs.touch(first_take).map(|_| None)?,
         };

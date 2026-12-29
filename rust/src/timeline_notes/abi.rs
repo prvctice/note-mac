@@ -4,7 +4,7 @@ use super::*;
 use std::{cell::RefCell, ptr};
 
 const TRACKS: usize = crate::config::TRACK_COUNT;
-const CONTEXT_HEADER: usize = TRACKS + 8;
+const CONTEXT_HEADER: usize = 2 * TRACKS + 10;
 const LIMIT: usize = crate::loop_format::MAX_NOTES;
 const ROW: usize = 9;
 /// A part as the host observes it: layer, key, track, start, end, loop end
@@ -63,7 +63,10 @@ impl Default for Bridge {
                 length: 0.0,
                 looping: true,
                 quantize: [0.0; TRACKS],
+                strength: [1.0; TRACKS],
+                snap_step: 0.0,
                 bar: 4.0,
+                beat: 1.0,
             },
             access: Access::None,
             input: Vec::new(),
@@ -157,13 +160,19 @@ impl Bridge {
         let length = p[0];
         let looping = count(p[1], 1)? == 1;
         let quantize = std::array::from_fn(|i| p[2 + i]);
-        let access = Access::read(p[2 + TRACKS])?;
-        let replace = count(p[3 + TRACKS], 1)? == 1;
-        let size = count(p[4 + TRACKS], LIMIT)?;
-        let external_revision = if p[5 + TRACKS].is_nan() {
+        let strength =
+            std::array::from_fn(|i| crate::loop_format::clean_strength(p[2 + TRACKS + i]));
+        let snap_step = p[2 + 2 * TRACKS];
+        if !(snap_step == 0.0 || GRID.contains(&snap_step)) {
+            return Err(());
+        }
+        let access = Access::read(p[3 + 2 * TRACKS])?;
+        let replace = count(p[4 + 2 * TRACKS], 1)? == 1;
+        let size = count(p[5 + 2 * TRACKS], LIMIT)?;
+        let external_revision = if p[6 + 2 * TRACKS].is_nan() {
             None
         } else {
-            let revision = p[5 + TRACKS];
+            let revision = p[6 + 2 * TRACKS];
             if !revision.is_finite()
                 || revision < 0.0
                 || revision.fract() != 0.0
@@ -173,10 +182,11 @@ impl Bridge {
             }
             Some(revision as u64)
         };
-        let bar = p[6 + TRACKS];
-        let parts = count(p[7 + TRACKS], PARTS)?;
+        let bar = p[7 + 2 * TRACKS];
+        let beat = p[8 + 2 * TRACKS];
+        let parts = count(p[9 + 2 * TRACKS], PARTS)?;
         let notes_end = CONTEXT_HEADER + if replace { size * ROW } else { 0 };
-        if !(bar.is_finite() && (1.0..=16.0).contains(&bar) && bar.fract() == 0.0)
+        if !(bar.is_finite() && (1.0..=16.0).contains(&bar) && (bar * 2.0).fract() == 0.0 && [0.5, 1.0, 1.5].contains(&beat))
             || (!replace && size != 0)
             || p.len() != notes_end + parts * PART_ROW
         {
@@ -224,6 +234,7 @@ impl Bridge {
             || length != self.context.length
             || looping != self.context.looping
             || quantize != self.context.quantize
+            || strength != self.context.strength
             || external_revision.is_some_and(|revision| revision != self.context.revision);
         if changed {
             let revision = external_revision.map(Ok).unwrap_or_else(|| {
@@ -241,13 +252,18 @@ impl Bridge {
                 length,
                 looping,
                 quantize,
+                strength,
                 bar,
+                beat,
+                snap_step,
             };
             self.editor.synchronize(&self.notes, revision);
         }
         // The meter is no document change: a gesture keeps the grid it began
         // with, and one whose part's bar changed is dropped as its part is.
         self.context.bar = bar;
+        self.context.beat = beat;
+        self.context.snap_step = snap_step;
         self.editor.observe_parts(parts);
         self.access = access;
         self.editor.synchronize(&self.notes, self.context.revision);
@@ -674,12 +690,16 @@ impl Bridge {
             }
             // Audio parts are a desktop capability; the browser editor never
             // plans a trim.
+            // The page makes these itself; no gesture plans one.
+            NoteAction::Section { .. } => out[2] = 20.0,
             NoteAction::RegionTrim { layer, start, end } => {
                 out[2] = 16.0;
                 out[8] = *layer as f64;
                 out[6] = *start;
                 out[9] = *end;
             }
+            // The page sends this itself (its fade handles and menu).
+            NoteAction::AudioShape { .. } => out[2] = 19.0,
             // The takes menu sends this itself; no gesture or key plans it.
             NoteAction::DeleteTake { group, take } => {
                 out[2] = 17.0;
@@ -1001,6 +1021,10 @@ mod tests {
     fn packet(first_grid: f64, fields: &[f64]) -> Vec<f64> {
         let mut input = vec![4.0, 1.0, first_grid];
         input.resize(2 + TRACKS, 0.0);
+        // Every track's quantize strength.
+        input.resize(2 + 2 * TRACKS, 1.0);
+        // No chosen snap grid.
+        input.push(0.0);
         input.extend_from_slice(fields);
         input
     }
@@ -1012,6 +1036,7 @@ mod tests {
                 2.0,
                 f64::NAN,
                 4.0,
+                1.0,
                 0.0,
                 1.0,
                 0.0,
@@ -1059,7 +1084,7 @@ mod tests {
             .iter()
             .zip(&before)
             .all(|(a, b)| a == b || (a.is_nan() && b.is_nan())));
-        b.input = packet(0.0, &[0.0, 0.0, 0.0, f64::NAN, 4.0, 0.0]);
+        b.input = packet(0.0, &[0.0, 0.0, 0.0, f64::NAN, 4.0, 1.0, 0.0]);
         b.command(1).unwrap();
         assert_eq!(b.output[9], 0.0);
         assert_eq!(b.editor.ids().collect::<Vec<_>>(), vec![2.0]);
@@ -1075,7 +1100,7 @@ mod tests {
             (b.action_output[1] as u64 >> i) & 1 == 1
         };
         let observe = |b: &mut Bridge, access: f64| {
-            b.input = packet(0.0, &[access, 0.0, 0.0, f64::NAN, 4.0, 0.0]);
+            b.input = packet(0.0, &[access, 0.0, 0.0, f64::NAN, 4.0, 1.0, 0.0]);
             b.command(1).unwrap();
         };
         let plan = |b: &mut Bridge, c: NoteCommand| {
@@ -1126,7 +1151,7 @@ mod tests {
         b.command(11).unwrap();
         // A part's copy reaches the engine's edit lane: offered with edits only.
         let part = |b: &mut Bridge, access: f64| {
-            b.input = packet(0.0, &[access, 0.0, 0.0, f64::NAN, 4.0, 1.0]);
+            b.input = packet(0.0, &[access, 0.0, 0.0, f64::NAN, 4.0, 1.0, 1.0]);
             b.input.extend([
                 0.0,
                 1.0,
@@ -1172,7 +1197,7 @@ mod tests {
         b.input = vec![150.0, 90.0, 0.0];
         b.command(4).unwrap();
         let revision = b.context.revision;
-        b.input = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 0.0]);
+        b.input = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 1.0, 0.0]);
         b.command(1).unwrap();
         assert_eq!(b.context.revision, revision);
         assert!(b.editor.dragging());
@@ -1243,7 +1268,7 @@ mod tests {
     #[test]
     fn native_revision_stamps_are_used_exactly_and_cancel_stale_gestures() {
         let mut b = fixture();
-        b.input = packet(0.0, &[1.0, 0.0, 0.0, 100.0, 4.0, 0.0]);
+        b.input = packet(0.0, &[1.0, 0.0, 0.0, 100.0, 4.0, 1.0, 0.0]);
         b.command(1).unwrap();
         assert_eq!(b.context.revision, 100);
         b.input = vec![1.0, 100.0, 100.0, 100.0, 10.0, 0.0, 0.0, 0.0];
@@ -1255,7 +1280,7 @@ mod tests {
         b.command(8).unwrap();
         b.input = vec![1.0, 100.0, 100.0, 100.0, 10.0, 0.0, 0.0, 0.0];
         b.command(3).unwrap();
-        b.input = packet(0.0, &[1.0, 0.0, 0.0, 101.0, 4.0, 0.0]);
+        b.input = packet(0.0, &[1.0, 0.0, 0.0, 101.0, 4.0, 1.0, 0.0]);
         b.command(1).unwrap();
         assert!(!b.editor.dragging());
         b.command(5).unwrap();
@@ -1273,7 +1298,7 @@ mod tests {
         b.input = vec![150.0, 90.0, 0.0];
         b.command(4).unwrap();
         assert!(b.editor.dragging());
-        b.input = packet(0.5, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 0.0]);
+        b.input = packet(0.5, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 1.0, 0.0]);
         b.command(1).unwrap();
         assert!(!b.editor.dragging());
         b.command(5).unwrap();
@@ -1283,7 +1308,7 @@ mod tests {
     fn parts_ride_the_observation_and_an_audio_part_selects_and_moves() {
         let mut b = fixture();
         // The fixture's two note parts, and an audio part (layer 2, key 9).
-        let mut input = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 3.0]);
+        let mut input = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 1.0, 3.0]);
         for row in [
             [
                 0.0,
@@ -1350,7 +1375,7 @@ mod tests {
         );
         b.command(8).unwrap();
         // An earlier part is deleted: the selection follows its key.
-        let mut after = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 1.0]);
+        let mut after = packet(0.0, &[1.0, 0.0, 0.0, f64::NAN, 4.0, 1.0, 1.0]);
         after.extend([
             0.0,
             9.0,

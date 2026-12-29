@@ -186,6 +186,11 @@ impl Host {
                 }
             }
         }
+        if let Some((track, y)) = self.live_pad {
+            if let Some(track) = out.get_mut(track) {
+                track.insert("pad_y".into(), y);
+            }
+        }
         out
     }
     /// `stored`, track `track`'s rack, at the values heard now.
@@ -199,6 +204,10 @@ impl Host {
             let Some((unit, param)) = rack_target(to) else {
                 continue;
             };
+            // Automation of the same control is what is heard.
+            if self.automated(note_core::loop_format::RackStrip::Track(track), to) {
+                continue;
+            }
             // A lane for an effect that was removed is left alone.
             let Some(k) = stored.units.iter().position(|u| u.id == unit) else {
                 continue;

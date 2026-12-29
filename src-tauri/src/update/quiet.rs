@@ -71,6 +71,7 @@ impl<'a> Gate<'a> {
         }
     }
     /// Nobody asked for this update.
+    #[cfg(test)]
     pub fn automatic(&self) -> bool {
         self.listen.is_some()
     }

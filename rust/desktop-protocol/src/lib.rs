@@ -42,7 +42,16 @@ pub use export::{
 /// `AudioClip.tempo`, `AudioTake.reach`.
 /// 59: a bass under the chords (`ChordSettings.bass`, `bassSound`; the visual events' owner `bass`).
 /// 60: `gesture` on `sound` and `tempo`: a drag's moves are one undo step.
-pub const VERSION: u32 = 60;
+/// 61: every connected keyboard plays at once. `NativeState.inputs` (with
+/// `current`, `off`, `on`, `waiting`, `daw`) replaces `input` and `chosen`,
+/// `MidiConnect` takes the turned-off and turned-on ports, `MidiSwitch`
+/// replaces `MidiSelect`, `MidiChannel` is new and MIDI events name their
+/// input.
+/// 62: editing. `loop` `quantizeStrength` (with `gesture`), `LoopView.quantizeStrength`, triplet quantize grids; song
+/// version 10.
+/// 63: a song's shared effect channels and its automation beside the volume: the rack strip `shared`, the rack
+/// actions `shared` and `lane`, `SongRacks.shared`, `SongRacks.lanes`, `Meters.shared`.
+pub const VERSION: u32 = 63;
 /// The live spectrum's bands (`Meters::spectrum`, version 30): third-octave centres in Hz, as the engine's analyser
 /// (note_dsp::spectrum::CENTRES) has them.
 pub const SPECTRUM_CENTRES: [f64; 29] = [
@@ -79,13 +88,23 @@ pub enum Message {
     OutputBuffer {
         step: u32,
     },
+    /// Turn MIDI on (version 61): every keyboard plays but those in `off`;
+    /// `on` names ports that are not keyboards and are to play all the same.
     MidiConnect {
-        chosen: Option<note_core::midi_input::NativeDevice>,
+        off: Vec<note_core::midi_input::NativeDevice>,
+        on: Vec<note_core::midi_input::NativeDevice>,
     },
     MidiDisconnect,
     MidiRefresh,
-    MidiSelect {
+    /// Turn one input on or off (version 61).
+    MidiSwitch {
         id: String,
+        on: bool,
+    },
+    /// The channel one open keyboard is heard on; `null`: all (version 61).
+    MidiChannel {
+        device: note_core::midi_input::NativeDevice,
+        channel: Option<u8>,
     },
     MidiModulation {
         device: note_core::midi_input::NativeDevice,
@@ -256,6 +275,11 @@ pub enum Message {
         #[serde(default)]
         #[cfg_attr(feature = "typescript", ts(optional = nullable))]
         ticket: Option<u32>,
+        /// A drag still on the control (`quantizeStrength`, version 61): its
+        /// moves are one undo step.
+        #[serde(default)]
+        #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+        gesture: Option<u64>,
     },
     /// Give track `track` its own name (version 29); `null`, empty or only
     /// spaces gives it back its default ("Track N"). The engine cleans it
@@ -1092,6 +1116,10 @@ pub struct AudioPressure {
 #[serde(rename_all = "camelCase")]
 pub struct AudioClock {
     pub time: f64,
+    /// The renderer seconds the speakers are playing as this is answered
+    /// (output and monitoring delay included), for drawing the playhead;
+    /// `null` without a device clock.
+    pub heard: Option<f64>,
     pub sample_rate: u32,
     pub held: usize,
     pub leases: usize,
@@ -1102,6 +1130,8 @@ pub struct AudioClock {
 pub enum EventKind {
     Midi {
         event: note_core::midi_input::NativeEvent,
+        /// The `NativeInput::handle` it came from (version 61).
+        device: u32,
     },
     Reset {
         dropped: u64,
@@ -1286,6 +1316,8 @@ pub struct LoopData {
     pub takes: Arc<[Vec<TakeGroup>]>,
     pub instruments: Vec<Option<String>>,
     pub quantize: Vec<f64>,
+    /// How far each track's quantize moves a note, 0–1 (version 61).
+    pub quantize_strength: Vec<f64>,
     pub document: Option<note_core::loop_format::LoopData>,
 }
 #[derive(Clone, Debug, Serialize)]
@@ -1294,6 +1326,10 @@ pub struct LoopData {
 pub struct TransportState {
     pub state: Publication,
     pub position: f64,
+    /// The renderer seconds `position` is for, and its beats a second from
+    /// there (both 0 while it rests).
+    pub at: f64,
+    pub rate: f64,
     pub tempo: f64,
     pub pass: Arc<[DrawnNote]>,
     pub can_undo: bool,
@@ -1422,6 +1458,36 @@ pub struct Meters {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub rack_reductions_db: Option<Vec<Vec<f32>>>,
+    /// The song's shared channels, while metering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub shared: Option<Vec<SharedMeterReading>>,
+    /// The finished music's loudness since it last started to play (ITU-R BS.1770), while metering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub loudness: Option<LoudnessReading>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LoudnessReading {
+    /// Gated, LUFS; none for silence.
+    pub integrated: Option<f32>,
+    /// The last 3 s, LUFS.
+    pub short_term: Option<f32>,
+    /// dBTP.
+    pub true_peak: Option<f32>,
+}
+/// A shared channel's meters: after its fader, and its effects' reductions
+/// as in [`Meters::rack_reductions_db`].
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SharedMeterReading {
+    pub id: u32,
+    pub peak: Option<f64>,
+    pub rms: Option<f64>,
+    pub reductions_db: Vec<f32>,
 }
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
@@ -1448,6 +1514,7 @@ pub fn typescript() -> String {
         note_core::chords::Settings,
         note_core::chords::Readout,
         note_core::midi_input::NativeDevice,
+        note_core::midi_input::NativeInput,
         note_core::midi_input::NativeState,
         note_core::midi_input::NativeEvent,
         note_core::looper::Mode,
@@ -1456,6 +1523,8 @@ pub fn typescript() -> String {
         note_core::looper::TrackInfo,
         note_core::looper::Publication,
         note_core::loop_format::TrackKind,
+        note_core::looper::SectionOp,
+        note_core::signature::TimeSignature,
         note_core::loop_format::AudioClip,
         note_core::loop_format::LoopNote,
         note_core::loop_format::WheelPoint,
@@ -1467,6 +1536,9 @@ pub fn typescript() -> String {
         note_core::loop_format::RackUnit,
         note_core::loop_format::Rack,
         note_core::loop_format::RackStrip,
+        note_core::loop_format::SharedChannel,
+        note_core::loop_format::SharedControl,
+        note_core::loop_format::SharedEdit,
         note_core::loop_format::SongRacks,
         note_core::rack::RackAction,
         note_core::rack::RackDisplay,
@@ -1543,6 +1615,8 @@ pub fn typescript() -> String {
         MeterReading,
         Meters,
         SpectrumReading,
+        SharedMeterReading,
+        LoudnessReading,
         AudioSource,
         AudioPeaks,
         AudioTrackState,

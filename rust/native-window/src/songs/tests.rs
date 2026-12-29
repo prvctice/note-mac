@@ -645,7 +645,7 @@ fn delete_moves_the_song_aside_and_undo_restores_it_whole() {
 }
 
 #[test]
-fn a_deleted_song_stays_undoable_until_it_is_let_go_to_the_trash() {
+fn a_deleted_song_stays_restorable_until_it_is_removed() {
     let (temp, mut songs, mut session, a, b) = two_songs();
     let bin = temp.path("the-macs-trash");
     fs::create_dir_all(&bin).unwrap();
@@ -673,6 +673,8 @@ fn a_deleted_song_stays_undoable_until_it_is_let_go_to_the_trash() {
     assert!(!temp.path(&format!("songs/trash/{a}.json")).exists());
     assert_eq!(songs.undoable(), Some(b.as_str()), "the newer one is still undoable");
     songs.restore(&b).unwrap();
+    // Only a deleted song can be removed, and its versions go with it.
+    assert!(songs.let_go(&c, |_| panic!("a kept song")).is_err());
     // Songs an earlier run left in songs/trash are not undoable, and stay.
     songs.delete(&b).unwrap();
     drop(songs);
@@ -686,6 +688,34 @@ fn a_deleted_song_stays_undoable_until_it_is_let_go_to_the_trash() {
     songs.let_go(&empty, |_| panic!("nothing to move")).unwrap();
     assert_eq!((songs.undoable(), songs.trashed().len()), (None, 1));
     session.close();
+}
+
+#[test]
+fn a_deleted_song_leaves_for_the_trash_after_thirty_days_with_its_versions() {
+    let temp = Temp::new();
+    let mut songs = Songs::open(&temp.0).unwrap();
+    let a = songs.adopt(&song(60.0, None), Some("Old")).unwrap();
+    let b = songs.adopt(&song(61.0, None), Some("New")).unwrap();
+    write(&temp, &format!("songs/history/{a}/v-1.json"), &song(59.0, None));
+    songs.delete(&a).unwrap();
+    songs.delete(&b).unwrap();
+    let deleted = songs.trashed().iter().map(|t| t.deleted).max().unwrap();
+    drop(songs);
+    // Across a quit, the name, the day and the versions are all still there.
+    let mut songs = Songs::open(&temp.0).unwrap();
+    assert_eq!(songs.trashed().len(), 2);
+    assert_eq!(temp.files(&format!("songs/history/{a}")), ["v-1.json"]);
+    songs.expire(deleted + KEEP_DELETED_MS - 60_000, |_| panic!("too early"));
+    let mut gone = vec![];
+    songs.expire(deleted + KEEP_DELETED_MS, |path| {
+        gone.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        fs::rename(path, temp.path(&format!("bin-{}", gone.len()))).map_err(|e| e.to_string())
+    });
+    gone.sort();
+    let mut want = vec![a.clone(), format!("{a}.json"), format!("{b}.json")];
+    want.sort();
+    assert_eq!(gone, want);
+    assert!(songs.trashed().is_empty());
 }
 
 #[test]
@@ -1241,12 +1271,58 @@ fn a_damaged_or_newer_list_is_never_overwritten() {
     let before = fs::read(temp.path("songs/index.json")).unwrap();
     assert!(Songs::open(&temp.0).is_err());
     assert_eq!(fs::read(temp.path("songs/index.json")).unwrap(), before);
-    fs::write(temp.path("songs/index.json"), b"{not json").unwrap();
+    // One that cannot be got at is not damage either.
+    use std::os::unix::fs::PermissionsExt;
+    let index = temp.path("songs/index.json");
+    fs::set_permissions(&index, fs::Permissions::from_mode(0o000)).unwrap();
     assert!(Songs::open(&temp.0).is_err());
-    assert_eq!(
-        fs::read(temp.path("songs/index.json")).unwrap(),
-        b"{not json"
-    );
+    fs::set_permissions(&index, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&index).unwrap(), before);
+    assert!(temp.files("songs/unreadable").is_empty());
+}
+
+#[test]
+fn a_damaged_list_is_kept_aside_and_rebuilt_with_the_names_it_still_holds() {
+    let temp = Temp::new();
+    let (named, other, gone, open);
+    {
+        let mut songs = Songs::open(&temp.0).unwrap();
+        open = songs.current().to_owned();
+        named = songs.adopt(&song(61.0, None), Some("Night bus")).unwrap();
+        other = songs.adopt(&song(62.0, None), None).unwrap();
+        gone = songs.adopt(&song(63.0, None), Some("Old one")).unwrap();
+        songs.delete(&gone).unwrap();
+        songs.rename(&open, "Kitchen").unwrap();
+    }
+    write(&temp, "current-loop.json", &song(60.0, None));
+    let whole = fs::read_to_string(temp.path("songs/index.json")).unwrap();
+    // Cut off at the end: what comes before still reads.
+    let cut = &whole[..whole.len() - 20];
+    for damaged in [cut.to_owned(), "{not json".to_owned()] {
+        fs::write(temp.path("songs/index.json"), &damaged).unwrap();
+        let mut songs = Songs::open(&temp.0).unwrap();
+        assert!(songs.take_notice().is_some_and(|n| n.contains("unreadable")));
+        assert_eq!(songs.take_notice(), None);
+        let list = songs.list();
+        assert_eq!(list.len(), 3, "{list:?}");
+        let name = |id: &str| list.iter().find(|l| l.entry.id == id).unwrap().entry.name.clone();
+        assert!(list.iter().any(|l| l.entry.id == named) && list.iter().any(|l| l.entry.id == other));
+        assert_eq!(songs.trashed()[0].entry.id, gone);
+        if damaged != "{not json" {
+            assert_eq!(songs.current(), open);
+            assert_eq!(name(&named).as_deref(), Some("Night bus"));
+            assert_eq!(songs.trashed()[0].entry.name.as_deref(), Some("Old one"));
+        } else {
+            assert_eq!(name(songs.current()), None, "the autosave is a song of its own");
+        }
+        assert_eq!(midi_of(&temp.json("current-loop.json")), 60.0);
+        let kept = temp.files("songs/unreadable");
+        assert!(kept.iter().any(|f| fs::read_to_string(temp.path(&format!("songs/unreadable/{f}"))).unwrap() == damaged));
+    }
+    // A list that is gone beside songs is rebuilt too.
+    fs::remove_file(temp.path("songs/index.json")).unwrap();
+    let songs = Songs::open(&temp.0).unwrap();
+    assert_eq!(songs.list().len(), 3);
 }
 
 #[test]

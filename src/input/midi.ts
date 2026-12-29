@@ -40,7 +40,7 @@ export interface MidiHost {
   bus: NoteBus;
   document: {getElementById(id: string): unknown; createElement(tag: string): unknown};
   navigator: MidiNavigator;
-  storage: {read(key: 'midiDevice'): MidiDeviceChoice | null; write(key: 'midiDevice', value: {id: string; name: string}): unknown};
+  storage: {read(key: 'midiDevice'): MidiDeviceChoice | null; write(key: 'midiDevice', value: MidiDeviceChoice): unknown};
   /** The MIDI status line is also the session's midi state (NoteStore). */
   session(midi: {status: string; device: string | null}): void;
   ensureAudio(): void;

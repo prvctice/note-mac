@@ -265,8 +265,15 @@ export function createSceneShell({instrument: host}: SceneShellOptions): NoteShe
     const pair = (NoteDeal.PAIRS[near] || []).map(name => NoteDeal.INK[name]).find(ink => ink && NoteDeal.contrast(ink, accent) >= 7);
     return pair || NoteDeal.INK.offblack;
   }
-  let syncQueued = false;
-  const queueWorld = () => { if (syncQueued) return; syncQueued = true; queueMicrotask(() => { syncQueued = false; syncWorld(); }); };
+  // A Mixer drag saves the settings on every move and changes nothing of the scene, whose looks and subject take
+  // milliseconds to read: the scene is read again only when something but the mixer changed.
+  const seen = () => { const {mixer: _, ...rest} = NoteStore.get().settings as unknown as SceneValues; return JSON.stringify([currentScene().id, savedLooks, rest]); };
+  let syncQueued = false, synced = '';
+  const queueWorld = () => { if (syncQueued) return; syncQueued = true; queueMicrotask(() => {
+    syncQueued = false;
+    const now = seen(); if (now === synced) return;
+    synced = now; syncWorld();
+  }); };
   NoteStore.subscribe(['session.scene', 'settings'], queueWorld);
 
   // ===== MIDI program change. No computer key changes the scene or its look: the keys are the instrument's notes.

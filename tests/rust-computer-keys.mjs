@@ -68,7 +68,8 @@ let seed=0x7621a;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;r
 for(let trace=0;trace<12;trace++){
   const keys=[...KEYMAP.keys(),'A','x','z','Escape','q'];
   const actions=Array.from({length:140},()=>({type:rand()<.6?'keydown':'keyup',key:keys[Math.floor(rand()*keys.length)],reset:rand()<.04,extra:{repeat:rand()<.08,ctrlKey:rand()<.06,editable:rand()<.06}}));
-  pair('generated trace '+trace,r=>{for(const action of actions){if(action.reset)r.api.reset();else r.fire(action.type,action.key,action.extra);}});
+  // A pitch of its own for every note: where two keys share one, the Rust keys differ from the original (below).
+  pair('generated trace '+trace,r=>{for(const action of actions){if(action.reset)r.api.reset();else r.fire(action.type,action.key,action.extra);}},r=>{r.hooks.set('note',note=>{note.midi=note.id;});});
 }
 
 // Explicit lifetime additions: source listener targets and bus objects can throw
@@ -89,6 +90,13 @@ for(const callback of ['audio','get.normalize','normalize','get.on','on']){
 {
   assert.throws(()=>rig(backend.attach,r=>{r.hooks.set('listen',name=>{if(name==='keyup')throw Error('attach failed');});r.hooks.set('unlisten',()=>{throw Error('cleanup failed');});}),/attach failed/);
   exact(live(),[0,0],'failed attach cleans native ownership');
+}
+// Unlike the original: two keys that snap to one pitch (In key) end it when the last one lets go.
+{
+  const r=rig(backend.attach,r=>{r.hooks.set('note',note=>{note.midi=62;});});
+  const offs=()=>r.log.filter(x=>x[0]==='off').length;
+  r.fire('keydown','a');r.fire('keydown','w');r.fire('keyup','a');exact(offs(),0,'still held by the other key');
+  r.fire('keyup','w');exact(offs(),1,'the last key up ends it');r.api.dispose();
 }
 const startup=await import('../src/input/computer-keys.js?computer-keys-startup');
 assert.throws(()=>startup.KEYMAP.size,/not been initialized/);assert.throws(()=>startup.attachComputerKeys({}, {}, {}),/not been initialized/);

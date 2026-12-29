@@ -15,6 +15,12 @@ use std::{
 };
 
 pub const ACTIVITY_MS: f64 = 120.0;
+/// A held key is stored as `source * KEYS_PER_SOURCE + note`.
+pub const KEYS_PER_SOURCE: f64 = 256.0;
+/// The keyboard and the note a held key stands for.
+pub fn source_key(key: f64) -> (u32, u8) {
+    ((key / KEYS_PER_SOURCE) as u32, (key % KEYS_PER_SOURCE) as u8)
+}
 /// Native ingress uses the same musical policy without asking the frontend for
 /// pitch or channel settings while a device callback is being consumed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -63,6 +69,12 @@ pub enum NativeEvent {
     Pedal {
         value: f64,
     },
+    /// Aftertouch, 0..127: the whole channel's, or one key's.
+    Pressure {
+        channel: u8,
+        key: Option<u8>,
+        value: u8,
+    },
     Bend {
         midi: f64,
         semitones: f64,
@@ -81,13 +93,39 @@ pub struct NativeDevice {
     pub id: String,
     pub name: String,
 }
+/// One open input. `handle` names this connection: events say which one they
+/// came from, and a keyboard that returns gets a new one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NativeInput {
+    pub id: String,
+    pub name: String,
+    pub handle: u32,
+    /// The channel this keyboard is heard on (`None`: all).
+    pub channel: Option<u8>,
+    /// Plugged in (or back) while MIDI was running: worth saying so. False
+    /// for what was there when MIDI came on and what the player switched on.
+    pub arrived: bool,
+}
 #[derive(Clone, Debug, Default, Serialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NativeState {
     pub enabled: bool,
-    pub input: Option<NativeDevice>,
-    pub chosen: Option<NativeDevice>,
+    /// Every open input, all of them playing.
+    pub inputs: Vec<NativeInput>,
+    /// The input that played last (0: none has).
+    pub current: u32,
+    /// The inputs the player turned off.
+    pub off: Vec<NativeDevice>,
+    /// Ports that are not keyboards (a DAW or control-surface port, a bus)
+    /// which the player turned on all the same.
+    pub on: Vec<NativeDevice>,
+    /// Inputs that were playing and went away: each comes back by itself.
+    pub waiting: Vec<NativeDevice>,
+    /// The paired MiniLab DAW port's id, when it is open for its buttons.
+    pub daw: Option<String>,
     pub devices: Vec<NativeDevice>,
     pub configuration: NativeConfiguration,
     pub status: String,
@@ -95,6 +133,8 @@ pub struct NativeState {
     pub pedalled: Vec<u8>,
     pub sustain: bool,
     pub wheel: f64,
+    /// The mod wheel: 0 at rest, 1 at the top.
+    pub modulation: f64,
     pub messages: u64,
     pub overflows: u64,
     pub error: Option<String>,
@@ -215,6 +255,10 @@ pub enum Command {
     /// The native host publishes activity on its own clock. Musical handling is
     /// identical; no DOM/timer presentation effects are requested here.
     HandleNative(Message),
+    /// [`Command::HandleNative`] from one of several keyboards: its held
+    /// keys are kept apart from another's same keys, and a pitch ends when
+    /// the last of them lets go. Source 0 is `HandleNative`.
+    HandleSource(Message, u32),
     Panic,
     /// A native panic that keeps the pedal: release and forget every held
     /// and pedalled note; the player's foot is still where it was.
@@ -1067,7 +1111,10 @@ impl Worker {
             data2: mut d2,
         }: Message,
         presentation: bool,
+        source: u32,
     ) -> Result<()> {
+        // A key is this keyboard's own: `source_key` splits it again.
+        let held_key = n(f64::from(source) * KEYS_PER_SOURCE + data1);
         if presentation {
             let lamp = self.value(Effect::Find(Element::Indicator)).await?;
             let class = self.get(lamp.clone(), "classList").await?;
@@ -1109,9 +1156,9 @@ impl Worker {
             self.state
                 .borrow_mut()
                 .held
-                .insert(n(data1), midi.clone())?;
+                .insert(held_key.clone(), midi.clone())?;
             self.unit(Effect::SetHeld {
-                key: key(n(data1)),
+                key: key(held_key),
                 value: midi,
             })
             .await?;
@@ -1133,8 +1180,8 @@ impl Worker {
                 .await?;
             }
         } else if st == 128 || (st == 144 && d2 == 0.0) {
-            let was = self.state.borrow_mut().held.remove(&n(data1));
-            self.unit(Effect::DeleteHeld(n(data1))).await?;
+            let was = self.state.borrow_mut().held.remove(&held_key);
+            self.unit(Effect::DeleteHeld(held_key)).await?;
             let Some(was) = was else {
                 // The key is not held: a reset forgot it (an instrument or
                 // track change released its note already). Releasing the raw
@@ -1159,7 +1206,8 @@ impl Worker {
                     object([("source", t("midi")), ("midi", target)]),
                 )
                 .await?;
-            } else {
+            } else if !self.state.borrow().held.values().iter().any(|v| same(v, &target)) {
+                // Two keys can snap to one pitch (In key): the last one up ends it.
                 self.release(target).await?;
             }
         } else if st == 224 {
@@ -1266,11 +1314,12 @@ impl Worker {
                             }
                         }
                     }
-                    self.handle(m, true).await?;
+                    self.handle(m, true, 0).await?;
                 }
             }
-            Command::Handle(m) => self.handle(m, true).await?,
-            Command::HandleNative(m) => self.handle(m, false).await?,
+            Command::Handle(m) => self.handle(m, true, 0).await?,
+            Command::HandleNative(m) => self.handle(m, false, 0).await?,
+            Command::HandleSource(m, source) => self.handle(m, false, source).await?,
             Command::Panic => self.panic(Forget::NotesAndPedal).await?,
             Command::ReleaseNotes => self.panic(Forget::Notes).await?,
             Command::Observe(m) => self.observe(m),

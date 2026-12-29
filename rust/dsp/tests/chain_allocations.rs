@@ -6,7 +6,7 @@ use note_dsp::biquad::Kind as FilterKind;
 use note_dsp::chain::*;
 use note_dsp::convolver::{Convolver, Impulse, Prepared};
 use note_dsp::instrument::{Instrument, COUNT};
-use note_dsp::mixer::{BeatGrid, Configuration, Mixer, Monitor};
+use note_dsp::mixer::{BeatGrid, Configuration, Lane, LaneScale, LaneTarget, Mixer, Monitor, VolumeProgram};
 use note_dsp::strip::{Band, Parameters};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -433,7 +433,7 @@ fn rack_blocks_never_allocate_or_free() {
 #[test]
 fn full_racks_on_every_strip_never_allocate_or_free() {
     use note_dsp::instrument::input_bus;
-    use note_dsp::mixer::{Options, RackPlace};
+    use note_dsp::mixer::{Options, RackPlace, SharedChannel, SharedSettings, SharedStrip};
     let room = Convolver::new(Prepared::new(Impulse::room(RATE, true).unwrap()).unwrap()).unwrap();
     let bands = [
         Band { kind: FilterKind::Lowshelf, frequency: 120.0, q: 1.0 },
@@ -484,9 +484,11 @@ fn full_racks_on_every_strip_never_allocate_or_free() {
         RackPlace::Track(3),
         RackPlace::Fader,
         RackPlace::Master,
+        RackPlace::Shared(1),
+        RackPlace::Shared(2),
     ];
-    let mut fresh: Vec<Box<Chain>> = (0..36).map(full).collect();
-    let mut retired: Vec<Box<Chain>> = Vec::with_capacity(96);
+    let mut fresh: Vec<Box<Chain>> = (0..48).map(full).collect();
+    let mut retired: Vec<Box<Chain>> = Vec::with_capacity(128);
     let drums = COUNT + 1;
     for t in 0..4 {
         m.activate(t, input_bus(t)).unwrap();
@@ -496,15 +498,79 @@ fn full_racks_on_every_strip_never_allocate_or_free() {
     let mut set = ParamSet::default();
     set.push(0, 0.3);
     set.push(1, 4.0);
+    // Lanes on everything they can move, two programs taking turns.
+    let program = |low: f64| {
+        let side = LaneScale::Linear { from: -1.0, to: 1.0 };
+        let points = vec![[0.0, low], [0.1, 1.0], [0.2, 0.4]];
+        let mut targets = vec![(LaneTarget::LowCut(RackPlace::Master.index().unwrap()), LaneScale::LowCut)];
+        for slot in 0..5 {
+            targets.push((LaneTarget::Pan(slot), side));
+            targets.push((LaneTarget::LowCut(slot), LaneScale::LowCut));
+            targets.push((LaneTarget::Room(slot), LaneScale::Linear { from: 0.0, to: 1.0 }));
+            targets.push((LaneTarget::Send { slot, key: 1 }, LaneScale::Linear { from: 0.0, to: 1.0 }));
+        }
+        targets.push((LaneTarget::SharedPan(1), side));
+        for place in places {
+            for index in 0..4 {
+                targets.push((LaneTarget::Effect { place, layout: 0, index }, LaneScale::Linear { from: 0.0, to: 2.0 }));
+            }
+        }
+        Some(Box::new(VolumeProgram {
+            beats_per_frame: 1.0 / 24000.0,
+            repeat: 0.25,
+            shared: vec![(2, points.clone())],
+            lanes: targets
+                .into_iter()
+                .map(|(target, scale)| Lane { target, scale, points: points.clone(), rest: 0.3 })
+                .collect(),
+            ..Default::default()
+        }))
+    };
+    let mut programs = vec![None, program(0.7), program(0.0)];
+    let mut played = Vec::with_capacity(16);
     let mut frames = 0u64;
+    // Shared channels come and go too: prepared here, moved there.
+    let prepared = |key: u32| Box::new(SharedChannel::new(RATE, SharedStrip::new(key)).unwrap());
+    let mut coming: Vec<_> = [1, 2, 3, 3, 3, 3, 3].map(prepared).into_iter().rev().collect();
+    let mut rooms: Vec<_> = (0..7).map(|_| Mixer::shared_room(8)).collect();
+    let mut gone = Vec::with_capacity(16);
+    let mut storage = Vec::with_capacity(16);
+    let mut settings = SharedSettings::default();
+    settings.strips = vec![SharedStrip::new(1), SharedStrip::new(2), SharedStrip::new(3)];
     watch(true);
+    for _ in 0..2 {
+        let (old, refused) = m.add_shared(coming.pop().unwrap(), rooms.pop().unwrap());
+        assert!(refused.is_none());
+        storage.push(old);
+    }
     for round in 0..6usize {
+        for (k, strip) in settings.strips.iter_mut().enumerate() {
+            strip.sends = [0.1 * (round + k) as f64; note_dsp::mixer::SHARED_SENDS];
+            strip.open = round != 3 || k != 0;
+        }
+        m.set_shared(&settings, 0.01).unwrap();
+        if round < 5 {
+            let (old, refused) = m.add_shared(coming.pop().unwrap(), rooms.pop().unwrap());
+            assert!(refused.is_none());
+            storage.push(old);
+        }
         for place in places {
             if let Some(old) = m.set_rack(place, fresh.pop()).unwrap() {
                 retired.push(old);
             }
         }
         for n in 0..4800usize {
+            if n == 700 {
+                if let Some(next) = programs.pop() {
+                    played.push(m.set_volume_program(next));
+                }
+            }
+            if n == 1500 {
+                m.remove_shared(3);
+            }
+            if n % 480 == 0 {
+                m.read_shared_meters();
+            }
             if n % 1200 == 0 {
                 for place in places {
                     m.set_rack_params(place, &set).unwrap();
@@ -519,6 +585,9 @@ fn full_racks_on_every_strip_never_allocate_or_free() {
             let taps = m.process([0.0; 2], [0.0; 2]).unwrap();
             assert!(taps.pre_master.iter().all(|s| s.is_finite()));
             frames += 1;
+            if let Some(c) = m.take_shared() {
+                gone.push(c);
+            }
             while let Some(c) = m.take_drained() {
                 retired.push(c);
             }
@@ -529,5 +598,6 @@ fn full_racks_on_every_strip_never_allocate_or_free() {
     assert_eq!(ALLOCS.load(Ordering::SeqCst), 0, "allocations on the audio path");
     assert_eq!(FREES.load(Ordering::SeqCst), 0, "frees on the audio path");
     assert!(retired.len() >= 20, "{}", retired.len());
-    drop(retired);
+    assert_eq!(gone.len(), 5);
+    drop((retired, gone, storage));
 }

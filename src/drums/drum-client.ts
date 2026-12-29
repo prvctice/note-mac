@@ -47,6 +47,8 @@ export type DrumChange = 'machine' | 'view' | 'transport' | 'kits' | 'samples' |
 export interface DrumClient {
   /** The song's drum machine; null until its first edit makes one. */
   readonly machine: DrumMachine | null;
+  /** The song's time signature (absent: 4/4). */
+  readonly signature?: string;
   /** The pads' sound moved since the kit `machine.kitSource` names was chosen, loaded or saved (the engine's
       DrumState.kitChanged; absent where no engine publishes it). */
   readonly kitChanged?: boolean;

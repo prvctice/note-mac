@@ -230,11 +230,13 @@ fn late_preference_read_keeps_user_choice_and_preserves_unknown_fields() {
     shutdown(&mut prefs, &mut host, 1.0);
 }
 
+/// Preferences that are damaged or from a newer NOTE are moved aside, kept
+/// byte for byte, and NOTE goes on with the defaults and saving on.
 #[test]
-fn unreadable_future_or_unsupported_preferences_are_protected_even_after_an_early_user_edit() {
-    for bytes in [
-        b"broken json".to_vec(),
-        serde_json::to_vec(&json!({"schemaVersion":6,"countIn":0})).unwrap(),
+fn damaged_or_newer_preferences_are_kept_aside_and_saving_goes_on() {
+    for (bytes, words) in [
+        (b"broken json".to_vec(), "could not be read"),
+        (serde_json::to_vec(&json!({"schemaVersion":99,"countIn":0})).unwrap(), "newer NOTE"),
     ] {
         let temp = Temp::new();
         let (_renderer, mut host) = fixture();
@@ -243,16 +245,14 @@ fn unreadable_future_or_unsupported_preferences_are_protected_even_after_an_earl
         host.set_count_in(2).unwrap();
         until(&mut prefs, &mut host, 1.0, |p| !p.reading());
         prefs.pump(&mut host, 2.0);
-        assert!(prefs.read_error.is_some());
-        assert_eq!(prefs.written, 0);
+        let status = prefs.status();
+        assert_eq!(status.error, None);
+        assert!(status.notice.as_deref().is_some_and(|n| n.contains(words) && n.contains("unreadable")), "{status:?}");
         assert_eq!(host.snapshot().click.count_in, 2);
-        assert_eq!(fs::read(temp.0.join(SETTINGS_FILE_NAME)).unwrap(), bytes);
-        prefs.flush(&host, 2.5);
-        prefs.pump(&mut host, 2.5);
-        assert!(prefs.status().needs_decision);
-        prefs.discard();
-        shutdown_closed(&mut prefs, 3.0);
-        assert_eq!(fs::read(temp.0.join(SETTINGS_FILE_NAME)).unwrap(), bytes);
+        until(&mut prefs, &mut host, 3.0, |p| !p.pending());
+        assert_eq!(prefs.written, 1, "saving is on");
+        assert_eq!(set_aside(&temp), [bytes]);
+        shutdown(&mut prefs, &mut host, 4.0);
     }
 }
 
@@ -511,6 +511,15 @@ fn early_music() -> (Temp, Renderer, Host, Persistence) {
     until(&mut p, &mut host, 0.0, |p| !p.reading());
     (temp, renderer, host, p)
 }
+/// What was set aside as unusable, oldest name first.
+fn set_aside(temp: &Temp) -> Vec<Vec<u8>> {
+    let folder = temp.0.join(crate::songs::DIR).join(crate::songs::UNREADABLE);
+    let mut files: Vec<_> = fs::read_dir(folder)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    files.sort();
+    files.iter().map(|f| fs::read(f).unwrap()).collect()
+}
 fn saved_midi(temp: &Temp) -> f64 {
     let stored: Value =
         serde_json::from_slice(&fs::read(temp.0.join(files::FILE_NAME)).unwrap()).unwrap();
@@ -672,7 +681,7 @@ fn successful_restore_is_paused_and_does_not_rewrite_the_file() {
     assert_eq!(fs::read(temp.0.join(files::FILE_NAME)).unwrap(), bytes);
 }
 #[test]
-fn unsupported_saved_loop_stays_protected_after_an_early_edit() {
+fn an_unsupported_saved_loop_is_kept_aside_and_early_music_saves() {
     let temp = Temp::new();
     let mut value = data(60.0);
     value["instruments"] = json!(["Sampler (website)", "glass"]);
@@ -683,73 +692,119 @@ fn unsupported_saved_loop_stays_protected_after_an_early_edit() {
     host.loop_command(looper::Command::Load(document(67.0), String::new()))
         .unwrap();
     until(&mut p, &mut host, 0.0, |p| !p.reading());
-    assert!(p.read_error.is_some(),"An early edit must not bypass native compatibility validation and permit overwriting the unsupported file");
-    assert_eq!(host.snapshot().looper.unwrap().notes[0].midi, 67.0);
-    p.flush(&host, 1.0);
-    p.pump(&mut host, 1.0);
-    assert!(p.status().needs_decision);
-    assert_eq!(p.written, 0);
-    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes);
-    p.discard();
-    shutdown(&mut p, &mut host, 1.1);
-    assert!(p.joined());
-    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes);
+    until(&mut p, &mut host, 1.0, |p| !p.pending());
+    assert_eq!(p.status().error, None);
+    assert!(p.status().notice.is_some_and(|n| n.contains("unreadable")));
+    assert_eq!(set_aside(&temp), [bytes]);
+    assert_eq!(saved_midi(&temp), 67.0);
+    shutdown(&mut p, &mut host, 2.0);
 }
 #[test]
-fn unsupported_saved_loop_preserves_music_preferences_before_restore_admission() {
-    let temp = Temp::new();
-    let mut value = data(60.0);
-    value["instruments"] = json!(["Sampler (website)", "glass"]);
-    value["bpm"] = json!(220);
-    let bytes = serde_json::to_vec(&value).unwrap();
-    fs::write(temp.0.join(FILE_NAME), &bytes).unwrap();
-    let (_renderer, mut host) = fixture();
-    host.set_loop_tempo(137.0).unwrap();
-    let before = host.music_settings();
-    let revision = host.settings_revision();
-    let mut p = Persistence::start(temp.0.clone(), &host);
-    until(&mut p, &mut host, 0.0, |p| !p.reading());
-    assert!(p
-        .status()
-        .error
-        .as_deref()
-        .is_some_and(|e| e.contains("not yet available")));
-    assert_eq!(
-        host.music_settings(),
-        before,
-        "An unsupported file must not partially apply its tempo or other music settings"
-    );
-    assert_eq!(host.settings_revision(), revision);
-    assert!(host.snapshot().looper.unwrap().document.is_none());
-    assert!(!p.restored());
-    assert_eq!(p.written, 0);
-    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes);
-    p.discard();
-    shutdown(&mut p, &mut host, 1.0);
-    assert!(p.joined());
-    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes);
+fn a_newer_or_unsupported_saved_loop_changes_no_music_setting() {
+    for newer in [false, true] {
+        let temp = Temp::new();
+        let mut value = data(60.0);
+        if newer {
+            value["version"] = json!(99);
+        } else {
+            value["instruments"] = json!(["Sampler (website)", "glass"]);
+        }
+        value["bpm"] = json!(220);
+        let bytes = serde_json::to_vec(&value).unwrap();
+        fs::write(temp.0.join(FILE_NAME), &bytes).unwrap();
+        let (_renderer, mut host) = fixture();
+        host.set_loop_tempo(137.0).unwrap();
+        let before = host.music_settings();
+        let revision = host.settings_revision();
+        let mut p = Persistence::start(temp.0.clone(), &host);
+        until(&mut p, &mut host, 0.0, |p| !p.reading());
+        let status = p.status();
+        assert_eq!(status.error, None);
+        assert_eq!(status.notice.as_deref().is_some_and(|n| n.contains("newer NOTE")), newer, "{status:?}");
+        assert_eq!(host.music_settings(), before);
+        assert_eq!(host.settings_revision(), revision);
+        assert!(host.snapshot().looper.unwrap().document.is_none());
+        assert!(!p.restored());
+        assert_eq!(p.written, 0);
+        assert!(!temp.0.join(FILE_NAME).exists());
+        assert_eq!(set_aside(&temp), [bytes]);
+        shutdown(&mut p, &mut host, 1.0);
+        assert!(p.joined());
+    }
 }
+/// A file that cannot be got at is not damage: it stays where it is, nothing
+/// is written over it, and reading it again works once it can.
 #[test]
-fn unreadable_file_is_protected_and_explicit_discard_can_close() {
+fn a_file_that_cannot_be_opened_is_left_alone_and_read_again() {
+    use std::os::unix::fs::PermissionsExt;
     let temp = Temp::new();
-    let bytes = b"{broken loop";
-    fs::write(temp.0.join(files::FILE_NAME), bytes).unwrap();
+    let path = temp.0.join(files::FILE_NAME);
+    let bytes = serde_json::to_vec(&data(60.0)).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let locked = |mode| fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+    locked(0o000);
     let (_renderer, mut host) = fixture();
     let mut p = Persistence::start(temp.0.clone(), &host);
     until(&mut p, &mut host, 0.0, |p| !p.reading());
-    assert!(p.read_error.is_some());
+    let status = p.status();
+    assert_eq!(status.label, NOT_READ);
+    assert!(status.can_retry && status.error.is_some());
+    // By itself, later; and when asked.
+    p.pump(&mut host, 10.0);
+    until(&mut p, &mut host, 10.0, |p| !p.pending());
+    assert_eq!(p.status().label, NOT_READ);
+    assert_eq!(p.written, 0);
+    locked(0o600);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    assert!(set_aside(&temp).is_empty());
+    p.save(&host, 11.0);
+    until(&mut p, &mut host, 11.0, |p| !p.pending() && p.restored());
+    assert_eq!(p.status().error, None);
+    assert_eq!(host.snapshot().looper.unwrap().notes[0].midi, 60.0);
+    shutdown(&mut p, &mut host, 12.0);
+}
+
+#[test]
+fn closing_while_the_file_cannot_be_opened_keeps_it_and_can_discard() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp::new();
+    let path = temp.0.join(files::FILE_NAME);
+    let bytes = serde_json::to_vec(&data(60.0)).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let (_renderer, mut host) = fixture();
+    let mut p = Persistence::start(temp.0.clone(), &host);
+    until(&mut p, &mut host, 0.0, |p| !p.reading());
     host.loop_command(looper::Command::Load(document(64.0), String::new()))
         .unwrap();
     p.pump(&mut host, 1.0);
     p.flush(&host, 1.1);
     p.pump(&mut host, 1.1);
     assert!(p.status().needs_decision);
-    assert!(!p.status().can_retry);
     assert_eq!(p.written, 0);
-    assert_eq!(fs::read(temp.0.join(files::FILE_NAME)).unwrap(), bytes);
     p.discard();
     shutdown(&mut p, &mut host, 1.2);
     assert!(p.joined());
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[test]
+fn a_mix_that_cannot_be_used_keeps_the_music_and_the_file() {
+    let temp = Temp::new();
+    let mut value = data(60.0);
+    value["mix"] = json!({"scene": "no-such-scene-anywhere", "sounds": 7});
+    let bytes = serde_json::to_vec(&value).unwrap();
+    fs::write(temp.0.join(FILE_NAME), &bytes).unwrap();
+    let (_renderer, mut host) = fixture();
+    let mut p = Persistence::start(temp.0.clone(), &host);
+    until(&mut p, &mut host, 0.0, |p| !p.reading());
+    until(&mut p, &mut host, 1.0, |p| !p.pending());
+    assert!(p.restored());
+    assert_eq!(p.status().error, None);
+    assert_eq!(host.snapshot().looper.unwrap().notes[0].midi, 60.0);
+    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), bytes, "not rewritten for opening");
+    shutdown(&mut p, &mut host, 2.0);
 }
 #[test]
 fn normal_save_retries_a_failed_write_without_closing_or_losing_the_last_file() {
@@ -1023,13 +1078,8 @@ fn the_suite_takes_over_only_after_saved_preferences_restore_beside_an_unsupport
     let mut s = SessionStart::new(&temp.0);
     s.settle();
     let status = Persistence::combined_status(&s.records);
-    assert!(
-        status
-            .error
-            .as_deref()
-            .is_some_and(|e| e.contains("not yet available")),
-        "{status:?}"
-    );
+    assert_eq!(status.error, None, "{status:?}");
+    assert!(status.notice.as_deref().is_some_and(|n| n.contains("unreadable")), "{status:?}");
     assert_eq!(
         s.host.snapshot().looper.unwrap().tempo,
         137.0,
@@ -1059,8 +1109,8 @@ fn the_suite_takes_over_only_after_saved_preferences_restore_beside_an_unsupport
     assert_eq!(saved["bpm"], 137.0, "{saved}");
     assert_eq!(saved["instrument"], "glass", "{saved}");
     assert_eq!(saved["countIn"], 0, "{saved}");
-    s.close(true);
-    assert_eq!(fs::read(temp.0.join(FILE_NAME)).unwrap(), song);
+    s.close(false);
+    assert_eq!(set_aside(&temp), [song]);
 }
 
 /// Reopening an old song: its preferences restore whole (count-in, mixer,

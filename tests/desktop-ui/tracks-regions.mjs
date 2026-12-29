@@ -173,7 +173,9 @@ if (!process.argv.includes('--band')) await withDesktopPage(async ({page, fake, 
 //   Tall: the same on every track, and a part moved onto every other lane (Tracks 3 and 4 included) lands on the lane
 //   under the pointer.
 //   node tests/desktop-ui/tracks-regions.mjs --band       (only this part)
-if (!process.argv.includes('--track4')) for (const pg of [{window: '1440x900', width: 1440, height: 900}, {window: '1280x800', width: 1280, height: 800}]) {
+//   … --band --window=1440x900                               (at one page size)
+const only = process.argv.find(a => a.startsWith('--window='))?.slice(9);
+if (!process.argv.includes('--track4')) for (const pg of [{window: '1440x900', width: 1440, height: 900}, {window: '1280x800', width: 1280, height: 800}].filter(p => !only || p.window === only)) {
   const tag = `${pg.window} window`, H = pg.height;
   await withDesktopPage(async ({page, fake, errors}) => {
     await page.send('Emulation.setDeviceMetricsOverride', {width: pg.width, height: pg.height, deviceScaleFactor: 1, mobile: false});
@@ -212,23 +214,28 @@ if (!process.argv.includes('--track4')) for (const pg of [{window: '1440x900', w
     };
     // Track t's part, its lane scrolled into view (arming the track scrolls it there).
     const partOn = async t => {
-      if (!(await shown()).includes(t)) { await read(`__vizi.looper.arm(${t}), true`); await page.waitFor(`__vizi.looper.armed === ${t}`); await sleep(700); }
+      if (!(await shown()).includes(t)) {
+        // A part carried to the edge scrolls the lanes away from the armed track; arming that one again scrolls nothing.
+        if (await read(`__vizi.looper.armed === ${t}`)) { const other = (t + 1) % 4; await read(`__vizi.looper.arm(${other}), true`); await page.waitFor(`__vizi.looper.armed === ${other}`); await sleep(400); }
+        await read(`__vizi.looper.arm(${t}), true`); await page.waitFor(`__vizi.looper.armed === ${t}`); await sleep(700); }
       assert.ok((await shown()).includes(t), `${tag}: Track ${t + 1}'s lane in view`);
       const r = (await regions()).find(q => q.track === t); assert.ok(r, `${tag}: a part on Track ${t + 1}`);
       const p = (await parts())[r.layer]; assert.ok(p, `${tag}: the part on Track ${t + 1} is drawn`); return {r, p};
     };
-    // A move of track t's part from (x, y) by (dx, dy): it lands on the lane under the pointer at the release, or stays.
+    // A move of track t's part from (x, y) by (dx, dy): it lands on the lane under the pointer at the release; let go off
+    // the lanes, on the last one the pointer crossed (where it was shown), or stays when it crossed none.
     const move = async (t, what, dx, dy, {wheel = false} = {}) => {
       await load();
       const {r, p} = await partOn(t), x = p.x0 + 20, y = p.y0 + 6;
-      let under = null;
-      await drag(x, y, dx, dy, 0, 8, async () => {
+      const STEPS = 8; let under = null, crossed = t;
+      for (let i = 1; i <= STEPS; i++) crossed = await laneUnder(x + dx * i / STEPS, y + dy * i / STEPS) ?? crossed;
+      await drag(x, y, dx, dy, 0, STEPS, async () => {
         under = await laneUnder(x + dx, y + dy);
         if (wheel) { await page.send('Input.dispatchMouseEvent', {type: 'mouseWheel', x: x + dx, y: y + dy, deltaX: 0, deltaY: 60, buttons: 1}); await sleep(250); }
       });
       const rs = await sound(`Track ${t + 1}: ${what}`);
       const landed = rs.find(q => q.key === r.key)?.track;
-      if (!wheel) assert.equal(landed, under ?? t, `${tag} Track ${t + 1}: ${what}: lands on the lane under the pointer (${under}) or stays: on ${landed}`);
+      if (!wheel) assert.equal(landed, under ?? crossed, `${tag} Track ${t + 1}: ${what}: lands on the lane under the pointer (${under}), else the last one crossed (${crossed}): on ${landed}`);
       return {under, landed};
     };
     const edges = async (t, state) => {
@@ -248,6 +255,7 @@ if (!process.argv.includes('--track4')) for (const pg of [{window: '1440x900', w
       await move(t, `${state}: a move along its lane`, 40, 2);
       await move(t, `${state}: a move far up`, 10, -H * 3);
       await move(t, `${state}: a move far down`, 10, H * 3);
+      await load();   // (the part back on its track, to measure from)
       await move(t, `${state}: a move to the top of the page`, 10, 1 - ((await partOn(t)).p.y0 + 6));
       await move(t, `${state}: a wheel during a move`, 30, 4, {wheel: true});
     };

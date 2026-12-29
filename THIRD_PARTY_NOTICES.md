@@ -50,7 +50,7 @@ The five character models in `assets/walk/cast/` are available under GPL-3.0-or-
 
 ## Rust crates
 
-692 crates from 19 lockfiles (`rust`, `rust/audio-assets`, `rust/audio-control`, `rust/audio-render`, `rust/browser-audio`, `rust/desktop-protocol`, `rust/dsp`, `rust/engine-parity`, `rust/instrument-lab`, `rust/instrument`, `rust/native-audio`, `rust/native-window`, `rust/note-file`, `rust/note-mcp`, `rust/note-mp3`, `rust/note-plugin`, `rust/sound-core`, `rust/web-session`, `src-tauri`).
+692 crates from 20 lockfiles (`rust`, `rust/audio-assets`, `rust/audio-control`, `rust/audio-render`, `rust/browser-audio`, `rust/desktop-protocol`, `rust/dsp`, `rust/engine-parity`, `rust/instrument-lab`, `rust/instrument`, `rust/native-audio`, `rust/native-window`, `rust/note-file`, `rust/note-mcp`, `rust/note-mp3`, `rust/note-plugin`, `rust/sound-core`, `rust/visuals`, `rust/web-session`, `src-tauri`).
 Some are used only to build or test NOTE, or only on other platforms.
 
 ### Apache-2.0 OR MIT (395)

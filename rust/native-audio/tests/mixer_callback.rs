@@ -66,6 +66,7 @@ fn restore_live_controls_and_reset_never_allocate_or_free_in_the_callback() {
                             gain: 0.5,
                             pan: -0.2,
                             eq: [3.0, -1.0, 2.0],
+                            cut: 0.0,
                         };
                         strips[TRACKS as usize].gain = 0.8;
                         strips

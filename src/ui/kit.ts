@@ -671,13 +671,14 @@ function readoutView(o: {window?: boolean; ink?: Ink} = {}): ValueView {
 }
 /** A Menu row in its screen form: the small face; the pointed (focused) row an inverse plate of the on ink, printed in
     its pair; a lit dot before the checked item; the shortcut at the right in the labels tint; danger in vermilion. */
-function screenRow(r: HTMLElement, item: {label: string; shortcut?: string; checked?: boolean; danger?: boolean; disabled?: boolean}, cols: () => {w: number}) {
+function screenRow(r: HTMLElement, item: {label: string; shortcut?: string; checked?: boolean; mark?: boolean; danger?: boolean; disabled?: boolean}, cols: () => {w: number}) {
   const L = textDots(FACE_S, item.label), S = item.shortcut ? textDots(FACE_S, item.shortcut) : null;
   const grid = dotGrid(cols().w, 8, SCREEN_PITCH, (ctx, p) => {
     const W = cols().w, pointed = r.matches(':focus'), on = inkAt(r, 'on'), pair = pairOf(on), labels = labelsOf(r), off = !!item.disabled;
     const ink = pointed ? pair : item.danger ? NoteDeal.INK.vermilion : NoteDeal.INK.white;
     const layers = [{dots: moved(L, 6, 0), ink, alpha: off ? .3 : 1, quiet: false}];
     if (item.checked) layers.push({dots: [1, 3, 2, 3, 1, 4, 2, 4], ink: pointed ? pair : on, alpha: 1, quiet: false});
+    if (item.mark) layers.push({dots: [W - 6, 3, W - 5, 3, W - 6, 4, W - 5, 4], ink: pointed ? pair : on, alpha: 1, quiet: false});
     if (S) layers.push({dots: moved(S, W - 4 - S.w, 0), ink: pointed ? pair : labels.ink, alpha: pointed ? 1 : off ? .3 : labels.alpha, quiet: false});
     paint(ctx, layers, 0, 0, p, 1);
   });
@@ -1159,7 +1160,8 @@ export interface KnobOptions {
   ink?: Ink;
   /** standing: label above, value below; compact: a 36 px dial, label and value at its right (dense columns). */
   setting?: 'standing' | 'compact';
-  read(): {value: number; text: string; locked?: boolean};
+  /** `follows`: automation has it. It shows where that is, with a dot by its name, and no hand moves it. */
+  read(): {value: number; text: string; locked?: boolean; follows?: boolean};
   input(v: number, gesture: number): void;
   /** Ignore a drag or typed entry if the shared knob now controls a different target. */
   target?(): string | undefined;
@@ -1193,30 +1195,31 @@ export function knob(o: KnobOptions): {el: HTMLDivElement; sync(): void; rename(
   if (compact) k.append(dial, h('div', 'txt', name, value.el)); else k.append(name, dial, value.el);
   const off = () => !!o.disabled?.(), gesture = o.gesture || kitGesture, step = o.step || 0;
   const me = reports(k, () => ({label, value: o.read().text, ink: o.ink, hint: hintOf(o.hint)}));
-  let now = o.min;
+  let now = o.min, follows = false;
   function sync() {
-    const {value: v, text, locked} = o.read(); now = v;
+    const {value: v, text, locked, follows: led} = o.read(); now = v; follows = !!led;
     me.changed();
     const u = clamp((v - o.min) / (o.max - o.min || 1), 0, 1), from = o.bipolar ? .5 : 0;
     if (Math.abs(u - from) > .004) arc.setAttribute('d', arcPath(Math.min(from, u), Math.max(from, u))); else arc.removeAttribute('d');
     const [x0, y0] = at(u, 4), [x1, y1] = at(u, r - 2.5);
     Object.entries({x1: x0, y1: y0, x2: x1, y2: y1}).forEach(([a, n]) => ptr.setAttribute(a, String(n)));
     if (!entry) value.set(text);
-    k.classList.toggle('locked', !!locked);
+    k.classList.toggle('locked', !!locked); k.classList.toggle('follows', follows);
     k.setAttribute('aria-valuenow', String(Math.round(v * 1000) / 1000));
-    k.setAttribute('aria-valuetext', text + (locked ? ', locked' : ''));
-    k.classList.toggle('off', off()); k.setAttribute('aria-disabled', String(off())); k.tabIndex = off() ? -1 : 0;
+    k.setAttribute('aria-valuetext', text + (locked ? ', locked' : follows ? ', automated' : ''));
+    k.classList.toggle('off', off()); k.setAttribute('aria-disabled', String(off() || follows)); k.tabIndex = off() ? -1 : 0;
   }
-  const set = (v: number, g: number) => { v = clamp(step ? snap(v, o.min, step) : v, o.min, o.max); if (v !== now) { now = v; o.input(v, g); } sync(); };
+  const set = (v: number, g: number) => { if (follows) return; v = clamp(step ? snap(v, o.min, step) : v, o.min, o.max); if (v !== now) { now = v; o.input(v, g); } sync(); };
   k.addEventListener('pointerdown', e => {
     if (e.button !== 0 || off() || k.classList.contains('turning') || (e.target as Element).closest('.kit-entry')) return;
     e.preventDefault(); k.focus({preventScroll: true});
+    if (follows) return;
     const start = now, g = gesture(), target = o.target?.();
     let at = e.clientX - e.clientY, raw = start;
     k.classList.add('turning'); me.hold(true);
     // Only the *next* distance uses the new precision. Retain unsnapped travel
     // between events and rebase at the stops, including on bipolar knobs.
-    const valid = () => !off() && target === o.target?.();
+    const valid = () => !off() && !follows && target === o.target?.();
     const stop = holdPointer(k, e, ev => {
       if (!valid()) { stop(); return; }
       const next = ev.clientX - ev.clientY;
@@ -1228,10 +1231,10 @@ export function knob(o: KnobOptions): {el: HTMLDivElement; sync(): void; rename(
       if (valid() && now !== start) { o.input(start, g); sync(); }
     });
   });
-  k.addEventListener('dblclick', e => { if (off() || (e.target as Element).closest('.kit-entry')) return; if (o.reset) { o.reset(gesture()); sync(); } });
+  k.addEventListener('dblclick', e => { if (off() || follows || (e.target as Element).closest('.kit-entry')) return; if (o.reset) { o.reset(gesture()); sync(); } });
   let entry: HTMLInputElement | null = null;
   const type = () => {
-    if (!o.parse || entry || off()) return;
+    if (!o.parse || entry || off() || follows) return;
     const field = entry = h('input', 'kit-entry'); field.type = 'text'; field.inputMode = 'decimal'; field.setAttribute('aria-label', label + ' value');
     const target = o.target?.();
     field.value = o.read().text; value.el.replaceWith(field); field.focus(); field.select();
@@ -1254,7 +1257,7 @@ export function knob(o: KnobOptions): {el: HTMLDivElement; sync(): void; rename(
       : key === 'PageUp' ? now + page : key === 'PageDown' ? now - page : key === 'Home' ? o.min : key === 'End' ? o.max : null;
     if (next != null) { took(e); set(next, gesture()); }
     else if (key === 'Enter' && o.parse) { took(e); type(); }
-    else if ((key === 'Delete' || key === 'Backspace') && o.reset) { took(e); o.reset(gesture()); sync(); }
+    else if ((key === 'Delete' || key === 'Backspace') && o.reset) { took(e); if (!follows) o.reset(gesture()); sync(); }
   });
   sync();
   // A knob whose name follows something else (an instrument's own knobs): its label, its accessible name, what it reports.
@@ -1263,15 +1266,16 @@ export function knob(o: KnobOptions): {el: HTMLDivElement; sync(): void; rename(
 }
 /** A knob over a native range that keeps it (hidden inside the knob, with its id and its value: writers that set
     input.value and readers that read it work as before). A turn sets the range's value and fires its input event (and
-    change at the end); a value written to it from elsewhere shows at once. o.label defaults to the range's own label. */
-export function knobForRange(input: HTMLInputElement, o: Partial<Omit<KnobOptions, 'read' | 'input' | 'min' | 'max'>> & {format?(v: number): string} = {}): {el: HTMLDivElement; sync(): void; rename(label: string): void} {
+    change at the end); a value written to it from elsewhere shows at once. o.label defaults to the range's own label.
+    o.held: where automation holds it now (null: nothing does), shown over the range's own value. */
+export function knobForRange(input: HTMLInputElement, o: Partial<Omit<KnobOptions, 'read' | 'input' | 'min' | 'max'>> & {format?(v: number): string; held?(): {value: number; text: string} | null} = {}): {el: HTMLDivElement; sync(): void; rename(label: string): void} {
   const format = o.format || ((v: number) => String(v));
   const label = o.label || input.getAttribute('aria-label') || input.labels?.[0]?.textContent?.trim() || input.id;
   const fire = (type: string) => input.dispatchEvent(new Event(type, {bubbles: true}));
   let last = 0;
   const kn = knob({...o, label, min: Number(input.min || 0), max: Number(input.max || 100), step: o.step ?? (Number(input.step) || 0),
     disabled: () => input.disabled || !!o.disabled?.(),
-    read: () => ({value: Number(input.value), text: format(Number(input.value))}),
+    read: () => { const held = o.held?.(); return held ? {...held, follows: true} : {value: Number(input.value), text: format(Number(input.value))}; },
     input: (v, g) => { input.value = String(v); fire('input'); if (g !== last) { last = g; queueMicrotask(() => fire('change')); } }});
   input.hidden = true; input.tabIndex = -1; kn.el.append(input);
   // Follow writes to .value made elsewhere: the instance's own accessor over the prototype's.
@@ -1579,7 +1583,7 @@ export function columnsSideBySide(box: HTMLElement): boolean {
 // ===== Menu
 /** An item; `context`: the thing's own Menu, opened at the pointer by a right-click on its row (it takes this Menu's
     place: one Menu at a time). */
-export type MenuItem = {label: string; shortcut?: string; checked?: boolean; danger?: boolean; disabled?: boolean; hint?: string; caption?: string; run(): void; context?(): MenuItem[]} | {title: string} | '-';
+export type MenuItem = {label: string; shortcut?: string; checked?: boolean; /** A dot at the row's end (the screen form); `hint` says what it means. */ mark?: boolean; danger?: boolean; disabled?: boolean; hint?: string; caption?: string; run(): void; context?(): MenuItem[]} | {title: string} | '-';
 export interface MenuOptions {
   label?: string;
   /** The page's layers (layer.ts): the Menu joins the stack (Esc, presses outside) as a non-exclusive layer. */
@@ -1624,7 +1628,7 @@ export function openMenu(opener: HTMLElement | {x: number; y: number}, items: Me
   let into: HTMLElement = sheet;
   // The screen's width in dots: the checked dot's column, the longest label, the gap, the longest shortcut.
   const named = items.filter((it): it is Exclude<MenuItem, '-' | {title: string}> => it !== '-' && !('title' in it));
-  const wide = {w: 6 + Math.max(0, ...named.map(it => textWidth(FACE_S, it.label))) + (named.some(it => it.shortcut) ? 10 + Math.max(...named.map(it => it.shortcut ? textWidth(FACE_S, it.shortcut) : 0)) : 0) + 4};
+  const wide = {w: 6 + Math.max(0, ...named.map(it => textWidth(FACE_S, it.label))) + (named.some(it => it.shortcut) ? 10 + Math.max(...named.map(it => it.shortcut ? textWidth(FACE_S, it.shortcut) : 0)) : 0) + (named.some(it => it.mark) ? 10 : 0) + 4};
   const cols = () => wide;
   const spans: {rule: HTMLElement; span: {w: number}; grid: ReturnType<typeof screenRule>}[] = [];
   for (const it of items) {
@@ -1811,7 +1815,14 @@ export function scroller(o: ScrollerOptions = {}): KitScroller {
     if (!th.hidden) { const len = Math.max(24, cw * cw / sw); th.style.width = len + 'px'; th.style.left = (sl / (sw - cw)) * (cw - len) + 'px'; th.style.top = (ch - 5) + 'px'; }
     cue.sync();
   };
-  const fit = () => { if (o.lines) endOnWholeLine(body, o.lines, o.most ?? 72, MORE_H); else body.style.bottom = body.scrollHeight > body.clientHeight + 1 ? MORE_H + 'px' : '0px'; thumbs(); };
+  // Measured without the cue's room: with it, a list that just came to fit would still seem to scroll.
+  const whole = () => {
+    const st = body.scrollTop;
+    body.style.bottom = '0px';
+    if (body.scrollHeight > body.clientHeight + 1) body.style.bottom = MORE_H + 'px';
+    if (body.scrollTop !== st) body.scrollTop = st;
+  };
+  const fit = () => { if (o.lines) endOnWholeLine(body, o.lines, o.most ?? 72, MORE_H); else whole(); thumbs(); };
   body.addEventListener('scroll', thumbs);
   if (typeof ResizeObserver === 'function') new ResizeObserver(thumbs).observe(body);
   return {el, body, fit, thumbs};

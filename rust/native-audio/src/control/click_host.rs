@@ -235,12 +235,14 @@ impl Host {
             return Ok(());
         }
         self.click.metro.select_mode(grid.is_some());
-        self.click.metro.position_start(
+        let unit = self.song_meter().filter(|_| grid.is_none()).map_or(1.0, |m| m.click());
+        self.click.metro.position_start_by(
             self.now(),
             grid.map(|g| metronome::GridOrigin {
                 start: g.start,
                 bpm: g.bpm,
             }),
+            unit,
         );
         let interval = transport::TIMING[1] / 1000.0;
         let timer = self.timer(interval, TimerKind::MetroTick(interval))?;
@@ -250,23 +252,26 @@ impl Host {
         self.click.metro_ran(Some(timer));
         self.metro_tick()
     }
+    pub(super) fn song_meter(&self) -> Option<note_core::signature::TimeSignature> {
+        self.looping.as_ref().and_then(|l| l.core().meter())
+    }
     pub(super) fn metro_tick(&mut self) -> Result<()> {
         let grid = self.sequencer.beat_grid();
         let until = metronome::horizon(self.now(), transport::TIMING[6]);
         while self.click.metro.running() && self.click.metro.due(until) {
             let cursor = self.click.metro.cursor();
             let running = self.loop_beat()?.is_some();
+            // A playing piece's own grid, else the song's time signature.
+            let song = self.song_meter().filter(|_| grid.is_none());
             if !running {
                 let meter = grid.map_or(4.0, |g| g.meter);
-                self.click_at(
-                    cursor.next,
-                    metronome::accent(cursor.beat, meter, grid.is_some()),
-                    Scope::Metronome,
-                )?;
+                let accent = song.map_or_else(|| metronome::accent(cursor.beat, meter, grid.is_some()), |m| m.accented(cursor.beat));
+                self.click_at(cursor.next, accent, Scope::Metronome)?;
             }
+            let unit = song.map_or(1.0, |m| m.click());
             self.click
                 .metro
-                .advance_from(cursor.next, grid.map_or(self.click_tempo(), |g| g.bpm));
+                .advance_by(cursor.next, grid.map_or(self.click_tempo(), |g| g.bpm), unit);
         }
         Ok(())
     }

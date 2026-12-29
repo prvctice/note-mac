@@ -5,6 +5,7 @@
 //! the same thing in both. Plain functions: no threads, clocks, files or host
 //! state; a host passes in what it read and runs the commands it gets back
 //! through its own port (see `docs/web/SONG-CONTROL.md`).
+use crate::signature::TimeSignature;
 use crate::{
     click_controller,
     config::TRACK_COUNT,
@@ -39,6 +40,7 @@ pub fn loop_command(
     action: &str,
     track: Option<u8>,
     value: Option<f64>,
+    gesture: Option<u64>,
 ) -> Result<Command, &'static str> {
     Ok(match action {
         "record" => Command::Record,
@@ -68,7 +70,7 @@ pub fn loop_command(
             Some(t) if usize::from(t) < TRACK_COUNT => Command::RemoveTrackAt(f64::from(t)),
             Some(_) => return Err("Invalid track"),
         },
-        "arm" | "mute" | "solo" | "clearTrack" | "quantize" => {
+        "arm" | "mute" | "solo" | "clearTrack" | "quantize" | "quantizeStrength" => {
             let t = f64::from(
                 track
                     .filter(|t| usize::from(*t) < TRACK_COUNT)
@@ -79,6 +81,13 @@ pub fn loop_command(
                 "mute" => Command::Mute(t, value == Some(1.0)),
                 "solo" => Command::Solo(t, value == Some(1.0)),
                 "clearTrack" => Command::ClearTrack(t),
+                "quantizeStrength" => Command::QuantizeStrength {
+                    track: t,
+                    strength: value
+                        .filter(|v| (0.0..=1.0).contains(v))
+                        .ok_or("Invalid quantize strength")?,
+                    gesture,
+                },
                 _ => Command::Quantize(
                     t,
                     value.filter(|v| v.is_finite()).ok_or("Invalid quantize")?,
@@ -94,6 +103,13 @@ pub fn loop_command(
             audio: value.filter(|v| v.is_finite()),
         },
         "loop" => Command::SetLoop(value == Some(1.0)),
+        // The time signature as its two numbers: 6/8 is 608.
+        "meter" => Command::Meter(
+            value
+                .filter(|v| v.fract() == 0.0 && (0.0..10_000.0).contains(v))
+                .and_then(|v| TimeSignature::new((v / 100.0) as u8, (v % 100.0) as u8))
+                .ok_or("Invalid time signature")?,
+        ),
         "length" => Command::SetLength(
             value
                 .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 4096.0)
@@ -170,10 +186,12 @@ pub fn public_document(doc: &looper::Document) -> Result<crate::loop_format::Loo
         length: doc.length,
         end_set: doc.end_set,
         cycle: doc.cycle,
+        meter: doc.meter,
         layers: doc.layers.clone(),
         muted: doc.muted.clone(),
         soloed: doc.soloed.clone(),
         quantize: doc.quantize.clone(),
+        strength: doc.strength.clone(),
         kinds: doc.kinds.clone(),
         sound: doc.sound.as_deref().cloned(),
         instruments: doc
@@ -286,6 +304,14 @@ pub fn note_plan(action: &NoteAction) -> NotePlan {
             track: Some(*track as f64),
         },
         NoteAction::RegionDelete { layer } => Command::RegionDelete(*layer as f64),
+        NoteAction::AudioShape { layer, gain, fade_in, fade_out, gesture } => Command::AudioShape {
+            index: *layer as f64,
+            gain: *gain,
+            fade_in: *fade_in,
+            fade_out: *fade_out,
+            gesture: *gesture,
+        },
+        NoteAction::Section { op, to } => Command::Section { op: *op, to: *to },
         NoteAction::RegionTrim { layer, start, end } => Command::RegionTrim {
             index: *layer as f64,
             start: *start,
@@ -379,13 +405,14 @@ pub fn note_outcome(action: &NoteAction, response: Response) -> NoteOutcome {
             }
         }
         NoteAction::RegionDelete { .. }
+        | NoteAction::Section { .. }
         | NoteAction::RegionSplit { .. }
         | NoteAction::DeleteTake { .. } => {
             out.accepted = answered;
             out.region = out.accepted.then_some(None);
             out.accepted.then(Vec::new)
         }
-        NoteAction::RegionTrim { layer, .. } => {
+        NoteAction::RegionTrim { layer, .. } | NoteAction::AudioShape { layer, .. } => {
             out.accepted = answered;
             out.region = out.accepted.then_some(Some(*layer));
             out.accepted.then(Vec::new)
@@ -573,6 +600,8 @@ pub fn mixer_message(
         "low" => Key::Low,
         "mid" => Key::Mid,
         "high" => Key::High,
+        "reverb" => Key::Reverb,
+        "lowCut" => Key::LowCut,
         _ => return Err("Unknown mixer key"),
     };
     Ok((strip, key, value))

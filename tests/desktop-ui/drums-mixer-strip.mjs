@@ -27,8 +27,8 @@ await withDesktopPage(async ({page, errors}) => {
   assert.equal(await read(`document.querySelector('${S}').hidden`), false, 'the strip appears');
   assert.deepEqual(await shown(), ['track0', 'drums', 'master'], 'before Master');
   assert.equal(await read(`document.querySelector('${S} .mx-what').textContent`), 'Basement');
-  assert.equal(await read(`document.querySelectorAll('${S} [data-kit=knob]').length`), 1, 'Pan only: no EQ');
-  ok('the strip appears with the drums: the kit named, Pan, level, Mute, Solo, Reset');
+  assert.equal(await read(`document.querySelectorAll('${S} [data-kit=knob]').length`), 3, 'Low cut, Pan and Reverb: no EQ bands');
+  ok('the strip appears with the drums: the kit named, Low cut, Pan, Reverb, level, Mute, Solo, Reset');
 
   // Level: four steps down on the fader's keys (0.5 dB each).
   await read(`document.getElementById('mixer-drums-level').focus()`);

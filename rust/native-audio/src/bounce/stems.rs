@@ -10,12 +10,16 @@
 //!   and solo ignored, with its share of the space (the song room, its own
 //!   environment) and without the master stage (master rack, limiter).
 //!   While the mix's limiter rests, the set adds up to the mix.
+//!   Each shared channel something is sent to is a file of its own beside
+//!   them (`As heard/Shared 1.wav`), and the strips' files leave it out. It
+//!   holds what the mix has of it, so the song's mutes and solos count.
 //! - `Dry/…`: the same strips without any space: the instrument, its
-//!   attitude and its strip's rack only.
+//!   attitude and its strip's rack only. A shared channel has no dry file.
 //! - An import guide in `info.txt` and, for songs with notes, a combined
 //!   `<Song>.mid` and matching single-track files in `MIDI/`.
 //!
-//! Each file is its own render (`2N + 1` for N strips) at the [`Setup`]'s
+//! Each file is its own render (`2N + 1` for N strips, and one for each
+//! shared channel) at the [`Setup`]'s
 //! rate, every stem from the same frame as the mix
 //! ([`Bounce::render_exact`]). They are written into a staging folder
 //! beside the destination, renamed into place once all are on disk.
@@ -23,6 +27,7 @@ use super::{
     file_stem, midi::document_options, Bounce, Format, Rendered, Result, Setup, Song, Stop,
     WavFile, STOPPED,
 };
+use note_core::loop_format::{RackStrip, SharedChannel};
 use note_core::{looper, session};
 use note_dsp::mixer::Mix;
 use std::fs::{self, File};
@@ -42,16 +47,32 @@ pub enum Strip {
     Track(usize),
     /// The drums: one stem, every voice of the kit.
     Drums,
+    /// A shared channel (its id): its effects on everything sent to it.
+    Shared(u32),
 }
 impl Strip {
-    /// The mixer destination it plays through ([`Mix::isolate`]).
-    pub(super) fn destination(self) -> usize {
+    /// The mix of this strip alone, without the master stage, with or
+    /// without its space.
+    pub(super) fn alone(self, space: bool) -> Mix {
+        let mix = Mix { isolate: None, master: false, space, shared: None };
         match self {
-            Self::Track(track) => track,
-            Self::Drums => crate::render::TRACKS as usize,
+            Self::Track(track) => Mix { isolate: Some(track), ..mix },
+            Self::Drums => Mix { isolate: Some(crate::render::TRACKS as usize), ..mix },
+            Self::Shared(id) => Mix { shared: Some(id), ..mix },
+        }
+    }
+    /// The song its stem renders: every strip heard (`parts`), but a shared
+    /// channel that is heard at all with what is sent to it in the mix.
+    pub(super) fn source<'a>(self, song: &'a Song, parts: &'a Song) -> &'a Song {
+        match self {
+            Self::Shared(_) if !silent(song, self) => song,
+            _ => parts,
         }
     }
 }
+
+/// What a set of stems says when it had to be written as float.
+pub(super) const OVER_FULL_SCALE: &str = "Some of these files go over full scale, so all of them are 32-bit float instead of 24-bit: nothing is clipped, and every level is as in NOTE. If your software shows a stem over 0 dB, turn all the stems down by the same amount.";
 
 /// What [`write_stems`] wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -65,6 +86,11 @@ pub struct Stems {
     pub strips: Vec<Strip>,
     /// Takes the song plays whose files are gone (silence, as in the mix).
     pub missing_takes: u32,
+    /// The files' sample format: the one asked for, or float32 where 24-bit
+    /// would have clipped one of them ([`settle_depth`]).
+    pub format: Format,
+    /// Float32 was written though 24-bit was asked for.
+    pub raised: bool,
 }
 
 /// The stems folder's name for a song called `title`.
@@ -73,7 +99,8 @@ pub fn folder_name(title: &str) -> String {
 }
 
 /// The strips of `document` with parts: each track with a part (muted or
-/// not), then the drums when they have a beat.
+/// not), then the drums when they have a beat, then the shared channels any
+/// of those send to.
 pub fn strips(document: &looper::Document) -> Vec<Strip> {
     let mut strips: Vec<Strip> = (0..crate::render::TRACKS as usize)
         .filter(|&track| document.layers.iter().any(|l| l.track as usize == track))
@@ -81,6 +108,17 @@ pub fn strips(document: &looper::Document) -> Vec<Strip> {
         .collect();
     if document.drums.as_ref().is_some_and(|d| d.has_beat()) {
         strips.push(Strip::Drums);
+    }
+    let racks = document.racks.as_deref();
+    for channel in racks.map_or(&[][..], |r| &r.shared) {
+        let sent = |strip: &Strip| match strip {
+            Strip::Track(t) => racks.is_some_and(|r| r.sends(RackStrip::Track(*t), channel.id)),
+            Strip::Drums => racks.is_some_and(|r| r.sends(RackStrip::Drums, channel.id)),
+            Strip::Shared(_) => false,
+        };
+        if strips.iter().any(sent) {
+            strips.push(Strip::Shared(channel.id));
+        }
     }
     strips
 }
@@ -105,32 +143,31 @@ pub fn write_stems(
         );
     }
     let strips = strips(&song.document);
-    let total = 1 + 2 * strips.len();
+    let shared = |s: &&Strip| matches!(s, Strip::Shared(_));
+    let total = 1 + 2 * strips.len() - strips.iter().filter(shared).count();
     progress(0, total);
     let staging = Staging::new(folder)?;
     let reference = staging.0.join("Mix.wav");
-    let mut mix = render_into(&reference, format, setup.rate, |sink| {
-        Bounce::prepare_stoppable(song.clone(), setup, stop.clone())?.render(sink, &mut |_| {})
+    // Every file is rendered in float, then made 24-bit if asked and none
+    // goes over full scale: the set keeps one level and one depth.
+    let mut peak = 0.0f32;
+    let mut mix = render_into(&reference, Format::Float32, setup.rate, |sink| {
+        Bounce::prepare_stoppable(song.clone(), setup, stop.clone())?.render(&mut heard(sink, &mut peak), &mut |_| {})
     })?;
     progress(1, total);
     let mut lengths = vec![(reference, mix.frames)];
-    let soloed = any_solo(&song);
     let parts = unmuted(song.clone());
     let mut done = 1;
     for (space, dir) in [(true, AS_HEARD), (false, DRY)] {
         let dir = staging.0.join(dir);
         fs::create_dir(&dir).map_err(|e| format!("The stems folder could not be written: {e}"))?;
-        for &strip in &strips {
-            let keep = Mix {
-                isolate: Some(strip.destination()),
-                master: false,
-                space,
-            };
+        for &strip in strips.iter().filter(|s| space || !shared(s)) {
             let path = dir.join(format!("{}.wav", file_name(&song.document, strip)));
-            let rendered = render_into(&path, format, setup.rate, |sink| {
-                let bounce = Bounce::prepare_mix(parts.clone(), setup, stop.clone(), keep)?;
-                let (mute, solo) = strip_flags(&song, strip);
-                if mute || (soloed && !solo) {
+            let rendered = render_into(&path, Format::Float32, setup.rate, |sink| {
+                let sink = &mut heard(sink, &mut peak);
+                let source = strip.source(&song, &parts).clone();
+                let bounce = Bounce::prepare_mix(source, setup, stop.clone(), strip.alone(space))?;
+                if silent(&song, strip) {
                     // An excluded part can start after the reference has ended.
                     bounce.render(sink, &mut |_| {})
                 } else {
@@ -147,6 +184,10 @@ pub fn write_stems(
         .map(|(_, len)| *len)
         .max()
         .unwrap_or(mix.frames);
+    let paths: Vec<&Path> = lengths.iter().map(|(path, _)| path.as_path()).collect();
+    let asked = format;
+    let format = settle_depth(&paths, asked, peak, setup.rate, stop.as_ref())?;
+    let raised = format != asked;
     for (path, len) in lengths {
         check_stop(stop.as_ref())?;
         if len < frames {
@@ -156,7 +197,10 @@ pub fn write_stems(
     mix.frames = frames;
     let score = document_options(&song.document, song.tempo, &setup.instruments, title)?;
     let midi = write_midi(&staging.0, &song.document, score, stop.as_ref())?;
-    let info = info(title, &song, &mix, format, &strips, midi.as_deref());
+    let mut info = info(title, &song, &mix, format, &strips, midi.as_deref());
+    if raised {
+        info.push_str(&format!("\n{OVER_FULL_SCALE}\n"));
+    }
     write_file(&staging.0.join("info.txt"), info.as_bytes())?;
     check_stop(stop.as_ref())?;
     staging.commit(folder)?;
@@ -166,11 +210,47 @@ pub fn write_stems(
         frames,
         strips,
         missing_takes: mix.missing_takes,
+        format,
+        raised,
     })
 }
 
+/// `sink`, noting the largest sample that goes through it.
+pub(super) fn heard<'a>(
+    sink: &'a mut dyn FnMut(&[[f32; 2]]) -> Result<()>,
+    peak: &'a mut f32,
+) -> impl FnMut(&[[f32; 2]]) -> Result<()> + 'a {
+    move |frames| {
+        for frame in frames {
+            *peak = peak.max(frame[0].abs()).max(frame[1].abs());
+        }
+        sink(frames)
+    }
+}
+
+/// The depth a set of float32 renders is kept in, converting them if it is
+/// 24-bit: 24-bit when asked for and nothing is over full scale (a 24-bit
+/// file holds no more than that), else float32.
+pub(super) fn settle_depth(
+    paths: &[&Path],
+    asked: Format,
+    peak: f32,
+    rate: u32,
+    stop: Option<&Stop>,
+) -> Result<Format> {
+    if asked == Format::Float32 || peak > 1.0 {
+        return Ok(Format::Float32);
+    }
+    for path in paths {
+        check_stop(stop)?;
+        WavFile::float_to_pcm24(path, rate)?;
+    }
+    Ok(Format::Pcm24)
+}
+
 /// A strip's file name: `01 <Track>` (the track's own name, or "Track N"),
-/// or `Drums`.
+/// `Drums`, or a shared channel's name (its number after it when another
+/// file has that name).
 fn file_name(document: &looper::Document, strip: Strip) -> String {
     match strip {
         Strip::Track(track) => {
@@ -183,10 +263,24 @@ fn file_name(document: &looper::Document, strip: Strip) -> String {
             format!("{:02} {}", track + 1, file_stem(&name))
         }
         Strip::Drums => "Drums".into(),
+        Strip::Shared(id) => {
+            let name = file_stem(&shared_name(document, id));
+            let same = |c: &&SharedChannel| file_stem(&c.name).eq_ignore_ascii_case(&name);
+            let channels = document.racks.as_deref().map_or(&[][..], |r| &r.shared);
+            if name.eq_ignore_ascii_case("Drums") || channels.iter().filter(same).count() > 1 {
+                format!("{name} (Shared {id})")
+            } else {
+                name
+            }
+        }
     }
 }
+pub(super) fn shared_name(document: &looper::Document, id: u32) -> String {
+    let channel = document.racks.as_deref().and_then(|r| r.channel(id));
+    channel.map_or_else(|| format!("Shared {id}"), |c| c.name.clone())
+}
 
-/// The song with every strip heard: no track or drums muted or soloed.
+/// The song with every strip heard: nothing muted or soloed.
 pub(super) fn unmuted(mut song: Song) -> Song {
     let document = &mut song.document;
     document.muted.iter_mut().for_each(|m| *m = false);
@@ -195,9 +289,15 @@ pub(super) fn unmuted(mut song: Song) -> Song {
         drums.strip.mute = false;
         drums.strip.solo = false;
     }
+    for channel in document.racks.iter_mut().flat_map(|r| &mut r.shared) {
+        channel.mute = false;
+        channel.solo = false;
+    }
     song
 }
 
+/// Whether `strip` is muted and whether it is soloed. A shared channel plays
+/// on beside a soloed strip that sends to it, so it counts as soloed then.
 pub(super) fn strip_flags(song: &Song, strip: Strip) -> (bool, bool) {
     let d = &song.document;
     match strip {
@@ -209,10 +309,24 @@ pub(super) fn strip_flags(song: &Song, strip: Strip) -> (bool, bool) {
             .drums
             .as_ref()
             .map_or((false, false), |m| (m.strip.mute, m.strip.solo)),
+        Strip::Shared(id) => d
+            .racks
+            .as_deref()
+            .and_then(|r| r.channel(id))
+            .map_or((false, false), |c| (c.mute, c.solo || strip_solo(song))),
     }
+}
+/// `strip` is not in the reference mix.
+pub(super) fn silent(song: &Song, strip: Strip) -> bool {
+    let (mute, solo) = strip_flags(song, strip);
+    mute || (any_solo(song) && !solo)
 }
 
 pub(super) fn any_solo(song: &Song) -> bool {
+    strip_solo(song) || song.document.racks.as_deref().is_some_and(|r| r.shared_solo())
+}
+/// A track or the drums are soloed.
+fn strip_solo(song: &Song) -> bool {
     song.document.soloed.iter().any(|s| *s)
         || song.document.drums.as_ref().is_some_and(|m| m.strip.solo)
 }
@@ -270,6 +384,7 @@ fn info(
     midi: Option<&str>,
 ) -> String {
     let tempo = song.tempo;
+    let (beats, unit) = song.document.meter.unwrap_or_default().parts();
     let rate = mix.rate;
     let frames = mix.frames;
     let seconds = mix.seconds();
@@ -280,7 +395,7 @@ fn info(
     let mut text = format!(
         "{title}\n\n\
          Tempo: {tempo} BPM\n\
-         Time signature: 4/4\n\
+         Time signature: {beats}/{unit}\n\
          Sample rate: {rate} Hz\n\
          Bit depth: {depth}\n\
          Length: {}:{:06.3} ({frames} frames per WAV)\n\n",
@@ -295,7 +410,7 @@ fn info(
     }
     text.push_str(&format!(
         "Start with the audio\n\
-         1. Set your project to {tempo} BPM and 4/4. Keep the original audio speed.\n\
+         1. Set your project to {tempo} BPM and {beats}/{unit}. Keep the original audio speed.\n\
          2. Drag the WAVs from “{AS_HEARD}” to bar 1, each on its own track.\n\
          3. Solo Mix.wav to compare. Keep it muted while playing the stems.\n\n\
          Ableton Live — Turn off Auto-Warp Long Samples. In Arrangement View,\n\
@@ -306,10 +421,13 @@ fn info(
          Mix.wav includes NOTE’s master processing. The stems leave it off.\n\
          “{DRY}” gives you the same tracks without the room sound. Use one version per track.\n"
     ));
-    let soloed = any_solo(song);
+    if strips.iter().any(|s| matches!(s, Strip::Shared(_))) {
+        text.push_str(
+            "Shared effects are files of their own in “As heard”, and the other files leave them out.\n",
+        );
+    }
     for &strip in strips {
-        let (mute, solo) = strip_flags(song, strip);
-        if mute || (soloed && !solo) {
+        if silent(song, strip) {
             text.push_str(&format!(
                 "Muted in the reference mix: {}.wav\n",
                 file_name(&song.document, strip)

@@ -18,19 +18,21 @@
    Behaviour kept from the Library card's Songs (createSongShelf, once session-ui.ts): open a song (its row),
    rename in place (Return saves, Esc puts the name back, leaving the field saves), delete with its undo (the hint says
    what was deleted and an Undo key stands in the head until the next deletion or until NOTE quits; ⌘Z undoes it from
-   anywhere while it is the latest change), search, New song (keeps the open one), the one-song hint, Up/Down/Home/End between the rows, and
+   anywhere while it is the latest change), Recently deleted (a row under the songs that shows them: Restore, or Remove
+   for good…, the one thing that asks first), search, New song (keeps the open one), the one-song hint, Up/Down/Home/End between the rows, and
    every refusal said in words (one export at a time, a song opening, recording). The line under the
    search is the display's hint. The display at rest: `song` the open song's name · `songs` how many. A touched row
    reads its name and when it changed.
 
    Hooks the tests use: each row is [data-song-id] (role listitem), its button names the song ("Open X", or "X, the
    open song"), its keys are "Export X" and "Options for X"; the Undo key is #library-undo. */
+import {barBeats} from '../time-signature.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
 import {h, field, key, iconKey, row as kitRow, openMenu, scroller, fullWords} from '../kit.js';
 import type {MenuItem, KitMenu, DisplayPart, TouchInfo, Words} from '../kit.js';
-import {desktopSongs, songNames, songTime, exportReady} from '../../desktop/songs.js';
-import type {Songs, Song} from '../../desktop/songs.js';
-import {alert} from '../notify.js';
+import {desktopSongs, songName, songNames, songTime, exportReady} from '../../desktop/songs.js';
+import type {Songs, Song, DeletedSong} from '../../desktop/songs.js';
+import {alert, confirm} from '../notify.js';
 import {connectSongExport, exportRun, AUDIO_FORMATS, formatWord, lastAudioFormat, rememberAudioFormat, STEMS_LABEL, STEMS_LINE, PROJECT_LINE, FINISHES, FINISH_LINE, finishWord, lastFinish, rememberFinish} from '../../desktop/export.js';
 import {openVideoOptions} from '../video-options.js';
 import {settingsBridge} from '../../desktop/settings.js';
@@ -47,14 +49,13 @@ import type {DrumMachine} from '../../platform/protocol.generated.js';
 // position) and the song's drum machine (the desktop's snapshot). Its tracks (as many as the song uses) as rows over the song's length, a tick at
 // each bar, each note a run of lamps at its pitch in its track's ink; the drums beneath in their pattern's ink, a lamp
 // per step that sounds; while it plays, a column walks with the transport.
-const BEATS_PER_BAR = 4;
 /** The steps that sound in bar `bar` of the drums (Pattern mode: the selected pattern, its pages in turn; Song mode: the
     chain's pattern for that bar), as sixteenths of the bar. */
 function drumSteps(m: DrumMachine, bar: number): number[] {
   const slot = m.mode === 'song' ? m.chain?.[bar] ?? null : m.selected; if (slot == null) return [];
   const p = m.patterns.find(x => x.slot === slot); if (!p) return [];
-  const pages = Math.max(1, Math.ceil(p.length / 16)), page = (m.mode === 'song' ? 0 : bar % pages), out = new Set<number>();
-  for (const lane of p.lanes) for (const st of lane.steps || []) if (Math.floor(st.at / 16) === page) out.add(st.at % 16);
+  const steps = m.barSteps || 16, pages = Math.max(1, Math.ceil(p.length / steps)), page = (m.mode === 'song' ? 0 : bar % pages), out = new Set<number>();
+  for (const lane of p.lanes) for (const st of lane.steps || []) if (Math.floor(st.at / steps) === page) out.add(st.at % steps);
   return [...out].sort((a, b) => a - b);
 }
 /** A lane's quiet field: every other lamp, in a checker. */
@@ -66,10 +67,10 @@ function songShape(g: GraphicPainter): string {
   // A row per track the song uses (src/core/tracks.ts tracksShown: one to six on the desktop), then the drums.
   const tracks = tracksShown(lp as Parameters<typeof tracksShown>[0]), rows = tracks + (machine ? 1 : 0), gap = 2, rh = Math.floor((H - top - gap * (rows - 1)) / rows);
   if (rh < 3 || w < 32) return 'none';
-  const bars = Math.max(1, Math.round(len / BEATS_PER_BAR)), bx = (beat: number) => x0 + Math.round(beat / len * (w - 1));
+  const bar = barBeats(lp.meter), bars = Math.max(1, Math.ceil(len / bar - 1e-6)), bx = (beat: number) => x0 + Math.round(beat / len * (w - 1));
   const notes = lp.notes();
   const ticks: number[] = [];
-  for (let b = 0; b < bars; b++) { const x = bx(b * BEATS_PER_BAR); for (let r = top; r < H; r += 2) ticks.push(x, r); word(g, String(b + 1), x + 1, top - 1); }
+  for (let b = 0; b < bars; b++) { const x = bx(b * bar); for (let r = top; r < H; r += 2) ticks.push(x, r); word(g, String(b + 1), x + 1, top - 1); }
   g.lamps(ticks, g.white, .16);
   let lit = 0;
   for (let t = 0; t < tracks; t++) {
@@ -88,7 +89,7 @@ function songShape(g: GraphicPainter): string {
   if (machine) {
     const y = top + tracks * (rh + gap), ink = inkFor(machine.selected)?.ink || g.white, on: number[] = [];
     g.lamps(checker(x0, y, w, rh), ink, .1);
-    for (let b = 0; b < bars; b++) for (const st of drumSteps(machine, b)) { const x = bx(b * BEATS_PER_BAR + st / 4); hline(on, x, y + Math.floor(rh / 2), 1); hits++; }
+    for (let b = 0; b < bars; b++) for (const st of drumSteps(machine, b)) { const x = bx(b * bar + st / 4); hline(on, x, y + Math.floor(rh / 2), 1); hits++; }
     g.lamps(on, ink);
   }
   const beat = lp.beat;
@@ -200,6 +201,8 @@ export function buildLibraryView(songs: Songs): LibraryView {
   // ===== Rows.
   let editing: string | null = null, menu: KitMenu | null = null, drawn = '', deferred = false;
   let rows: {song: Song; name: string; el: HTMLElement}[] = [];
+  // Recently deleted: one row under the songs, which shows the deleted ones under it.
+  let binOpen = false, binRows: {name: string; el: HTMLElement}[] = [];
   const meta = (song: Song) => song.empty ? 'Empty' : 'Changed ' + songTime(song.modified);
   // A Menu closed (another may be opening in its place: the render waits a moment for it).
   const menuClosed = () => { menu = null; queueMicrotask(() => { if (deferred && !menu?.open) render(); }); };
@@ -361,6 +364,39 @@ export function buildLibraryView(songs: Songs): LibraryView {
     });
     return {song, name, el: r.el};
   }
+  // ===== Recently deleted.
+  const bringBack = (song: DeletedSong, name: string) => act(async () => { await songs.bringBack(song.id); say('“' + name + '” restored.'); });
+  const removeForGood = (song: DeletedSong, name: string) => act(async () => {
+    if (!await confirm('Remove “' + name + '” for good?', {action: 'Remove', detail: 'NOTE cannot bring it back. Its file and versions go to the Mac’s Trash.'})) return;
+    await songs.removeForGood(song.id);
+    say(['“' + name + '” is in the Mac’s Trash.', 'Moved to the Mac’s Trash.']);
+  });
+  const deletedItems = (song: DeletedSong, name: string): MenuItem[] => [
+    {label: 'Restore', run: () => bringBack(song, name)},
+    '-',
+    {label: 'Remove for good…', danger: true, run: () => removeForGood(song, name)},
+  ];
+  function buildDeleted(song: DeletedSong, name: string) {
+    const restore = key('Restore', {compact: true}), more = iconKey('more', 'More', {compact: true});
+    restore.setAttribute('aria-label', 'Restore ' + name); more.setAttribute('aria-label', 'Options for ' + name);
+    const menuAt = (at: HTMLElement | {x: number; y: number}, keyboard: boolean) => { menu = openMenu(at, deletedItems(song, name), {label: 'Options for ' + name, keyboard, onClose: menuClosed}); };
+    const r = kitRow({name, meta: 'Deleted ' + songTime(song.deleted), keys: [restore, more], disabled: () => songs.busy, choose: () => menuAt(more, false)});
+    r.el.dataset.deletedId = song.id; r.el.classList.add('lib-row');
+    restore.addEventListener('click', () => { void bringBack(song, name); });
+    more.addEventListener('click', e => menuAt(more, e.detail === 0));
+    r.el.addEventListener('contextmenu', e => { e.preventDefault(); menuAt({x: e.clientX, y: e.clientY}, e.button !== 2); });
+    return {name, el: r.el};
+  }
+  function binRow(count: number): HTMLElement {
+    const r = kitRow({name: 'Recently deleted', meta: count === 1 ? '1 song' : count + ' songs', choose: () => {
+      binOpen = !binOpen; drawn = ''; render();
+      list.querySelector<HTMLElement>('.lib-bin > .main')?.focus();
+      if (binOpen) say(['Deleted songs stay here for 30 days, then go to the Mac’s Trash.', 'Kept here for 30 days.']);
+    }});
+    r.el.classList.add('lib-bin');
+    r.el.querySelector(':scope > .main')!.setAttribute('aria-expanded', String(binOpen));
+    return r.el;
+  }
   // Rename in place: the name becomes a field (Return saves, Esc puts it back, leaving it saves).
   function rename(song: Song, name: string, main: HTMLElement) {
     editing = song.id;
@@ -390,12 +426,12 @@ export function buildLibraryView(songs: Songs): LibraryView {
   function render() {
     if (editing || menu?.open) { deferred = true; return; }
     deferred = false;
-    const all = songs.list?.songs || [], names = songNames(all);
+    const all = songs.list?.songs || [], names = songNames(all), bin = songs.list?.deleted || [];
     create.disabled = songs.busy || !songs.list;
     // The rows are built again only when what they are changes (the songs, their order, names, which is open, whether
     // they can act); a list read again with only new times keeps the rows (and the pointer's and focus's place on them)
     // and prints the times.
-    const key = JSON.stringify([all.map(s => [s.id, names.get(s.id), s.current, s.empty]), songs.busy, songs.error, exportReady, exportRun.busy || songs.exporting, !!songs.list]);
+    const key = JSON.stringify([all.map(s => [s.id, names.get(s.id), s.current, s.empty]), songs.busy, songs.error, exportReady, exportRun.busy || songs.exporting, !!songs.list, binOpen, bin.map(s => [s.id, s.name])]);
     if (key === drawn) {
       for (const r of rows) { const song = all.find(s => s.id === r.song.id); if (song) { r.song = song; const m = r.el.querySelector(':scope > .main > .meta'); if (m && m.textContent !== meta(song)) m.textContent = meta(song); } }
       return;
@@ -403,15 +439,16 @@ export function buildLibraryView(songs: Songs): LibraryView {
     drawn = key;
     const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('.lib-row')?.dataset.songId;
     rows = all.map(song => build(song, names.get(song.id)!));
-    list.replaceChildren(...rows.map(r => r.el));
+    binRows = binOpen ? bin.map(song => buildDeleted(song, songName(song))) : [];
+    list.replaceChildren(...rows.map(r => r.el), ...(bin.length ? [binRow(bin.length), ...binRows.map(r => r.el)] : []));
     if (songs.error && !songs.list) say('Your songs are unavailable. ' + songs.error);
     if (focused) list.querySelector<HTMLElement>(`[data-song-id="${CSS.escape(focused)}"] > .main`)?.focus({preventScroll: true});
     filter();
     changed();
   }
   function filter() {
-    for (const r of rows) r.el.hidden = !!query && !r.name.toLowerCase().includes(query);
-    const shown = rows.some(r => !r.el.hidden);
+    for (const r of [...rows, ...binRows]) r.el.hidden = !!query && !r.name.toLowerCase().includes(query);
+    const shown = [...rows, ...binRows].some(r => !r.el.hidden);
     none.hidden = shown;
     none.textContent = !rows.length ? (songs.list ? 'No songs yet. Record something and it is kept here.' : 'Reading your songs…')
       : 'No song has that name. Try another, or clear the search.';
@@ -445,7 +482,7 @@ export function buildLibraryView(songs: Songs): LibraryView {
     refresh() { if (!songs.busy) void songs.refresh().catch(() => {}); requestAnimationFrame(() => box.fit()); },
     rest: () => {
       if (!songs.list) return [];
-      const lp = footLive.looper(), bars = lp && lp.length > 0 ? Math.round(lp.length / BEATS_PER_BAR) : 0, key = footLive.key();
+      const lp = footLive.looper(), bars = lp && lp.length > 0 ? Math.ceil(lp.length / barBeats(lp.meter) - 1e-6) : 0, key = footLive.key();
       return [{label: 'song', value: openName()}, ...(bars ? [{label: 'length', value: bars + (bars === 1 ? ' bar' : ' bars')}] : []),
         ...(footLive.tempo() ? [{label: 'tempo', value: String(footLive.tempo())}] : []), ...(key ? [{label: 'key', value: key}] : [])];
     },

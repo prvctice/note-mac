@@ -131,6 +131,8 @@ Read the `automation` map in `get_song_arrangement` and use the returned session
 
 Use absolute beats starting at zero. A whole-lane replacement has up to 512 strictly ordered [beat, gain] pairs with linear gain from 0 to 1. The first and last values extend to the song boundaries. Fades replace points within their span. Ducks follow the existing curve, defaulting to −12 dB with each ramp lasting one eighth of the span. `clear_volume` removes one strip's curve. Read back after a live edit. Automated songs use format 8.
 
+`lanes` in the same answer lists the song's other automation (pan, reverb, low cut, sends and effect parameters) as `<strip>:<control>`, each value a place along that control from 0 to 1. It is read only here, and a copy keeps it.
+
 ### Options
 
 | option | default | what |

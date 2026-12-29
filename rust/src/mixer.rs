@@ -17,13 +17,23 @@ pub enum Key {
     Low,
     Mid,
     High,
+    /// How much of the song's room the track takes, 0…1 (a track's strip
+    /// only). Not in [`KEYS`]: it is kept, read and sent beside them.
+    Reverb,
+    /// The low cut's corner in Hz; 0: off. Not in [`KEYS`] either.
+    LowCut,
 }
+/// A strip's fader, pan and EQ: what goes to the renderer's strip and what
+/// every saved strip has. The room amount ([`Key::Reverb`]) and the low cut
+/// ([`Key::LowCut`]) are apart.
 pub const KEYS: [Key; 5] = [Key::Level, Key::Pan, Key::Low, Key::Mid, Key::High];
 impl Key {
     pub fn range(self) -> (f64, f64) {
         match self {
             Self::Level => (-60.0, 6.0),
             Self::Pan => (-1.0, 1.0),
+            Self::Reverb => (0.0, 1.0),
+            Self::LowCut => (0.0, LOW_CUT.1),
             _ => (-12.0, 12.0),
         }
     }
@@ -34,9 +44,13 @@ impl Key {
             Self::Low => "low",
             Self::Mid => "mid",
             Self::High => "high",
+            Self::Reverb => "reverb",
+            Self::LowCut => "lowCut",
         }
     }
 }
+/// The corners a low cut takes (Hz; `note_dsp::strip::LOW_CUT`).
+pub const LOW_CUT: (f64, f64) = (20.0, 400.0);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Band {
     pub kind: &'static str,
@@ -68,6 +82,21 @@ pub struct Strip {
     pub low: f64,
     pub mid: f64,
     pub high: f64,
+    /// The track's amount of the song's room, 0…1. `None`: not yet the
+    /// track's own (the master, and a track before its host has settled
+    /// it): the room of the instrument being played.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverb: Option<f64>,
+    /// The amount was set by hand on the track: it also sends a track whose
+    /// instrument brings its own room into the song's.
+    #[serde(default, rename = "reverbAdded", skip_serializing_if = "std::ops::Not::not")]
+    pub reverb_added: bool,
+    /// The low cut's corner in Hz; 0: off, as every song saved before it.
+    #[serde(default, rename = "lowCut", skip_serializing_if = "is_off")]
+    pub low_cut: f64,
+}
+fn is_off(hz: &f64) -> bool {
+    *hz == 0.0
 }
 impl Strip {
     pub fn defaults(master: bool) -> Self {
@@ -77,7 +106,17 @@ impl Strip {
             low: 0.0,
             mid: 0.0,
             high: 0.0,
+            reverb: None,
+            reverb_added: false,
+            low_cut: 0.0,
         }
+    }
+    /// What the track sends into the song's room: from a bus that takes the
+    /// room, and from one with an environment of its own. `None`: not yet
+    /// the track's own.
+    pub fn room_send(&self) -> Option<(f64, f64)> {
+        self.reverb
+            .map(|r| (r, if self.reverb_added { r } else { 0.0 }))
     }
     pub fn apply(&mut self, key: Key, value: Option<f64>) {
         let Some(value) = value.filter(|v| !v.is_nan()) else {
@@ -102,6 +141,15 @@ impl Strip {
             Key::Low => self.low = value,
             Key::Mid => self.mid = value,
             Key::High => self.high = value,
+            // The master has no send (it has no pan either).
+            Key::Reverb => {
+                if self.pan.is_some() {
+                    self.reverb = Some(value);
+                    self.reverb_added = true;
+                }
+            }
+            // Under the lowest corner it is off.
+            Key::LowCut => self.low_cut = if value < LOW_CUT.0 { 0.0 } else { value },
         }
     }
     pub fn value(&self, key: Key) -> Option<f64> {
@@ -111,6 +159,8 @@ impl Strip {
             Key::Low => Some(self.low),
             Key::Mid => Some(self.mid),
             Key::High => Some(self.high),
+            Key::Reverb => self.reverb,
+            Key::LowCut => Some(self.low_cut),
         }
     }
 }
@@ -138,6 +188,8 @@ impl Patch {
             Key::Low => self.low,
             Key::Mid => self.mid,
             Key::High => self.high,
+            // A patch is the fader, pan and EQ.
+            Key::Reverb | Key::LowCut => None,
         }
     }
 }
@@ -276,6 +328,15 @@ impl MixerState {
                         .and_then(|v| v.as_f64()),
                 );
             }
+            if let Some(stored) = value.get(&name).filter(|_| strip.pan.is_some()) {
+                strip.reverb = stored["reverb"].as_f64().filter(|r| (0.0..=1.0).contains(r));
+                strip.reverb_added = strip.reverb.is_some() && stored["reverbAdded"] == true;
+            }
+            if let Some(hz) = value.get(&name).and_then(|s| s["lowCut"].as_f64()) {
+                if (LOW_CUT.0..=LOW_CUT.1).contains(&hz) {
+                    strip.low_cut = hz;
+                }
+            }
         }
     }
     /// Update represented controls while retaining another host's channels and
@@ -294,6 +355,18 @@ impl MixerState {
                     value[&name][key.name()] = serde_json::json!(amount);
                 }
             }
+            if let Some(amount) = strip.reverb {
+                value[&name]["reverb"] = serde_json::json!(amount);
+                value[&name]["reverbAdded"] = serde_json::json!(strip.reverb_added);
+            } else if let Some(stored) = value[&name].as_object_mut() {
+                stored.remove("reverb");
+                stored.remove("reverbAdded");
+            }
+            if strip.low_cut > 0.0 {
+                value[&name]["lowCut"] = serde_json::json!(strip.low_cut);
+            } else if let Some(stored) = value[&name].as_object_mut() {
+                stored.remove("lowCut");
+            }
         }
         value
     }
@@ -302,15 +375,35 @@ impl MixerState {
             .shape
             .strip(channel)
             .ok_or_else(|| Failure::UnknownChannel(channel.into()))?;
-        let values =
+        let mut values =
             self.shape
                 .values(channel, Some(patch), Some(&Patch::from(self.strips[index])))?;
+        values.reverb = self.strips[index].reverb;
+        values.reverb_added = self.strips[index].reverb_added;
+        values.low_cut = self.strips[index].low_cut;
         self.strips[index] = values;
         Ok(values)
     }
     /// Keep a [`StripChange`] (the host's renderer took it).
     pub fn keep(&mut self, change: &StripChange) -> Result<Strip, Failure> {
-        self.set(&change.name, &Patch::from(change.next))
+        self.set(&change.name, &Patch::from(change.next))?;
+        self.strips[change.strip] = change.next;
+        Ok(change.next)
+    }
+    /// Track `track`'s room amount: its instrument's (`added`: false) or one
+    /// set by hand on the track. `None`: not the track's own yet. Returns
+    /// whether it changed.
+    pub fn set_room(&mut self, track: usize, reverb: Option<f64>, added: bool) -> bool {
+        if track >= self.shape.tracks as usize {
+            return false;
+        }
+        let strip = &mut self.strips[track];
+        let next = reverb.map(|r| if r.is_nan() { 0.0 } else { r.clamp(0.0, 1.0) });
+        let added = added && next.is_some();
+        let changed = strip.reverb != next || strip.reverb_added != added;
+        strip.reverb = next;
+        strip.reverb_added = added;
+        changed
     }
     pub fn reset(&mut self, channel: Option<&str>) -> Result<(), Failure> {
         if let Some(channel) = channel {
@@ -359,7 +452,7 @@ pub fn strip_change(
     amount: f64,
 ) -> Result<Option<StripChange>, StripRefusal> {
     let tracks = state.shape().tracks as usize;
-    if strip > tracks || amount.is_nan() || (strip == tracks && key == Key::Pan) {
+    if strip > tracks || amount.is_nan() || (strip == tracks && matches!(key, Key::Pan | Key::Reverb)) {
         return Err(StripRefusal::Invalid);
     }
     let name = state.shape().name(strip as u32);
@@ -938,7 +1031,8 @@ mod tests {
                 pan: Some(-1.0),
                 low: -12.0,
                 mid: 0.0,
-                high: 3.0
+                high: 3.0,
+                ..Strip::defaults(false)
             }
         );
         assert_eq!(state.get("track1").unwrap(), Strip::defaults(false));

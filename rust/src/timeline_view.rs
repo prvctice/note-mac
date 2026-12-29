@@ -188,7 +188,7 @@ impl TimelineViewport {
         changed
     }
     pub fn set_meter(&mut self, raw: f64) -> bool {
-        let value = min(16.0, max(1.0, round(default(raw, 4.0))));
+        let value = min(16.0, max(1.0, round(default(raw, 4.0) * 2.0) / 2.0));
         let changed = value != self.state.meter;
         self.state.meter = value;
         changed
@@ -739,8 +739,9 @@ mod tests {
         assert_eq!(v.state().meter, 4.0);
         v.set_meter(f64::NEG_INFINITY);
         assert_eq!(v.state().meter, 1.0);
-        v.set_meter(2.5);
-        assert_eq!(v.state().meter, 3.0);
+        // Halves are bars too (7/8), nothing finer.
+        v.set_meter(2.6);
+        assert_eq!(v.state().meter, 2.5);
         v.advance(frame(0.0, false, 0.0));
         v.pan(f64::NAN);
         assert!(v.state().scroll.is_nan());

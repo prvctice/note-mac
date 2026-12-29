@@ -291,6 +291,19 @@ for (const pg of pages) {
       console.log('ok', tag, 'Remove any track of two, three and four: parts and strips move up, names renumber, Undo puts all back; a moved part drags');
     }
 
+    // ---- An undo that brings a track back moves the others: a menu or a sheet open on one of them closes.
+    if (pg.window === '1440x900') {
+      for (const [open, on] of [['.kit-pop [role=menu]', null], ['.tracks-sheet', 'Save sound as instrument…']]) {
+        await fake.set({loop: song(3)}); await counted(3); await sleep(400);
+        await more(0); await choose('Remove Track 1'); await counted(2); await sleep(300);
+        await more(1); if (on) await choose(on);
+        await page.waitFor(`!!document.querySelector('${open}')`, {what: open + ' open on Track 2'});
+        await read(`__vizi.looper.undo(), true`); await counted(3);
+        await page.waitFor(`!document.querySelector('${open}')`, {what: open + ' closed by the undo'});
+      }
+      console.log('ok', tag, 'a track menu and a track sheet close when an undo moves the tracks');
+    }
+
     // ---- The Mixer in its own window follows the count (one size).
     if (pg.window === '1440x900') {
       await fake.set({loop: song(3)}); await counted(3); await sleep(500);

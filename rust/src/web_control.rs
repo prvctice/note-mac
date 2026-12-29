@@ -114,6 +114,11 @@ pub enum Op {
         kit: Option<String>,
         level: f64,
         pan: f64,
+        /// What the drums send into the song's room, 0…1.
+        reverb: f64,
+        /// Their low cut's corner in Hz (0: off).
+        #[serde(rename = "lowCut")]
+        low_cut: f64,
     },
     /// Silent strips (one bit per track, then drums). Let the renderer glide
     /// their gain, keeping the notes underneath in time with the song.
@@ -175,9 +180,13 @@ struct View {
     instruments: Vec<Option<String>>,
     document: Option<looper::Document>,
     position: f64,
+    /// [`looper::Looper::motion`] for `position`.
+    at: f64,
+    rate: f64,
     can_undo: bool,
     can_redo: bool,
     quantize: [f64; TRACK_COUNT],
+    strength: [f64; TRACK_COUNT],
 }
 
 pub struct WebControl {
@@ -213,7 +222,7 @@ pub struct WebControl {
     /// them), the song's drums as last sent (kit, level, pan), the undo
     /// gesture a pass's live pads share.
     kits: Vec<String>,
-    drums: Option<Option<(String, f64, f64)>>,
+    drums: Option<Option<(String, f64, f64, f64, f64)>>,
     pads: song_control::PadGestures,
     /// The Mixer's strips (the tracks' and the master's), as the desktop
     /// host keeps them; and the track places they follow
@@ -341,6 +350,7 @@ impl WebControl {
                     text("action").unwrap_or_default(),
                     small("track"),
                     number("value"),
+                    gesture,
                 )
                 .map_err(str::to_owned)
                 .and_then(|command| self.hand_loop(command));
@@ -788,16 +798,16 @@ impl WebControl {
             .document
             .as_ref()
             .and_then(|d| d.drums.as_deref())
-            .map(|m| (m.kit.clone(), m.strip.level, m.strip.pan));
+            .map(|m| (m.kit.clone(), m.strip.level, m.strip.pan, m.strip.reverb, m.strip.low_cut));
         if self.drums.as_ref() == Some(&now) {
             return;
         }
-        let (kit, level, pan) = match &now {
-            Some((kit, level, pan)) => (Some(kit.clone()), *level, *pan),
-            None => (None, 0.0, 0.0),
+        let (kit, level, pan, reverb, low_cut) = match &now {
+            Some((kit, level, pan, reverb, low_cut)) => (Some(kit.clone()), *level, *pan, *reverb, *low_cut),
+            None => (None, 0.0, 0.0, 0.0, 0.0),
         };
         self.drums = Some(now);
-        self.ops.push(Op::Drums { kit, level, pan });
+        self.ops.push(Op::Drums { kit, level, pan, reverb, low_cut });
     }
     // ===== The Mixer (the desktop host's `mixer_host.rs`).
 
@@ -809,7 +819,11 @@ impl WebControl {
             mixer::StripRefusal::Mixer(e) => format!("Mixer: {e:?}"),
         })?;
         if let Some(change) = change {
-            let index = mixer::KEYS.iter().position(|k| *k == change.key).unwrap_or(0) as u8;
+            // The room amount goes after the strip's own controls.
+            let index = mixer::KEYS.iter().position(|k| *k == change.key).unwrap_or(match change.key {
+                mixer::Key::LowCut => mixer::KEYS.len() + 1,
+                _ => mixer::KEYS.len(),
+            }) as u8;
             self.ops.push(Op::Strip {
                 strip: change.strip,
                 key: index,
@@ -819,10 +833,26 @@ impl WebControl {
         }
         Ok(())
     }
+    /// Track `track`'s room amount put as it was, the renderer's side told.
+    fn set_room(&mut self, track: usize, reverb: Option<f64>, added: bool) {
+        if self.mixer.set_room(track, reverb, added) {
+            self.ops.push(Op::Strips {
+                strips: self.mixer.strips().to_vec(),
+            });
+        }
+    }
     /// The Mixer's strips (as the desktop's preferences carry them: a
     /// channel's level, pan, low, mid and high).
     pub fn mixer_lane(&self) -> Value {
-        self.mixer.merge_json(json!({}))
+        // Every instrument here brings its own room: a track sends into the
+        // song's only what was set on it by hand.
+        let mut view = self.mixer.clone();
+        for track in 0..TRACK_COUNT {
+            if !view.strips()[track].reverb_added {
+                view.set_room(track, Some(0.0), false);
+            }
+        }
+        view.merge_json(json!({}))
     }
     pub fn mixer(&self) -> &MixerState {
         &self.mixer
@@ -1190,8 +1220,16 @@ impl WebControl {
                 return Err("The looper did not return its quantize grid.".into());
             };
             self.view.quantize[track] = value;
+            let Response::Number(value) = self.run_loop(Command::Query(
+                looper::Query::QuantizeStrength(track as f64),
+            ))?
+            else {
+                return Err("The looper did not return its quantize strength.".into());
+            };
+            self.view.strength[track] = value;
         }
         self.view.position = position;
+        (self.view.at, self.view.rate) = self.looper.motion(self.tempo);
         self.view.can_undo = can_undo;
         self.view.can_redo = can_redo;
         Ok(())
@@ -1383,7 +1421,8 @@ impl WebControl {
             return Ok(());
         }
         self.metro.select_mode(false);
-        self.metro.position_start(self.now, None);
+        let unit = self.looper.meter().map_or(1.0, |m| m.click());
+        self.metro.position_start_by(self.now, None, unit);
         let interval = transport::TIMING[1] / 1000.0;
         let timer = self.timer(interval, Timer::MetroTick)?;
         if let Some(previous) = self.metro_timer {
@@ -1400,11 +1439,12 @@ impl WebControl {
             if !running {
                 self.click_at(
                     cursor.next,
-                    metronome::accent(cursor.beat, 4.0, false),
+                    self.looper.meter().map_or_else(|| metronome::accent(cursor.beat, 4.0, false), |m| m.accented(cursor.beat)),
                     Scope::Metronome,
                 );
             }
-            self.metro.advance_from(cursor.next, self.tempo);
+            let unit = self.looper.meter().map_or(1.0, |m| m.click());
+            self.metro.advance_by(cursor.next, self.tempo, unit);
         }
         Ok(())
     }
@@ -1435,6 +1475,7 @@ impl WebControl {
             "takes": self.view.takes,
             "instruments": self.view.instruments,
             "quantize": self.view.quantize,
+            "quantizeStrength": self.view.strength,
             "document": document,
         }))
     }
@@ -1446,6 +1487,8 @@ impl WebControl {
         json!({
             "state": state,
             "position": self.view.position,
+            "at": self.view.at,
+            "rate": self.view.rate,
             "tempo": self.tempo,
             "pass": self.view.pass,
             "canUndo": self.view.can_undo,
@@ -1525,6 +1568,7 @@ impl WebControl {
             regions: self.view.regions_stamp,
             instruments: self.view.instruments.clone(),
             quantize: self.view.quantize,
+            strength: self.view.strength,
         };
         if cache.loop_key.as_ref() != Some(&key) {
             let json = if published && cache.song_ok {
@@ -1533,6 +1577,7 @@ impl WebControl {
                     regions: &self.view.regions,
                     instruments: &self.view.instruments,
                     quantize: &self.view.quantize,
+                    quantize_strength: &self.view.strength,
                 })
                 .unwrap_or_else(|_| "null".into())
             } else {
@@ -1567,6 +1612,8 @@ impl WebControl {
             Some(state) => serde_json::to_string(&TransportPart {
                 state,
                 position: self.view.position,
+                at: self.view.at,
+                rate: self.view.rate,
                 tempo: self.tempo,
                 open,
                 can_undo: self.view.can_undo,
@@ -1643,6 +1690,7 @@ struct LoopKey {
     regions: u64,
     instruments: Vec<Option<String>>,
     quantize: [f64; TRACK_COUNT],
+    strength: [f64; TRACK_COUNT],
 }
 #[derive(Default)]
 struct LaneCache {
@@ -1727,12 +1775,16 @@ struct LoopPart<'a> {
     regions: &'a [looper::Region],
     instruments: &'a [Option<String>],
     quantize: &'a [f64; TRACK_COUNT],
+    #[serde(rename = "quantizeStrength")]
+    quantize_strength: &'a [f64; TRACK_COUNT],
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TransportPart<'a> {
     state: &'a looper::Publication,
     position: f64,
+    at: f64,
+    rate: f64,
     tempo: f64,
     open: &'a [looper::DrawnNote],
     can_undo: bool,
@@ -1805,6 +1857,7 @@ impl LanesSince {
             "takes": self.song["takes"],
             "instruments": self.r#loop["instruments"],
             "quantize": self.r#loop["quantize"],
+            "quantizeStrength": self.r#loop["quantizeStrength"],
             "document": self.song["document"],
         })
     }
@@ -1819,6 +1872,8 @@ impl LanesSince {
         json!({
             "state": t["state"],
             "position": t["position"],
+            "at": t["at"],
+            "rate": t["rate"],
             "tempo": t["tempo"],
             "pass": pass,
             "canUndo": t["canUndo"],

@@ -5,7 +5,6 @@ use super::tests::{fixture, scratch, with_drums, RATE};
 use super::*;
 use crate::audio_input::read_wav;
 use crate::control::{Choice, Instrument};
-use note_dsp::mixer::Mix;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,14 +28,7 @@ fn mix(song: &Song, setup: &Setup) -> (Vec<[f32; 2]>, Rendered) {
 /// One strip's stem, `frames` long, in memory.
 fn stem(song: &Song, setup: &Setup, strip: Strip, space: bool, frames: u64) -> Vec<[f32; 2]> {
     let mut out = Vec::new();
-    let keep = Mix {
-        isolate: Some(match strip {
-            Strip::Track(t) => t,
-            Strip::Drums => crate::render::TRACKS as usize,
-        }),
-        master: false,
-        space,
-    };
+    let keep = strip.alone(space);
     let rendered = Bounce::prepare_mix(song.clone(), setup, None, keep)
         .unwrap()
         .render_exact(
@@ -333,6 +325,7 @@ fn audio_only_folder_keeps_the_recording_without_empty_midi_files() {
     let dir = scratch("stems-recording");
     let (mut song, setup) = fixture(&dir, 1);
     song.document.layers.retain(|l| l.audio.is_some());
+    song.document.meter = note_core::signature::TimeSignature::new(3, 4);
     let folder = dir.join("Voice stems");
     assert!(document_midi(&song.document, song.tempo, &setup.instruments, "Voice").is_err());
     write_stems(
@@ -347,9 +340,10 @@ fn audio_only_folder_keeps_the_recording_without_empty_midi_files() {
     .unwrap();
     assert!(!folder.join("MIDI").exists());
     assert!(!folder.join("Voice.mid").exists());
-    assert!(fs::read_to_string(folder.join("info.txt"))
-        .unwrap()
-        .contains("audio only"));
+    let info = fs::read_to_string(folder.join("info.txt")).unwrap();
+    assert!(info.contains("audio only"), "{info}");
+    // The song's own time signature, wherever it is said.
+    assert!(info.contains("Time signature: 3/4") && info.contains("BPM and 3/4") && !info.contains("4/4"), "{info}");
     let wav = read_wav(&folder.join("As heard/02 Track 2.wav")).unwrap();
     assert!(wav.samples.iter().any(|x| x.abs() > 1e-3));
     fs::remove_dir_all(dir).unwrap();
@@ -562,5 +556,134 @@ fn every_strip_with_parts_gets_a_stem_muted_or_not() {
     assert_eq!(strips(&song.document), [Strip::Track(1), Strip::Drums]);
     song.document.drums = Some(Box::default());
     assert_eq!(strips(&song.document), [Strip::Track(1)]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A normal song's stems are 24-bit at their own level, byte for byte what
+/// a 24-bit render of each writes. A hot song's would clip there, so the
+/// whole set is float32: nothing is cut and no level moves.
+#[test]
+fn stems_over_full_scale_are_float_and_a_normal_songs_are_untouched() {
+    use note_core::mixer::Strip as Fader;
+    let dir = scratch("stems-headroom");
+    let (mut song, setup) = fixture(&dir, 1);
+    with_drums(&mut song);
+    let write = |song: &Song, name: &str| {
+        write_stems(song.clone(), &setup, Format::Pcm24, name, &dir.join(name), None, &mut |_, _| {}).unwrap()
+    };
+    let normal = write(&song, "normal");
+    assert_eq!((normal.format, normal.raised), (Format::Pcm24, false));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    let mut wav = WavFile::new(&mut bytes, Format::Pcm24, setup.rate).unwrap();
+    wav.write(&stem(&song, &setup, normal.strips[0], true, normal.frames)).unwrap();
+    wav.finish().unwrap();
+    let first = fs::read_dir(normal.folder.join("As heard")).unwrap().map(|e| e.unwrap().path()).min().unwrap();
+    assert!(fs::read(&first).unwrap() == bytes.into_inner(), "a 24-bit stem is the 24-bit render");
+    assert!(!fs::read_to_string(normal.folder.join("info.txt")).unwrap().contains("full scale"));
+
+    // Each track far past full scale.
+    for t in 0..2 {
+        song.settings.mixer.set_strip(t, Fader { level: 6.0, low: 12.0, mid: 12.0, high: 12.0, ..Fader::defaults(false) });
+    }
+    let hot = write(&song, "hot");
+    assert_eq!((hot.format, hot.raised), (Format::Float32, true));
+    let mut files: Vec<_> = fs::read_dir(hot.folder.join("As heard")).unwrap().map(|e| e.unwrap().path()).collect();
+    files.sort();
+    let mut loudest = 0.0f32;
+    // Each stem against its own render: nothing was cut or turned down.
+    for (file, strip) in files.iter().zip(&hot.strips) {
+        let wav = read_wav(file).unwrap();
+        let own = stem(&song, &setup, *strip, true, hot.frames);
+        assert!(own.iter().enumerate().all(|(i, f)| wav.samples[2 * i] == f[0] && wav.samples[2 * i + 1] == f[1]));
+        loudest = wav.samples.iter().fold(loudest, |m, s| m.max(s.abs()));
+    }
+    assert!(loudest > 1.0, "the song is hot: {loudest}");
+    let info = fs::read_to_string(hot.folder.join("info.txt")).unwrap();
+    assert!(info.contains("Bit depth: 32-bit float") && info.contains("nothing is clipped"), "{info}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Two tracks and drums sending to two shared channels (one of them holds
+/// the whole mix back) as files that add up to the mix, with a track or a
+/// channel soloed or muted too.
+#[test]
+fn shared_channels_are_stems_and_the_set_still_adds_up() {
+    use note_core::loop_format::{RackStrip, SharedControl, SharedEdit};
+    let dir = scratch("stems-shared");
+    let (mut song, setup) = fixture(&dir, 1);
+    with_drums(&mut song);
+    // Quiet enough for the mix's limiter to rest.
+    for t in 0..2 {
+        let strip = note_core::mixer::Strip { level: -18.0, ..song.settings.mixer.strips()[t] };
+        song.settings.mixer.set_strip(t, strip);
+    }
+    song.document.drums.as_mut().unwrap().strip.level = -18.0;
+    song.document.version = note_core::loop_format::SHARED_VERSION;
+    let racks = song.document.racks.get_or_insert_with(Default::default);
+    let send = |id, strip, value| SharedEdit::Send { id, strip, value };
+    for edit in [
+        SharedEdit::Add,
+        SharedEdit::Add,
+        SharedEdit::Add,
+        SharedEdit::Rename { id: 2, name: "Drums".into() },
+        SharedEdit::Set { id: 1, control: SharedControl::Pan, value: -0.4 },
+        send(1, RackStrip::Track(0), 0.6),
+        send(1, RackStrip::Drums, 0.4),
+        send(2, RackStrip::Track(1), 0.8),
+        send(2, RackStrip::Track(0), 0.3),
+    ] {
+        assert!(racks.edit_shared(&edit, 2), "{edit:?}");
+    }
+    for (id, kind) in [(1, "delay"), (2, "limiter")] {
+        let mut unit = note_instrument::rack::new_unit(kind, std::iter::empty()).unwrap();
+        if let Some(mix) = unit.values.get_mut("mix") {
+            *mix = 1.0;
+        }
+        let unit = note_core::loop_format::RackUnit {
+            kind: unit.kind,
+            id: unit.id,
+            on: true,
+            options: unit.options,
+            values: unit.values,
+        };
+        let rack = note_core::loop_format::Rack { units: vec![unit], ..Default::default() };
+        racks.set(RackStrip::Shared(id), Some(rack), 2);
+    }
+    type Change = fn(&mut note_core::looper::Document);
+    let cases: [(&str, Change, &[&str]); 4] = [
+        ("plain", |_| {}, &[]),
+        ("a soloed track", |d| d.soloed[0] = true, &["02 Track 2", "Drums"]),
+        ("a soloed channel", |d| d.racks.as_mut().unwrap().shared[0].solo = true, &["01 Track 1", "02 Track 2", "Drums", "Drums (Shared 2)"]),
+        ("a muted channel", |d| d.racks.as_mut().unwrap().shared[1].mute = true, &["Drums (Shared 2)"]),
+    ];
+    for (name, change, silent) in cases {
+        let mut song = song.clone();
+        change(&mut song.document);
+        let folder = dir.join(format!("{name} stems"));
+        let mut renders = 0;
+        let stems = write_stems(song, &setup, Format::Float32, name, &folder, None, &mut |_, total| renders = total).unwrap();
+        // (The third channel has nothing sent to it: no file.)
+        let all = [Strip::Track(0), Strip::Track(1), Strip::Drums, Strip::Shared(1), Strip::Shared(2)];
+        assert_eq!(stems.strips, all);
+        assert_eq!(renders, 9);
+        let info = fs::read_to_string(folder.join("info.txt")).unwrap();
+        let mut left = read_wav(&folder.join("Mix.wav")).unwrap().samples;
+        let loud = left.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(loud > 0.02, "{name}: {loud}");
+        for file in ["01 Track 1", "02 Track 2", "Drums", "Shared 1", "Drums (Shared 2)"] {
+            let wav = read_wav(&folder.join(format!("As heard/{file}.wav"))).unwrap();
+            let peak = wav.samples.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            assert!(peak > 1e-3, "{name}: {file} sounds ({peak})");
+            let out = silent.contains(&file);
+            assert_eq!(info.contains(&format!("Muted in the reference mix: {file}.wav")), out, "{name}: {info}");
+            if !out {
+                left.iter_mut().zip(&wav.samples).for_each(|(a, b)| *a -= b);
+            }
+        }
+        let rest = left.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(rest < loud * 1e-4, "{name}: {rest} of {loud} is missing");
+        assert!(!folder.join("Dry/Shared 1.wav").exists());
+        fs::remove_dir_all(folder).unwrap();
+    }
     fs::remove_dir_all(dir).unwrap();
 }

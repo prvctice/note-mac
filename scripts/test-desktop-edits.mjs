@@ -143,14 +143,19 @@ try {
   for(const key of ['heldVoices','leases','lights','renderVoices','releasingVoices'])assert(native.cleanup[key]===0,`${phase}: remaining ${key}`);
   assert(native.cleanup.refusedVoiceStarts===0,`${phase}: a musical strike was refused`);
   assert(native.clock.callbackFault===0 && native.device.nonzeroOutputSamples===0,`${phase}: audio fault or non-silent output`);
-  if(suite==='midi')assert(!native.midi.enabled && !native.midi.input && !native.midi.held.length && !native.midi.pedalled.length && !native.midi.sustain && native.midi.wheel===0,`${phase}: native MIDI ownership did not close`);
+  if(suite==='midi')assert(!native.midi.enabled && !native.midi.inputs.length && !native.midi.held.length && !native.midi.pedalled.length && !native.midi.sustain && native.midi.wheel===0,`${phase}: native MIDI ownership did not close`);
   if(suite==='midi')assert(result.outputDevice.name===native.device.name && result.outputDevice.sampleRate===native.device.sampleRate && result.outputDevice.channels===native.device.channels,'Devices card metadata must match the actual native stream');
   if(suite==='midi')assert(!result.diagnostics.errors.length,'MIDI/device workflow must have no bridge or presentation errors');
   if(suite==='midi') {
    const saved=read(path.join(data,'current-loop.json'));
    const part=saved.layers.find(l=>l.track===0);
-   const sweep=part.wheels.find(p=>p.bend===101*128+35&&p.pad_y===105);
-   assert(sweep&&sweep.beat>0&&part.wheels.some(p=>p.beat>sweep.beat&&p.bend===8192&&p.pad_y===0),'Both wheels and their return persist');
+   // The mod wheel lifts the pad from where the instrument has it, toward the top, and lets go there at rest.
+   const id=saved.instruments[0],own=saved.sound?.tracks?.[0]?.controls;
+   const pad=own?.instrument===id&&own.values.pad_y!=null?own.values.pad_y:read(path.join(root,'rust/instrument/suite',id+'.json')).macros.find(m=>m.name==='pad_y').default;
+   const rest=Math.round(pad*127),lifted=Math.round((pad+(1-pad)*105/127)*127);
+   assert(lifted>rest&&rest>0,'The wheel has somewhere to lift the pad from');
+   const sweep=part.wheels.find(p=>p.bend===101*128+35&&p.pad_y===lifted);
+   assert(sweep&&sweep.beat>0&&part.wheels.some(p=>p.beat>sweep.beat&&p.bend===8192&&p.pad_y===rest),`Both wheels and their return persist (pad ${rest}, lifted ${lifted}): ${JSON.stringify(part.wheels)}`);
    assert(!saved.layers.some(l=>l.track===1&&l.wheels?.length),'No bleed onto the overdub');
    result.stages.push('14-bit pitch and CC1 retained on their own track after save');
   }

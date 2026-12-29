@@ -213,7 +213,7 @@ fn the_players_instrument_is_the_same_to_the_bit_with_the_bass_on_and_off() {
     for (instrument, hands) in [(PIANO, 0.8), ("note-bass", 0.6)] {
         let render = |bass: Mode| {
             let _same_noise = crate::render::SeededEntropy::enter(7);
-            let hands_alone = Mix { isolate: Some(0), master: false, space: true };
+            let hands_alone = Mix { isolate: Some(0), master: false, space: true, shared: None };
             let mut room = Room::hearing(hands_alone, bass, Sound::Bass);
             room.host.set_track_instrument(0, Choice::Custom(instrument.into())).unwrap();
             room.run(0.3);
@@ -477,7 +477,7 @@ fn bass_render() {
         bytes.extend(frames.iter().flat_map(|v| v.to_le_bytes()));
         std::fs::write(dir.join(format!("{name}.wav")), bytes).unwrap();
     };
-    let strip = |isolate| Mix { isolate: Some(isolate), master: false, space: true };
+    let strip = |isolate| Mix { isolate: Some(isolate), master: false, space: true, shared: None };
     println!("mode, sound and hands           part     peak dBFS   RMS dBFS  voices");
     for (instrument, sound) in [(PIANO, Sound::Bass), (PIANO, Sound::PocketBass), ("note-piano", Sound::Bass)] {
         for mode in [Mode::Root, Mode::Fifth, Mode::Walking] {

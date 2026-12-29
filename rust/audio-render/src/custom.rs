@@ -336,6 +336,12 @@ impl Renderer {
             };
             self.hand_back(Retired::Chain(chain));
         }
+        while self.plan_returns.slots() > POLL_OUTCOMES + INSTALL_OUTCOMES {
+            let Some(channel) = self.mixer.take_shared() else {
+                break;
+            };
+            self.hand_back(Retired::SharedChannel(channel));
+        }
         self.shared
             .sound_drains
             .store(self.mixer.draining() as u32, Ordering::Relaxed);

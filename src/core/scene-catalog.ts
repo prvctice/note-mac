@@ -84,6 +84,11 @@
     },
     // ---- Light ----
     {
+      id: 'phosphor-cat', name: 'Whiskers', group: 'Light', poster: poster('phosphor-cat'), module: 'scenes/phosphor-cat/app-scene.js',
+      tagline: 'A cat on an old black and white screen', accent: '#d9dde2',
+      howTo: 'Play and it looks. Stop for a while and it falls asleep.'
+    },
+    {
       id: 'static', name: 'Static', group: 'Light', poster: poster('static'), module: 'scenes/static/app-scene.js',
       tagline: 'Analog video feedback', accent: '#8e9cff',
       howTo: 'Play a few chords to pull a new picture out of the static.'
@@ -184,6 +189,7 @@
       look('hot', 'High', {halationHeat: 1.3})
     ],
     static: [],
+    'phosphor-cat': [],
     'blue-hour': [],
     passage: [
       look('metro', 'Metro', {passageStock: 'metro', passageShutter: 0.64, passagePace: 0.45, passageFilm: 0.58}),
@@ -326,11 +332,11 @@
   });
 
   // The first visit follows this order: the scene a new page opens on is its first, and the welcome tour goes through it.
-  var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+  var ORDER = ['murmuration', 'constellation', 'shimmer', 'static', 'halation', 'blue-hour', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow', 'phosphor-cat'];
   // The Visual panel's order, and next/previous: the newest first. A new visual goes to the front of this list.
-  var PANEL = ['halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
+  var PANEL = ['phosphor-cat', 'halation', 'static', 'blue-hour', 'murmuration', 'constellation', 'shimmer', 'cumulus', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'cloud', 'prism', 'overflow'];
   // Keep existing set lists working when the panel moves. Append new MIDI assignments here.
-  var PROGRAMS = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation'];
+  var PROGRAMS = ['constellation', 'aquarium', 'garden', 'pool', 'passage', 'signal', 'shimmer', 'cloud', 'prism', 'overflow', 'cumulus', 'murmuration', 'blue-hour', 'static', 'halation', 'phosphor-cat'];
   SCENES.sort(function (a, b) { return ORDER.indexOf(a.id) - ORDER.indexOf(b.id); });
 
   var GROUP_NAMES = ['Water', 'Film', 'Worlds', 'Light'];

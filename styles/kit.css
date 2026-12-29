@@ -28,8 +28,8 @@
 /* In a colored case, a part with its own ink (kit.ts inked()) takes that ink as it reads where it stands: on a screen or a
    dark panel, and on a light panel. */
 :root[data-case] .kit-inked:is(.kit-screen *, .kit-win *),
-:root[data-shade=dark] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, .update-notice *, #tracks-band *) { --kit-ink: var(--kit-ink-screen) !important; --kit-ink-word: initial !important; --kit-ink-pair: var(--kit-ink-screen-pair) !important; }
-:root[data-shade=light] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, .update-notice *, [data-page=panel] *):not(.kit-screen *) { --kit-ink: var(--kit-ink-panel) !important; --kit-ink-word: var(--kit-ink-panel-word) !important; --kit-ink-pair: var(--kit-ink-panel-pair) !important; }
+:root[data-shade=dark] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, #tracks-band *) { --kit-ink: var(--kit-ink-screen) !important; --kit-ink-word: initial !important; --kit-ink-pair: var(--kit-ink-screen-pair) !important; }
+:root[data-shade=light] .kit-inked:is(#side-panel *, .kit-shell *, .kit-pop, .kit-pop *, .home-plate *, .note-toasts *, .note-alert *, [data-page=panel] *):not(.kit-screen *) { --kit-ink: var(--kit-ink-panel) !important; --kit-ink-word: var(--kit-ink-panel-word) !important; --kit-ink-pair: var(--kit-ink-panel-pair) !important; }
 /* Lit faces, from the element's own ink (inherited, or set on a strip or a pattern key): flat mixes, no gradients. */
 .kit, .kit * {
   --kit-lit-hover: color-mix(in srgb, var(--kit-ink) 84%, white);
@@ -174,6 +174,9 @@
 .kit .kit-knob.off .dial :is(.arc, .ptr) { stroke: var(--note-text-disabled); }
 .kit .kit-knob.off .face { fill: var(--note-key-off); }
 .kit .kit-knob.locked .arc { stroke: var(--note-text-faint); }
+/* Automation has it: a dot by its name, as the lanes' menu marks it, and nothing to grab. */
+.kit .kit-knob.follows { cursor: default; }
+.kit .kit-knob.follows .lab::after { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 5px; border-radius: 50%; background: var(--kit-ink); }
 .kit .kit-knob .kit-entry { width: 64px; height: 18px; padding: 0 4px; border: 0; border-radius: 2px; background: var(--note-window); color: var(--note-text);
   font: inherit; text-align: center; outline: 1px solid var(--kit-ink) !important; outline-offset: 0; }
 .kit .kit-knob.compact { grid-template-columns: 36px auto; justify-items: start; align-items: center; column-gap: 8px; row-gap: 0; }
@@ -464,3 +467,31 @@
 .kit .kit-keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 24px; padding: 0 7px;
   border-radius: 6px; background: var(--note-key); color: var(--note-text); font: inherit; font-size: var(--note-text-xs);
   font-weight: var(--note-weight-label); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none; }
+
+/* ---------- Messages (src/ui/notify.ts). A line floats in the page's top layer at the top centre of the scene: the
+   casing with a hairline and a shadow (it is over the page, not part of it), 14 / 400 on one line in its longest form
+   that fits, at most two stacked; it fades in and out. One that needs attention has a lamp; work at risk is the solid red
+   bar, its type the casing's own color, its key the casing. */
+.note-toasts{position:fixed;inset:auto;top:calc(10px + var(--strip-h,0px));left:var(--scene-mid,50vw);transform:translateX(-50%);margin:0;padding:0;border:0;background:none;overflow:visible;
+ display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;width:max-content;max-width:min(560px,calc(var(--scene-w,100vw) - 32px))}
+.note-toasts .note-toast{box-sizing:border-box;max-width:100%;padding:8px 14px;border-radius:var(--note-radius-key);background:var(--note-casing,#0d0d0c);
+ box-shadow:0 0 0 1px var(--note-rule,#f2efe81f),0 8px 28px rgba(0,0,0,.55);color:var(--note-text,#f2efe8);font-family:var(--note-font);
+ font-size:14px;font-weight:400;line-height:20px;white-space:nowrap;overflow:hidden;pointer-events:auto;animation:note-toast-in 180ms ease-out both}
+/* Leaving is its own animation (as a side panel's contents leave, side-panel.css): the entry animation's fill would hold
+   opacity 1 over a plain opacity 0, and no transition would start under it. */
+/* A toast with its one key (an Undo): the words, then the compact kit key at the right, the plate's padding even round it. */
+.note-toasts .note-toast.with-key{display:flex;align-items:center;gap:12px;padding:6px 6px 6px 14px}
+.note-toasts .note-toast .note-toast-text{min-width:0;overflow:hidden;white-space:nowrap}
+.note-toasts .note-toast .note-toast-key{flex:none}
+.note-toasts .note-toast.leaving{pointer-events:none;opacity:0;animation:note-toast-out 200ms ease both}
+@keyframes note-toast-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes note-toast-out{from{opacity:1}to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.note-toasts .note-toast,.note-toasts .note-toast.leaving{animation:none;transition:none}}
+.note-toasts .note-toast.problem{display:flex;align-items:center;gap:12px}
+.note-toasts .note-toast.problem .lamp{flex:none;margin-right:-2px;background:var(--deal-on)}
+.note-toasts .note-toast[data-level=risk]{background:var(--note-danger);color:var(--note-casing);font-weight:var(--note-weight-label);box-shadow:0 8px 28px rgba(0,0,0,.55)}
+.note-toasts .note-toast[data-level=risk] .note-toast-key{background:var(--note-casing);color:var(--note-text)}
+.note-toasts .note-toast[data-level=risk] .note-toast-key:hover{background:var(--note-key-hover)}
+.note-toasts .note-toast[data-level=risk] .note-toast-key:disabled{color:var(--note-text-muted)}
+/* Spoken only. */
+.note-sr{position:absolute!important;width:1px!important;height:1px!important;margin:-1px!important;padding:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;white-space:nowrap!important;border:0!important}

@@ -100,7 +100,144 @@ impl Host {
 use note_core::mixer::{Key, MixerState, Shape, StripRefusal};
 use note_dsp::strip::Parameters;
 use crate::render::strip_parameters as parameters;
+use note_core::mixer::Strip;
+use note_dsp::mixer::{DRUM_SEND, ROOM_SENDS};
+
 impl Host {
+    /// Before anything that changes which room amount is heard (another
+    /// instrument chosen or followed, its Reverb moved), every track with
+    /// parts and no amount of its own yet takes the one being heard now,
+    /// so the change reaches only the track it is made on. (An empty track
+    /// goes on following: there is nothing on it to change.)
+    pub(super) fn settle_rooms(&mut self) {
+        let parts: Vec<usize> = self
+            .looping
+            .as_ref()
+            .and_then(|l| l.snapshot.as_ref())
+            .and_then(|s| s.document.as_ref().as_ref())
+            .map_or_else(Vec::new, |d| d.layers.iter().map(|l| l.track as usize).collect());
+        for track in parts {
+            self.settle_room(track);
+        }
+    }
+    /// Track `track` holds an amount of its own from now. (A track in a
+    /// room of its own sends nothing: there is no amount to keep.)
+    pub(super) fn settle_room(&mut self, track: usize) {
+        if self.mixer.strips().get(track).is_some_and(|s| s.reverb.is_none()) && !self.track_own_room(track) {
+            self.mixer.set_room(track, Some(self.sound.reverb), false);
+        }
+    }
+    /// The amount a track takes when `choice` is put on it: the
+    /// instrument's own Reverb.
+    pub(super) fn set_instrument_room(&mut self, track: usize, choice: &Choice) -> Result<()> {
+        // (An instrument with a room of its own sends nothing of its
+        // Reverb: the track goes back to following.)
+        let own = self.instrument_has_room(choice.id());
+        let reverb = (!own).then(|| self.sound_for_choice(choice).reverb);
+        if self.mixer.set_room(track, reverb, false) {
+            self.settings_changed()?;
+        }
+        Ok(())
+    }
+    /// Run `change`, which puts an equal instrument on tracks (a takeover or
+    /// migration, no choice of the player's): their room amounts stay.
+    pub(super) fn keeping_rooms<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.settle_rooms();
+        let before: Vec<Strip> = self.mixer.strips().to_vec();
+        let done = change(self)?;
+        for (t, strip) in before.iter().enumerate() {
+            self.mixer.set_room(t, strip.reverb, strip.reverb_added);
+        }
+        Ok(done)
+    }
+    /// Whether track `t` plays in a room of its own: its instrument brings
+    /// one, or an environment was chosen on it.
+    fn track_own_room(&self, t: usize) -> bool {
+        if self.stored_track_sound(t).environment.is_some() {
+            return true;
+        }
+        let view = self.looping.as_ref().and_then(|l| l.snapshot.as_ref());
+        if view.and_then(|s| s.state.tracks.get(t)).is_some_and(|t| t.kind.is_audio()) {
+            return false;
+        }
+        let id = view
+            .and_then(|s| s.instrument_ids.get(t).cloned().flatten())
+            .unwrap_or_else(|| self.selected_choice().id().to_owned());
+        self.instrument_has_room(&id)
+    }
+    /// Whether instrument `id` brings a room of its own.
+    fn instrument_has_room(&self, id: &str) -> bool {
+        self.custom.set.read(|set| {
+            set.custom(id)
+                .and_then(|i| i.compiled().chain())
+                .is_some_and(|c| c.has_environment())
+        })
+    }
+    /// The mixer as it is shown: each track's room amount as it is heard
+    /// (none into the song's room for a track in a room of its own, unless
+    /// one was set on it by hand).
+    pub(super) fn mixer_view(&self) -> MixerState {
+        let mut view = self.mixer.clone();
+        for t in 0..crate::render::TRACKS as usize {
+            let strip = view.strips()[t];
+            if !strip.reverb_added {
+                let heard = if self.track_own_room(t) { 0.0 } else { strip.reverb.unwrap_or(self.sound.reverb) };
+                view.set_room(t, Some(heard), false);
+            }
+        }
+        view
+    }
+    /// Send the renderer whatever room amounts it has not got: each track's
+    /// that is its own, and the drums'. Called on every pump, so a song
+    /// opened, an undo, a moved track and a full queue all come to the same.
+    pub(super) fn sync_rooms(&mut self) -> Result<()> {
+        if self.stopped() {
+            return Ok(());
+        }
+        for t in 0..crate::render::TRACKS as usize {
+            self.own_rooms[t] = self.track_own_room(t);
+        }
+        // The Sound panel's Reverb is the armed track's.
+        let armed = self.armed_track();
+        if let Some(reverb) = self.mixer.strips().get(armed).and_then(|s| s.reverb) {
+            if armed < crate::render::TRACKS as usize && !self.own_rooms[armed] && reverb != self.sound.reverb {
+                self.settle_rooms();
+                self.apply_sound(SoundSettings { reverb, ..self.sound })?;
+            }
+        }
+        let mut wanted: [Option<(f64, f64)>; ROOM_SENDS] = [None; ROOM_SENDS];
+        for (t, strip) in self.mixer.strips()[..crate::render::TRACKS as usize].iter().enumerate() {
+            // Once told of a track, the renderer is told when it goes back
+            // to following. A lane that goes gives it back its amount.
+            wanted[t] = strip
+                .room_send()
+                .or_else(|| {
+                    let lane = self.automated(note_core::loop_format::RackStrip::Track(t), "reverb");
+                    (lane || self.rooms_sent[t].is_some()).then_some((self.sound.reverb, 0.0))
+                });
+        }
+        let drums = self
+            .looping
+            .as_ref()
+            .and_then(|l| l.snapshot.as_ref())
+            .and_then(|s| s.document.as_ref().as_ref())
+            .and_then(|d| d.drums.as_deref())
+            .map_or(0.0, |m| m.strip.reverb);
+        // Told even when it is nothing: from its first pump the renderer
+        // sends strips into the room one by one, so what a track plays does
+        // not turn on whether some other has an amount of its own.
+        wanted[DRUM_SEND] = Some((drums, drums));
+        for (slot, wanted) in wanted.into_iter().enumerate() {
+            let Some((plain, own)) = wanted else { continue };
+            // A full command queue: still wanted, sent on a later pump.
+            if self.rooms_sent[slot] == wanted || self.port.commands.room() == 0 {
+                continue;
+            }
+            self.send_mixer(crate::render::MixerControl::Room { slot, plain, own })?;
+            self.rooms_sent[slot] = wanted;
+        }
+        Ok(())
+    }
     pub fn set_mixer(&mut self, strip: usize, key: Key, amount: f64) -> Result<()> {
         if self.stopped() {
             return Err("The native music session is closed.".into());
@@ -114,6 +251,14 @@ impl Host {
             },
         )?;
         if let Some(change) = change {
+            if key == Key::Reverb {
+                self.settle_rooms();
+                self.mixer
+                    .keep(&change)
+                    .map_err(|e| format!("Mixer: {e:?}"))?;
+                self.settings_changed()?;
+                return self.sync_rooms();
+            }
             self.send_mixer(crate::render::strip_control(change.strip, change.key, change.value))?;
             self.mixer
                 .keep(&change)
@@ -133,6 +278,41 @@ impl Host {
         let name = strip.map(|s| next.shape().name(s as u32));
         next.reset(name.as_deref())
             .map_err(|e| format!("Mixer: {e:?}"))?;
+        // A reset track takes its instrument's room again (an audio track:
+        // none). Where nothing is heard of the difference (an empty place,
+        // or a track in its own room never set by hand) the amount stays,
+        // so no step is made of nothing.
+        let used = self
+            .looping
+            .as_ref()
+            .and_then(|l| l.snapshot.as_ref())
+            .and_then(|s| s.state.tracks_in_use)
+            .unwrap_or(crate::render::TRACKS as usize);
+        for t in 0..crate::render::TRACKS as usize {
+            if strip.is_some_and(|only| only != t) {
+                continue;
+            }
+            let now = self.mixer.strips()[t];
+            if !now.reverb_added && (t >= used || self.track_own_room(t)) {
+                next.set_room(t, now.reverb, false);
+                continue;
+            }
+            let audio = self
+                .looping
+                .as_ref()
+                .and_then(|l| l.publication.as_ref())
+                .and_then(|p| p.tracks.get(t))
+                .is_some_and(|t| t.kind.is_audio());
+            let reverb = if t >= used {
+                None
+            } else if audio {
+                Some(0.0)
+            } else {
+                let choice = self.instrument_for(bus::Owner::Loop(Some(t as u32)))?;
+                Some(self.sound_for_choice(&choice).reverb)
+            };
+            next.set_room(t, reverb, false);
+        }
         if next != self.mixer {
             self.send_mixer(crate::render::MixerControl::Strips {
                 values: parameters(&next),
@@ -233,8 +413,11 @@ mod tests {
         }
         assert!(heard);
         host.reset_mixer(None).unwrap();
+        // Flat again, each track back in its instrument's room.
+        let flat: Vec<_> = host.snapshot().mixer.strips().iter()
+            .map(|s| note_core::mixer::Strip { reverb: None, ..*s }).collect();
         assert_eq!(
-            host.snapshot().mixer.strips(),
+            &flat[..],
             &(0..=crate::render::TRACKS as usize)
                 .map(|s| note_core::mixer::Strip::defaults(s == crate::render::TRACKS as usize))
                 .collect::<Vec<_>>()[..]

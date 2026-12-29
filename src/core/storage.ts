@@ -120,6 +120,7 @@ export const STORAGE_KEYS = {
     encode: (views: TracksView[]) => JSON.stringify(views), fallback: (): TracksView[] => [],
   } satisfies KeySpec<TracksView[]>,
   tracksSnap: text({key: 'note.tracks-snap.v1', holds: 'Dragged notes and parts snap to the grid (`\'1\'`, the default) or land freely (`\'0\'`); one editor preference for every song.', writer: '`src/ui/transport-ui.ts`'}),
+  tracksGrid: text({key: 'note.tracks-grid.v1', holds: 'The snap grid chosen over the zoom\'s own, in beats (a triplet grid; `0` or nothing: the zoom\'s); one editor preference for every song.', writer: '`src/ui/transport-ui.ts`'}),
   sidePanel: text({key: 'note.side-panel.v1', holds: 'Where the side panels showed last, as JSON `{docked, floating}` (docked: the docked panel\'s id, such as `\'drums\'`, or null; floating: the ids of the panels in windows of their own), or `\'\'` when none showed. The older `{kind: \'docked\' | \'floating\', panel}` is still read.', writer: '`src/ui/side-panel.ts` (the main window\'s host)'}),
   sidePanelPages: text({key: 'note.side-panel-pages.v1', holds: 'Each side panel\'s page as JSON `{[panel]: page}` (such as `{settings: \'midi\'}`), so a panel opens where it was; shared by the main window and a floating panel window.', writer: '`src/ui/side-panel.ts` (the page selector in a panel\'s head, either window)'}),
   sidePanelWidth: text({key: 'note.side-panel-width.v1', holds: 'The docked side panel\'s share of the frame\'s inner width, 0–1 (`\'0.4600\'`), set by dragging its divider.', writer: '`src/ui/side-panel.ts`'}),

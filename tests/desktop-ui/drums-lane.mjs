@@ -12,8 +12,8 @@
 //   7. The lane follows the lanes' zoom and scroll, fit-song included.
 //   9. Mute and Solo on the lane's header, the same as the other tracks: the track headers' caps, in their columns (x compared), within the lane's row (the band and the
 //      lane no taller); a click sets the engine's drums strip and lights the key; the Mixer's Drums strip follows, docked
-//      and popped out, and the lane follows a click there; a soloed track and soloed drums play together; ⌘Z leaves them
-//      as it leaves a track's Mute (no undo step of their own). Then at every real page, one and four tracks, the band
+//      and popped out, and the lane follows a click there; a soloed track and soloed drums play together; each press is one
+//      step of ⌘Z, as a track's Mute is. Then at every real page, one and four tracks, the band
 //      automatic and at its least: aligned, inside the lane's row, whole and on top.
 //
 //   node tests/desktop-ui/drums-lane.mjs [--shots dir]   (needs a build: npm run build)
@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import {writeFileSync, mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {sleep} from '../lib/browser.mjs';
+import {SLOW} from '../lib/slow.mjs';
 import {openPanelWindow} from '../lib/fake-desktop.mjs';
 import {DESKTOP_PAGES, windowName} from '../lib/page-sizes.mjs';
 import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
@@ -206,6 +207,8 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     for (let i = 0; i < 2400; i++) a.push({beat: i / 4, duration: .2, midi: 60 + (i * 5) % 24, velocity: .7});
     for (let i = 0; i < 600; i++) for (const m of [48, 52, 55, 59]) b.push({beat: i, duration: .9, midi: m + (i % 4), velocity: .6});
     await read(`__vizi.sidePanel?.close?.(), true`);
+    // The song the next checks expect goes back whether this one passes or not.
+    try {
     await fake.set({tempo: 120, loop: {...SONG, length: 600, layers: [{track: 0, span: [0, 600], notes: a}, {track: 1, span: [0, 600], notes: b}]}}); await sleep(900);
     // A new song brings its own drums (none): a beat again.
     await edit({kind: 'paint', pattern: 0, voice: 0, steps: [0, 4, 8, 12], on: true}); await sleep(400);
@@ -219,11 +222,13 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     assert.ok(frames.length > 30, 'the band drew while it played: ' + frames.length);
     const p95 = frames[Math.floor(frames.length * .95)];
     console.log('   frame ms (band + drums lane, ' + frames.length + ' frames): p50 ' + frames[frames.length >> 1].toFixed(2) + ' · p95 ' + p95.toFixed(2) + ' · max ' + frames[frames.length - 1].toFixed(2));
-    assert.ok(p95 < 8, 'p95 under half a 60 fps frame: ' + p95.toFixed(2) + ' ms');
+    assert.ok(p95 < 8 * SLOW, 'p95 under half a 60 fps frame' + (SLOW > 1 ? ', times ' + SLOW : '') + ': ' + p95.toFixed(2) + ' ms');
+    } finally {
     await fake.set({tempo: 92, loop: SONG}); await sleep(600);
     for (const [bar, slot] of [[0, 1], [1, 1], [2, 1], [3, 0], [4, 1], [5, 1], [6, 1], [7, 2]]) await edit({kind: 'setChain', bar, bars: 1, pattern: slot});
     await edit({kind: 'paint', pattern: 1, voice: 2, steps: [4, 12], on: true}); await edit({kind: 'paint', pattern: 0, voice: 0, steps: [0, 8], on: true});
     await edit({kind: 'setFillEvery', bars: 4});
+    }
   });
 
   await check('9. Mute and Solo on the lane\'s header: the tracks\' columns, the lane no taller, the engine\'s strip, the Mixer both ways, ⌘Z as a track\'s', async () => {
@@ -251,13 +256,24 @@ await withDesktopPage(async ({page, fake, errors, launched}) => {
     await page.waitFor(`NoteDesktop.snapshot().drums.machine.strip?.solo === true`, {what: 'the drums soloed in the Mixer'});
     assert.equal(await pressed(), 'true true', 'the lane\'s Solo follows the Mixer');
     aligns(await read(KEYS), 'the Mixer docked');
-    // ⌘Z leaves them, as it leaves a track's Mute (no undo step of their own); a track's Mute alike.
+    // Each press is one step of its own, a track's alike: ⌘Z takes back the newest, ⇧⌘Z brings it back (settings_undo.rs).
+    const undo = async () => { await read(`document.activeElement?.blur?.(), true`); await page.key('z', META); await sleep(500); };
+    const redo = async () => { await page.key('z', META | 8); await sleep(500); };
+    const trackMuted = () => read(`__vizi.looper.muted(0)`);
     await read(`__vizi.looper.mute(0, true), true`); await sleep(400);
-    await read(`document.activeElement?.blur?.(), true`); await page.key('z', META); await sleep(700);
-    assert.deepEqual(await strip(), {mute: true, solo: true}, 'the drums\' Mute and Solo stay through ⌘Z');
-    assert.equal(await read(`__vizi.looper.muted(0)`), true, 'as a track\'s Mute does');
-    await read(`__vizi.looper.mute(0, false), true`);
-    await page.key('z', META | 8); await sleep(600); // ⇧⌘Z: the step back
+    await read(`__vizi.looper.mute(0, true), true`); await sleep(400);   // muted already: no step
+    await undo();
+    assert.deepEqual([await trackMuted(), await strip()], [false, {mute: true, solo: true}], 'the track\'s Mute back first');
+    await undo();
+    assert.deepEqual(await strip(), {mute: true, solo: false}, 'then the drums\' Solo');
+    assert.equal(await pressed(), 'true false', 'the lane follows');
+    await undo();
+    assert.deepEqual(await strip(), {mute: false, solo: false}, 'then the drums\' Mute');
+    await redo(); await redo();
+    assert.deepEqual([await trackMuted(), await strip()], [false, {mute: true, solo: true}], 'both brought back in turn');
+    await redo();
+    assert.equal(await trackMuted(), true, 'and the track\'s Mute');
+    await undo();
     // A soloed track and the soloed drums: both soloed (the engine plays both; drum_tests.rs); unsoloed, the lane's key.
     await read(`__vizi.looper.solo(0, true), true`); await sleep(300);
     assert.equal(await pressed(), 'true true', 'a soloed track leaves the drums\' Solo as it is');

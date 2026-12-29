@@ -128,6 +128,31 @@ try {
   assert.deepEqual(scoped.filter(([b])=>b===4 || b===12),[[4,0],[12,0]]);
   assert.ok(Math.abs(scoped.find(([b])=>b===8)[1]-.6) < 1e-6);
   await page.clickOn('.volume-done');
+  // The hand is faster than the page's next read of the song: a held arrow key and two drags in a row all count.
+  await fake.set({loop:{...SONG,cycle:undefined,racks:{volume:{track0:[[0,1],[4,.2],[8,.5],[16,1]]}}}});
+  await sleep(500);
+  await page.clickOn('.volume-toggle'); await sleep(350);
+  const said = () => read("document.body.innerText.includes('edit again')");
+  const lane0 = row('track0') + ' canvas';
+  const at = (beat, gain) => read(`(() => { const t = __vizi.timeline, r = document.querySelector('${lane0}').getBoundingClientRect();
+    return [r.x + (${beat} - t.beatAt(0)) * 100 / (t.beatAt(100) - t.beatAt(0)), r.y + 9 + (1 - ${gain}) * (r.height - 18)]; })()`);
+  await page.click(...await at(4, .2)); await sleep(200);
+  await read(`(async () => { for (let i = 0; i < 5; i++) { document.querySelector('${lane0}').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, cancelable: true, repeat: i > 0})); await new Promise(r => setTimeout(r, 30)); } })()`);
+  await sleep(400);
+  assert.ok(!await said(), 'a held arrow key is never refused');
+  assert.ok(Math.abs((await points('track0'))[1][1] - .45) < 1e-6, 'five presses move the point five steps');
+  await page.key('ArrowUp'); await sleep(300);
+  assert.ok(Math.abs((await points('track0'))[1][1] - .5) < 1e-6, 'the point is still selected');
+  const from = [await at(4, .5), await at(8, .5)], to = [await at(4, .9), await at(8, .1)];
+  await read(`(async () => { const c = document.querySelector('${lane0}'), from = ${JSON.stringify(from)}, to = ${JSON.stringify(to)};
+    const send = (type, [clientX, clientY], buttons) => c.dispatchEvent(new PointerEvent(type, {pointerId: 1, clientX, clientY, button: type === 'pointermove' ? -1 : 0, buttons, bubbles: true, cancelable: true}));
+    for (const i of [0, 1]) { send('pointerdown', from[i], 1); send('pointermove', to[i], 1); send('pointerup', to[i], 0); await new Promise(r => setTimeout(r, 20)); } })()`);
+  await sleep(400);
+  assert.ok(!await said(), 'the second of two quick drags is never refused');
+  const both = await points('track0');
+  assert.deepEqual(both.map(p => p[0]), [0,4,8,16]);
+  assert.ok(Math.abs(both[1][1] - .9) < .01 && Math.abs(both[2][1] - .1) < .01, 'both drags are kept');
+  await page.clickOn('.volume-done');
   // Six instruments still leave separate Drums and Master rows. Captured
   // vertical drags must never leak into a neighbouring instrument.
   await fake.set({loop:{...SONG,version:6,tracks:6, muted:Array(6).fill(false), soloed:Array(6).fill(false),

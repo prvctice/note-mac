@@ -358,3 +358,36 @@ fn an_exact_cut_keeps_pattern_phase_and_mix_history_and_has_no_extra_drums() {
     assert_eq!(song.document.length, 16.);
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// A part with a volume and fades renders through the export as it plays,
+/// and splitting it changes not one sample.
+#[test]
+fn a_split_audio_part_renders_as_the_whole_one() {
+    let dir = scratch("span-split");
+    let (mut song, setup) = fixture(&dir, 2);
+    song.document.layers.retain(|l| l.audio.is_some() && l.span == Some([0.0, 4.0]));
+    let plain = bounce(&song, &setup).0;
+    let part = &mut song.document.layers[0];
+    let clip = part.audio.as_mut().unwrap();
+    clip.gain = -6.0;
+    clip.set_fade_in(0.0, 1.5);
+    clip.set_fade_out(4.0, 1.5);
+    let whole = bounce(&song, &setup).0;
+    // Quieter, and from nothing at both ends.
+    let early = frames_of(0.1) as usize;
+    assert!(rms(&whole[..early]) < 0.3 * rms(&plain[..early]));
+    assert!(rms(&whole) < rms(&plain) * 0.6);
+    let cut = song.document.layers[0].audio.clone().unwrap();
+    let (left, right) = cut.halves(1.0);
+    let mut second = song.document.layers[0].clone();
+    let first = &mut song.document.layers[0];
+    first.span = Some([0.0, 1.0]);
+    first.audio = Some(left);
+    second.span = Some([1.0, 4.0]);
+    second.audio = Some(right);
+    song.document.layers.push(second);
+    let split = bounce(&song, &setup).0;
+    assert_eq!(split.len(), whole.len());
+    assert!(split == whole, "a split changed the sound");
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -12,6 +12,7 @@ impl State {
             pass.audio = None;
         }
         Self {
+            meter: self.meter,
             config: self.config,
             launch: self.launch,
             rate_trim: self.rate_trim,
@@ -31,6 +32,9 @@ impl State {
             muted: self.muted.clone(),
             soloed: self.soloed.clone(),
             quant: self.quant.clone(),
+            strength: self.strength.clone(),
+            strength_gesture: None,
+            shape_gesture: None,
             inst: self.inst.clone(),
             names: self.names.clone(),
             racks: self.racks.clone(),
@@ -52,6 +56,7 @@ impl State {
             transport,
             beat: self.beat,
             last_time: self.last_time,
+            position_time: self.position_time,
             timer: None,
             last_published: self.last_published,
             looping: self.looping,

@@ -48,6 +48,11 @@ function object(value: unknown): Record<string, unknown> | null {
 function fields(value: Record<string, unknown>, names: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(names.filter(name => value[name] !== undefined).map(name => [name, scalar(value[name])]));
 }
+// A part's fades are pairs of numbers.
+function fades(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(['fadeIn', 'fadeOut'].filter(name => value[name] !== undefined)
+    .map(name => [name, Array.isArray(value[name]) ? (value[name] as unknown[]).map(scalar) : scalar(value[name])]));
+}
 // Project only persisted fields. Unknown metadata and cyclic extra fields cannot
 // affect the validator; non-JSON scalar types remain invalid without serialization errors.
 function note(value: unknown): unknown {
@@ -59,7 +64,7 @@ function layer(value: unknown, audio = false): unknown {
   const source = object(value);
   if (!source) return null;
   // An audio part's take (version 3, read by a host with audio tracks only).
-  const clip = audio && source.audio !== undefined ? {audio: object(source.audio) ? fields(object(source.audio)!, ['id', 'at', 'tempo']) : scalar(source.audio)} : {};
+  const clip = audio && source.audio !== undefined ? {audio: object(source.audio) ? {...fields(object(source.audio)!, ['id', 'at', 'tempo', 'gain']), ...fades(object(source.audio)!)} : scalar(source.audio)} : {};
   return {...fields(source, ['track', 'group', 'take', 'active', 'trimmed', 'loopEnd']), ...clip,
     ...(source.span === undefined ? {} : {span:Array.isArray(source.span) ? source.span.map(scalar) : scalar(source.span)}),
     notes: Array.isArray(source.notes) ? source.notes.map(note) : scalar(source.notes),
@@ -79,7 +84,7 @@ function stored(value: StoredLoop | null | undefined, audio = false): {data: unk
   // Each track's own name (the desktop's reader; the website's leaves them, as an older build does).
   if (audio && extra.names !== undefined) data.names = Array.isArray(extra.names) ? extra.names.map(scalar) : scalar(extra.names);
   let instruments: unknown[] = [];
-  for (const key of ['muted', 'soloed', 'quantize', 'instruments', 'cycle']) {
+  for (const key of ['muted', 'soloed', 'quantize', 'quantizeStrength', 'instruments', 'cycle']) {
     const value = source[key];
     if (value === undefined) continue;
     if (key === 'instruments' && Array.isArray(value)) instruments = value;

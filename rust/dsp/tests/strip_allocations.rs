@@ -78,6 +78,7 @@ fn activation_live_eq_pan_and_gain_never_allocate_or_free() {
         gain: 0.7,
         pan: -0.3,
         eq: [6.0, -3.0, 9.0],
+        cut: 60.0,
     })
     .unwrap();
     let mut peak = 0.0_f32;
@@ -90,6 +91,7 @@ fn activation_live_eq_pan_and_gain_never_allocate_or_free() {
                 (Field::Low, v * 12.0),
                 (Field::Mid, -v * 12.0),
                 (Field::High, v * 6.0),
+                (Field::LowCut, (1.0 + v) * 100.0),
             ] {
                 s.set_target(field, value, 0.007).unwrap();
             }

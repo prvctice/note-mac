@@ -16,13 +16,15 @@
 //!   silence, and published (`CommandPort::set_rack`); the old one
 //!   crossfades out and rings out its tail. Undo, redo and a song opening
 //!   play the same way.
-//! - **A track with a rack** plays through its sound slot (its input bus,
+//! - **A track with a rack**, or one that sends to a shared channel
+//!   (shared_host.rs), plays through its sound slot (its input bus,
 //!   its own: `Host::track_plays`), so the rack hears that track alone.
 //! - **Saved chains**: the shipped ones and the player's own
 //!   (`<library>/chains/<id>.json`, `note.chain/1`).
 use super::*;
 use note_core::loop_format::{Rack, RackStrip, RackUnit};
 use note_core::rack::*;
+use std::collections::BTreeMap;
 use note_dsp::mixer::RackPlace;
 use note_instrument::rack as format;
 use std::path::PathBuf;
@@ -35,26 +37,19 @@ const STRIPS: usize = TRACKS + 2;
 /// (its tape wanders and modulations leave their rest).
 const SETTLE_SECONDS: f64 = 0.25;
 
-fn index(strip: RackStrip) -> Option<usize> {
-    match strip {
-        RackStrip::Track(t) if t < TRACKS => Some(t),
-        RackStrip::Track(_) => None,
-        RackStrip::Drums => Some(TRACKS),
-        RackStrip::Master => Some(TRACKS + 1),
-    }
-}
-fn strip_of(i: usize) -> RackStrip {
+pub(super) fn strip_of(i: usize) -> RackStrip {
     match i {
         t if t < TRACKS => RackStrip::Track(t),
         t if t == TRACKS => RackStrip::Drums,
         _ => RackStrip::Master,
     }
 }
-fn place(i: usize) -> RackPlace {
-    match strip_of(i) {
+pub(super) fn place(strip: RackStrip) -> RackPlace {
+    match strip {
         RackStrip::Track(t) => RackPlace::Track(t),
         RackStrip::Drums => RackPlace::Fader,
         RackStrip::Master => RackPlace::Master,
+        RackStrip::Shared(id) => RackPlace::Shared(id),
     }
 }
 fn to_format(u: &RackUnit) -> format::Unit {
@@ -106,18 +101,25 @@ struct Running {
 }
 pub(super) struct RackHost {
     lane_gains: [f32; STRIPS],
-    volume_clock: Option<note_core::looper::VolumeClock>,
+    /// The clock the renderer's automation runs on, and whether the volume
+    /// curves are heard (not while a key is tried at rest).
+    pub(super) automation_clock: (Option<note_core::looper::VolumeClock>, bool),
     pub(super) audition: bool,
-    curves: std::collections::BTreeMap<String, Vec<[f64; 2]>>,
-    running: [Option<Running>; STRIPS],
+    curves: BTreeMap<String, Vec<[f64; 2]>>,
+    /// The song's other lanes as sent, as they were for the renderer, and
+    /// the racks' revision they were last looked at for.
+    lanes: BTreeMap<String, Vec<[f64; 2]>>,
+    pub(super) sent_lanes: Vec<note_dsp::mixer::Lane>,
+    lane_revision: u64,
+    running: BTreeMap<RackStrip, Running>,
     /// A rack the song holds that was refused for good (its reason in
     /// `notice`; not retried until the song's rack changes). A rack that
     /// only met a full command queue is not here: it stays wanted.
-    refused: [Option<Rack>; STRIPS],
+    refused: BTreeMap<RackStrip, Rack>,
     layouts: u64,
     folder: Option<PathBuf>,
     own: Vec<format::ChainDocument>,
-    notice: Option<String>,
+    pub(super) notice: Option<String>,
     revision: u64,
     state: OnceLock<Arc<RackState>>,
     // Costs depend on the catalogue, not on the position of a live knob.
@@ -127,9 +129,12 @@ impl RackHost {
     pub(super) fn new() -> Self {
         Self {
             lane_gains: [1.; STRIPS],
-            volume_clock: None,
+            automation_clock: (None, false),
             audition: true,
             curves: Default::default(),
+            lanes: Default::default(),
+            sent_lanes: Vec::new(),
+            lane_revision: 0,
             running: Default::default(),
             refused: Default::default(),
             layouts: 0,
@@ -141,12 +146,24 @@ impl RackHost {
             catalog: OnceLock::new(),
         }
     }
-    fn changed(&mut self) {
+    pub(super) fn changed(&mut self) {
         self.revision += 1;
         self.state.take();
     }
-    fn cost(&self, i: usize) -> u32 {
-        self.running[i].as_ref().map_or(0, |r| r.compiled.cost)
+    /// What every rack but `strip`'s costs.
+    fn others(&self, strip: Option<RackStrip>) -> u32 {
+        self.running
+            .iter()
+            .filter(|(s, _)| Some(**s) != strip)
+            .map(|(_, r)| r.compiled.cost)
+            .sum()
+    }
+    /// A shared channel went, and its rack with it.
+    pub(super) fn forget(&mut self, strip: RackStrip) {
+        self.refused.remove(&strip);
+        if self.running.remove(&strip).is_some() {
+            self.changed();
+        }
     }
     /// Every saved chain: the shipped ones, then the player's.
     fn chains(&self) -> impl Iterator<Item = &format::ChainDocument> {
@@ -198,6 +215,20 @@ impl Host {
         self.racks.read_folder();
         self.racks.changed();
     }
+    /// Every strip there is: the tracks, the drums, the master, then the
+    /// song's shared channels in its order.
+    pub(super) fn rack_strips(&self) -> Vec<RackStrip> {
+        let shared = self.song_shared().iter().map(|c| RackStrip::Shared(c.id));
+        (0..STRIPS).map(strip_of).chain(shared).collect()
+    }
+    /// `strip` is one the song has.
+    fn has_strip(&self, strip: RackStrip) -> bool {
+        match strip {
+            RackStrip::Track(t) => t < TRACKS,
+            RackStrip::Drums | RackStrip::Master => true,
+            RackStrip::Shared(id) => self.song_shared().iter().any(|c| c.id == id),
+        }
+    }
     // This runs on every control pump. Borrow the published rack until an
     // actual edit needs an owned copy for the renderer.
     fn wanted_rack(&self, strip: RackStrip) -> Option<&Rack> {
@@ -207,8 +238,7 @@ impl Host {
     // Check the document, including edits the renderer has yet to receive.
     pub(super) fn duplicate_rack_fits(&self, track: usize) -> Result<bool> {
         let mut cost = 0;
-        for i in 0..STRIPS {
-            let strip = strip_of(i);
+        for strip in self.rack_strips() {
             if let Some(rack) = self.wanted_rack(strip) {
                 let units: Vec<_> = rack.units.iter().map(to_format).collect();
                 let compiled = format::compile_rack(&units).map_err(|e| e.to_string())?;
@@ -217,17 +247,23 @@ impl Host {
         }
         Ok(cost <= format::SESSION_BUDGET)
     }
-    pub(super) fn track_racked(&self, track: usize) -> bool {
+    /// The track needs a slot of its own: it has a rack, or sends to a
+    /// shared channel (which hears that track alone).
+    pub(super) fn track_apart(&self, track: usize) -> bool {
         self.wanted_rack(RackStrip::Track(track)).is_some()
+            || self.song_racks().is_some_and(|r| {
+                r.shared.iter().any(|c| r.sends(RackStrip::Track(track), c.id))
+            })
     }
     /// Whether every strip runs the rack the song holds (or refused it): a
     /// bounce waits for it before its first note.
     pub fn racks_settled(&self) -> bool {
-        (0..STRIPS).all(|i| {
-            let want = self.played_rack(strip_of(i));
-            want.as_deref() == self.racks.running[i].as_ref().map(|r| &r.rack)
-                || (want.is_some() && want.as_deref() == self.racks.refused[i].as_ref())
-        })
+        self.shared_settled()
+            && self.rack_strips().into_iter().all(|strip| {
+                let want = self.played_rack(strip);
+                want.as_deref() == self.racks.running.get(&strip).map(|r| &r.rack)
+                    || (want.is_some() && want.as_deref() == self.racks.refused.get(&strip))
+            })
     }
     /// The rack strip `strip` should run: the song's, at the values movement
     /// or a hand holds now.
@@ -242,42 +278,42 @@ impl Host {
     /// automation through set_mixer: a fade must not rewrite a saved fader.
     pub(super) fn sync_volume_lanes(&mut self) -> Result<()> {
         let live = self.looping.as_ref().filter(|l| !l.disposed);
-        let curves = live.and_then(|l| l.publication.as_ref()?.racks.as_ref())
-            .map(|r| &r.volume).filter(|v| !v.is_empty());
+        let racks = live.and_then(|l| l.publication.as_ref()?.racks.as_ref());
+        let curves = racks.map(|r| &r.volume).filter(|v| !v.is_empty());
+        let lanes = racks.map(|r| &r.lanes).filter(|v| !v.is_empty());
         // Hold the final gain through release tails, including silence at
         // the end of a fade. A deliberate live key at rest can audition.
-        let clock = live.filter(|_| curves.is_some())
+        let volume = live.filter(|_| curves.is_some())
             .and_then(|l| l.core().volume_clock(self.rate, l.tempo, self.racks.audition));
-        if clock.is_some_and(|c| c.beats_per_frame > 0.) {
-            self.racks.audition = false;
-        }
-        if clock != self.racks.volume_clock || (clock.is_some() && curves != Some(&self.racks.curves)) {
+        // The lanes of the other controls hold them at the playhead even then.
+        let clock = volume.or_else(|| lanes.and_then(|_| self.lane_clock()));
+        let heard = volume.is_some();
+        let moved = (clock, heard) != self.racks.automation_clock
+            || (heard && curves != Some(&self.racks.curves))
+            || (clock.is_some() && lanes.is_some_and(|l| *l != self.racks.lanes));
+        // An effect may run anew, or be set anew under its lane.
+        let effects = lanes.is_some() && self.racks.lane_revision != self.racks.revision;
+        let revision = self.racks.revision;
+        let wanted = if moved || effects { self.wanted_lanes() } else { Vec::new() };
+        if moved || (effects && wanted != self.racks.sent_lanes) {
             // The renderer interpolates every sample, even when an entire
             // dip falls between two host pumps. Publish only on edits and
             // transport changes. Retry the latest state if the queue fills.
-            let program = clock.map(|timing| {
-                let note_core::looper::VolumeClock { origin, beats_per_frame, offset, repeat } = timing;
-                let mut points = std::array::from_fn(|_| Vec::new());
-                for (key, curve) in curves.into_iter().flatten() {
-                    let i = match key.as_str() {
-                        "master" => TRACKS + 1,
-                        "drums" => TRACKS,
-                        _ => match key.strip_prefix("track").and_then(|n| n.parse::<usize>().ok()) {
-                            Some(t) if t < TRACKS => t,
-                            _ => continue,
-                        },
-                    };
-                    points[i] = curve.clone();
-                }
-                Box::new(note_dsp::mixer::VolumeProgram {
-                    origin, beats_per_frame, offset, repeat,
-                    glide_beats: beats_per_frame * f64::from(self.rate) * 0.008, points,
-                })
-            });
+            let curves = curves.cloned().unwrap_or_default();
+            let lanes = lanes.cloned().unwrap_or_default();
+            let program = clock.map(|clock| self.automation(clock, heard, wanted.clone()));
             if self.port.commands.volume_program(program) {
-                self.racks.volume_clock = clock;
-                self.racks.curves = curves.cloned().unwrap_or_default();
+                self.racks.automation_clock = (clock, heard);
+                self.racks.curves = curves;
+                self.racks.lanes = lanes;
+                self.racks.sent_lanes = wanted;
+                self.racks.lane_revision = revision;
             }
+        } else if effects {
+            self.racks.lane_revision = revision;
+        }
+        if clock.is_some_and(|c| c.beats_per_frame > 0.) {
+            self.racks.audition = false;
         }
         let mut gains = [1.; STRIPS];
         if let Some(l) = self.looping.as_ref().filter(|l| !l.disposed) {
@@ -293,46 +329,57 @@ impl Host {
         }
         Ok(())
     }
+    /// The flat place and settings of parameter `param` of effect `unit` on
+    /// `strip`, as it runs, and the layout it runs in.
+    pub(super) fn running_param(&self, strip: RackStrip, unit: &str, param: &str) -> Option<(u64, &format::ParamInfo)> {
+        let r = self.racks.running.get(&strip)?;
+        let unit = r.compiled.units.iter().find(|u| u.id == unit)?;
+        Some((r.layout, unit.params.iter().find(|p| p.key == param)?))
+    }
     /// Play what the song holds (each pump, and after an edit).
     pub(super) fn sync_racks(&mut self) -> Result<()> {
         if self.stopped() {
             return Ok(());
         }
-        for i in 0..STRIPS {
-            let want = self.played_rack(strip_of(i));
-            let have = self.racks.running[i].as_ref().map(|r| &r.rack);
+        for strip in self.rack_strips() {
+            // (A shared channel that is not in yet has nowhere to put one.)
+            if matches!(strip, RackStrip::Shared(id) if !self.shared_runs(id)) {
+                continue;
+            }
+            let want = self.played_rack(strip);
+            let have = self.racks.running.get(&strip).map(|r| &r.rack);
             if want.as_deref() == have {
                 continue;
             }
-            if want.is_some() && want.as_deref() == self.racks.refused[i].as_ref() {
+            if want.is_some() && want.as_deref() == self.racks.refused.get(&strip) {
                 continue;
             }
             let want = want.map(std::borrow::Cow::into_owned);
-            self.racks.refused[i] = None;
-            match self.apply_rack(i, want.clone()) {
+            self.racks.refused.remove(&strip);
+            match self.apply_rack(strip, want.clone()) {
                 Ok(Publish::Sent) => {}
                 // Still wanted: the next pump tries again.
                 Ok(Publish::Busy) => {}
                 Err(e) => {
                     self.racks.notice = Some(e);
-                    self.racks.refused[i] = want;
+                    self.racks.refused.extend(want.map(|rack| (strip, rack)));
                     self.racks.changed();
                 }
             }
         }
         Ok(())
     }
-    /// Make strip `i` play `want`: sent, or [`Publish::Busy`] (the command
+    /// Make `strip` play `want`: sent, or [`Publish::Busy`] (the command
     /// queue has no room; nothing changed, the next pump tries again), or
     /// an `Err` (refused for good, with its reason).
-    fn apply_rack(&mut self, i: usize, want: Option<Rack>) -> Result<Publish> {
+    fn apply_rack(&mut self, strip: RackStrip, want: Option<Rack>) -> Result<Publish> {
         let Some(rack) = want else {
-            if self.racks.running[i].is_some() {
+            if self.racks.running.contains_key(&strip) {
                 if self.port.commands.room() == 0 {
                     return Ok(Publish::Busy);
                 }
-                self.publish_rack(i, None, 0)?;
-                self.racks.running[i] = None;
+                self.publish_rack(strip, None, 0)?;
+                self.racks.running.remove(&strip);
                 self.racks.changed();
             }
             return Ok(Publish::Sent);
@@ -340,7 +387,7 @@ impl Host {
         // Values and switches only: glide there. Every packet is worked out
         // first and the running record moves only once they are all sent
         // so that a busy queue leaves the change wanted, not half-made.
-        if let Some(running) = self.racks.running[i].as_ref() {
+        if let Some(running) = self.racks.running.get(&strip) {
             if same_structure(&running.rack, &rack) {
                 let layout = running.layout;
                 let mut moved = Vec::new();
@@ -360,6 +407,10 @@ impl Host {
                         let value = value.clamp(p.min, p.max);
                         if old.values.get(&p.key) != Some(&value) || p.value != value {
                             moved.push((u, k, value));
+                            // Under its lane the setting only waits.
+                            if self.automated(strip, &format!("fx:{}.{}", new.id, p.key)) {
+                                continue;
+                            }
                             if !set.push(p.index, value) {
                                 sets.push(set);
                                 set = note_dsp::chain::ParamSet::default();
@@ -377,7 +428,7 @@ impl Host {
                 if self.port.commands.room() < sets.len() + switches.len() {
                     return Ok(Publish::Busy);
                 }
-                let place = place(i);
+                let place = place(strip);
                 for set in sets {
                     self.send_mixer(crate::render::MixerControl::RackParams { place, layout, set })?;
                 }
@@ -389,7 +440,7 @@ impl Host {
                         on,
                     })?;
                 }
-                let running = self.racks.running[i].as_mut().expect("checked above");
+                let running = self.racks.running.get_mut(&strip).expect("checked above");
                 for (u, k, value) in moved {
                     running.compiled.units[u].params[k].value = value;
                 }
@@ -404,16 +455,17 @@ impl Host {
         }
         let units: Vec<format::Unit> = rack.units.iter().map(to_format).collect();
         let compiled = format::compile_rack(&units)
-            .map_err(|e| format!("{}: {e}", strip_name(strip_of(i))))?;
-        let others: u32 = (0..STRIPS).filter(|&k| k != i).map(|k| self.racks.cost(k)).sum();
-        if others + compiled.cost > format::SESSION_BUDGET {
-            return Err(format!("{}: {TOO_MANY}", strip_name(strip_of(i))));
+            .map_err(|e| format!("{}: {e}", self.strip_name(strip)))?;
+        if self.racks.others(Some(strip)) + compiled.cost > format::SESSION_BUDGET {
+            return Err(format!("{}: {TOO_MANY}", self.strip_name(strip)));
         }
         let rate = f64::from(self.rate);
+        let mut starting = compiled.clone();
+        self.start_at_lanes(strip, &mut starting);
         let chain = match &compiled.chain {
             Some(c) => {
                 let mut chain = c
-                    .prepare_values(rate, &compiled.values(), &note_instrument::chain::NoFiles)
+                    .prepare_values(rate, &starting.values(), &note_instrument::chain::NoFiles)
                     .map_err(|e| format!("Prepare the rack: {e}"))?;
                 for (unit, info) in rack.units.iter().zip(&compiled.units) {
                     if !unit.on {
@@ -429,25 +481,21 @@ impl Host {
         };
         self.racks.layouts += 1;
         let layout = self.racks.layouts;
-        self.publish_rack(i, chain, layout)?;
-        self.racks.running[i] = Some(Running {
-            rack,
-            compiled,
-            layout,
-        });
+        self.publish_rack(strip, chain, layout)?;
+        self.racks.running.insert(strip, Running { rack, compiled, layout });
         self.racks.changed();
         Ok(Publish::Sent)
     }
     fn publish_rack(
         &mut self,
-        i: usize,
+        strip: RackStrip,
         chain: Option<Box<note_dsp::chain::Chain>>,
         layout: u64,
     ) -> Result<()> {
         self.port.collect_retired_plans();
         self.port
             .commands
-            .set_rack(place(i), layout, chain)
+            .set_rack(place(strip), layout, chain)
             .map_err(|_| "Control queue full; the rack was not changed.".to_owned())?;
         self.sent += 1;
         Ok(())
@@ -465,6 +513,9 @@ impl Host {
             }
             return Ok(self.rack_state());
         }
+        if let RackAction::Shared { edit } = action {
+            return self.edit_shared(edit, gesture);
+        }
         let Some(strip) = action.strip() else {
             // Only the saved chains change (read again from the folder).
             self.racks.read_folder();
@@ -474,7 +525,9 @@ impl Host {
         if self.looping.is_none() {
             return Err("There is no song to put effects on yet.".into());
         }
-        let i = index(strip).ok_or("There is no such strip.")?;
+        if !self.has_strip(strip) {
+            return Err("There is no such strip.".into());
+        }
         let current = self.wanted_rack(strip).cloned();
         let mut rack = current.clone().unwrap_or_default();
         let find = |rack: &Rack, id: &str| {
@@ -503,6 +556,28 @@ impl Host {
                 self.sync_volume_lanes()?;
                 return Ok(self.rack_state());
             }
+            RackAction::Lane { to, points, revision, .. } => {
+                if revision != self.loop_revision() {
+                    return Err("The song changed. Try the edit again.".into());
+                }
+                if !note_core::loop_format::valid_volume(&points) {
+                    return Err("Use up to 512 ordered points from 0 to 1.".into());
+                }
+                if !self.lane_fits(strip, &to) {
+                    return Err("There is no such control on this strip.".into());
+                }
+                let lane = note_core::looper::Command::Lane { strip, to, points };
+                if !matches!(self.loop_command(lane)?, note_core::looper::Response::Bool(true)) {
+                    return Err("Automation unchanged. Use a recorded track and finish recording first.".into());
+                }
+                self.sync_volume_lanes()?;
+                self.sync_rooms()?;
+                // A track that starts to send, or stops, moves to or from its slot.
+                if self.interactive {
+                    self.sync_sound()?;
+                }
+                return Ok(self.rack_state());
+            }
             RackAction::Add { unit_type, at, .. } => {
                 if !format::in_menu(&unit_type) {
                     return Err(format!("The Add menu has no {unit_type}."));
@@ -514,8 +589,14 @@ impl Host {
                     ));
                 }
                 let unit = format::new_unit(&unit_type, rack.units.iter().map(|u| u.id.as_str()))?;
+                let mut unit = from_format(&unit);
+                // The strips already give the dry sound: on a shared channel
+                // an effect with a mix starts as the effect alone.
+                if let (RackStrip::Shared(_), Some(mix)) = (strip, unit.values.get_mut("mix")) {
+                    *mix = 1.0;
+                }
                 let at = at.unwrap_or(rack.units.len()).min(rack.units.len());
-                rack.units.insert(at, from_format(&unit));
+                rack.units.insert(at, unit);
             }
             RackAction::Remove { unit, .. } => {
                 let k = find(&rack, &unit)?;
@@ -540,7 +621,7 @@ impl Host {
                     return Err("That value is not a number.".into());
                 }
                 let fallback;
-                let info = if let Some(running) = self.racks.running[i].as_ref()
+                let info = if let Some(running) = self.racks.running.get(&strip)
                     .filter(|r| r.rack == rack)
                 {
                     installed_value = true;
@@ -555,15 +636,15 @@ impl Host {
                 let value = value.clamp(p.min, p.max);
                 if let note_core::loop_format::RackStrip::Track(t) = strip {
                     // What is heard now, for a pass to move from.
-                    let before = self.racks.running[i]
-                        .as_ref()
+                    let before = self.racks.running
+                        .get(&strip)
                         .and_then(|r| {
                             let k = r.rack.units.iter().position(|u| u.id == unit)?;
                             r.compiled.units[k].params.iter().find(|p| p.key == param)
                         })
                         .map_or(value, |p| p.value);
                     let to = format!("fx:{unit}.{param}");
-                    if self.hand_on(t, "", &to, before, value, gesture) {
+                    if !self.automated(strip, &to) && self.hand_on(t, "", &to, before, value, gesture) {
                         self.sync_racks()?;
                         return Ok(self.rack_state());
                     }
@@ -615,7 +696,7 @@ impl Host {
                 rack = Rack::default();
                 edit = false;
             }
-            RackAction::ReadChains | RackAction::LetGo => unreachable!("answered above"),
+            RackAction::ReadChains | RackAction::LetGo | RackAction::Shared { .. } => unreachable!("answered above"),
         }
         if edit && rack.chain.is_some() {
             rack.edited = true;
@@ -624,8 +705,7 @@ impl Host {
         if let Some(r) = next.as_ref().filter(|_| !installed_value) {
             let units: Vec<format::Unit> = r.units.iter().map(to_format).collect();
             let compiled = format::compile_rack(&units)?;
-            let others: u32 = (0..STRIPS).filter(|&k| k != i).map(|k| self.racks.cost(k)).sum();
-            if others + compiled.cost > format::SESSION_BUDGET {
+            if self.racks.others(Some(strip)) + compiled.cost > format::SESSION_BUDGET {
                 return Err(TOO_MANY.into());
             }
         }
@@ -695,6 +775,18 @@ impl Host {
         self.racks.read_folder();
         Ok(doc)
     }
+    fn strip_name(&self, strip: RackStrip) -> String {
+        match strip {
+            RackStrip::Track(t) => format!("Track {}", t + 1),
+            RackStrip::Drums => "Drums".into(),
+            RackStrip::Master => "Master".into(),
+            RackStrip::Shared(id) => self
+                .song_shared()
+                .iter()
+                .find(|c| c.id == id)
+                .map_or_else(|| "Shared".into(), |c| c.name.clone()),
+        }
+    }
     /// The racks as the page draws them.
     pub fn rack_state(&self) -> Arc<RackState> {
         self.racks.state.get_or_init(|| Arc::new(self.build_rack_state())).clone()
@@ -729,10 +821,11 @@ impl Host {
         (menu, chains)
     }
     fn build_rack_state(&self) -> RackState {
-        let strips = (0..STRIPS)
-            .map(|i| {
-                let strip = strip_of(i);
-                match &self.racks.running[i] {
+        let strips = self
+            .rack_strips()
+            .into_iter()
+            .map(|strip| {
+                match self.racks.running.get(&strip) {
                     Some(r) => RackStripView {
                         strip,
                         chain: r.rack.chain.clone(),
@@ -762,30 +855,24 @@ impl Host {
         RackState {
             revision: self.racks.revision,
             strips,
+            shared: self.song_shared().iter().map(|c| c.without_rack()).collect(),
             menu: menu.clone(),
             chains: chains.clone(),
             max_units: format::MAX_UNITS,
             strip_budget: format::STRIP_BUDGET,
             session_budget: format::SESSION_BUDGET,
-            session_cost: (0..STRIPS).map(|i| self.racks.cost(i)).sum(),
+            session_cost: self.racks.others(None),
             notice: self.racks.notice.clone(),
         }
     }
     /// The running rack chain of a strip (tests, meters).
     pub fn rack_layout(&self, strip: RackStrip) -> Option<u64> {
-        self.racks.running[index(strip)?].as_ref().map(|r| r.layout)
+        self.racks.running.get(&strip).map(|r| r.layout)
     }
 }
 /// Every rack together is over [`format::SESSION_BUDGET`]. An effect that is
 /// off still counts (it may be switched back on), so one has to go.
 const TOO_MANY: &str = "That is more effects than this song can run at once. Remove one first.";
-fn strip_name(strip: RackStrip) -> String {
-    match strip {
-        RackStrip::Track(t) => format!("Track {}", t + 1),
-        RackStrip::Drums => "Drums".into(),
-        RackStrip::Master => "Master".into(),
-    }
-}
 fn unit_view(u: &RackUnit, info: &format::UnitInfo) -> RackUnitView {
     let mut params: Vec<RackParam> = info
         .params

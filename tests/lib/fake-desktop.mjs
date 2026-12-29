@@ -149,6 +149,15 @@ function runtime(config) {
   const migrate = id => (id && config.migrations[id]) || id || newTrackInstrument;
 
   // ===== Fabricated native state (the shapes of protocol.generated.ts)
+  // Every keyboard plays but the ones turned off (rust/native-window/src/midi.rs); handles are one per connection.
+  let midiHandle = 0;
+  function midiPorts() {
+    const open = S.midi.inputs, off = new Set(S.midi.off.flatMap(d => [d.id, d.name]).filter(Boolean));
+    S.midi.inputs = S.midi.devices.filter(d => !off.has(d.id) && !off.has(d.name))
+      .map(d => open.find(i => i.id === d.id) || {...d, handle: ++midiHandle, channel: null, arrived: false});
+    S.midi.current = S.midi.inputs.some(i => i.handle === S.midi.current) ? S.midi.current : 0;
+    S.midi.status = S.midi.inputs.length ? 'Connected · ' + S.midi.inputs.map(i => i.name).join(', ') : 'No keyboard connected. Plug one in to continue.';
+  }
   const S = {
     // The drum sampler (rust/native-audio/src/control/drum_samples.rs): user kits saved this session, the latest
     // import refusal or note, and pads whose file the test says is gone (by hash: they play the kit).
@@ -177,8 +186,8 @@ function runtime(config) {
     // (null: the device refused it). settings.deviceBuffer stands for a device that refuses every fixed size.
     output: {name: 'MacBook Pro Speakers', sampleRate: 48000, channels: 2, sampleFormat: 'f32', deviceId: null, available: true, changing: false, error: null, notice: null,
       buffer: 256, bufferFrames: 256, bufferRequested: 256},
-    midi: {enabled: false, input: null, chosen: null, devices: [], configuration: {root: 0, scale: 0, inKey: false, channel: null},
-      status: 'Your MIDI keyboard plays the selected instrument.', held: [], pedalled: [], sustain: false, wheel: 0, messages: 0, overflows: 0, error: null},
+    midi: {enabled: false, inputs: [], current: 0, off: [], on: [], waiting: [], daw: null, devices: [], configuration: {root: 0, scale: 0, inKey: false, channel: null},
+      status: 'Your MIDI keyboard plays the selected instrument.', held: [], pedalled: [], sustain: false, wheel: 0, modulation: 0, messages: 0, overflows: 0, error: null},
     music: {initialized: false, revision: 0, instrument: newTrackInstrument, preferences: {}, piano: {queued: 0, preparing: 0, cached: 0, pending: 0, loaded: 0, error: null}, scene: null, sceneOpened: 0},
     /** The page's scene reports (Message scene: {scene, chosen}), in order. */
     sceneReports: [],
@@ -268,6 +277,8 @@ function runtime(config) {
     /** The Library's songs (desktop_songs), in memory. The open song's music is the looper's; every other song keeps
         its `document` here. Seed with set({songs: {current, songs: [{id, name, created, modified, firstTake, document}]}}). */
     songs: {current: 'song-1', songs: [{id: 'song-1', name: null, created: Date.now(), modified: Date.now(), firstTake: null, document: null}], trash: [], next: 2},
+    /* The Library backups Settings offers ({name, madeMs, daily, audioLeftOut}), and the one it asked to restore. */
+    backups: [], restoring: null,
     /** What the songs are doing, published on the state lane ('songs') as src-tauri/src/songs.rs does: an open under
         way ({from, to, step}) and whether an export runs. Set it to show the page an engine phase (one from before a
         reload, say). */
@@ -430,7 +441,7 @@ function runtime(config) {
     looper = create({
       // The native looper's floor (Config::audio_count_in): an audio record target counts in at least a bar. The
       // website looper here records no audio, so the fake applies it as the native host's looper does.
-      clock: now, tempo: () => S.tempo, meter: () => 4, countIn: () => audioTarget() ? Math.max(1, S.click.countIn) : S.click.countIn,
+      clock: now, tempo: () => S.tempo, meter: () => 4, /* the legacy click setting; a song's signature is the looper's own */ countIn: () => audioTarget() ? Math.max(1, S.click.countIn) : S.click.countIn,
       // Each song its own number of tracks (1 up to TRACKS), as the native looper (loop_host.rs, Config::variable_tracks).
       lookahead: .1, lead: .05, loop: true, interval: 25, tracks: TRACKS, audio: audioHost, variableTracks: true,
       noteOn: (midi, velocity, _when, track) => voiceOn(midi, velocity, 'loop:' + track),
@@ -489,24 +500,85 @@ function runtime(config) {
   const recordingNow = () => publication && (publication.state === 'recording' || publication.state === 'overdubbing');
   const withAudio = () => publication?.withAudio ?? null;
   const audioTarget = () => { const armed = publication?.armed ?? 0; return S.audioTracks.tracks[armed]?.kind === 'audio' || withAudio() != null; };
-  // UI tests model the native volume document separately from the web looper.
-  let volume = {};
+  // UI tests model the native automation (volume, and every other lane) separately from the web looper.
+  let volume = {}, lanes = {};
   function loopData() {
     // The native host's view (loop_host.rs): every note (inactive takes too), the regions, each track's take groups.
     const view = {notes: looper.notes({all: true, pass: false}), regions: looper.regions(), takes: Array.from({length: TRACKS}, (_, t) => looper.takes(t)),
-      instruments: Array.from({length: TRACKS}, (_, t) => looper.instrument(t)), quantize: Array.from({length: TRACKS}, (_, t) => looper.quantized(t)), document: looper.snapshot()};
+      instruments: Array.from({length: TRACKS}, (_, t) => looper.instrument(t)), quantize: Array.from({length: TRACKS}, (_, t) => looper.quantized(t)), quantizeStrength: Array.from({length: TRACKS}, (_, t) => looper.quantizeStrength(t)), document: looper.snapshot()};
     if (view.document && Object.keys(volume).length) {
       view.document.version = 8;
       view.document.racks = {...view.document.racks, volume: clone(volume)};
     }
+    if (view.document && Object.keys(lanes).length) {
+      view.document.version = 10;
+      view.document.racks = {...view.document.racks, lanes: clone(lanes)};
+    }
+    seeSong(view);
     const key = JSON.stringify(view);
     if (key !== loopKey) { loopKey = key; loopRevision++; loopValue = {revision: loopRevision, ...view}; loopChangedAt = Date.now(); }
     return loopValue;
   }
+  // ===== Undo for Mute and Solo (rust/native-audio/src/control/settings_undo.rs): a press of a track's or the drums'
+  // that changed something is one step of the song's history. The website looper here keeps none for them, so the
+  // stand-in keeps the order: `latch` is such a press; `song` is a step of the looper's own, known by the song before
+  // it (its Mutes, Solos and instruments left out).
+  const steps = {done: [], undone: [], closed: false};
+  let song = null;
+  function seeSong({document, instruments: _played, ...parts}) {
+    const {muted: _m, soloed: _s, instruments: _i, drums: _d, ...rest} = document ?? {}, {strip, selected: _p, ...beat} = looper.drums ?? {};
+    const now = JSON.stringify([parts, rest, beat, {level: 0, pan: 0, reverb: 0, lowCut: 0, ...strip, mute: false, solo: false}]), before = song;
+    if (now === before) return;
+    song = now;
+    if (before == null || !looper.canUndo) return;
+    steps.done.push({song: before});
+    if (!looper.canRedo) steps.undone.length = 0;
+  }
+  const latches = {
+    mute: {get: t => looper.muted(t), set: (t, on) => looper.mute(t, on)},
+    solo: {get: t => looper.soloed(t), set: (t, on) => looper.solo(t, on)},
+    // Both in one edit are one step; no drums yet: the edit that makes them is the looper's own step.
+    drums: {get: () => looper.drums ? {mute: !!looper.drums.strip?.mute, solo: !!looper.drums.strip?.solo} : null,
+      set: (_t, change) => looper.drum({kind: 'setStrip', change}, null)},
+  };
+  function latchStep(latch, track, change) {
+    loopData();
+    const before = latches[latch].get(track), done = change(), after = latches[latch].get(track);
+    if (before != null && JSON.stringify(before) !== JSON.stringify(after)) { steps.done.push({latch, track, before, after}); newStep(); rackRedo.length = 0; }
+    return done;
+  }
+  /** A step the looper does not know of ends what could be redone. */
+  function newStep() { steps.undone.length = 0; steps.closed = true; }
+  function songHistory(action) {
+    loopData();
+    const undo = action === 'undo', from = undo ? steps.done : steps.undone, to = undo ? steps.undone : steps.done, top = from[from.length - 1];
+    if (top?.latch) { from.pop(); to.push(top); latches[top.latch].set(top.track, undo ? top.before : top.after); return; }
+    if (!undo && !canRedo()) return;
+    const before = song, kept = steps.done.slice(), ahead = steps.undone.slice();
+    looper[action](); loopData();
+    steps.done = kept; steps.undone = ahead;
+    if (song === before) return;
+    if (undo) {
+      // The edits of one gesture are one step of the looper's: it goes back past each change seen in it.
+      const latch = kept.findLastIndex(s => s.latch), at = kept.findLastIndex(s => s.song === song);
+      if (at > latch) kept.length = at; else if (!looper.canUndo) kept.length = latch + 1;
+      ahead.push({song: before}); steps.closed = false;
+    } else { ahead.pop(); kept.push({song: before}); }
+  }
+  const canUndo = () => looper.canUndo || steps.done.some(s => s.latch);
+  const canRedo = () => { const top = steps.undone[steps.undone.length - 1]; return top?.latch ? true : looper.canRedo && !steps.closed; };
+  /** Where a rack's step stands among the song's. */
+  const songPlace = () => { if (!looper) return ''; loopData(); return JSON.stringify([steps.done.length, song]); };
+  /** The engine publishes each frame: the song a lane edit made is read a moment after the edit's own reply. */
+  let unpublished = null;
+  const publishedLoop = () => { const value = loopData(); return unpublished && performance.now() < unpublished.until ? unpublished.value : value; };
   function transport() {
     const p = clone(publication) || {state: 'empty', layers: 0, beats: 0, beat: 0, cycle: {start: 0, end: 0}, waiting: false, countIn: false, message: '', armed: 0, loop: true, tracks: [], tracksInUse: 1, playable: false};
     p.tracks = (p.tracks || []).map((info, t) => ({...info, kind: S.audioTracks.tracks[t]?.kind || 'midi'}));
-    return {state: p, position: looper.position, tempo: S.tempo, pass: recordingNow() ? looper.pass() : [], canUndo: looper.canUndo, canRedo: looper.canRedo, answered};
+    // The position's renderer time and speed (beats a second, 0 at rest), as the engine says them: the page draws the
+    // playhead between its reads by these and the events lane's heard time (src/desktop/playhead.ts).
+    const travelling = ['playing', 'recording', 'overdubbing'].includes(p.state) && !p.waiting && !p.countIn;
+    return {state: p, position: looper.position, at: now(), rate: travelling ? S.tempo / 60 : 0, tempo: S.tempo, pass: recordingNow() ? looper.pass() : [], canUndo: canUndo(), canRedo: canRedo(), answered};
   }
   function clickState() {
     const running = publication && publication.state !== 'empty' && publication.state !== 'paused';
@@ -658,10 +730,11 @@ function runtime(config) {
   // as the engine does, from the catalog the Rust table writes (tests/fixtures/rack-catalog.json): each menu unit as it is
   // added, the shipped chains' units, the limits. Values clamp and show as the engine shows them; edits are undo steps of
   // the loop's undo (a gesture's moves one), interleaved with the looper's own by its revision; removing a track moves
-  // the racks after it up. Saved chains live in memory. Nothing sounds.
+  // the racks after it up. Saved chains live in memory. The song's shared channels are strips after the master, their
+  // controls and sends in `shared` (loop_format/shared.rs). Nothing sounds.
   const RACK = config.racks;
   const rackStrips = () => [...Array.from({length: TRACKS}, (_, t) => ({kind: 'track', track: t})), {kind: 'drums'}, {kind: 'master'}];
-  const sameStrip = (a, b) => a.kind === b.kind && (a.kind !== 'track' || a.track === b.track);
+  const sameStrip = (a, b) => a.kind === b.kind && a.track === b.track;
   const rackTrim = (v, p) => String(Number(v.toFixed(p)));
   function rackText(d, v) {
     switch (d.kind) {
@@ -676,7 +749,7 @@ function runtime(config) {
   }
   const rackOwn = [];
   const rackChainInfo = c => ({id: c.id, name: c.name, description: c.description, builtin: c.builtin, units: c.units.length, cost: c.cost});
-  S.racks = {revision: 1, strips: rackStrips().map(strip => ({strip, chain: null, name: null, changed: false, cost: 0, units: []})),
+  S.racks = {revision: 1, strips: rackStrips().map(strip => ({strip, chain: null, name: null, changed: false, cost: 0, units: []})), shared: [],
     menu: clone(RACK.menu), chains: RACK.chains.map(rackChainInfo), maxUnits: RACK.maxUnits, stripBudget: RACK.stripBudget,
     sessionBudget: RACK.sessionBudget, sessionCost: 0, notice: null};
   const rackUndo = [], rackRedo = [];
@@ -687,12 +760,15 @@ function runtime(config) {
     if (action?.kind === 'letGo') return clone(S.racks);
     // The saved chains read again (after an import, a rename, a delete): no strip changes.
     if (action?.kind === 'readChains') { S.racks.chains = [...RACK.chains, ...rackOwn].map(rackChainInfo); rackChanged(); return clone(S.racks); }
+    if (action?.kind === 'shared') return sharedEdit(action.edit, gesture);
     const view = S.racks.strips.find(s => sameStrip(s.strip, action.strip));
     if (!view) throw Error('There is no such strip.');
-    if (action.kind === 'volume') {
-      if (action.revision !== loopData().revision) throw Error('Stale volume edit');
-      const key = action.strip.kind === 'track' ? 'track' + action.strip.track : action.strip.kind;
-      if (action.points.length) volume[key] = clone(action.points); else delete volume[key];
+    if (action.kind === 'volume' || action.kind === 'lane') {
+      const was = loopData();
+      if (action.revision !== was.revision) throw Error('The song changed. Try the ' + (action.kind === 'volume' ? 'volume ' : '') + 'edit again.');
+      const [map, key] = action.kind === 'volume' ? [volume, stripId(action.strip)] : [lanes, stripId(action.strip) + ':' + action.to];
+      if (action.points.length) map[key] = clone(action.points); else delete map[key];
+      unpublished = {value: was, until: performance.now() + 16};
       return clone(S.racks);
     }
     const next = clone(view), units = next.units;
@@ -703,7 +779,10 @@ function runtime(config) {
         const template = RACK.units[action.type];
         if (!template) throw Error('The Add menu has no ' + action.type + '.');
         if (units.length >= RACK.maxUnits) throw Error('A strip holds ' + RACK.maxUnits + ' effects. Remove one to add another.');
-        units.splice(Math.min(action.at ?? units.length, units.length), 0, rackRename(clone(template), rackFresh(action.type, units)));
+        const unit = rackRename(clone(template), rackFresh(action.type, units));
+        // On a shared channel an effect starts fully wet: the tracks already give the dry sound.
+        if (action.strip.kind === 'shared') for (const p of unit.params) if (p.key === 'mix') { p.value = p.default = 1; p.text = rackText(p.display, 1); }
+        units.splice(Math.min(action.at ?? units.length, units.length), 0, unit);
         break;
       }
       case 'remove': units.splice(find(action.unit), 1); break;
@@ -752,23 +831,56 @@ function runtime(config) {
     const others = S.racks.strips.filter(s => s !== view).reduce((sum, s) => sum + s.cost, 0);
     if (others + next.cost > RACK.sessionBudget) throw Error('That is more than the engine can run at once: every rack together would need ' + (others + next.cost) + ' of ' + RACK.sessionBudget + '. Remove an effect from another strip first.');
     if (JSON.stringify(next) !== JSON.stringify(view)) {
-      const top = rackUndo[rackUndo.length - 1], revision = looper ? loopData().revision : 0;
-      if (!(gesture != null && top && top.gesture === gesture && !rackRedo.length && top.revision === revision))
-        rackUndo.push({strips: clone(S.racks.strips), revision, gesture: gesture ?? null});
-      rackRedo.length = 0;
+      rackStep(gesture);
       S.racks.strips[S.racks.strips.indexOf(view)] = next;
       rackChanged();
     }
+    return clone(S.racks);
+  }
+  /** A step to undo before an edit (a gesture's edits make one). */
+  function rackStep(gesture) {
+    const top = rackUndo[rackUndo.length - 1], place = songPlace();
+    if (!(gesture != null && top && top.gesture === gesture && !rackRedo.length && top.place === place))
+      rackUndo.push({strips: clone(S.racks.strips), shared: clone(S.racks.shared), place, gesture: gesture ?? null});
+    rackRedo.length = 0; newStep();
+  }
+  const emptyStrip = strip => ({strip, chain: null, name: null, changed: false, cost: 0, units: []});
+  const stripId = s => s.kind === 'track' || s.kind === 'shared' ? s.kind + s.track : s.kind;
+  /** One edit of the shared channels (loop_format/shared.rs SharedEdit). */
+  function sharedEdit(edit, gesture) {
+    const list = S.racks.shared, c = list.find(c => c.id === edit.id);
+    if (edit.kind !== 'add' && !c) return clone(S.racks);
+    const before = JSON.stringify(list), was = {strips: S.racks.strips.slice(), shared: clone(list)};
+    if (edit.kind === 'mute' || edit.kind === 'solo') { if (edit.on) c[edit.kind] = true; else delete c[edit.kind]; }
+    else {
+      const next = clone(list), n = next.find(c => c.id === edit.id);
+      const put = (o, k, v) => { if (v) o[k] = v; else delete o[k]; };
+      const within = (v, low, high) => Math.min(high, Math.max(low, v));
+      switch (edit.kind) {
+        case 'add': { let i = 1; while (next.some(c => c.name === 'Shared ' + i)) i++; next.push({id: Math.max(0, ...next.map(c => c.id)) + 1, name: 'Shared ' + i}); break; }
+        case 'remove': next.splice(next.indexOf(n), 1); break;
+        case 'rename': if (!edit.name.trim()) return clone(S.racks); n.name = edit.name.trim(); break;
+        case 'set': put(n, edit.control, edit.control === 'pan' ? within(edit.value, -1, 1) : edit.control === 'level' ? within(edit.value, -60, 6) : within(edit.value, 0, 400)); break;
+        case 'send': { const sends = n.sends ?? {}; put(sends, stripId(edit.strip), within(edit.value, 0, 1)); if (Object.keys(sends).length) n.sends = sends; else delete n.sends; break; }
+        default: throw Error('Invalid desktop command');
+      }
+      if (JSON.stringify(next) === before) return clone(S.racks);
+      rackStep(gesture);
+      S.racks.shared = next;
+      S.racks.strips = [...was.strips.filter(s => s.strip.kind !== 'shared' || next.some(c => c.id === s.strip.track)),
+        ...next.filter(c => !was.shared.some(w => w.id === c.id)).map(c => emptyStrip({kind: 'shared', track: c.id}))];
+    }
+    rackChanged();
     return clone(S.racks);
   }
   function rackChanged() { S.racks.revision++; S.racks.sessionCost = S.racks.strips.reduce((sum, s) => sum + s.cost, 0); }
   /** The loop's undo or redo: the newest rack edit when nothing in the looper moved since it, else the looper's. */
   function rackHistory(action) {
     const [from, to] = action === 'undo' ? [rackUndo, rackRedo] : [rackRedo, rackUndo];
-    const top = from[from.length - 1], revision = looper ? loopData().revision : 0;
-    if (!top || top.revision !== revision) return false;
-    from.pop(); to.push({strips: clone(S.racks.strips), revision, gesture: null});
-    S.racks.strips = top.strips; rackChanged(); return true;
+    const top = from[from.length - 1], place = songPlace();
+    if (!top || top.place !== place) return false;
+    from.pop(); to.push({strips: clone(S.racks.strips), shared: clone(S.racks.shared), place, gesture: null});
+    S.racks.strips = top.strips; S.racks.shared = top.shared; rackChanged(); return true;
   }
   /** Track `k` left the song: the racks after it move up a strip, the last track's empties. */
   function rackTrackRemoved(k) {
@@ -777,6 +889,11 @@ function runtime(config) {
       const from = tracks[t + 1];
       S.racks.strips[t] = from ? {...from, strip: {kind: 'track', track: t}} : {strip: {kind: 'track', track: t}, chain: null, name: null, changed: false, cost: 0, units: []};
     }
+    for (const c of S.racks.shared) {
+      const sends = Object.entries(c.sends ?? {}).filter(([key]) => key !== 'track' + k)
+        .map(([key, v]) => { const t = /^track(\d+)$/.exec(key); return [t && +t[1] > k ? 'track' + (+t[1] - 1) : key, v]; });
+      if (sends.length) c.sends = Object.fromEntries(sends); else delete c.sends;
+    }
     rackChanged();
   }
   function changeList() {
@@ -784,7 +901,7 @@ function runtime(config) {
     if (looper) { growTake(); knowTakes(); }
     const list = [['health', S.health], ['configuration', S.configuration], ['storage', S.storage], ['output', S.output], ['midi', S.midi],
       ['music', S.music], ['audioTracks', S.noAudioTracks ? null : S.audioTracks], ['soundFields', S.soundFields], ['click', clickState()],
-      ['loop', looper ? loopData() : null], ['transport', looper ? transport() : null],
+      ['loop', looper ? publishedLoop() : null], ['transport', looper ? transport() : null],
       ['drums', looper ? {revision: loopData().revision, machine: looper.drums ?? null, kitChanged: kitChanged()} : null], ['drumKits', drumKitList()], ['drumSamples', looper ? drumSamplesState() : null], ['library', S.library], ['instrumentCapture', S.instrumentCapture], ['songs', {...S.songsState, filesWaiting: S.songFiles.waiting.length, instrumentsWaiting: S.instrumentFiles.waiting.length}], ['racks', S.racks]];
     return list.map(([type, value]) => ({type, value}));
   }
@@ -831,8 +948,9 @@ function runtime(config) {
     // The drums' strip (post-fader) while metering and the song has drums: a steady level.
     const drums = S.metering && looper?.drums ? {peak: -12, rms: -20} : null;
     return {version: VERSION, audioTime: now(), peak: playing ? .4 : 0, rms: playing ? .1 : 0, strips, inputs, inputHolds, drums, spectrum,
+      shared: S.metering ? S.racks.shared.map(c => ({id: c.id, peak: -18, rms: -26, reductionsDb: S.signal?.sharedReductionsDb ?? [0, 0, 0, 0, 0, 0, 0, 0]})) : null,
       rackReductionsDb: S.metering ? S.signal?.rackReductionsDb ?? null : null,
-      outputReductionDb: S.metering ? S.signal?.reduction ?? 0 : null};
+      outputReductionDb: S.metering ? S.signal?.reduction ?? 0 : null, loudness: S.metering ? S.signal?.loudness ?? {integrated: -14.2, shortTerm: -12.6, truePeak: -1.0} : null};
   }
 
   // ===== Sound fields: a reply describes the addressed chain
@@ -903,6 +1021,8 @@ function runtime(config) {
       case 'chooseTake': accepted = looper.chooseTake(action.group, action.take) !== false; break;
       // As the native host (loop_host.rs apply_note_action): the layer is the Looper's own index.
       case 'deleteTake': accepted = !!looper.deleteTake(action.group, action.take); if (accepted) extra = {region: null, selection: []}; break;
+      case 'section': accepted = !!looper.section(action.op, action.to); if (accepted) extra = {region: null, selection: []}; break;
+      case 'audioShape': { const {kind: _, layer, ...change} = action; accepted = !!looper.shapeAudio(at(regionIndex(layer)), change); if (accepted) extra = {region: layer, selection: []}; break; }
       case 'regionTrim': accepted = !!looper.regionTrim(action.layer, action.start, action.end); if (accepted) extra = {region: action.layer, selection: []}; break;
       case 'regionMove': accepted = !!looper.regionMove(at(regionIndex(action.layer)), {dBeat: action.delta, ...(action.track != null ? {track: action.track} : {})}); break;
       case 'regionLoop': accepted = !!looper.regionLoop(at(regionIndex(action.layer)), action.times); break;
@@ -935,7 +1055,8 @@ function runtime(config) {
       return {id: song.id, name: song.name ?? null, created: song.created, modified, firstTake: song.firstTake ?? null, current, empty: current ? !music : !song.document};
     });
     rows.sort((a, b) => (b.current - a.current) || (b.modified - a.modified) || (b.created - a.created));
-    return {current: store.current, undoable: store.undoable ?? null, songs: rows};
+    const deleted = [...store.trash].sort((a, b) => b.deleted - a.deleted).map(({id, name, created, modified, firstTake, deleted}) => ({id, name: name ?? null, created, modified, firstTake: firstTake ?? null, deleted}));
+    return {current: store.current, undoable: store.undoable ?? null, songs: rows, deleted};
   }
   // An open as the engine runs it (rust/native-window/src/songs.rs open_song): refused while another opens or a pass
   // runs; the open song's music goes to its entry, the target's into the looper; the target is open.
@@ -1018,10 +1139,13 @@ function runtime(config) {
           const other = songList().songs.find(s => !s.current);
           revision = openSong(other ? other.id : makeSong());
         }
-        // The one deleted before it can no longer be undone: it goes to the Mac's Trash.
-        if (store.undoable) { const at = store.trash.findIndex(s => s.id === store.undoable); if (at >= 0) (store.macTrash ||= []).push(...store.trash.splice(at, 1)); }
         store.songs = store.songs.filter(s => s !== song); store.trash.push({...song, deleted: Date.now()}); store.undoable = song.id;
         return revision == null ? songList() : {...songList(), revision};
+      }
+      case 'remove': {
+        const at = store.trash.findIndex(s => s.id === action.id); if (at < 0) throw Error('That song is not in Recently deleted.');
+        (store.macTrash ||= []).push(...store.trash.splice(at, 1)); if (store.undoable === action.id) store.undoable = null;
+        return songList();
       }
       case 'restore': {
         if (!find(action.id)) {
@@ -1153,12 +1277,11 @@ function runtime(config) {
         // The songs' one rule (src-tauri/src/main.rs): while an open holds the looper, no record or clear.
         if ((action === 'record' || action === 'clear' || action === 'addTrack' || action === 'duplicateTrack' || action === 'duplicateTrackEmpty' || action === 'removeTrack') && S.songsState.opening && S.songsState.opening.step !== 'loaded') throw Error('One moment: a song is opening.');
         switch (action) {
-          case 'undo': case 'redo': if (!rackHistory(action)) looper[action](); break;
+          case 'undo': case 'redo': if (!rackHistory(action)) songHistory(action); break;
           case 'record': case 'finish': case 'play': case 'stop': case 'clear': looper[action](); break;
           case 'arm': looper.arm(track); break;
           case 'targets': looper.recordTargets(track ?? null, value ?? null); break; // the engine's checks (looper.rs record_targets)
-          case 'mute': looper.mute(track, !!value); break;
-          case 'solo': looper.solo(track, !!value); break;
+          case 'mute': case 'solo': latchStep(action, track, () => looper[action](track, !!value)); break;
           case 'clearTrack': looper.clearTrack(track); break;
           // One track more or fewer in the song (main.rs "addTrack"/"removeTrack"): the looper refuses past either end.
           // The track comes in empty (looper.rs add_track) on Studio Piano (loop_host.rs NEW_TRACK_INSTRUMENT).
@@ -1182,7 +1305,9 @@ function runtime(config) {
           case 'loop': looper.setLoop(!!value); break;
           case 'clearMovement': looper.regionClearMovement(value); break;
           case 'quantize': looper.quantize(track, value); break;
+          case 'quantizeStrength': looper.setQuantizeStrength(track, value, message.gesture ?? undefined); break;
           case 'length': looper.setLength(value); break;
+          case 'meter': looper.setMeter(Math.floor(value / 100) + '/' + (value % 100)); break;
           case 'locate': looper.locate(value); break;
           default: unsupported.push('loop:' + action);
         }
@@ -1200,7 +1325,9 @@ function runtime(config) {
       case 'drum': {
         if (message.edit?.kind === 'recordHit') throw Error('A live pad is a drumHit, not an edit.');
         if (message.edit?.kind === 'setKit' && !config.drumKits.some(k => k.id === message.edit.kit)) throw Error('There is no drum kit called ' + message.edit.kit + '.');
-        const drum = looper.drum(message.edit, message.gesture ?? null);
+        const change = message.edit?.kind === 'setStrip' ? message.edit.change : null, edit = () => looper.drum(message.edit, message.gesture ?? null);
+        // Mute and Solo alone are a step of their own (hand_drum); every other edit is one of the looper's.
+        const drum = change && change.level == null && change.pan == null && change.reverb == null ? latchStep('drums', null, edit) : edit();
         return {drum, revision: loopData().revision};
       }
       case 'drumSample': return drumSample(message.action);
@@ -1229,7 +1356,10 @@ function runtime(config) {
         if (Number.isFinite(message.tempo)) S.tempo = message.tempo;
         return {requestId: message.requestId, revision: loopData().revision, settingsRevision, tempo: S.tempo};
       }
-      case 'mixer': { const prefs = S.music.preferences; const strip = S.configuration.mixerStrips[message.strip]; ((prefs.mixer ||= {})[strip] ||= {})[message.key] = message.value; return null; }
+      case 'mixer': { const prefs = S.music.preferences; const strip = S.configuration.mixerStrips[message.strip]; ((prefs.mixer ||= {})[strip] ||= {})[message.key] = message.value;
+        // A reverb and a low cut come back published, as the engine publishes each strip's.
+        if (message.key === 'reverb' || message.key === 'lowCut') { if (message.key === 'reverb') prefs.mixer[strip].reverbAdded = true; S.music.preferences = structuredClone(prefs); S.music.revision = ++settingsRevision; }
+        return null; }
       case 'trackKind': {
         const info = publication?.tracks?.[message.track];
         if (!info || info.layers > 0 || S.audioTracks.recording != null) return null; // the engine refuses by not changing
@@ -1287,18 +1417,24 @@ function runtime(config) {
         return S.output;
       }
       case 'midiConnect': {
-        S.midi.enabled = true;
-        const want = message.chosen && S.midi.devices.find(d => d.id === message.chosen.id || d.name === message.chosen.name);
-        S.midi.input = want || S.midi.devices[0] || null; if (S.midi.input) S.midi.chosen = clone(S.midi.input);
-        S.midi.status = S.midi.input ? S.midi.input.name + ' is connected.' : 'No MIDI keyboard found.'; return null;
+        if (!S.midi.enabled) { S.midi.enabled = true; S.midi.off = clone(message.off); S.midi.on = clone(message.on); }
+        midiPorts(); return null;
       }
-      case 'midiSelect': {
-        const d = S.midi.devices.find(x => x.id === message.id); if (!d) return null;
-        S.midi.enabled = true; S.midi.input = clone(d); S.midi.chosen = clone(d); S.midi.status = d.name + ' is connected.'; return null;
+      case 'midiSwitch': {
+        const d = S.midi.devices.find(d => d.id === message.id) || {id: message.id, name: ''};
+        S.midi.off = S.midi.off.filter(x => x.id !== d.id);
+        S.midi.enabled = true;
+        if (!message.on) S.midi.off.push(clone(d));
+        midiPorts(); return null;
+      }
+      case 'midiChannel': {
+        const input = S.midi.inputs.find(i => i.id === message.device.id);
+        if (input) input.channel = message.channel;
+        return null;
       }
       // The scene the page shows, kept with the open song's mix (song_mix_host.rs).
       case 'scene': S.sceneReports.push({scene: clone(message.scene), chosen: !!message.chosen}); S.music = {...S.music, scene: clone(message.scene)}; return null;
-      case 'midiDisconnect': S.midi.enabled = false; S.midi.input = null; S.midi.status = 'MIDI keyboard disconnected.'; return null;
+      case 'midiDisconnect': S.midi.enabled = false; S.midi.inputs = []; S.midi.current = 0; S.midi.status = 'MIDI keyboard disconnected.'; return null;
       case 'midiModulation': case 'midiDisplay': case 'midiVelocity': return null;
       case 'midiConfigure': S.midi.configuration = clone(message.configuration); return null;
       default: return null; // chooseOutput, testOutput, midi*, organ, sound, bend, drag, audioRefresh: accepted, no state
@@ -1415,7 +1551,7 @@ function runtime(config) {
     switch (name) {
       case 'desktop_events': {
         const events = queue.splice(0);
-        return {version: VERSION, closeRequest: S.closeRequest, health: clone(S.health), clock: {time: now(), sampleRate: 48000, held: voices.size, leases: 0}, events, receipts: clone(receipts)};
+        return {version: VERSION, closeRequest: S.closeRequest, health: clone(S.health), clock: {time: now(), heard: now(), sampleRate: 48000, held: voices.size, leases: 0}, events, receipts: clone(receipts)};
       }
       case 'desktop_state': return stateDelta(args?.afterRevision ?? 0);
       case 'desktop_meters': return meters();
@@ -1492,6 +1628,8 @@ function runtime(config) {
             if (S.exportFail) { const why = S.exportFail; S.exportFail = null; throw Error(why); }
           }
           stopped();
+          // An audio file comes back measured (BS.1770).
+          if (audio && ['wav', 'flac', 'm4a', 'mp3', 'aiff'].includes(request.kind)) Object.assign(receipt, {loudness: -14.2, truePeak: -1.0});
           S.lastExport = receipt.path;
           end('finished', {receipt: clone(receipt)});
           return clone(receipt);
@@ -1702,6 +1840,9 @@ function runtime(config) {
       case 'desktop_update':
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
         if (args.request?.action === 'progress') return {phase: 'idle'};
+        // The Library backups Settings lists: whatever the test put in `backups`; what it asked to restore is kept.
+        if (args.request?.action === 'backupList') return S.backups ?? [];
+        if (args.request?.action === 'restore') { S.restoring = args.request.name; return {scheduled: true}; }
         throw Error('Updates require a packaged release.');
       case 'desktop_settings': {
         if (args?.version !== VERSION) throw Error('Unsupported NOTE desktop bridge version');
@@ -1842,7 +1983,7 @@ function runtime(config) {
         peak holds the same way (absent: held from the levels for 1.5 s). */
     set(patch) {
       const p = clone(patch) || {};
-      if ('loop' in p) { const doc = p.loop; volume = clone(doc?.racks?.volume || {}); delete p.loop; if (doc == null) looper.clear(); else if (!looper.load(doc, '')) throw Error('fake desktop: the loop document was refused'); followKinds(); }
+      if ('loop' in p) { const doc = p.loop; volume = clone(doc?.racks?.volume || {}); lanes = clone(doc?.racks?.lanes || {}); delete p.loop; if (doc == null) looper.clear(); else if (!looper.load(doc, '')) throw Error('fake desktop: the loop document was refused'); followKinds(); }
       if ('tempo' in p) { S.tempo = p.tempo; delete p.tempo; }
       if ('levels' in p) { S.levels = p.levels; delete p.levels; }
       if ('holds' in p) { S.holds = p.holds; delete p.holds; }
@@ -1854,7 +1995,7 @@ function runtime(config) {
     /** Run a desktop_command message as if the page had sent it. */
     send: message => clone(command(message)),
     /** An engine event on the events lane, as the native side would send it (a chord's readout: {type: 'chord', chord}). */
-    emit: (type, fields) => { edge(type, fields); return true; },
+    emit: (type, fields) => { edge(type, type === 'midi' ? {device: S.midi.current || S.midi.inputs[0]?.handle || 0, ...fields} : fields); return true; },
     /** Every invoke so far: {name, args, at}. */
     commands: () => clone(commands),
     /** The desktop_command messages the page sent, optionally of one type. */

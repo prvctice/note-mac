@@ -290,7 +290,7 @@ pub async fn desktop_export(
         // real time; the session's audio thread and host are not involved.
         let worker = std::thread::Builder::new()
             .name("note-export".into())
-            .spawn(move || -> Result<(f64, u32), String> {
+            .spawn(move || -> Result<(f64, u32, bool, Option<f32>, Option<f32>), String> {
                 // A bounce must not take cores from the live session
                 // (note_native_audio::thread_class).
                 note_native_audio::thread_class::enter(note_native_audio::thread_class::ThreadClass::Utility);
@@ -299,7 +299,7 @@ pub async fn desktop_export(
                         progress.renders(done, total);
                     })?;
                     progress.phase(wire::ExportPhase::Finishing);
-                    return Ok((rendered.seconds(), rendered.missing_takes));
+                    return Ok((rendered.seconds(), rendered.missing_takes, rendered.float_for_headroom, None, None));
                 }
                 match codec {
                     Some(codec) => bounce::write_audio_finished(song, &setup, codec, finish, &target, Some(stop), &mut |stage| {
@@ -308,19 +308,19 @@ pub async fn desktop_export(
                             bounce::Stage::Finishing => progress.phase(wire::ExportPhase::Finishing),
                         }
                     })
-                    .map(|r| (r.seconds(), r.missing_takes)),
+                    .map(|r| (r.seconds(), r.missing_takes, false, r.loudness, r.true_peak)),
                     None => {
                         progress.phase(wire::ExportPhase::Finishing);
                         let bytes =
                             bounce::document_midi(&song.document, song.tempo, &instruments, &title)?;
                         bounce::publish_bytes(&target, &bytes)?;
                         // It ends on the bar line after the music.
-                        Ok((song.midi_beats() * 60.0 / song.tempo, 0))
+                        Ok((song.midi_beats() * 60.0 / song.tempo, 0, false, None, None))
                     }
                 }
             })
             .map_err(|e| e.to_string())?;
-        let (seconds, missing) = tauri::async_runtime::spawn_blocking(move || {
+        let (seconds, missing, raised, loudness, true_peak) = tauri::async_runtime::spawn_blocking(move || {
             worker
                 .join()
                 .unwrap_or_else(|_| Err("The export stopped unexpectedly.".into()))
@@ -340,6 +340,9 @@ pub async fn desktop_export(
             folder,
             seconds,
             missing_takes: (missing > 0).then_some(missing),
+            float_for_headroom: raised.then_some(true),
+            loudness,
+            true_peak,
         }))
     }
     .await;

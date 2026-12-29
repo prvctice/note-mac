@@ -15,6 +15,7 @@ mod outputs;
 mod panels;
 mod video_out;
 mod edits;
+mod focus;
 mod export;
 mod instrument_file;
 mod legacy_id;
@@ -24,6 +25,7 @@ mod make;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod menu;
 mod qa;
+mod restoring;
 mod qa_close;
 mod qa_midi;
 mod settings;
@@ -39,7 +41,7 @@ use note_native_audio::library::Catalog;
 use note_native_window::session::{Command, Handle, Status, Worker};
 use serde_json::{json, Value};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI32, Ordering},
         Mutex,
@@ -115,16 +117,20 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
             Command::InitializePreferences(settings)
         }
         Message::Ensure => Command::OpenDevice,
-        Message::MidiConnect { chosen }
-            if chosen
-                .as_ref()
-                .is_none_or(|c| c.id.len() <= 512 && c.name.len() <= 512) =>
+        Message::MidiConnect { off, on }
+            if off.len() + on.len() <= 256
+                && off.iter().chain(&on).all(|d| d.id.len() <= 512 && d.name.len() <= 512) =>
         {
-            Command::MidiConnect(chosen)
+            Command::MidiConnect(off, on)
         }
         Message::MidiDisconnect => Command::MidiDisconnect,
         Message::MidiRefresh => Command::MidiRefresh,
-        Message::MidiSelect { id } if id.len() <= 512 => Command::MidiSelect(id),
+        Message::MidiSwitch { id, on } if id.len() <= 512 => Command::MidiSwitch(id, on),
+        Message::MidiChannel { device, channel }
+            if device.id.len() <= 512 && device.name.len() <= 512 && channel.is_none_or(|c| c < 16) =>
+        {
+            Command::MidiChannel(device, channel)
+        }
         Message::MidiConfigure { configuration } if configuration.valid() => {
             Command::MidiConfigure(configuration)
         }
@@ -288,8 +294,9 @@ fn translate(message: Message, library: Option<&Catalog>) -> Result<Command, Str
             action,
             track,
             value,
+            gesture,
             ..
-        } => Command::Loop(song_control::loop_command(&action, track, value)?),
+        } => Command::Loop(song_control::loop_command(&action, track, value, gesture)?),
         Message::RenameTrack { track, name } => Command::Loop(
             song_control::rename_track(track, name).ok_or("Invalid desktop command")?,
         ),
@@ -427,7 +434,7 @@ async fn desktop_command(
     }
     if matches!(
         &message,
-        Message::On { .. } | Message::AuditionOn { .. } | Message::DrumHit { .. } | Message::MidiConnect { .. } | Message::MidiSelect { .. }
+        Message::On { .. } | Message::AuditionOn { .. } | Message::DrumHit { .. } | Message::MidiConnect { .. } | Message::MidiSwitch { .. }
     ) || matches!(&message,Message::Loop {action,..} if matches!(action.as_str(),"record"|"play")) {
         require_live_input_ready(state.handle.lifecycle().phase(), &state.handle.snapshot())?;
     }
@@ -902,6 +909,16 @@ async fn desktop_save(state: tauri::State<'_, Desktop>) -> Result<(), String> {
 
 #[tauri::command]
 fn desktop_diagnostic(value: Value, state: tauri::State<Desktop>) -> Result<(), String> {
+    // The page's own uncaught errors, for the log (client.ts).
+    if let Some(error) = value.get("pageError").and_then(Value::as_str) {
+        note_native_audio::logbook::write(format!("page error: {error}"));
+        return Ok(());
+    }
+    // A problem told to the person (src/core/messages.ts), without a name.
+    if let Some(message) = value.get("message").and_then(Value::as_str) {
+        note_native_audio::logbook::write(format!("told: {message}"));
+        return Ok(());
+    }
     if let Some(dir) = &state.qa_dir {
         std::fs::write(
             dir.join("frontend.json"),
@@ -1075,13 +1092,33 @@ fn desktop_qa_drop(state: tauri::State<Desktop>, paths: Vec<PathBuf>) -> Result<
 fn starts_with_sound(hard_muted: bool, qa_run: bool, qa_bundle: bool) -> bool {
     !hard_muted && !qa_run && !qa_bundle
 }
+/// Where the log goes: the Mac's folder for logs, under the data folder's own
+/// name. A QA run and a chosen data folder keep theirs inside their own.
+fn log_folder(data_dir: &Path, chosen: bool, qa_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) = qa_dir {
+        return Some(dir.join("logs"));
+    }
+    if chosen {
+        return Some(data_dir.join("logs"));
+    }
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Logs").join(data_dir.file_name()?))
+}
+
 fn main() {
     // Packaging inspects this before any WebView, device or user data is opened.
     if std::env::args().any(|arg| arg == "--bridge-version") {
         println!("NOTE-DESKTOP-PROTOCOL:{}", wire::VERSION);
         return;
     }
+    // Only the words on screen while another NOTE restores a backup.
+    if std::env::args().nth(1).as_deref() == Some(restoring::FLAG) {
+        restoring::window();
+        return;
+    }
     update::wait_for_parent();
+    // A restore Settings asked for happens before anything opens the Library.
+    let restored = update::backup::restore_asked();
     if let Some(result) = update::backup::cli() {
         if let Err(e) = result { eprintln!("NOTE backup failed. {e}"); std::process::exit(1); }
         return;
@@ -1114,6 +1151,9 @@ fn main() {
                 .map(|dir| dir.with_file_name("NOTE"))
         })
         .expect("NOTE could not find an application data directory");
+    if let Some(dir) = log_folder(&data_dir, std::env::var_os("NOTE_DESKTOP_DATA_DIR").is_some(), qa_dir.as_deref()) {
+        note_native_audio::logbook::start(&dir, env!("CARGO_PKG_VERSION"));
+    }
     // Bring the old bundle id's web view data and defaults across, once, before
     // any web view opens (legacy_id.rs). Only the real app does this: QA runs,
     // the QA bundle and a chosen data folder never touch the person's Library.
@@ -1125,7 +1165,7 @@ fn main() {
         if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
             let library = PathBuf::from(home).join("Library");
             if let Some(report) = legacy_id::migrate(&library, &data_dir.join(legacy_id::MARKER), legacy_id::OLD_ID, legacy_id::NEW_ID) {
-                eprintln!("NOTE moved from {}: {report:?}", legacy_id::OLD_ID);
+                note_native_audio::report!("NOTE moved from {}: {report:?}", legacy_id::OLD_ID);
             }
         }
     }
@@ -1135,6 +1175,9 @@ fn main() {
     // The song list first: it may complete an interrupted open of
     // current-loop.json, which the session restores below.
     let songs = songs::start(&data_dir);
+    if let Some(words) = restored.or_else(|| update::backup::not_begun(&data_dir)) {
+        songs.say(words);
+    }
     let library = library::start(&data_dir);
     let catalog = library.as_ref().map(|l| l.catalog());
     let maker = make::Maker::start(make::Setup {
@@ -1173,7 +1216,7 @@ fn main() {
     let handle = worker.handle.clone();
     #[cfg(unix)]
     let mut agent_endpoint = agent_song::start(&data_dir, handle.clone(), songs.clone())
-        .inspect_err(|error| eprintln!("NOTE live song controls: {error}")).ok();
+        .inspect_err(|error| note_native_audio::report!("NOTE live song controls: {error}")).ok();
     let lifecycle = handle.lifecycle().clone();
     let mut context = tauri::generate_context!();
     context.set_assets(Box::new(
@@ -1404,8 +1447,13 @@ fn main() {
             }
         })
         .on_window_event(|window, event| {
-            // The audience window never owns transport, held notes or the app's quit sequence.
-            if window.label() == video_out::LABEL { return; }
+            // The audience window never owns transport or the app's quit sequence; leaving NOTE from it is still leaving.
+            if window.label() == video_out::LABEL {
+                if matches!(event, tauri::WindowEvent::Focused(false)) {
+                    focus::lost(window.app_handle(), |app| app.state::<Desktop>().handle.release_player());
+                }
+                return;
+            }
             match event {
                 tauri::WindowEvent::Focused(true) => menu::window_front(window.app_handle(), window.label(), false),
                 tauri::WindowEvent::Destroyed => menu::window_front(window.app_handle(), window.label(), true),
@@ -1423,7 +1471,9 @@ fn main() {
                             state.panels.lock().unwrap_or_else(|e| e.into_inner()).moved(panel, bounds);
                         }
                     }
-                    tauri::WindowEvent::Focused(false) => state.handle.release_player(),
+                    tauri::WindowEvent::Focused(false) => {
+                        focus::lost(window.app_handle(), |app| app.state::<Desktop>().handle.release_player())
+                    }
                     tauri::WindowEvent::Destroyed => {
                         // A Fill held in the window cannot be let go from it any more.
                         if panels::holds_fill(panel) {
@@ -1450,7 +1500,8 @@ fn main() {
                 // A recording dropped on the window becomes an instrument.
                 // A recording dropped on the window becomes an instrument, unless the Drums grid takes it (drop.rs).
                 tauri::WindowEvent::DragDrop(drag) => file_drag(window, &state, drag, true),
-                tauri::WindowEvent::Focused(false) => {
+                tauri::WindowEvent::Focused(false) => focus::lost(window.app_handle(), |app| {
+                    let state = app.state::<Desktop>();
                     let before=state.handle.snapshot();
                     state.handle.release_player();
                     if before.audio.as_ref().is_some_and(|a| a.held > 0) {
@@ -1464,7 +1515,7 @@ fn main() {
                             });
                         }
                     }
-                },
+                }),
                 tauri::WindowEvent::CloseRequested { api,.. } if !state.closing.allowed() => {
                     api.prevent_close();closing::request(window.app_handle(),note_native_audio::lifecycle::Intent::Window);
                 }
@@ -1524,8 +1575,8 @@ fn main() {
                         );
                     }
                 }
-                app.state::<songs::State>().quit();
                 update::restart(app);
+                note_native_audio::logbook::ended_cleanly();
                 let code = state.qa_exit.load(Ordering::Acquire);
                 if code != 0 {
                     std::process::exit(code);
@@ -1540,6 +1591,13 @@ mod tests {
     use note_core::looper;
     fn translate_test(message: Message) -> Result<Command, String> {
         translate(message, None)
+    }
+    #[test]
+    fn the_log_is_named_after_the_data_folder_and_stays_inside_a_chosen_one() {
+        let data = Path::new("/d/Some Preview");
+        assert!(log_folder(data, false, None).unwrap().ends_with("Library/Logs/Some Preview"));
+        assert_eq!(log_folder(data, true, None), Some(data.join("logs")));
+        assert_eq!(log_folder(data, false, Some(Path::new("/q"))), Some(PathBuf::from("/q/logs")));
     }
     /// The QA workflows' suite table is the engine's, entry for entry.
     #[test]
@@ -1682,6 +1740,7 @@ mod tests {
                 track: Some(track),
                 value: Some(1.0),
                 ticket: None,
+                gesture: None,
             })
         };
         let past = note_core::config::TRACK_COUNT as u8;
@@ -1695,7 +1754,8 @@ mod tests {
                 action: "targets".into(),
                 track: Some(past),
                 value: None,
-                ticket: None
+                ticket: None,
+                gesture: None,
             }),
             Ok(Command::Loop(looper::Command::RecordTargets { midi: None, .. }))
         ));
@@ -1725,6 +1785,7 @@ mod tests {
             track: None,
             value: None,
             ticket,
+            gesture: None,
         };
         assert!(matches!(
             request(record(Some(9)), None),

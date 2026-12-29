@@ -119,6 +119,9 @@ export async function launch({root = null, serving = {}, width = 1440, height = 
   const proc = temp.own(spawn(chrome, chromeFlags(['--headless=new', '--mute-audio', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling',
     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--hide-scrollbars', `--window-size=${width},${height}`,
+    // Motion on, whatever the machine asks: CI's machines have Reduce motion set, and these tests watch things move (one
+    // that wants it reduced asks the page, with Emulation.setEmulatedMedia).
+    '--force-prefers-no-reduced-motion',
     ...flags, 'about:blank']), {stdio: 'ignore'}));
   // Closing: Chrome is asked to close (Browser.close) and given a few seconds to exit cleanly, then the profile goes
   // (which kills it if it is still there, and removes a code-sign clone it left). On the process's exit (a test that
@@ -205,7 +208,9 @@ function makePage({send, on, once}, {base}) {
     async keyUp(k, modifiers = 0) { const [code, kc] = keyInfo(k); await send('Input.dispatchKeyEvent', {type: 'keyUp', key: k, code, windowsVirtualKeyCode: kc, modifiers}); },
     async key(k, modifiers = 0, hold = 0) { await page.keyDown(k, modifiers); if (hold) await sleep(hold); await page.keyUp(k, modifiers); },
     mouse(type, x, y, extra = {}) {
-      return send('Input.dispatchMouseEvent', {type, x, y, button: type === 'mouseMoved' ? 'none' : 'left',
+      // A held move names its button, as a real drag's does: without it a busy Chrome can take the pointer's capture away
+      // at the first move, and the drag ends where it began.
+      return send('Input.dispatchMouseEvent', {type, x, y, button: type === 'mouseMoved' && !extra.held ? 'none' : 'left',
         buttons: type === 'mousePressed' || (type === 'mouseMoved' && extra.held) ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1, ...extra});
     },
     async click(x, y, modifiers = 0) { await page.mouse('mouseMoved', x, y); await page.mouse('mousePressed', x, y, {modifiers}); await page.mouse('mouseReleased', x, y, {modifiers}); },

@@ -96,6 +96,9 @@ fn write(
         folder: parent.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
         seconds: stems.frames as f64 / f64::from(stems.rate),
         missing_takes: (stems.missing_takes > 0).then_some(stems.missing_takes),
+        float_for_headroom: stems.raised.then_some(true),
+        loudness: None,
+        true_peak: None,
     })
 }
 

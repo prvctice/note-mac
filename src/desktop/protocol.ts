@@ -1,7 +1,7 @@
 // Client read models compose the three generated Rust wire lanes. Domain state
 // remains native-owned; these aliases do not define another wire protocol.
 import type {TakeGroup} from '../record/note-looper.js';
-import type {AudioClock, AudioPressure, Health, Configuration, MusicState, NativeState, OutputState, ClickState, LoopData, TransportState, Event, EventReceipts, MeterReading, SpectrumReading, StorageState, AudioState, SoundState, LibraryState, InstrumentCapture, SongsState, DrumState, DrumKit, DrumSamplesState, RackState} from '../platform/protocol.generated.js';
+import type {AudioClock, AudioPressure, Health, Configuration, MusicState, NativeState, OutputState, ClickState, LoopData, TransportState, Event, EventReceipts, MeterReading, SpectrumReading, LoudnessReading, SharedMeterReading, StorageState, AudioState, SoundState, LibraryState, InstrumentCapture, SongsState, DrumState, DrumKit, DrumSamplesState, RackState} from '../platform/protocol.generated.js';
 export {DESKTOP_BRIDGE_VERSION, ENGINE_TRACK_COUNT} from '../platform/protocol.generated.js';
 export type {Message as DesktopCommand, Event as Edge} from '../platform/protocol.generated.js';
 /** The audio's pressure as a host publishes it with health; every field optional (a host publishes what it has).
@@ -15,7 +15,7 @@ export type LoopView = Omit<LoopData, 'takes'> & TransportState & {takes: TakeGr
 /** inputs: audio-track input levels (one per track) while the input is open; inputHolds their peak holds (dB, null for
     silence); drumsMeter the drums' strip (post-fader) while metering; spectrum the live spectrum of the strip the Mixer's
     display asked for (Message spectrum), while metering. */
-export type AudioView = MusicState & AudioClock & {peak: number; rms: number; meters: MeterReading[] | null; inputs: MeterReading[] | null; inputHolds: (number | null)[] | null; drumsMeter?: MeterReading | null; spectrum?: SpectrumReading | null; outputReductionDb?: number | null; rackReductionsDb?: number[][] | null; click: ClickState; loop: LoopView | null};
+export type AudioView = MusicState & AudioClock & {peak: number; rms: number; meters: MeterReading[] | null; inputs: MeterReading[] | null; inputHolds: (number | null)[] | null; drumsMeter?: MeterReading | null; spectrum?: SpectrumReading | null; outputReductionDb?: number | null; rackReductionsDb?: number[][] | null; shared?: SharedMeterReading[] | null; loudness?: LoudnessReading | null; click: ClickState; loop: LoopView | null};
 export type DesktopSnapshot = Omit<Health, 'audioPressure'> & {version: typeof import('../platform/protocol.generated.js').DESKTOP_BRIDGE_VERSION;
     configuration: Configuration; storage: StorageState; midi:NativeState; output:OutputState|null; audio: AudioView | null; events: Event[]; receipts: EventReceipts;
     /** 'stale' from a missed state delta until the full state it asks for arrives (ts-ui #13): the loop, transport

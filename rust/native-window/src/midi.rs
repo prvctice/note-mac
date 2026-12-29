@@ -1,7 +1,7 @@
 //! Native port adapter. CoreMIDI/ALSA/Windows bytes cross a dedicated bounded
 //! queue; parsing and the shared musical policy run only in the music worker.
 use midir::{MidiInput, MidiInputConnection};
-use note_core::midi_input::{NativeConfiguration, NativeDevice, NativeState};
+use note_core::midi_input::{NativeConfiguration, NativeDevice, NativeInput, NativeState};
 use note_native_audio::audio_input::mono_ns;
 use note_native_audio::control::{Forget, Host, MidiPlayer};
 use std::sync::{
@@ -55,32 +55,41 @@ fn daw_button(status: u8, number: u8, value: u8) -> Option<(u8, bool)> {
     };
     Some((button, status != 0x80 && value > 0))
 }
-fn choose_input<'a>(
-    devices: &'a [NativeDevice],
-    chosen: Option<&NativeDevice>,
-    waiting: bool,
-) -> Option<&'a NativeDevice> {
-    if let Some(saved) = chosen {
-        let mut named = devices
-            .iter()
-            .filter(|d| !saved.name.is_empty() && d.name == saved.name);
-        return devices
-            .iter()
-            .find(|d| !saved.id.is_empty() && d.id == saved.id)
-            .or_else(|| {
-                let first = named.next()?;
-                named.next().is_none().then_some(first)
-            });
-    }
-    if waiting {
-        return None;
-    }
-    devices.iter().find(|d| !mini_port(&d.name, "daw"))
+/// A port that is not a keyboard: a controller's DAW or control-surface port
+/// (opened as one it would double what the keys send, or play its buttons as
+/// notes) and macOS's own bus. Left closed unless the player turns it on.
+fn not_a_keyboard(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    let mut words = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty());
+    mini_port(name, "daw")
+        || lower.starts_with("iac ")
+        || words.any(|w| matches!(w, "daw" | "mcu" | "hui" | "mackie"))
 }
+/// Whether `saved` (a choice kept between runs) is this device: by id, or by
+/// name once its saved id is nowhere to be seen (some ports come back with a
+/// new one).
+fn chosen(saved: &[NativeDevice], device: &NativeDevice, present: &[NativeDevice]) -> bool {
+    saved.iter().any(|s| {
+        (!s.id.is_empty() && s.id == device.id)
+            || (!s.name.is_empty() && s.name == device.name && !present.iter().any(|p| p.id == s.id))
+    })
+}
+fn same_device(a: &NativeDevice, b: &NativeDevice) -> bool {
+    a.id == b.id || (!a.name.is_empty() && a.name == b.name)
+}
+/// Whether a port plays: every keyboard does until the player turns it off.
+fn plays(device: &NativeDevice, off: &[NativeDevice], on: &[NativeDevice], present: &[NativeDevice]) -> bool {
+    !chosen(off, device, present) && (!not_a_keyboard(&device.name) || chosen(on, device, present))
+}
+
+/// Ports can still be appearing this long after MIDI comes on; they were
+/// plugged in all along.
+const SETTLE_SECONDS: f64 = 2.0;
 
 struct Packet {
     daw: bool,
-    generation: u64,
+    /// The connection it came through; one since closed is stale.
+    handle: u32,
     len: usize,
     bytes: [u8; PACKET_BYTES],
     /// The port's timestamp (midir: microseconds on the platform's MIDI
@@ -134,38 +143,26 @@ fn online_source(id: &str) -> Option<coremidi::Source> {
 }
 
 struct InputPort {
-    _connection: MidiInputConnection<()>,
+    /// None only for a test's stand-in port.
+    _connection: Option<MidiInputConnection<()>>,
     #[cfg(target_os = "macos")]
-    source: coremidi::Source,
+    source: Option<coremidi::Source>,
 }
 impl InputPort {
     fn current(&self, id: &str) -> bool {
         #[cfg(target_os = "macos")]
-        { online_source(id).as_ref() == Some(&self.source) }
+        { self.source.is_none() || online_source(id) == self.source }
         #[cfg(not(target_os = "macos"))]
         { let _ = id; true }
     }
 }
 
-/// The keyboard link: the only record of whether MIDI is on and which
-/// keyboard is open. `NativeState.enabled`, `input` and the "waiting"
-/// status are read from it.
-enum Link {
-    /// MIDI is off.
-    Disabled,
-    /// On, no keyboard open: the chosen keyboard opens when it appears, or
-    /// (with none chosen) the first one does.
-    Searching,
-    /// On, waiting for the chosen keyboard alone: it was unplugged, would
-    /// not open, or was picked from a stale list. No other keyboard is
-    /// opened in its place. A keyboard that would not open is tried again
-    /// at `retry_at` (wall seconds), backing off.
-    Waiting { retry_at: f64, failures: u32 },
-    /// Playing from `device`.
-    Connected {
-        device: NativeDevice,
-        port: InputPort,
-    },
+/// An open keyboard.
+struct Open {
+    device: NativeDevice,
+    handle: u32,
+    arrived: bool,
+    port: InputPort,
 }
 /// The longest wait before opening a keyboard that would not open again.
 const MAX_RETRY_SECONDS: f64 = 8.0;
@@ -173,22 +170,37 @@ pub struct Midi {
     pub(crate) output_gate: Option<note_native_audio::lifecycle::Lifecycle>,
     player: MidiPlayer,
     state: NativeState,
-    link: Link,
-    daw: Option<(String, InputPort)>,
+    /// Every open keyboard: the only record of which inputs play.
+    ports: Vec<Open>,
+    /// A keyboard that would not open: how often, and when to try again
+    /// (wall seconds), backing off.
+    failures: std::collections::BTreeMap<String, (u32, f64)>,
+    /// The paired MiniLab DAW port, open for its transport buttons.
+    daw: Option<(String, u32, InputPort)>,
     display: Option<midir::MidiOutputConnection>,
-    daw_generation: u64,
     daw_down: std::collections::BTreeSet<u8>,
     daw_decoder: note_core::midi_input::StreamParser,
     enumerator: Option<MidiInput>,
     sender: SyncSender<Packet>,
     receiver: Receiver<Packet>,
     overflow: Arc<AtomicBool>,
-    generation: u64,
+    last_handle: u32,
     last_refresh: f64,
-    /// The input gate (restoring, closing): kept apart from the link.
+    /// When MIDI came on (wall seconds): what opens just after was there
+    /// already.
+    since: f64,
+    /// The port the player just switched on.
+    asked: Option<String>,
+    /// The input gate (restoring, closing): kept apart from the ports.
     paused: bool,
     /// Wakes the control thread as a packet arrives (session.rs).
     waker: crate::session::Waker,
+    /// Only ports named with this are opened: an isolated QA run must never
+    /// attach to the musician's own keyboards.
+    only: Option<String>,
+    /// Stands in for the system's port list in tests.
+    #[cfg(test)]
+    fake: Option<Vec<NativeDevice>>,
 }
 impl Default for Midi {
     fn default() -> Self {
@@ -200,20 +212,25 @@ impl Default for Midi {
                 status: "Your MIDI keyboard plays the selected instrument.".into(),
                 ..Default::default()
             },
-            link: Link::Disabled,
+            ports: Vec::new(),
+            failures: Default::default(),
             daw: None,
             display: None,
-            daw_generation: 0,
             daw_down: Default::default(),
             daw_decoder: Default::default(),
             enumerator: None,
             sender,
             receiver,
             overflow: Arc::new(AtomicBool::new(false)),
-            generation: 0,
+            last_handle: 0,
             last_refresh: f64::NEG_INFINITY,
+            since: 0.0,
+            asked: None,
             paused: false,
             waker: Default::default(),
+            only: std::env::var_os("NOTE_DESKTOP_QA_DIR").map(|_| "NOTE private QA ".to_owned()),
+            #[cfg(test)]
+            fake: None,
         }
     }
 }
@@ -230,19 +247,30 @@ impl Midi {
     }
     pub fn snapshot(&self) -> NativeState {
         NativeState {
-            enabled: !matches!(self.link, Link::Disabled),
-            input: match &self.link {
-                Link::Connected { device, .. } => Some(device.clone()),
-                _ => None,
-            },
+            inputs: self
+                .ports
+                .iter()
+                .map(|p| NativeInput {
+                    id: p.device.id.clone(),
+                    name: p.device.name.clone(),
+                    handle: p.handle,
+                    channel: self.player.channel(p.handle),
+                    arrived: p.arrived,
+                })
+                .collect(),
+            daw: self.daw.as_ref().map(|d| d.0.clone()),
             configuration: self.player.configuration,
             held: self.player.held(),
             pedalled: self.player.pedalled(),
             sustain: self.player.sustain(),
             wheel: self.player.wheel(),
+            modulation: self.player.modulation(),
             messages: self.player.messages,
             ..self.state.clone()
         }
+    }
+    fn open_port(&self, input: &NativeDevice) -> Option<u32> {
+        self.ports.iter().find(|p| &p.device == input).map(|p| p.handle)
     }
     pub fn configure(&mut self, host: &mut Host, c: NativeConfiguration) -> Result<(), String> {
         self.player.configure(host, c)
@@ -250,8 +278,7 @@ impl Midi {
     // Best-effort screen feedback on the paired DAW port only. No program
     // change or controller configuration. Never send from the audio callback.
     pub fn display(&mut self, input: &NativeDevice, browsing: bool, name: &str) {
-        if self.daw.is_none() || !matches!(&self.link, Link::Connected {device, ..}
-            if device == input && mini_port(&device.name, "midi")) {
+        if self.daw.is_none() || self.open_port(input).is_none() || !mini_port(&input.name, "midi") {
             return;
         }
         if self.display.is_none() {
@@ -269,15 +296,22 @@ impl Midi {
             }
         }
     }
+    // A late panel edit must never retune a different keyboard: each of
+    // these names the keyboard it is for.
     pub fn modulation(&mut self, input: &NativeDevice, channels: u16) {
-        if matches!(&self.link, Link::Connected { device, .. } if device == input) {
-            self.player.modulation_channels = channels;
+        if let Some(handle) = self.open_port(input) {
+            self.player.keyboard(handle).modulation_channels = channels;
         }
     }
     pub fn velocity(&mut self, input: &NativeDevice, curve: &[u8]) -> Result<(), String> {
-        // A late panel edit must never retune a different keyboard.
-        if matches!(&self.link, Link::Connected { device, .. } if device == input) {
-            self.player.set_velocity_curve(curve)?;
+        if let Some(handle) = self.open_port(input) {
+            self.player.keyboard(handle).set_velocity_curve(curve)?;
+        }
+        Ok(())
+    }
+    pub fn channel(&mut self, host: &mut Host, input: &NativeDevice, channel: Option<u8>) -> Result<(), String> {
+        if let Some(handle) = self.open_port(input) {
+            self.player.set_channel(host, handle, channel)?;
         }
         Ok(())
     }
@@ -304,8 +338,8 @@ impl Midi {
             let Ok(packet) = self.receiver.try_recv() else {
                 break;
             };
-            if packet.generation == self.generation && !packet.daw {
-                self.player.observe(host, &packet.bytes[..packet.len])?;
+            if !packet.daw && self.ports.iter().any(|p| p.handle == packet.handle) {
+                self.player.observe(host, packet.handle, &packet.bytes[..packet.len])?;
             }
         }
         // The producer can overflow again as we drain. Only pump consumes
@@ -316,17 +350,19 @@ impl Midi {
         self.clear_packets();
         self.player.panic(host)
     }
-    /// Close the open keyboard, if any, and forget its notes and pedal; the
-    /// link becomes `next`.
-    fn close_port(&mut self, host: &mut Host, next: Link) -> Result<(), String> {
-        self.generation = self
-            .generation
-            .checked_add(1)
-            .ok_or("Native MIDI generation exhausted.")?;
+    /// Close keyboard `index`: its own notes and pedal let go.
+    fn close_port(&mut self, host: &mut Host, index: usize) -> Result<Open, String> {
+        let open = self.ports.remove(index);
+        if self.state.current == open.handle {
+            self.state.current = 0;
+        }
+        self.player.drop_keyboard(host, open.handle)?;
+        Ok(open)
+    }
+    fn close_all(&mut self, host: &mut Host) -> Result<(), String> {
         self.drop_daw(host);
-        self.player.clear_velocity_curve();
-        self.player.set_minilab(false);
-        self.link = next;
+        self.ports.clear();
+        self.state.current = 0;
         self.clear_packets();
         self.player.release(host)
     }
@@ -338,62 +374,83 @@ impl Midi {
         }
     }
     pub fn disconnect(&mut self, host: &mut Host) -> Result<(), String> {
-        self.close_port(host, Link::Disabled)?;
+        self.state.enabled = false;
+        self.close_all(host)?;
         self.reset_discovery();
+        self.failures.clear();
         self.state.devices.clear();
+        self.state.waiting.clear();
         self.state.error = None;
         self.state.status = "MIDI disconnected.".into();
         Ok(())
     }
-    /// Turn MIDI on, waiting for `chosen` (the saved keyboard). Once MIDI is
-    /// on this is the page's "Refresh MIDI devices": the keyboard chosen in
-    /// this session stays chosen (the page saves it, and sends it back).
-    pub fn connect(&mut self, host: &mut Host, chosen: Option<NativeDevice>) -> Result<(), String> {
-        if matches!(self.link, Link::Disabled) {
-            self.state.chosen = chosen;
-            self.link = Link::Searching;
+    /// Turn MIDI on: every keyboard plays but the ones in `off`, and the
+    /// other ports named in `on`. Once MIDI is on this is the page's
+    /// "Refresh MIDI devices": this session's choices stand.
+    pub fn connect(&mut self, host: &mut Host, off: Vec<NativeDevice>, on: Vec<NativeDevice>) -> Result<(), String> {
+        if !self.state.enabled {
+            self.state.enabled = true;
+            self.since = host.wall;
+            self.state.off = off;
+            self.state.on = on;
         }
         self.rescan(host)
     }
     /// An explicit Look again must retry now, even after an open error.
     pub fn rescan(&mut self, host: &mut Host) -> Result<(), String> {
         self.reset_discovery();
-        if let Link::Waiting { retry_at, .. } = &mut self.link {
-            *retry_at = host.wall;
-        }
+        self.failures.clear();
         self.refresh(host)
     }
-    pub fn select(&mut self, host: &mut Host, id: &str) -> Result<(), String> {
-        let device = self.state.devices.iter().find(|p| p.id == id).cloned();
-        match device {
-            Some(device) => {
-                self.close_port(host, Link::Searching)?;
-                self.open(host, device)
+    /// Turn one port on or off; the choice is kept.
+    pub fn switch(&mut self, host: &mut Host, id: &str, on: bool) -> Result<(), String> {
+        let device = self
+            .state
+            .devices
+            .iter()
+            .chain(&self.state.off)
+            .chain(&self.state.on)
+            .chain(&self.state.waiting)
+            .find(|d| d.id == id)
+            .cloned()
+            .unwrap_or_else(|| NativeDevice { id: id.to_owned(), name: String::new() });
+        self.state.off.retain(|d| !same_device(d, &device));
+        self.state.on.retain(|d| !same_device(d, &device));
+        self.state.waiting.retain(|d| !same_device(d, &device));
+        if on {
+            if not_a_keyboard(&device.name) {
+                self.state.on.push(device.clone());
             }
-            None => {
-                // Picked from a stale list: that keyboard is the choice now,
-                // so wait for it rather than reopening the previous one.
-                self.close_port(
-                    host,
-                    Link::Waiting {
-                        retry_at: host.wall,
-                        failures: 0,
-                    },
-                )?;
-                self.state.chosen = Some(NativeDevice {
-                    id: id.to_owned(),
-                    name: String::new(),
-                });
-                self.state.status = "That MIDI keyboard is not connected. Waiting for it.".into();
-                Ok(())
+            if !self.state.enabled {
+                self.state.enabled = true;
+                self.since = host.wall;
             }
+            self.asked = Some(id.to_owned());
+            self.failures.remove(id);
+        } else {
+            if let Some(index) = self.ports.iter().position(|p| p.device.id == id) {
+                self.close_port(host, index)?;
+            }
+            self.state.off.push(device);
         }
+        let result = self.refresh(host);
+        self.asked = None;
+        result
     }
     fn input_port(
         &self,
         device: &NativeDevice,
         daw: bool,
+        handle: u32,
     ) -> Result<InputPort, String> {
+        #[cfg(test)]
+        if let Some(fake) = &self.fake {
+            return if fake.contains(device) {
+                Ok(InputPort { _connection: None, #[cfg(target_os = "macos")] source: None })
+            } else {
+                Err("The MIDI keyboard is offline.".into())
+            };
+        }
         #[cfg(target_os = "macos")]
         let source = online_source(&device.id).ok_or("The MIDI keyboard is offline.")?;
         let mut input = MidiInput::new("NOTE keyboard").map_err(|e| e.to_string())?;
@@ -404,11 +461,6 @@ impl Midi {
         let sender = self.sender.clone();
         let overflow = self.overflow.clone();
         let waker = self.waker.clone();
-        let generation = if daw {
-            self.daw_generation
-        } else {
-            self.generation
-        };
         let connection = input
             .connect(
                 &port,
@@ -427,7 +479,7 @@ impl Midi {
                     }
                     let mut packet = Packet {
                         daw,
-                        generation,
+                        handle,
                         len: bytes.len(),
                         bytes: [0; PACKET_BYTES],
                         stamp,
@@ -443,100 +495,96 @@ impl Midi {
             )
             .map_err(|e| e.to_string())?;
         Ok(InputPort {
-            _connection: connection,
+            _connection: Some(connection),
             #[cfg(target_os = "macos")]
-            source,
+            source: Some(source),
         })
     }
     fn drop_daw(&mut self, host: &mut Host) {
         self.display = None;
         self.daw = None;
-        self.daw_generation = self.daw_generation.wrapping_add(1);
         self.release_daw_buttons(host);
+    }
+    /// The keyboard the DAW port's buttons belong to.
+    fn mini_handle(&self) -> u32 {
+        self.ports.iter().find(|p| mini_port(&p.device.name, "midi")).map_or(0, |p| p.handle)
     }
     fn release_daw_buttons(&mut self, host: &mut Host) {
         self.daw_decoder = Default::default();
         // A release packet may have gone missing with the port. Unlatch
         // only those transport buttons, leaving the piano and pedal alone.
+        let source = self.mini_handle();
         for number in std::mem::take(&mut self.daw_down) {
-            self.player.daw_button(host, number, false);
+            self.player.daw_button(host, source, number, false);
         }
+    }
+    fn next_handle(&mut self) -> Result<u32, String> {
+        self.last_handle = self.last_handle.checked_add(1).ok_or("Native MIDI connections exhausted.")?;
+        Ok(self.last_handle)
     }
     // CoreMIDI can enumerate the music and transport ports independently.
     // Pair only a unique MiniLab pair. Keep the music connection alive.
-    fn sync_daw(&mut self, host: &mut Host, device: &NativeDevice) {
+    fn sync_daw(&mut self, host: &mut Host) -> Result<(), String> {
         let ports = &self.state.devices;
         let mut candidates = ports.iter().filter(|p| mini_port(&p.name, "daw"));
-        let desired = candidates.next().filter(|_| {
-            mini_port(&device.name, "midi")
-                && candidates.next().is_none()
+        let desired = candidates.next().filter(|daw| {
+            candidates.next().is_none()
                 && ports.iter().filter(|p| mini_port(&p.name, "midi")).count() == 1
+                && self.ports.iter().any(|p| mini_port(&p.device.name, "midi"))
+                // Turned on as a keyboard of its own, it is that instead.
+                && !self.ports.iter().any(|p| p.device.id == daw.id)
         });
         if self.daw.as_ref().map(|d| &d.0) != desired.map(|d| &d.id)
-            || self.daw.as_ref().is_some_and(|(id, port)| !port.current(id))
+            || self.daw.as_ref().is_some_and(|(id, _, port)| !port.current(id))
         {
             let desired = desired.cloned();
             self.drop_daw(host);
             if let Some(port) = desired {
-                if let Ok(connection) = self.input_port(&port, true) {
-                    self.daw = Some((port.id, connection));
+                let handle = self.next_handle()?;
+                if let Ok(connection) = self.input_port(&port, true, handle) {
+                    self.daw = Some((port.id, handle, connection));
                 }
-            }
-        }
-        self.state.status = format!(
-            "Connected · {}{}",
-            device.name,
-            if self.daw.is_some() { " + DAW" } else { "" }
-        );
-    }
-    fn open(&mut self, host: &mut Host, device: NativeDevice) -> Result<(), String> {
-        // A failed explicit choice must keep waiting for that keyboard rather
-        // than silently returning to the previously selected device.
-        self.state.chosen = Some(device.clone());
-        let result = self.input_port(&device, false);
-        match result {
-            Ok(connection) => {
-                let mini = mini_port(&device.name, "midi");
-                self.player.set_minilab(mini);
-                self.sync_daw(host, &device);
-                self.state.error = None;
-                self.link = Link::Connected {
-                    device,
-                    port: connection,
-                };
-            }
-            Err(error) => {
-                let failures = match self.link {
-                    Link::Waiting { failures, .. } => failures.saturating_add(1),
-                    _ => 1,
-                };
-                self.link = Link::Waiting {
-                    retry_at: host.wall + retry_delay(failures),
-                    failures,
-                };
-                self.state.error = Some(error);
-                self.state.status = "Could not connect the MIDI keyboard. Try again.".into();
             }
         }
         Ok(())
     }
-    pub fn refresh(&mut self, host: &mut Host) -> Result<(), String> {
-        if matches!(self.link, Link::Disabled) {
-            return Ok(());
+    fn open(&mut self, host: &mut Host, device: NativeDevice) -> Result<(), String> {
+        let handle = self.next_handle()?;
+        match self.input_port(&device, false, handle) {
+            Ok(port) => {
+                self.player.keyboard(handle).set_minilab(mini_port(&device.name, "midi"));
+                self.failures.remove(&device.id);
+                self.state.waiting.retain(|d| !same_device(d, &device));
+                self.state.error = None;
+                let arrived = host.wall - self.since > SETTLE_SECONDS && self.asked.as_ref() != Some(&device.id);
+                self.ports.push(Open { device, handle, arrived, port });
+            }
+            Err(error) => {
+                let failures = self.failures.get(&device.id).map_or(1, |f| f.0.saturating_add(1));
+                self.failures.insert(device.id, (failures, host.wall + retry_delay(failures)));
+                self.state.error = Some(error);
+            }
         }
-        self.last_refresh = host.wall;
+        Ok(())
+    }
+    fn list(&mut self) -> Option<Vec<NativeDevice>> {
+        #[cfg(test)]
+        if let Some(fake) = &self.fake {
+            return Some(fake.clone());
+        }
         if self.enumerator.is_none() {
             match MidiInput::new("NOTE devices") {
                 Ok(input) => self.enumerator = Some(input),
                 Err(error) => {
                     self.state.error = Some(error.to_string());
                     self.state.status = "MIDI is unavailable. Try connecting again.".into();
-                    return Ok(());
+                    return None;
                 }
             }
         }
         let input = self.enumerator.as_ref().unwrap();
-        self.state.devices = input
+        #[allow(unused_mut)]
+        let mut devices: Vec<NativeDevice> = input
             .ports()
             .into_iter()
             .filter_map(|p| {
@@ -548,58 +596,68 @@ impl Midi {
             })
             .collect();
         #[cfg(target_os = "macos")]
-        self.state.devices.retain(|d| online_source(&d.id).is_some());
-        if let Link::Connected { device, port } = &self.link {
-            let listed = self.state.devices.iter().any(|p| p.id == device.id);
-            if listed && port.current(&device.id) {
-                let device = device.clone();
-                self.sync_daw(host, &device);
-                return Ok(());
+        devices.retain(|d| online_source(&d.id).is_some());
+        Some(devices)
+    }
+    pub fn refresh(&mut self, host: &mut Host) -> Result<(), String> {
+        if !self.state.enabled {
+            return Ok(());
+        }
+        self.last_refresh = host.wall;
+        let Some(devices) = self.list() else { return Ok(()) };
+        self.state.devices = devices;
+        // Unplugged (or replaced under the same id): let its keys go and
+        // wait for it. A replaced one is opened on the next scan, so the
+        // page sees it leave and applies its settings again.
+        let mut replaced = Vec::new();
+        let mut index = 0;
+        while index < self.ports.len() {
+            let open = &self.ports[index];
+            let listed = self.state.devices.iter().any(|d| d.id == open.device.id);
+            if listed && open.port.current(&open.device.id) {
+                index += 1;
+                continue;
             }
-            self.close_port(
-                host,
-                Link::Waiting {
-                    retry_at: host.wall,
-                    failures: 0,
-                },
-            )?;
+            let gone = self.close_port(host, index)?.device;
             if listed {
-                // Publish the disconnect before reopening the same ID so
-                // controller bindings and velocity settings are reapplied.
-                self.state.status = "Reconnecting MIDI keyboard…".into();
-                return Ok(());
+                replaced.push(gone.id.clone());
             }
+            self.state.waiting.retain(|d| !same_device(d, &gone));
+            self.state.waiting.push(gone);
+        }
+        let wanted: Vec<NativeDevice> = self
+            .state
+            .devices
+            .iter()
+            .filter(|d| plays(d, &self.state.off, &self.state.on, &self.state.devices))
+            .filter(|d| self.only.as_ref().is_none_or(|only| d.name.starts_with(only.as_str())))
+            .filter(|d| !self.ports.iter().any(|p| p.device.id == d.id) && !replaced.contains(&d.id))
+            .filter(|d| self.failures.get(&d.id).is_none_or(|f| host.wall >= f.1))
+            .cloned()
+            .collect();
+        for device in wanted {
+            self.open(host, device)?;
         }
         // A failed or empty enumeration (e.g. after sleep) must not
         // leave the next automatic scan bound to a stale system client.
         if self.state.devices.is_empty() {
             self.reset_discovery();
         }
-        if let Link::Waiting { retry_at, .. } = self.link {
-            if host.wall < retry_at {
-                return Ok(());
-            }
-        }
-        // A remembered port can still be enumerating at launch. Treat it
-        // like a hot unplug: wait for that choice, never take a different
-        // keyboard or its companion DAW input while it is missing.
-        let chosen = self.state.chosen.as_ref();
-        let waiting = chosen.is_some() || matches!(self.link, Link::Waiting { .. });
-        let next = choose_input(&self.state.devices, chosen, waiting).cloned();
-        if let Some(device) = next {
-            self.open(host, device)?;
+        self.sync_daw(host)?;
+        self.state.status = if !self.ports.is_empty() {
+            format!(
+                "Connected · {}{}",
+                self.ports.iter().map(|p| p.device.name.as_str()).collect::<Vec<_>>().join(", "),
+                if self.daw.is_some() { " + DAW" } else { "" }
+            )
+        } else if let Some(gone) = self.state.waiting.last() {
+            let name = if gone.name.is_empty() { "MIDI keyboard" } else { &gone.name };
+            format!("{name} disconnected. Waiting for it to return.")
+        } else if !self.failures.is_empty() {
+            "Could not connect the MIDI keyboard. Try again.".into()
         } else {
-            self.state.status = if waiting {
-                format!(
-                    "{} disconnected. Waiting for it to return.",
-                    chosen
-                        .filter(|c| !c.name.is_empty())
-                        .map_or("MIDI keyboard", |c| c.name.as_str())
-                )
-            } else {
-                "No keyboard connected. Plug one in to continue.".into()
-            };
-        }
+            "No keyboard connected. Plug one in to continue.".into()
+        };
         Ok(())
     }
     pub fn pump(&mut self, host: &mut Host, paused: bool) -> Result<(), String> {
@@ -614,7 +672,7 @@ impl Midi {
             self.daw_decoder = Default::default();
         }
         self.paused = paused;
-        if !matches!(self.link, Link::Disabled) && host.wall - self.last_refresh >= 0.5 {
+        if self.state.enabled && host.wall - self.last_refresh >= 0.5 {
             self.refresh(host)?;
         }
         if self.overflow.swap(false, Ordering::AcqRel) {
@@ -636,7 +694,7 @@ impl Midi {
                 break;
             };
             if packet.daw {
-                if packet.generation != self.daw_generation || self.daw.is_none() {
+                if self.daw.as_ref().is_none_or(|d| d.1 != packet.handle) {
                     continue;
                 }
                 if !paused {
@@ -650,19 +708,21 @@ impl Midi {
                             } else {
                                 self.daw_down.remove(&button);
                             }
-                            self.player.daw_button(host, button, pressed);
+                            let source = self.mini_handle();
+                            self.player.daw_button(host, source, button, pressed);
                         }
                     }
                 }
                 continue;
             }
-            if packet.generation != self.generation {
+            if !self.ports.iter().any(|p| p.handle == packet.handle) {
                 continue;
             }
             if paused {
                 // Track the pedal and wheel; sound nothing.
-                self.player.observe(host, &packet.bytes[..packet.len])?;
+                self.player.observe(host, packet.handle, &packet.bytes[..packet.len])?;
             } else {
+                self.state.current = packet.handle;
                 // Recorded where the player heard it, sounding at once.
                 let played = played(packet.stamp, packet.received, lead);
                 // The interpreter owns channel filtering, the drum map and
@@ -670,7 +730,7 @@ impl Midi {
                 // messages actually reached the player.
                 if self
                     .player
-                    .packet_at(host, &packet.bytes[..packet.len], Some(played))?
+                    .packet_from(host, packet.handle, &packet.bytes[..packet.len], Some(played))?
                 {
                     if let Some(gate) = &self.output_gate {
                         gate.resume_output_after(played);
@@ -678,6 +738,9 @@ impl Midi {
                 }
             }
         }
+        // Also what a changed mapping or a closed keyboard left the wheel at.
+        self.player.follow_wheel(host)?;
+        host.apply_live_mod()?;
         Ok(())
     }
 }
@@ -803,13 +866,23 @@ impl Drop for QaSources {
 mod tests {
     use super::*;
     use note_native_audio::render::{Renderer, BLOCK};
-    fn fixture() -> (Renderer, Host, Midi) {
+    fn device(id: &str, name: &str) -> NativeDevice {
+        NativeDevice { id: id.into(), name: name.into() }
+    }
+    fn engine() -> (Renderer, Host) {
         let (r, p) = Renderer::new(48000).unwrap();
-        (
-            r,
-            Host::interactive(p, 48000, None).unwrap(),
-            Midi::default(),
-        )
+        (r, Host::interactive(p, 48000, None).unwrap())
+    }
+    /// Stand-in ports: no real keyboard is ever opened.
+    fn plugged(h: &mut Host, devices: &[NativeDevice]) -> Midi {
+        let mut m = Midi { fake: Some(devices.to_vec()), only: None, ..Midi::default() };
+        m.connect(h, vec![], vec![]).unwrap();
+        m
+    }
+    fn fixture() -> (Renderer, Host, Midi) {
+        let (r, mut h) = engine();
+        let m = plugged(&mut h, &[device("1", "Test keys")]);
+        (r, h, m)
     }
     fn advance(r: &mut Renderer, h: &mut Host, m: &mut Midi, seconds: f64, paused: bool) {
         let end = h.now() + seconds;
@@ -826,14 +899,23 @@ mod tests {
         advance(r, h, m, note_native_audio::render::DRAIN_SECONDS, true);
         assert!(h.drained(), "{}", h.cleanup());
     }
-    fn packet(m: &Midi, bytes: &[u8]) {
-        packet_from(m, m.generation, bytes);
+    fn handle(m: &Midi, name: &str) -> u32 {
+        m.ports.iter().find(|p| p.device.name == name).unwrap().handle
     }
-    fn packet_from(m: &Midi, generation: u64, bytes: &[u8]) {
+    fn packet(m: &Midi, bytes: &[u8]) {
+        packet_from(m, m.ports[0].handle, bytes);
+    }
+    fn packet_on(m: &Midi, name: &str, bytes: &[u8]) {
+        packet_from(m, handle(m, name), bytes);
+    }
+    fn packet_from(m: &Midi, handle: u32, bytes: &[u8]) {
+        send(m, false, handle, bytes);
+    }
+    fn send(m: &Midi, daw: bool, handle: u32, bytes: &[u8]) {
         let received = mono_ns();
         let mut p = Packet {
-            daw: false,
-            generation,
+            daw,
+            handle,
             len: bytes.len(),
             bytes: [0; PACKET_BYTES],
             stamp: received / 1000,
@@ -842,73 +924,207 @@ mod tests {
         p.bytes[..bytes.len()].copy_from_slice(bytes);
         m.sender.try_send(p).unwrap();
     }
-    #[test]
-    fn remembered_input_waits_for_its_keyboard_when_ports_arrive_out_of_order() {
-        let port = |id: &str, name: &str| NativeDevice {
-            id: id.into(),
-            name: name.into(),
-        };
-        let saved = port("1", "Minilab37 MIDI");
-        let mut devices = vec![port("2", "Minilab37 DAW"), port("3", "Another keyboard")];
-        assert!(choose_input(&devices, Some(&saved), true).is_none());
-        assert_eq!(choose_input(&devices, None, false).unwrap().id, "3");
-        devices.push(port("4", "Minilab37 MIDI"));
-        assert_eq!(choose_input(&devices, Some(&saved), true).unwrap().id, "4");
-        devices.push(port("5", "Minilab37 MIDI"));
-        assert!(choose_input(&devices, Some(&saved), true).is_none());
-        devices.push(saved.clone());
-        assert_eq!(choose_input(&devices, Some(&saved), true).unwrap().id, "1");
+    fn unplug(h: &mut Host, m: &mut Midi, name: &str) {
+        m.fake.as_mut().unwrap().retain(|d| d.name != name);
+        m.refresh(h).unwrap();
+    }
+    fn plug(h: &mut Host, m: &mut Midi, d: NativeDevice) {
+        m.fake.as_mut().unwrap().push(d);
+        m.refresh(h).unwrap();
+    }
+    fn names(m: &Midi) -> Vec<String> {
+        m.snapshot().inputs.into_iter().map(|i| i.name).collect()
     }
     #[test]
-    #[ignore = "requires the native OS MIDI service and virtual ports"]
-    #[cfg(unix)]
-    fn transport_can_arrive_late_and_return_while_a_note_is_held() {
-        use midir::os::unix::VirtualOutput;
-        let name = format!("NOTE QA transport {}", std::process::id());
-        let mut source = midir::MidiOutput::new("NOTE QA transport")
-            .unwrap()
-            .create_virtual(&name)
-            .unwrap();
-        let (mut r, mut h, mut m) = fixture();
-        // Use the private virtual port's real ID with a synthetic MiniLab
-        // name. Never open the musician's keyboard or transport.
-        let input = MidiInput::new("NOTE QA enumeration").unwrap();
-        let port = input
-            .ports()
-            .into_iter()
-            .find(|p| input.port_name(p).unwrap() == name)
-            .unwrap();
-        let keys = NativeDevice {
-            id: "keys".into(),
-            name: "Minilab37 MIDI".into(),
+    fn every_keyboard_plays_and_companion_ports_and_turned_off_ones_do_not() {
+        let present = [
+            device("1", "Launchkey MK3 49 MIDI Out"),
+            device("2", "Launchkey MK3 49 DAW Out"),
+            device("3", "Minilab3 MCU/HUI"),
+            device("4", "Minilab37DAW"),
+            device("5", "IAC Driver Bus 1"),
+            device("6", "Keystation 49"),
+            device("7", "Dawn Audio DIN"),
+        ];
+        let playing = |off: &[NativeDevice], on: &[NativeDevice]| {
+            present.iter().filter(|d| plays(d, off, on, &present)).map(|d| d.id.as_str()).collect::<Vec<_>>()
         };
-        let daw = NativeDevice {
-            id: port.id(),
-            name: "Minilab37 DAW".into(),
+        assert_eq!(playing(&[], &[]), ["1", "6", "7"]);
+        assert_eq!(playing(&[device("6", "Keystation 49")], &[]), ["1", "7"]);
+        // Back with a new id: still off. Turned on: a port that is not a keyboard.
+        assert_eq!(playing(&[device("old", "Keystation 49")], &[device("5", "IAC Driver Bus 1")]), ["1", "5", "7"]);
+        // Two of one name: only the one turned off stays off.
+        let twins = [device("1", "Same"), device("2", "Same")];
+        assert!(!plays(&twins[0], &[twins[0].clone()], &[], &twins));
+        assert!(plays(&twins[1], &[twins[0].clone()], &[], &twins));
+    }
+    #[test]
+    fn two_keyboards_play_together_and_one_note_lasts_until_the_last_lets_go() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A"), device("2", "B")]);
+        assert_eq!(names(&m), ["A", "B"]);
+        // Running status is each port's own.
+        packet_on(&m, "A", &[0x90, 60, 100]);
+        packet_on(&m, "B", &[0x90, 67, 100]);
+        packet_on(&m, "A", &[62, 100]);
+        packet_on(&m, "B", &[60, 100]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 3, "60, 62, 67");
+        assert_eq!(m.snapshot().current, handle(&m, "B"));
+        packet_on(&m, "A", &[0x80, 60, 0]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 3, "B still holds 60");
+        packet_on(&m, "B", &[0x80, 60, 0]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 2);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn unplugging_releases_only_that_keyboards_keys_and_it_returns_by_itself() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A"), device("2", "B")]);
+        packet_on(&m, "A", &[0x90, 60, 100, 64, 100, 0xe0, 127, 127]);
+        packet_on(&m, "B", &[0x90, 64, 100, 67, 100]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 3);
+        assert_eq!(m.snapshot().wheel, 2.0);
+        let old = handle(&m, "A");
+        unplug(&mut h, &mut m, "A");
+        assert_eq!(h.snapshot().held, 2, "64 is B's too");
+        assert_eq!(m.snapshot().wheel, 0.0, "A's bend is centred");
+        assert_eq!(m.snapshot().waiting, [device("1", "A")]);
+        assert_eq!(names(&m), ["B"]);
+        assert!(m.snapshot().enabled);
+        packet_from(&m, old, &[0x90, 72, 100]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 2, "a late packet from the closed port");
+        unplug(&mut h, &mut m, "B");
+        assert_eq!(h.snapshot().held, 0);
+        assert!(m.snapshot().status.contains("Waiting"));
+        // Back with a new id, and a newcomer: both play, nothing to choose.
+        plug(&mut h, &mut m, device("9", "A"));
+        plug(&mut h, &mut m, device("3", "C"));
+        assert_eq!(names(&m), ["A", "C"]);
+        assert_eq!(m.snapshot().waiting, [device("2", "B")]);
+        packet_on(&m, "A", &[0x90, 60, 100]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 1);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn only_what_is_plugged_in_while_running_is_news() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A")]);
+        let news = |m: &Midi| m.snapshot().inputs.iter().filter(|i| i.arrived).map(|i| i.name.clone()).collect::<Vec<_>>();
+        assert!(news(&m).is_empty(), "there at launch");
+        advance(&mut r, &mut h, &mut m, 3.0, false);
+        plug(&mut h, &mut m, device("2", "B"));
+        assert_eq!(news(&m), ["B"]);
+        m.switch(&mut h, "1", false).unwrap();
+        m.switch(&mut h, "1", true).unwrap();
+        assert_eq!(news(&m), ["B"], "switched on by the player");
+        unplug(&mut h, &mut m, "A");
+        plug(&mut h, &mut m, device("1", "A"));
+        assert_eq!(news(&m), ["B", "A"], "back again");
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn one_foot_holds_every_keyboard_and_unplugging_the_pedal_lets_go() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A"), device("2", "B")]);
+        packet_on(&m, "A", &[0xb0, 64, 127]);
+        packet_on(&m, "B", &[0x90, 60, 100, 60, 0]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(h.snapshot().held, 1, "A's pedal holds B's note");
+        packet_on(&m, "B", &[0xb0, 64, 127, 64, 0]);
+        m.pump(&mut h, false).unwrap();
+        assert!(m.snapshot().sustain, "B's lift leaves A's foot down");
+        assert_eq!(h.snapshot().held, 1);
+        unplug(&mut h, &mut m, "A");
+        assert!(!m.snapshot().sustain);
+        assert_eq!(h.snapshot().held, 0);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn a_keyboard_turned_off_stays_off_and_turned_on_plays_again() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A"), device("2", "B")]);
+        packet_on(&m, "A", &[0x90, 60, 100]);
+        packet_on(&m, "B", &[0x90, 62, 100]);
+        m.pump(&mut h, false).unwrap();
+        m.switch(&mut h, "1", false).unwrap();
+        assert_eq!(h.snapshot().held, 1);
+        assert_eq!(names(&m), ["B"]);
+        assert_eq!(m.snapshot().off, [device("1", "A")]);
+        assert!(m.snapshot().waiting.is_empty(), "turned off is not unplugged");
+        unplug(&mut h, &mut m, "A");
+        plug(&mut h, &mut m, device("1", "A"));
+        assert_eq!(names(&m), ["B"]);
+        m.switch(&mut h, "1", true).unwrap();
+        assert_eq!(names(&m), ["B", "A"]);
+        assert!(m.snapshot().off.is_empty());
+        // The saved choice is honoured on the next run.
+        let mut next = Midi { fake: Some(vec![device("1", "A"), device("2", "B")]), only: None, ..Midi::default() };
+        next.connect(&mut h, vec![device("1", "A")], vec![]).unwrap();
+        assert_eq!(names(&next), ["B"]);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn each_keyboard_keeps_its_own_channel_and_velocity_curve() {
+        let (mut r, mut h) = engine();
+        let mut m = plugged(&mut h, &[device("1", "A"), device("2", "B")]);
+        let (sender, events) = std::sync::mpsc::sync_channel(128);
+        h.attach_visual_events(sender).unwrap();
+        m.channel(&mut h, &device("1", "A"), Some(1)).unwrap();
+        packet_on(&m, "A", &[0x90, 60, 100]);
+        packet_on(&m, "B", &[0x90, 62, 100]);
+        m.pump(&mut h, false).unwrap();
+        assert_eq!(m.snapshot().held, [(62, 62)]);
+        let channels: Vec<_> = m.snapshot().inputs.iter().map(|i| i.channel).collect();
+        assert_eq!(channels, [Some(1), None]);
+        let flat = |v: u8| {
+            let mut curve = vec![v; 127];
+            curve[0] = 1;
+            curve[126] = 127;
+            curve
         };
-        m.state.devices = vec![keys.clone()];
-        m.sync_daw(&mut h, &keys);
+        m.velocity(&device("2", "B"), &flat(9)).unwrap();
+        events.try_iter().for_each(drop);
+        m.channel(&mut h, &device("1", "A"), None).unwrap();
+        packet_on(&m, "A", &[0x90, 70, 100]);
+        packet_on(&m, "B", &[0x90, 72, 100]);
+        m.pump(&mut h, false).unwrap();
+        let played: Vec<_> = events.try_iter().filter_map(|e| match e.kind {
+            note_native_audio::control::VisualEventKind::Midi(
+                note_core::midi_input::NativeEvent::Press { velocity, .. }, from) =>
+                Some((from, (velocity * 127.).round() as u8)),
+            _ => None,
+        }).collect();
+        assert_eq!(played, [(handle(&m, "A"), 100), (handle(&m, "B"), 9)]);
+        close(&mut r, &mut h, &mut m);
+    }
+    #[test]
+    fn the_minilab_daw_port_is_paired_for_its_buttons_and_never_a_second_keyboard() {
+        let (mut r, mut h) = engine();
+        let keys = device("1", "Minilab37 MIDI");
+        let daw = device("2", "Minilab37 DAW");
+        let mut m = plugged(&mut h, &[keys.clone(), device("3", "Another")]);
         assert!(m.daw.is_none());
-        packet(&m, &[0x90, 60, 100, 0xb0, 64, 127]);
+        packet_on(&m, "Minilab37 MIDI", &[0x90, 60, 100, 0xb0, 64, 127]);
         advance(&mut r, &mut h, &mut m, 0.05, false);
         for _ in 0..2 {
-            m.state.devices.push(daw.clone());
-            m.sync_daw(&mut h, &keys);
-            assert!(m.daw.is_some());
-            let generation = m.daw_generation;
-            m.sync_daw(&mut h, &keys);
-            assert_eq!(m.daw_generation, generation);
-            source.send(&[0xb0, 107, 127]).unwrap();
+            plug(&mut h, &mut m, daw.clone());
+            assert_eq!(names(&m), ["Minilab37 MIDI", "Another"]);
+            assert_eq!(m.snapshot().daw.as_deref(), Some("2"));
+            let paired = m.daw.as_ref().unwrap().1;
+            m.refresh(&mut h).unwrap();
+            assert_eq!(m.daw.as_ref().unwrap().1, paired);
+            send(&m, true, paired, &[0xb0, 107, 127]);
             advance(&mut r, &mut h, &mut m, 0.08, false);
             assert!(m.daw_down.contains(&94));
-            m.state.devices.push(NativeDevice {
-                id: "other".into(),
-                name: daw.name.clone(),
-            });
-            m.sync_daw(&mut h, &keys);
-            assert!(m.daw.is_none() && m.daw_down.is_empty());
-            m.state.devices.truncate(1);
-            m.sync_daw(&mut h, &keys);
+            plug(&mut h, &mut m, device("4", "Minilab37 DAW"));
+            assert!(m.daw.is_none() && m.daw_down.is_empty(), "two: no unique pair");
+            unplug(&mut h, &mut m, "Minilab37 DAW");
             assert_eq!(m.snapshot().held, vec![(60, 60)]);
             assert!(m.snapshot().sustain);
         }
@@ -1054,7 +1270,7 @@ mod tests {
         let (mut r, mut h, mut m) = fixture();
         let gate = note_native_audio::lifecycle::Lifecycle::default();
         m.output_gate = Some(gate.clone());
-        let old = m.generation;
+        let old = m.ports[0].handle;
         // A sustained key, then a held key, leaving Note On as running status.
         packet(&m, &[0xb0, 64, 127, 0x90, 60, 100, 60, 0, 62, 100]);
         m.pump(&mut h, false).unwrap();
@@ -1064,6 +1280,7 @@ mod tests {
         m.disconnect(&mut h).unwrap();
         assert!(m.snapshot().pedalled.is_empty() && !m.snapshot().sustain);
         assert_eq!(h.snapshot().held, 0);
+        m.connect(&mut h, vec![], vec![]).unwrap();
 
         // Neither a late callback nor bare data on the new port may undo Stop.
         packet_from(&m, old, &[0x90, 64, 95]);
@@ -1146,7 +1363,7 @@ mod tests {
         }
         packet(&m, &[0xb0, 64]);
         packet(&m, &[0xf8, 0, 0xe0, 0, 64]);
-        packet_from(&m, m.generation.wrapping_sub(1), &[0xb0, 64, 127]);
+        packet_from(&m, 0, &[0xb0, 64, 127]);
         packet(&m, &[0x90, 61]);
         m.overflow.store(true, Ordering::Release);
         m.pump(&mut h, false).unwrap();
@@ -1251,85 +1468,55 @@ mod tests {
         assert_eq!(retry_delay(40), MAX_RETRY_SECONDS);
     }
     #[test]
-    #[ignore = "requires the native OS MIDI service and virtual ports"]
-    #[cfg(unix)]
     fn look_again_retries_now_without_dropping_a_held_key() {
-        use midir::os::unix::VirtualOutput;
-        let name = format!("NOTE QA rescan {}", std::process::id());
-        let mut port = midir::MidiOutput::new("NOTE QA rescan").unwrap().create_virtual(&name).unwrap();
         let (mut r, mut h, mut m) = fixture();
-        m.connect(&mut h, Some(NativeDevice {id: String::new(), name: name.clone()})).unwrap();
-        m.close_port(&mut h, Link::Waiting {retry_at: 10000., failures: 6}).unwrap();
-        m.refresh(&mut h).unwrap();
-        assert!(m.snapshot().input.is_none());
-        m.rescan(&mut h).unwrap();
-        assert_eq!(m.snapshot().input.unwrap().name, name);
-        port.send(&[0x90, 60, 90]).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(30));
+        packet(&m, &[0x90, 60, 90]);
         advance(&mut r, &mut h, &mut m, 0.03, false);
-        assert!(!m.snapshot().held.is_empty());
+        m.failures.insert("2".into(), (6, 10_000.));
+        m.fake.as_mut().unwrap().push(device("2", "Slow to open"));
+        m.refresh(&mut h).unwrap();
+        assert_eq!(names(&m), ["Test keys"]);
         m.rescan(&mut h).unwrap();
+        assert_eq!(names(&m), ["Test keys", "Slow to open"]);
         assert!(!m.snapshot().held.is_empty());
         close(&mut r, &mut h, &mut m);
     }
+    /// Real CoreMIDI ports, restricted to this test's own virtual sources.
     #[test]
     #[ignore = "requires the native OS MIDI service and virtual ports"]
     #[cfg(unix)]
-    fn virtual_port_disconnect_waits_for_chosen_device_and_reconnects_by_name() {
+    fn virtual_ports_play_together_and_one_returns_by_name() {
         use midir::os::unix::VirtualOutput;
-        let name = format!("NOTE QA chosen {}", std::process::id());
-        let other_name = format!("NOTE QA other {}", std::process::id());
-        let mut source = midir::MidiOutput::new("NOTE QA source")
-            .unwrap()
-            .create_virtual(&name)
-            .unwrap();
-        let _other = midir::MidiOutput::new("NOTE QA other")
-            .unwrap()
-            .create_virtual(&other_name)
-            .unwrap();
-        let (mut r, mut h, mut m) = fixture();
-        m.connect(
-            &mut h,
-            Some(NativeDevice {
-                id: String::new(),
-                name: name.clone(),
-            }),
-        )
-        .unwrap();
-        assert_eq!(m.snapshot().input.unwrap().name, name);
-        source.send(&[0x90, 60, 100]).unwrap();
-        advance(&mut r, &mut h, &mut m, 0.1, false);
-        assert_eq!(m.snapshot().held, vec![(60, 60)]);
-        drop(source);
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        m.refresh(&mut h).unwrap();
-        assert!(m.snapshot().input.is_none());
-        assert!(m.snapshot().held.is_empty());
-        assert!(m.snapshot().status.contains("Waiting"));
-        assert!(m.snapshot().devices.iter().any(|d| d.name == other_name));
-        source = midir::MidiOutput::new("NOTE QA source return")
-            .unwrap()
-            .create_virtual(&name)
-            .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        m.refresh(&mut h).unwrap();
-        assert_eq!(m.snapshot().input.unwrap().name, name);
-        source.send(&[0x90, 64, 100]).unwrap();
-        advance(&mut r, &mut h, &mut m, 0.1, false);
-        assert_eq!(m.snapshot().held, vec![(64, 64)]);
-        let absent = NativeDevice {
-            id: "missing-qa-port".into(),
-            name: "Missing QA keyboard".into(),
+        let prefix = format!("NOTE QA {} ", std::process::id());
+        let create = |name: &str| {
+            midir::MidiOutput::new("NOTE QA source")
+                .unwrap()
+                .create_virtual(&format!("{prefix}{name}"))
+                .unwrap()
         };
-        m.state.devices.push(absent.clone());
-        m.select(&mut h, &absent.id).unwrap();
+        let mut first = create("first");
+        let mut other = create("other");
+        let (mut r, mut h) = engine();
+        let mut m = Midi { only: Some(prefix.clone()), ..Midi::default() };
+        m.connect(&mut h, vec![], vec![]).unwrap();
+        assert_eq!(m.ports.len(), 2);
+        first.send(&[0x90, 60, 100]).unwrap();
+        other.send(&[0x90, 64, 100]).unwrap();
+        advance(&mut r, &mut h, &mut m, 0.1, false);
+        assert_eq!(h.snapshot().held, 2);
+        drop(first);
+        std::thread::sleep(std::time::Duration::from_millis(60));
         m.refresh(&mut h).unwrap();
-        assert!(m.snapshot().input.is_none());
-        assert_eq!(m.snapshot().chosen, Some(absent));
-        assert!(
-            m.snapshot().held.is_empty(),
-            "Failed selection releases its old held notes"
-        );
+        assert_eq!(m.ports.len(), 1);
+        assert_eq!(m.snapshot().held, vec![(64, 64)]);
+        assert!(m.snapshot().waiting.iter().any(|d| d.name.ends_with("first")));
+        first = create("first");
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        m.refresh(&mut h).unwrap();
+        assert_eq!(m.ports.len(), 2);
+        first.send(&[0x90, 67, 100]).unwrap();
+        advance(&mut r, &mut h, &mut m, 0.1, false);
+        assert_eq!(h.snapshot().held, 2);
         close(&mut r, &mut h, &mut m);
     }
 }

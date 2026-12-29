@@ -323,7 +323,7 @@ fn drum_hits_pads_and_their_cancels_allocate_nothing() {
     prepare(&mut s, 0).unwrap();
     s.select(1, 2).unwrap();
     s.ready_drum_pads().unwrap();
-    s.set_drums(Some("note-kit-basement"), -3.0, 0.2).unwrap();
+    s.set_drums(Some("note-kit-basement"), -3.0, 0.2, 0.2, 0.0).unwrap();
     for _ in 0..400 {
         assert_eq!(s.pull(BLOCK), 0);
         s.service().unwrap();
@@ -391,14 +391,14 @@ fn drum_hits_pads_and_their_cancels_allocate_nothing() {
     };
     // A kit change: the kit compiles and its plan is made (ordinary work).
     let mut switch = Tally::default();
-    watch(&mut switch, || s.set_drums(Some("note-kit-tight"), -3.0, 0.2).unwrap());
+    watch(&mut switch, || s.set_drums(Some("note-kit-tight"), -3.0, 0.2, 0.2, 0.0).unwrap());
     for _ in 0..40 {
         assert_eq!(s.pull(BLOCK), 0);
         s.service().unwrap();
     }
     assert_eq!(s.drum_kit(), Some("note-kit-tight"));
     let mut back = Tally::default();
-    watch(&mut back, || s.set_drums(Some("note-kit-basement"), -3.0, 0.2).unwrap());
+    watch(&mut back, || s.set_drums(Some("note-kit-basement"), -3.0, 0.2, 0.2, 0.0).unwrap());
     println!(
         "{}; {}; {}; {}; {}; {}; {}; at most {most} drum voices, {held} queued, {refused} hits refused, {} seen; kit change: {}; and back: {}",
         line("pattern hit", hits),
@@ -437,7 +437,7 @@ fn mixer_strips_meters_and_spectrum_allocate_nothing() {
         s.select(t, i).unwrap();
     }
     s.ready_drum_pads().unwrap();
-    s.set_drums(Some("note-kit-basement"), 0.0, 0.0).unwrap();
+    s.set_drums(Some("note-kit-basement"), 0.0, 0.0, 0.2, 0.0).unwrap();
     for _ in 0..400 {
         assert_eq!(s.pull(BLOCK), 0);
         s.service().unwrap();
@@ -488,14 +488,14 @@ fn mixer_strips_meters_and_spectrum_allocate_nothing() {
             watch(&mut strips, || {
                 for i in 0..=master {
                     let pan = (i < master).then_some(0.1 * i as f64);
-                    s.stage_strip(i, -(i as f64), pan, [1.0, -1.0, 0.5]).unwrap();
+                    s.stage_strip(i, -(i as f64), pan, [1.0, -1.0, 0.5], (pan.map(|_| 0.3), true), 80.0).unwrap();
                 }
                 s.send_strips().unwrap();
             });
         }
         if block % 20 == 10 {
             let level = -((block / 20 % 12) as f64);
-            watch(&mut drums, || s.set_drums(Some("note-kit-basement"), level, 0.3).unwrap());
+            watch(&mut drums, || s.set_drums(Some("note-kit-basement"), level, 0.3, 0.2, 0.0).unwrap());
         }
         if block % 200 == 100 {
             let to = [Some(0), Some(master), None, Some(2)][block / 200 % 4];

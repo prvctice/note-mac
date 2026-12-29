@@ -6,7 +6,7 @@
 use super::*;
 use crate::audio_follow::Sound;
 use crate::audio_input::{
-    self, mono_ns, ns_at, ClipHandle, PlayRequest, RateEstimator, Recorder, RecorderCommand,
+    self, mono_ns, ns_at, ClipHandle, PlayRequest, RateEstimator, Shape, Recorder, RecorderCommand,
     RecorderEvent, Refusal, Source, TakeReport, TakeSpec,
 };
 use crate::device::timing;
@@ -51,6 +51,7 @@ pub const PEAK_HOLD_SECONDS: f64 = 1.5;
 pub const CLIP_DBFS: f64 = -0.1;
 /// Levels below this (dB) read as silence.
 const LEVEL_FLOOR_DB: f64 = -120.0;
+const EMPTY_TAKE: &str = "A recording in this song is empty, so it plays nothing.";
 const NO_ROOM: &str =
     "There is too much recorded audio loaded to play every take. Remove some takes to make room.";
 
@@ -246,6 +247,8 @@ enum Residence {
     /// Refused for memory: not loaded again until memory frees or it is
     /// asked to play.
     Blocked,
+    /// Its file holds no sound: there is nothing to load.
+    Empty,
 }
 impl Residence {
     fn handle(self) -> Option<ClipHandle> {
@@ -302,6 +305,12 @@ struct Voice {
     /// Frames it fades in over, and out over when it stops (0: the usual).
     fade_in: u64,
     fade_out: u64,
+    shape: Shape,
+}
+/// The same volume and fades, within the frame that rounding may move them.
+fn near(a: Shape, b: Shape) -> bool {
+    a.gain == b.gain
+        && a.fade_in.iter().chain(&a.fade_out).zip(b.fade_in.iter().chain(&b.fade_out)).all(|(x, y)| x.abs_diff(*y) <= 1)
 }
 #[derive(Clone, Debug)]
 struct Waiting {
@@ -314,6 +323,7 @@ struct Waiting {
     end: u64,
     /// Frames it fades in over where it cuts into the file (0: the usual).
     fade_in: u64,
+    shape: Shape,
 }
 /// A loaded take: playback PCM at the output rate (when it was asked for),
 /// channels, file rate, file frames, the overview, and its sidecar's word on
@@ -949,7 +959,14 @@ impl AudioTracks {
         match self.begin_take(track, when) {
             Ok(number) => Ok(number),
             Err(error) => {
-                self.notice = Notice::Said(error);
+                // The Looper records on, so the words say this take has no
+                // sound of its own.
+                let said = error.starts_with("The take could not be recorded");
+                self.notice = Notice::Said(if said {
+                    error
+                } else {
+                    format!("This take is not being recorded. {error}")
+                });
                 self.settle();
                 self.changed();
                 Ok(0.0)
@@ -1139,6 +1156,15 @@ impl AudioTracks {
         if end <= start {
             return Ok(());
         }
+        // The fades as output frames, measured from `when` like the clip.
+        let frames = |r: Option<[f64; 2]>| {
+            r.map_or([0, 0], |r| r.map(|s| ((when + s) * rate).round() as i64))
+        };
+        let shape = Shape {
+            gain: count.envelope.gain as f32,
+            fade_in: frames(count.envelope.fade_in),
+            fade_out: frames(count.envelope.fade_out),
+        };
         let (sound, origin) = match self.carried(track, &id, count.tempo, start) {
             Some(carried) => carried,
             None => match self.sound_for(track, &id, offset, count) {
@@ -1152,6 +1178,7 @@ impl AudioTracks {
                 && v.sound == sound
                 && (v.origin - origin).abs() <= 1
                 && v.end.abs_diff(end) <= 1
+                && near(v.shape, shape)
         }) {
             // Asked for again by the same operation: keep it sounding.
             voice.stopping = None;
@@ -1166,6 +1193,7 @@ impl AudioTracks {
             start,
             end,
             fade_in: 0,
+            shape,
         };
         if self.follow.carry != follow::Carry::None {
             // It takes over from the clip that sounds, far enough ahead that
@@ -1200,8 +1228,9 @@ impl AudioTracks {
         let pumps = self.pumps;
         let ready = self.handle_of(&clip.sound);
         let handle = match self.takes.get_mut(&clip.id) {
-            // A missing take plays silence.
+            // A missing take plays silence, and so does an empty one.
             Some(take) if take.state == TakeState::Missing => return Ok(()),
+            Some(take) if take.residence == Residence::Empty => return Ok(()),
             // Still being written: its file is not there yet. The clip waits
             // and starts once the finished take loads.
             Some(take) if take.state == TakeState::Recording => {
@@ -1237,6 +1266,7 @@ impl AudioTracks {
             start_frame: clip.start,
             end_frame: clip.end,
             fade_in: clip.fade_in,
+            shape: clip.shape,
         }) {
             self.notice = Notice::Said(format!("A take could not start: {e}"));
             self.changed();
@@ -1254,6 +1284,7 @@ impl AudioTracks {
             stopping: None,
             fade_in: clip.fade_in,
             fade_out: 0,
+            shape: clip.shape,
         });
         Ok(())
     }
@@ -1788,6 +1819,9 @@ impl AudioTracks {
             .takes
             .entry(id.to_owned())
             .or_insert_with(|| Take::new(TakeState::Loading, rate, 1));
+        if take.residence == Residence::Empty {
+            return;
+        }
         if take.residence == Residence::Blocked {
             take.residence = Residence::Unloaded;
         }
@@ -1992,7 +2026,12 @@ impl AudioTracks {
                         return None;
                     }
                     let pcm = pcm.unwrap_or_default();
-                    if room {
+                    if pcm.is_empty() {
+                        // A file with no sound in it: nothing to play, and
+                        // nothing wrong with NOTE.
+                        self.takes.get_mut(&id).unwrap().residence = Residence::Empty;
+                        self.notice = Notice::Said(EMPTY_TAKE.into());
+                    } else if room {
                         match self.clips.install(pcm, channels) {
                             Ok(handle) => {
                                 self.takes.get_mut(&id).unwrap().residence =

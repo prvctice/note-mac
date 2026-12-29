@@ -1,5 +1,6 @@
 // Shimmer and Signal live sources in the desktop page. Two moving canvas streams stand in for cameras.
 // Read the actual rendered pixels through Video Out. No camera, microphone or second display needed.
+// Without the film clips, what plays or films them is left out, and said so; the cameras are tested all the same.
 //   node tests/desktop-ui/shimmer-camera.mjs [--shots <dir>]
 import assert from 'node:assert/strict';
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -8,6 +9,7 @@ import {withDesktopPage} from '../../scripts/desktop-ui-shots.mjs';
 import {sleep} from '../lib/browser.mjs';
 import {openPanelWindow} from '../lib/fake-desktop.mjs';
 import {filmFrames} from '../lib/film-page.mjs';
+import {hasFootage} from '../lib/footage.mjs';
 
 const at = process.argv.indexOf('--shots');
 const shots = at >= 0 ? resolve(process.argv[at + 1]) : null;
@@ -72,6 +74,8 @@ function installCameras() {
   });
 }
 
+const footage = hasFootage('scenes/signal/assets/', 'filming Shimmer, and Signal playing its own clips');
+
 await withDesktopPage(async ({page, errors, launched}) => {
   const read = e => page.eval(e);
   const shot = async name => {
@@ -125,8 +129,10 @@ await withDesktopPage(async ({page, errors, launched}) => {
   await page.waitFor(`document.querySelector('.kit-pop [data-kit=menuitem]')?.dataset.label === 'Uses clips, not live video'`, {what: 'the export step names the clips'});
   await shot('export-step');
   await page.key('Escape'); await sleep(200);
-  const filmed = await filmFrames(page, .5, stats + '.clip');
-  assert.ok(filmed.every(f => f.at === 'c03-1'), 'the film shows the clips: ' + filmed[0].at);
+  if (footage) {
+    const filmed = await filmFrames(page, .5, stats + '.clip');
+    assert.ok(filmed.every(f => f.at === 'c03-1'), 'the film shows the clips: ' + filmed[0].at);
+  }
   await live();
   await colours('red');
   assert.equal(await read('cameraTest.calls.length'), 1, 'the camera stayed open under the film');
@@ -173,7 +179,7 @@ await withDesktopPage(async ({page, errors, launched}) => {
   const calls = await read('cameraTest.calls.length');
   await read('cameraTest.deny = false');
   await page.clickOn(scene('signal'));
-  await page.waitFor(`__vizi.sceneWorld === 'signal' && ${state}?.available && ${state}.phase === 'off' && ${signal}?.footage === 'true'`,
+  await page.waitFor(`__vizi.sceneWorld === 'signal' && ${state}?.available && ${state}.phase === 'off'${footage ? ` && ${signal}?.footage === 'true'` : ''}`,
     {what: 'Signal starts with its own clips'});
   assert.equal(await read('cameraTest.calls.length'), calls, 'switching to Signal never opens a camera');
   const signalLive = () => page.waitFor(`${state}.phase === 'live' && ${signal}?.source === 'camera'`, {what: 'live frames in Signal'});
@@ -191,9 +197,11 @@ await withDesktopPage(async ({page, errors, launched}) => {
   await shot('signal-camera');
   await page.clickOn(clips);
   await page.waitFor(`${state}.phase === 'off' && cameraTest.tracks.every(t => t.readyState === 'ended') &&
-    ${signal}?.source?.startsWith('Mosh mix') && ${signal}.footage === 'true'`, {what: 'Signal releases the camera and resumes its own footage'});
-  const resumedAt = await read(`${signal}.mediaTime`);
-  await page.waitFor(`${signal}.mediaTime !== '${resumedAt}'`, {what: 'the restored Signal footage plays'});
+    ${signal}?.source?.startsWith('Mosh mix')${footage ? ` && ${signal}.footage === 'true'` : ''}`, {what: 'Signal releases the camera and resumes its own footage'});
+  if (footage) {
+    const resumedAt = await read(`${signal}.mediaTime`);
+    await page.waitFor(`${signal}.mediaTime !== '${resumedAt}'`, {what: 'the restored Signal footage plays'});
+  }
   await read("cameraTest.firstColour = '#f54024'");
   await page.clickOn(camera);
   await signalLive();
@@ -202,7 +210,7 @@ await withDesktopPage(async ({page, errors, launched}) => {
   await page.clickOn(scene('shimmer'));
   await page.waitFor(`__vizi.sceneWorld === 'shimmer' && ${state}?.available && ${state}.phase === 'off' &&
     cameraTest.tracks.every(t => t.readyState === 'ended')`, {what: 'leaving Signal releases the camera'});
-  console.log('PASS Signal camera, moving Video Out, mirror, clip recovery and scene exit');
+  console.log('PASS Signal camera, moving Video Out, mirror, ' + (footage ? 'clip recovery ' : '') + 'and scene exit');
   // The popped-out controls address the same camera. The main window owns the stream.
   await read('cameraTest.deny = false');
   await page.clickOn('#side-panel-pop-out');

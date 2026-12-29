@@ -178,6 +178,19 @@ pub struct ExportReceipt {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub missing_takes: Option<u32>,
+    /// Stems or a DAWproject written in 32-bit float though 24-bit was
+    /// chosen, because a file went over full scale. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub float_for_headroom: Option<bool>,
+    /// An audio file's integrated loudness (LUFS) and true peak (dBTP) as
+    /// rendered, by ITU-R BS.1770. Absent where nothing measured them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub loudness: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub true_peak: Option<f32>,
 }
 /// Where an export is: its save sheet is open (`choosing`), its song's
 /// instruments and takes are loading (`preparing`), it renders (`rendering`,
@@ -343,7 +356,7 @@ mod tests {
             name: "Night drive".into(),
             finish: None,
             outcome: ExportOutcome::Finished,
-            receipt: Some(ExportReceipt { kind: ExportKind::Wav, path: "/Users/you/Desktop/Night drive.wav".into(), folder: "Desktop".into(), seconds: 12.5, missing_takes: None }),
+            receipt: Some(ExportReceipt { kind: ExportKind::Wav, path: "/Users/you/Desktop/Night drive.wav".into(), folder: "Desktop".into(), seconds: 12.5, missing_takes: None, float_for_headroom: None, loudness: None, true_peak: None }),
             message: None,
             fraction: Some(1.0),
             took: 2.25,

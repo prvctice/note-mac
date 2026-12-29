@@ -817,7 +817,8 @@ mod tests {
         let kept = &kept.as_ref().unwrap().values;
         assert_eq!((kept["pad_y"], kept["k1"]), (0.3, 0.9));
         let pads = doc.layers[0].wheels.iter().map(|p| p.pad_y);
-        assert_eq!(pads.collect::<Vec<_>>(), [None, Some(96), Some(30)]);
+        // Wheel 96 and 30, lifting from the setting of 0.3.
+        assert_eq!(pads.collect::<Vec<_>>(), [None, Some(105), Some(59)]);
     }
     fn reed_rig() -> (Host, Renderer) {
         let (mut h, mut r) = rig();

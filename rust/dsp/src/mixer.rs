@@ -3,6 +3,13 @@
 //! processing feeds a recording tap before click and monitor gain. All storage
 //! and room preparation precede rendering. Mixer naming/dB policy stays in Core.
 pub mod block;
+mod lanes;
+mod shared;
+pub use lanes::{Lane, LaneScale, LaneTarget, LANE_STEP, LOW_CUT_OFF};
+pub use shared::{
+    SharedChannel, SharedRoom, SharedReadings, SharedSettings, SharedStrip, SHARED_SENDS, SHARED_UNITS,
+};
+use shared::{SendFrom, SharedBoard};
 use crate::{
     biquad::{Biquad, Coefficients, Kind},
     chain::{
@@ -61,6 +68,10 @@ pub struct Mix {
     /// once; they keep their latency, so nothing moves in time. Attitude
     /// blocks and racks stay.
     pub space: bool,
+    /// One shared channel alone ([`SharedStrip::key`]): what it gives back
+    /// for everything sent to it, as in the whole mix, and nothing else.
+    /// With [`Self::isolate`] no shared channel reaches the output.
+    pub shared: Option<u32>,
 }
 impl Mix {
     /// The whole mix: every strip, its space and the master stage.
@@ -68,6 +79,7 @@ impl Mix {
         isolate: None,
         master: true,
         space: true,
+        shared: None,
     };
 }
 impl Default for Mix {
@@ -348,6 +360,13 @@ struct Bus {
     /// plays its input without the look-ahead (the compressor still runs,
     /// so a live swap can move between the two).
     bypass: bool,
+    /// On a bus several strips play through: how loud each was of late,
+    /// and the room amount that came of it.
+    room_level: [f32; DESTINATIONS],
+    room_last: RoomAmount,
+    /// Each strip's share of the bus when it was last heard, for its sends
+    /// to shared channels.
+    weights: [f32; DESTINATIONS],
     /// Frames left of a turn from the other way out (`own_environment`),
     /// when an old and a new chain leave the strip's rack as one.
     turn: u32,
@@ -464,10 +483,54 @@ impl Bus {
             onsets: Onsets::EMPTY,
             idle: FRESH,
             bypass: false,
+            room_level: [0.0; DESTINATIONS],
+            room_last: RoomAmount::default(),
+            weights: [0.0; DESTINATIONS],
             turn: 0,
         })
     }
     /// Check `profile` at `rate`: its lowpass, if any.
+    /// The room amounts of what plays through this bus: its one strip's
+    /// (the drums', on their bus). Where several strips share a bus (an old
+    /// built-in instrument on two tracks, a preview beside a track), each
+    /// keeps its own as far as a bus that sums them first allows: exactly
+    /// while they agree or one plays alone, else by their levels.
+    fn room_amounts(
+        &mut self,
+        amounts: &[RoomAmount; ROOM_SENDS + 1],
+        tracks: usize,
+        drums: bool,
+    ) -> RoomAmount {
+        if drums {
+            return amounts[DRUM_SEND];
+        }
+        let routes = &self.routes[..self.route_count];
+        let of = |destination: usize| {
+            amounts[if destination < tracks { destination } else { OTHER_SEND }]
+        };
+        let Some(&first) = routes.first() else {
+            return self.room_last;
+        };
+        let first = of(first);
+        if routes
+            .iter()
+            .all(|&d| of(d).plain == first.plain && of(d).own == first.own)
+        {
+            self.room_last = first;
+            return first;
+        }
+        let total: f32 = routes.iter().map(|&d| self.room_level[d]).sum();
+        if total > 0.0 {
+            let mut mixed = RoomAmount::default();
+            for &d in routes {
+                let share = self.room_level[d] / total;
+                mixed.plain += of(d).plain * share;
+                mixed.own += of(d).own * share;
+            }
+            self.room_last = mixed;
+        }
+        self.room_last
+    }
     fn lowpass_for(rate: f64, profile: BusProfile) -> Result<Option<Coefficients>, Error> {
         if !profile.compressor.valid() {
             return Err(Error::InvalidParameter);
@@ -576,6 +639,8 @@ pub const DRAINS: usize = 8;
 const KEEP_FREE: usize = 3;
 /// The song environment's bit in `drain_mask` (buses use their index).
 const SONG: u64 = 1 << 63;
+/// The bit any shared channel's rack rings out under.
+const SHARED: u64 = 1 << 62;
 /// What an outgoing chain was part of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Path {
@@ -583,6 +648,8 @@ enum Path {
     Song,
     /// A strip's rack ([`RackPlace`], by [`RackPlace::index`]).
     Rack(usize),
+    /// A shared channel's rack, by the channel's serial.
+    Shared(u32),
 }
 impl Path {
     fn bit(self) -> u64 {
@@ -590,6 +657,7 @@ impl Path {
             Self::Bus(bus) => 1 << bus,
             Self::Song => SONG,
             Self::Rack(rack) => 1 << (RACK_BIT + rack as u32),
+            Self::Shared(_) => SHARED,
         }
     }
 }
@@ -597,7 +665,7 @@ impl Path {
 const RACK_BIT: u32 = BUSES as u32;
 /// A rack per track's input bus, the drums' fader and the master.
 pub const RACKS: usize = INPUT_BUSES + 2;
-const _: () = assert!(RACK_BIT as usize + RACKS <= 63);
+const _: () = assert!(RACK_BIT as usize + RACKS <= 62);
 /// Where a strip's insert chain (its rack, a chain of effect units the
 /// player builds on the Mixer) plays.
 ///
@@ -607,28 +675,53 @@ const _: () = assert!(RACK_BIT as usize + RACKS <= 63);
 /// - `Fader`: after the drums' bus and chain, before their fader.
 /// - `Master`: after the master strip, before the make-up gain and the
 ///   output limiter (which always stays last).
+/// - `Shared(key)`: a shared channel's own ([`SharedChannel`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RackPlace {
     Track(usize),
     Fader,
     Master,
+    Shared(u32),
 }
 impl RackPlace {
+    /// The strip's place among the mixer's own ([`RACKS`]); none for a
+    /// shared channel, which is found by its key.
     pub fn index(self) -> Option<usize> {
         match self {
             Self::Track(t) if t < INPUT_BUSES => Some(t),
             Self::Track(_) => None,
             Self::Fader => Some(INPUT_BUSES),
             Self::Master => Some(INPUT_BUSES + 1),
+            Self::Shared(_) => None,
         }
     }
 }
 const FADER_RACK: usize = INPUT_BUSES;
+/// Where a bus can play to: a track each, then what belongs to none.
+const DESTINATIONS: usize = INPUT_BUSES + 1;
+/// The room sends a host can set ([`Mixer::set_room_send`]): one for each
+/// track, then the drums'.
+pub const ROOM_SENDS: usize = INPUT_BUSES + 1;
+/// The drums' room send.
+pub const DRUM_SEND: usize = INPUT_BUSES;
+/// What belongs to no track (a preview, the demo's backing): the song's
+/// room amount ([`Mixer::set_reverb`]).
+const OTHER_SEND: usize = ROOM_SENDS;
+/// How fast a shared bus's note of who is playing through it falls
+/// ([`Bus::room_amounts`]): about 20 ms at 48 kHz.
+const ROOM_LEVEL_DECAY: f32 = 0.999;
+/// One send's amounts this frame: into the room from a bus that takes the
+/// song's room, and from a bus with an environment of its own.
+#[derive(Clone, Copy, Default)]
+struct RoomAmount {
+    plain: f32,
+    own: f32,
+}
 const MASTER_RACK: usize = INPUT_BUSES + 1;
 
 /// Host-prepared gain curves. Only the control thread allocates these.
 /// The callback and its workers sample the same absolute frame clock.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct VolumeProgram {
     pub origin: i64,
     pub beats_per_frame: f64,
@@ -636,11 +729,21 @@ pub struct VolumeProgram {
     pub repeat: f64,
     pub glide_beats: f64,
     pub points: [Vec<[f64; 2]>; RACKS],
+    /// The shared channels', by key.
+    pub shared: Vec<(u32, Vec<[f64; 2]>)>,
+    /// What moves other controls ([`lanes`]).
+    pub lanes: Vec<Lane>,
 }
 impl VolumeProgram {
     #[inline]
     fn gain(&self, strip: usize, frame: u64) -> f32 {
-        let points = &self.points[strip];
+        self.gain_on(&self.points[strip], frame)
+    }
+    fn shared_gain(&self, key: u32, frame: u64) -> f32 {
+        self.shared.iter().find(|(k, _)| *k == key).map_or(1., |(_, points)| self.gain_on(points, frame))
+    }
+    #[inline]
+    fn gain_on(&self, points: &[[f64; 2]], frame: u64) -> f32 {
         if points.is_empty() { return 1.; }
         let b = (frame as f64 - self.origin as f64).max(0.) * self.beats_per_frame;
         let wrapped = self.repeat > 0. && b >= self.repeat;
@@ -678,6 +781,8 @@ struct StripVolumes {
     program: Option<Box<VolumeProgram>>,
     previous: [f32; RACKS],
     blend: VolumeRamp,
+    /// When the program came.
+    since: u64,
 }
 impl StripVolumes {
     #[inline]
@@ -686,6 +791,17 @@ impl StripVolumes {
         if frame >= self.blend.end { return to; }
         let from = self.previous[strip];
         from + (to - from) * self.blend.gain(frame)
+    }
+    /// The same for shared channel `key`, whose curve was at `from`.
+    fn shared_automation(&self, key: u32, from: f32, frame: u64) -> f32 {
+        let to = self.program.as_ref().map_or(1., |p| p.shared_gain(key, frame));
+        if frame >= self.blend.end { return to; }
+        from + (to - from) * self.blend.gain(frame)
+    }
+    #[inline]
+    fn apply_shared(&self, key: u32, from: f32, x: Stereo, frame: u64) -> Stereo {
+        let g = self.shared_automation(key, from, frame);
+        if g == 1. { x } else { [x[0] * g, x[1] * g] }
     }
     #[inline]
     fn apply(&self, strip: usize, x: Stereo, frame: u64) -> Stereo {
@@ -721,6 +837,8 @@ impl VolumeRamp {
 struct Rack {
     chain: Option<Box<Chain>>,
     idle: u64,
+    /// The layout the host published it as.
+    layout: u64,
 }
 /// What a rack gave this frame (see [`run_rack`]).
 struct RackOut {
@@ -729,7 +847,7 @@ struct RackOut {
     remaining: u64,
     changed: bool,
 }
-/// Run rack `index` one frame over `x`: its outgoing chains (a live swap)
+/// Run the rack on `path` one frame over `x`: its outgoing chains (a live swap)
 /// hear their crossfading share and ring out, the live chain hears the
 /// rest. A rack whose input has been silent for its tail plus
 /// [`CHAIN_IDLE_SECONDS`] sleeps (silence out, nothing runs).
@@ -738,14 +856,13 @@ fn run_rack(
     rack: &mut Rack,
     drains: &mut [Drain],
     mask: u64,
-    index: usize,
+    path: Path,
     x: Stereo,
     span: u32,
     evict: u32,
     cap: u64,
     idle_frames: u64,
 ) -> RackOut {
-    let path = Path::Rack(index);
     let mut out = RackOut {
         y: [0.0; 2],
         remaining: 0,
@@ -945,8 +1062,17 @@ pub struct Mixer {
     master: Strip,
     master_values: Parameters,
     room: Convolver,
+    /// The song's room amount, `dry` its complement: what every send that
+    /// has none of its own takes.
     dry: Target,
     wet: Target,
+    /// A host sends strips into the room by their own amounts
+    /// ([`Self::set_room_send`]). Until one does, the song's amount is one
+    /// level over the whole sum, as it always was.
+    per_send: bool,
+    /// Each track's and the drums' own amounts ([`Self::set_room_send`]),
+    /// plain and own-environment.
+    sends: [Option<[Target; 2]>; ROOM_SENDS],
     monitor: Target,
     monitor_guard: MonitorGuard,
     settings: Monitor,
@@ -980,6 +1106,7 @@ pub struct Mixer {
     environment: Option<Box<Chain>>,
     beat: Option<BeatGrid>,
     volume_lanes: StripVolumes,
+    rests: lanes::Rests,
     next_beat: f64,
     /// The buses in processing order: keyed buses after their sources.
     exec: [usize; BUSES],
@@ -1035,6 +1162,8 @@ pub struct Mixer {
     /// there).
     racks: Box<[Rack]>,
     racked: u32,
+    /// The shared effect channels.
+    shared: SharedBoard,
     /// What of the mix reaches the output ([`Mix`]).
     mix: Mix,
     /// Without the master stage: the output stage's latency as a pure
@@ -1048,6 +1177,7 @@ pub struct Mixer {
 struct BusFader {
     gain: Target,
     pan: Target,
+    cut: crate::strip::LowCut,
     meter: crate::meter::Meter,
 }
 impl BusFader {
@@ -1055,11 +1185,13 @@ impl BusFader {
         Self {
             gain: Target::constant(1.0),
             pan: Target::constant(0.0),
+            cut: crate::strip::LowCut::new(0.0),
             meter: crate::meter::Meter::default(),
         }
     }
     #[inline]
     fn process(&mut self, mut x: Stereo, frame: u64, rate: f64) -> Stereo {
+        x = self.cut.process(x, frame, rate);
         let pan = self.pan.value(frame, rate);
         let ramping = self.pan.audio_rate(frame, rate);
         if pan != 0.0 || ramping {
@@ -1073,15 +1205,75 @@ impl BusFader {
         x
     }
 }
-/// The song room over `x` at its `dry` and `wet` levels; without the space
-/// ([`Mix::space`]), `x` at unity.
+/// The song room's levels this frame.
+#[derive(Clone, Copy)]
+struct RoomLevels {
+    dry: f32,
+    wet: f32,
+    /// [`Mixer::per_send`].
+    per_send: bool,
+}
+/// The song room: one room for every send. While no host sends strips into
+/// it, `x` crossfades with the room's answer to it. Otherwise each bus's
+/// share (`send`, at its own amount) leaves the dry sound and the room's
+/// answer to all of it comes back. Without the space ([`Mix::space`]), `x`
+/// at unity.
 #[inline]
-fn room_stage(room: &mut Convolver, space: bool, x: Stereo, dry: f32, wet: f32) -> Stereo {
+fn room_stage(
+    room: &mut Convolver,
+    space: bool,
+    x: Stereo,
+    send: Stereo,
+    levels: RoomLevels,
+) -> Stereo {
     if !space {
         return x;
     }
-    let ringing = room.process(x);
-    [x[0] * dry + ringing[0] * wet, x[1] * dry + ringing[1] * wet]
+    if levels.per_send {
+        let ringing = room.process(send);
+        [x[0] - send[0] + ringing[0], x[1] - send[1] + ringing[1]]
+    } else {
+        let ringing = room.process(x);
+        [
+            x[0] * levels.dry + ringing[0] * levels.wet,
+            x[1] * levels.dry + ringing[1] * levels.wet,
+        ]
+    }
+}
+/// Note what strip `destination` just put into a bus several strips share.
+fn hear(levels: &mut [f32; DESTINATIONS], destination: usize, x: Stereo, isolate: Option<usize>) {
+    if isolate.is_some_and(|strip| strip != destination) {
+        return;
+    }
+    let level = &mut levels[destination];
+    *level = (*level * ROOM_LEVEL_DECAY).max(x[0].abs() + x[1].abs());
+    if *level < CHAIN_SILENCE {
+        *level = 0.0;
+    }
+}
+/// How much each effect of a rack turns the sound down now (positive dB).
+fn chain_reductions_db<const N: usize>(chain: Option<&Chain>) -> [f32; N] {
+    let Some(chain) = chain.filter(|c| !c.resting()) else {
+        return [0.0; N];
+    };
+    std::array::from_fn(|i| {
+        if chain.enabled(i) != Some(true) {
+            return 0.0;
+        }
+        let db = -chain.reduction(i, None).unwrap_or(0.0);
+        if db.is_finite() && db > 0.0 { db as f32 } else { 0.0 }
+    })
+}
+/// What `x` sends into the room at `amount`.
+#[inline]
+fn add_send(send: &mut Stereo, x: Stereo, amount: f32) {
+    send[0] += x[0] * amount;
+    send[1] += x[1] * amount;
+}
+/// `x` at `gain`, bit for bit at 1.
+#[inline]
+fn quiet(x: Stereo, gain: f32) -> Stereo {
+    if gain == 1.0 { x } else { [x[0] * gain, x[1] * gain] }
 }
 /// Below this a master sample is silence for the tail's bookkeeping (not
 /// for the audio: samples pass unchanged). About -200 dBFS.
@@ -1112,6 +1304,7 @@ fn value(parameters: Parameters, field: Field) -> f64 {
     match field {
         Field::Gain => parameters.gain,
         Field::Pan => parameters.pan,
+        Field::LowCut => parameters.cut,
         _ => parameters.eq[field as usize - 2],
     }
 }
@@ -1270,6 +1463,8 @@ impl Mixer {
             room,
             dry: Target::constant(1.0 - reverb),
             wet: Target::constant(reverb),
+            per_send: false,
+            sends: [None; ROOM_SENDS],
             monitor: Target::constant(if monitor.muted { 0.0 } else { monitor.volume }),
             monitor_guard: MonitorGuard::new(rate),
             settings: monitor,
@@ -1294,8 +1489,9 @@ impl Mixer {
             beat: None,
             volume_lanes: StripVolumes {
                 gates: [VolumeRamp::UNITY; RACKS],
-                program: None, previous: [1.; RACKS], blend: VolumeRamp::UNITY,
+                program: None, previous: [1.; RACKS], blend: VolumeRamp::UNITY, since: 0,
             },
+            rests: lanes::Rests::default(),
             next_beat: f64::INFINITY,
             exec: [0; BUSES],
             exec_dirty: true,
@@ -1318,12 +1514,14 @@ impl Mixer {
             align_cap,
             bus_pads: pads(BUSES),
             drain_pads: pads(DRAINS),
-            click_pad: one(),
+            // The click waits for the master rack and the shared ones too.
+            click_pad: if aligned { Pad::new(pad + 2 * align_cap) } else { Pad::none() },
             external_pad: one(),
             fader: Box::new(BusFader::new()),
             fader_bus: None,
             racks: (0..RACKS).map(|_| Rack::default()).collect(),
             racked: 0,
+            shared: SharedBoard::new(one()),
             mix,
             output_delay: if mix.master {
                 Pad::none()
@@ -1366,7 +1564,7 @@ impl Mixer {
         } else {
             path
         };
-        (through + self.output_latency + self.master_rack_latency()) as u64
+        (through + self.output_latency + self.after_latency()) as u64
     }
     /// Frames from a music frame entering the graph to the monitor. Aligned,
     /// it is where every bus and the click lane meet: the instrument
@@ -1379,7 +1577,7 @@ impl Mixer {
         } else {
             self.look_ahead
         };
-        (through + self.output_latency + self.master_rack_latency()) as u64
+        (through + self.output_latency + self.after_latency()) as u64
     }
     /// The song environment's latency (the room has none).
     fn environment_latency(&self) -> usize {
@@ -1413,6 +1611,11 @@ impl Mixer {
     /// The master rack's latency (it delays the whole mix).
     fn master_rack_latency(&self) -> usize {
         self.racks[MASTER_RACK].chain.as_ref().map_or(0, |c| c.latency())
+    }
+    /// What delays the whole mix after the buses meet: the shared channels'
+    /// racks and the master's.
+    fn after_latency(&self) -> usize {
+        self.shared_latency() + self.master_rack_latency()
     }
     /// Recompute which buses run rack work each frame.
     fn rack_flags(&mut self) {
@@ -1467,10 +1670,11 @@ impl Mixer {
             }
         }
         self.click_pad
-            .retarget(target + self.output_latency + self.master_rack_latency(), span);
+            .retarget(target + self.output_latency + self.after_latency(), span);
         self.external_pad.retarget(target, span);
         // A bus's sound leaves its pad `target` frames after it came in.
         self.source_tail = self.room_tail + target as u64;
+        self.realign_shared();
     }
     pub fn frame(&self) -> u64 {
         self.frame
@@ -1502,7 +1706,10 @@ impl Mixer {
         if frame == self.frame {
             return Ok(());
         }
-        for target in [&mut self.dry, &mut self.wet, &mut self.monitor] {
+        for target in [&mut self.dry, &mut self.wet, &mut self.monitor]
+            .into_iter()
+            .chain(self.sends.iter_mut().flatten().flatten())
+        {
             target.resume_suspended(self.frame, frame, self.rate);
         }
         self.master.resume_suspended_frame(frame);
@@ -1606,11 +1813,12 @@ impl Mixer {
             *fed &= !(1 << bus);
         }
         self.exec_dirty = true;
-        for track in self.tracks.iter_mut() {
+        for (t, track) in self.tracks.iter_mut().enumerate() {
             track.input[bus] = [0.0; 2];
             if track.instances[bus].is_some() {
+                let values = self.volume_lanes.starting(t, track.values, self.frame, self.rate);
                 track.instances[bus] = Some(
-                    Strip::new_at(self.rate, specification, track.values, self.frame)
+                    Strip::new_at(self.rate, specification, values, self.frame)
                         .expect("checked above"),
                 );
             }
@@ -1800,9 +2008,9 @@ impl Mixer {
     /// or one cut because every drain was busy); a refused swap hands
     /// `chain` back and changes nothing. Allocation-free.
     pub fn set_rack(&mut self, place: RackPlace, mut chain: Option<Box<Chain>>) -> Swap {
-        let Some(index) = place.index() else {
+        if self.rack_at(place).is_none() {
             return Err((Error::InvalidParameter, chain));
-        };
+        }
         if chain.as_ref().is_some_and(|c| c.rate() != self.rate) {
             return Err((Error::InvalidParameter, chain));
         }
@@ -1810,18 +2018,23 @@ impl Mixer {
             // Without the master stage (`Mix::master`) its blocks only delay.
             switch_off(chain, None);
         }
-        let path = Path::Rack(index);
-        let had = self.racks[index].chain.is_some();
-        let old = std::mem::replace(&mut self.racks[index].chain, chain);
+        let path = match place {
+            RackPlace::Shared(key) => self.shared_channel(key).expect("checked place").path(),
+            _ => Path::Rack(place.index().expect("checked place")),
+        };
+        let has = chain.is_some();
+        let rack = self.rack_at(place).expect("checked place");
+        let had = rack.chain.is_some();
+        let old = std::mem::replace(&mut rack.chain, chain);
         // A fresh rack runs (settles) before it may sleep.
-        self.racks[index].idle = FRESH;
+        rack.idle = FRESH;
         let sounding = match place {
             RackPlace::Track(t) => self.buses[input_bus(t)].active,
             RackPlace::Fader => self.fader_bus.is_some_and(|b| self.buses[b].active),
-            RackPlace::Master => true,
+            RackPlace::Master | RackPlace::Shared(_) => true,
         };
         let quiet = self.pending_tail_frames() == 0 && self.drain_mask & path.bit() == 0;
-        if !sounding || quiet || (!had && self.racks[index].chain.is_none()) {
+        if !sounding || quiet || (!had && !has) {
             self.rack_flags();
             self.realign();
             return Ok(old);
@@ -1834,12 +2047,20 @@ impl Mixer {
     }
     /// The rack at `place` (meters, parameter values).
     pub fn rack(&self, place: RackPlace) -> Option<&Chain> {
-        self.racks.get(place.index()?)?.chain.as_deref()
+        match place {
+            RackPlace::Shared(key) => self.shared_channel(key)?.rack_ref().chain.as_deref(),
+            _ => self.racks.get(place.index()?)?.chain.as_deref(),
+        }
+    }
+    fn rack_at(&mut self, place: RackPlace) -> Option<&mut Rack> {
+        match place {
+            RackPlace::Shared(key) => self.shared_channel_mut(key).map(SharedChannel::rack),
+            _ => self.racks.get_mut(place.index()?),
+        }
     }
     /// Apply a parameter batch to the rack at `place`. Allocation-free.
     pub fn set_rack_params(&mut self, place: RackPlace, set: &ParamSet) -> Result<(), Error> {
-        let index = place.index().ok_or(Error::InvalidParameter)?;
-        let rack = &mut self.racks[index];
+        let rack = self.rack_at(place).ok_or(Error::InvalidParameter)?;
         let chain = rack.chain.as_mut().ok_or(Error::NotPrepared)?;
         // A sleeping rack wakes to glide in silence.
         rack.idle = 0;
@@ -1857,10 +2078,9 @@ impl Mixer {
         block: usize,
         on: bool,
     ) -> Result<(), Error> {
-        let index = place.index().ok_or(Error::InvalidParameter)?;
         // Without the master stage, the master rack's blocks stay off.
         let on = on && (self.mix.master || place != RackPlace::Master);
-        let rack = &mut self.racks[index];
+        let rack = self.rack_at(place).ok_or(Error::InvalidParameter)?;
         let chain = rack.chain.as_mut().ok_or(Error::NotPrepared)?;
         rack.idle = 0;
         chain
@@ -1998,9 +2218,17 @@ impl Mixer {
         let start = self.frame;
         let lanes = &mut self.volume_lanes;
         lanes.previous = std::array::from_fn(|i| lanes.automation(i, start));
+        for c in &mut self.shared.channels {
+            c.volume_from = lanes.shared_automation(c.key(), c.volume_from, start);
+        }
+        lanes.since = start;
         let end = if start == 0 { start } else { start + (self.rate * 0.008).ceil() as u64 };
         lanes.blend = VolumeRamp { from: 0., to: 1., start, end };
-        std::mem::replace(&mut lanes.program, next)
+        let old = std::mem::replace(&mut lanes.program, next);
+        if let Some(old) = old.as_deref() {
+            self.let_go(old);
+        }
+        old
     }
     /// Smooth all strip changes together without replacing any effects.
     pub fn set_volume_lanes(&mut self, values: [f32; RACKS]) -> Result<(), Error> {
@@ -2119,7 +2347,7 @@ impl Mixer {
                     self.master_values = parameters;
                 }
             } else {
-                for field in [Field::Gain, Field::Pan, Field::Low, Field::Mid, Field::High] {
+                for field in [Field::Gain, Field::Pan, Field::Low, Field::Mid, Field::High, Field::LowCut] {
                     if index == self.tracks.len() && field == Field::Pan {
                         continue;
                     }
@@ -2157,6 +2385,7 @@ impl Mixer {
             self.fader.gain = Target::constant(gain);
             self.fader.pan = Target::constant(pan);
             self.fader_bus = bus;
+            self.volume_lanes.since = self.frame;
             self.rack_flags();
             if self.racks[FADER_RACK].chain.is_some() {
                 self.realign();
@@ -2165,7 +2394,27 @@ impl Mixer {
             self.fader
                 .gain
                 .set_current(gain, self.frame, tau, self.rate);
-            self.fader.pan.set_current(pan, self.frame, tau, self.rate);
+            if !self.volume_lanes.holds(LaneTarget::Pan(FADER_RACK)) {
+                self.fader.pan.set_current(pan, self.frame, tau, self.rate);
+            }
+        }
+        self.rests.fader_pan = pan;
+        Ok(())
+    }
+    /// The low cut ahead of the bus fader: its corner in Hz (0: off),
+    /// gliding once music has played. No allocation.
+    pub fn set_bus_low_cut(&mut self, hz: f64, tau: f64) -> Result<(), Error> {
+        if !Parameters::valid_cut(hz) || !tau.is_finite() || tau <= 0.0 {
+            return Err(Error::InvalidParameter);
+        }
+        self.rests.fader_cut = hz;
+        if self.volume_lanes.holds(LaneTarget::LowCut(FADER_RACK)) {
+            return Ok(());
+        }
+        if self.received_music {
+            self.fader.cut.set(hz, self.frame, tau, self.rate);
+        } else {
+            self.fader.cut = crate::strip::LowCut::new(hz);
         }
         Ok(())
     }
@@ -2189,19 +2438,7 @@ impl Mixer {
     /// Current gain reduction of each insert in signal order (positive dB).
     /// Read the active chains only, after the parallel audio jobs have joined.
     pub fn rack_reductions_db<const N: usize>(&self) -> [[f32; N]; RACKS] {
-        std::array::from_fn(|slot| {
-            let Some(chain) = self.racks[slot].chain.as_ref() else { return [0.0; N] };
-            if chain.resting() {
-                return [0.0; N];
-            }
-            std::array::from_fn(|i| {
-                if chain.enabled(i) != Some(true) {
-                    return 0.0;
-                }
-                let db = -chain.reduction(i, None).unwrap_or(0.0);
-                if db.is_finite() && db > 0.0 { db as f32 } else { 0.0 }
-            })
-        })
+        std::array::from_fn(|slot| chain_reductions_db(self.racks[slot].chain.as_deref()))
     }
     /// Analyse one strip's output for the live spectrum (a track's, or the master's at the track count), or none.
     /// A change starts the analyser from silence; no allocation.
@@ -2300,13 +2537,14 @@ impl Mixer {
         };
         if !exists {
             if let Some(track) = self.tracks.get_mut(destination) {
+                let values = self.volume_lanes.starting(destination, track.values, self.frame, self.rate);
                 track.instances[index] = Some(Strip::new_at(
                     self.rate,
                     Specification {
                         bands: self.bands,
                         pan: true,
                     },
-                    track.values,
+                    values,
                     self.frame,
                 )?);
             }
@@ -2399,14 +2637,19 @@ impl Mixer {
             Specification { bands: self.bands, pan: !master },
             field, amount, tau,
         )?;
+        let held = match field {
+            Field::Pan => self.volume_lanes.holds(LaneTarget::Pan(strip)),
+            Field::LowCut => self.volume_lanes.holds(LaneTarget::LowCut(if master { MASTER_RACK } else { strip })),
+            _ => false,
+        };
         if master {
-            if value(self.master_values, field) != amount {
+            if !held && value(self.master_values, field) != amount {
                 self.master.apply_target(field, amount, tau);
             }
             self.master_values.keep(field, amount);
         } else {
             let track = &mut self.tracks[strip];
-            if value(track.values, field) != amount {
+            if !held && value(track.values, field) != amount {
                 for instance in track.instances.iter_mut().flatten() {
                     instance.apply_target(field, amount, tau);
                 }
@@ -2424,6 +2667,55 @@ impl Mixer {
         self.wet.set_current(amount, self.frame, 0.05, self.rate);
         self.reverb = amount;
         Ok(())
+    }
+    /// Give send `slot` (a track, or [`DRUM_SEND`]) its own amount of the
+    /// song's room: `plain` for a bus that takes the room, `own` for one
+    /// with an environment of its own (an instrument that brings its own
+    /// room, which the song's is then added to). A change glides; before
+    /// any music it is simply the value. Never allocates.
+    pub fn set_room_send(&mut self, slot: usize, plain: f64, own: f64) -> Result<(), Error> {
+        if slot >= ROOM_SENDS || !unit(plain) || !unit(own) {
+            return Err(Error::InvalidParameter);
+        }
+        self.rests.rooms[slot] = Some([plain, own]);
+        if self.volume_lanes.holds(LaneTarget::Room(slot)) {
+            return Ok(());
+        }
+        let now = self.wet;
+        self.per_send = true;
+        if !self.received_music {
+            self.sends[slot] = Some([Target::constant(plain), Target::constant(own)]);
+            return Ok(());
+        }
+        let targets = self.sends[slot].get_or_insert([now, Target::constant(0.0)]);
+        for (target, amount) in targets.iter_mut().zip([plain, own]) {
+            target.set_current(amount, self.frame, 0.05, self.rate);
+        }
+        Ok(())
+    }
+    /// The amounts send `slot` heads for (plain, own environment), if it
+    /// has its own.
+    pub fn room_send(&self, slot: usize) -> Option<(f32, f32)> {
+        let [plain, own] = self.sends.get(slot).copied().flatten()?;
+        Some((plain.target, own.target))
+    }
+    /// Every send's amounts this frame ([`OTHER_SEND`] last).
+    fn room_amounts(&mut self) -> [RoomAmount; ROOM_SENDS + 1] {
+        let (frame, rate) = (self.frame, self.rate);
+        let song = RoomAmount {
+            plain: self.wet.value(frame, rate),
+            own: 0.0,
+        };
+        let mut amounts = [song; ROOM_SENDS + 1];
+        for (amount, targets) in amounts.iter_mut().zip(&mut self.sends) {
+            if let Some([plain, own]) = targets {
+                *amount = RoomAmount {
+                    plain: plain.value(frame, rate),
+                    own: own.value(frame, rate),
+                };
+            }
+        }
+        amounts
     }
     pub fn set_volume(&mut self, volume: f64) -> Result<(), Error> {
         if !unit(volume) {
@@ -2469,8 +2761,8 @@ impl Mixer {
         combined: Stereo,
         beat: f32,
         post: &[Stereo; MAX_KEY_TRACKS],
-        dry: f32,
-        wet: f32,
+        [shared_send, own_send]: [Stereo; 2],
+        levels: RoomLevels,
         changed: &mut bool,
     ) -> Stereo {
         let keys = Keys {
@@ -2492,6 +2784,9 @@ impl Mixer {
         *changed |= d.changed;
         let mut out = [d.shared[0] + d.own[0], d.shared[1] + d.own[1]];
         let mut live = d.live;
+        // What the strips send into the room; under an environment only
+        // the room on its way out still takes it.
+        let send = [shared_send[0] + own_send[0], shared_send[1] + own_send[1]];
         if d.remaining > 0 {
             self.tail_until = self.tail_until.max(
                 self.frame
@@ -2502,10 +2797,11 @@ impl Mixer {
             let feed = room.share * room.left as f32 / self.crossfade as f32;
             live -= feed;
             let x = [combined[0] * feed, combined[1] * feed];
-            let y = room_stage(&mut self.room, self.mix.space, x, dry, wet);
+            let sent = send.map(|s| s * feed);
+            let y = room_stage(&mut self.room, self.mix.space, x, sent, levels);
             out[0] += y[0];
             out[1] += y[1];
-            if x != [0.0; 2] {
+            if x != [0.0; 2] || sent != [0.0; 2] {
                 self.tail_until = self
                     .tail_until
                     .max(self.frame.saturating_add(self.room_tail + 1));
@@ -2533,8 +2829,9 @@ impl Mixer {
             }
             y
         } else {
-            let y = room_stage(&mut self.room, self.mix.space, x, dry, wet);
-            if x != [0.0; 2] {
+            let sent = send.map(|s| s * live);
+            let y = room_stage(&mut self.room, self.mix.space, x, sent, levels);
+            if x != [0.0; 2] || sent != [0.0; 2] {
                 self.tail_until = self
                     .tail_until
                     .max(self.frame.saturating_add(self.room_tail + 1));
@@ -2563,7 +2860,7 @@ impl Mixer {
             return Err(Error::InvalidParameter);
         }
         // A stem: the external music is not a strip.
-        let external = if self.mix.isolate.is_some() {
+        let external = if self.mix.isolate.is_some() || self.mix.shared.is_some() {
             [0.0; 2]
         } else {
             external
@@ -2584,6 +2881,7 @@ impl Mixer {
         } else {
             (external, click)
         };
+        self.ride_lanes();
         let prepared = self.block_mix.as_ref().and_then(|b| b.offset(self.frame));
         if let Some(offset) = prepared {
             let fed = self.block_mix.as_ref().unwrap().feeds(offset);
@@ -2626,7 +2924,25 @@ impl Mixer {
         let mut rack_taps = [None::<Stereo>; INPUT_BUSES];
         let mut own = [0.0_f32; 2];
         let mut combined = [0.0_f32; 2];
+        // Evaluated every frame (they glide on the frame clock), so a room
+        // that returns never catches up over the frames it was away. What
+        // goes into the room: from the buses that take the song's room,
+        // and from the ones with their own.
+        let amounts = self.room_amounts();
+        let mut shared_send = [0.0_f32; 2];
+        let mut own_send = [0.0_f32; 2];
+        let levels = RoomLevels {
+            dry: self.dry.value(self.frame, self.rate),
+            wet: self.wet.value(self.frame, self.rate),
+            per_send: self.per_send,
+        };
         let mut drains_changed = false;
+        // The shared channels take their sends where the room takes its
+        // own: after every strip's fader, rack and pad.
+        let sharing = !self.shared.channels.is_empty();
+        if sharing {
+            self.shared.begin(self.frame, self.rate);
+        }
         for position in 0..self.active_buses {
             let index = self.exec[position];
             let bus = &mut self.buses[index];
@@ -2637,9 +2953,15 @@ impl Mixer {
             let reaches =
                 isolate.is_none_or(|strip| bus.routes[..bus.route_count].contains(&strip));
             let cached = prepared.map(|i| self.block_mix.as_ref().unwrap().prepared(index, i));
+            // Several strips on one bus: its room amount is theirs, by
+            // how much of the bus is each's.
+            let several = bus.route_count > 1;
             let (sum, mut sample, bypassed) = if let Some((out, _, _)) = cached {
                 let block = self.block_mix.as_ref().unwrap();
                 for &dest in &bus.routes[..bus.route_count] {
+                    if several {
+                        hear(&mut bus.room_level, dest, block.strip(index, dest, prepared.unwrap()), isolate);
+                    }
                     if let Some(track) = self.tracks.get_mut(dest) {
                         let x = block.strip(index, dest, prepared.unwrap());
                         track.sample[0] += x[0];
@@ -2655,12 +2977,17 @@ impl Mixer {
                     } else {
                         let track = &mut self.tracks[destination];
                         let input = std::mem::replace(&mut track.input[index], [0.0; 2]);
-                        let sample = track.instances[index].as_mut().unwrap().process(input);
+                        let strip = track.instances[index].as_mut().unwrap();
+                        self.volume_lanes.ride_strip(destination, strip, self.frame, !self.received_music);
+                        let sample = strip.process(input);
                         let sample = self.volume_lanes.apply(destination, sample, self.frame);
                         track.sample[0] += sample[0];
                         track.sample[1] += sample[1];
                         sample
                     };
+                    if several {
+                        hear(&mut bus.room_level, destination, sample, isolate);
+                    }
                     if reaches && isolate.is_some_and(|strip| strip != destination) {
                         continue;
                     }
@@ -2675,6 +3002,17 @@ impl Mixer {
                     .tail_until
                     .max(self.frame.saturating_add(self.source_tail + 1));
             }
+            let room = bus.room_amounts(
+                &amounts,
+                self.tracks.len(),
+                self.fader_bus == Some(index),
+            );
+            let from = if sharing {
+                bus.send_from(self.tracks.len(), self.fader_bus == Some(index))
+            } else {
+                SendFrom::None
+            };
+            let dry = if sharing { self.shared.dry(&from, self.frame) } else { 1.0 };
             let cut = self.key_cut & (1 << index) != 0;
             // Outgoing chains that go on through the strip's rack.
             let mut leaving = [0.0_f32; 2];
@@ -2724,11 +3062,18 @@ impl Mixer {
                         post[track][1] += heard[1];
                     }
                 }
+                if sharing {
+                    self.shared.take(&from, d.own, true);
+                    self.shared.take(&from, d.shared, false);
+                }
+                let (d_own, d_shared) = (quiet(d.own, dry), quiet(d.shared, dry));
                 if reaches {
-                    own[0] += d.own[0];
-                    own[1] += d.own[1];
-                    combined[0] += d.shared[0];
-                    combined[1] += d.shared[1];
+                    own[0] += d_own[0];
+                    own[1] += d_own[1];
+                    combined[0] += d_shared[0];
+                    combined[1] += d_shared[1];
+                    add_send(&mut own_send, d_own, room.own);
+                    add_send(&mut shared_send, d_shared, room.plain);
                 }
             }
             if let Some(chain) = bus.chain.as_mut() {
@@ -2775,11 +3120,13 @@ impl Mixer {
                             changed: false,
                         }
                     } else {
+                        let place = if r == FADER_RACK { RackPlace::Fader } else { RackPlace::Track(r) };
+                        self.volume_lanes.ride_rack(place, &mut self.racks[r], self.frame, self.rate);
                         run_rack(
                             &mut self.racks[r],
                             &mut self.drains,
                             self.drain_mask,
-                            r,
+                            Path::Rack(r),
                             x,
                             self.crossfade,
                             self.evict,
@@ -2827,9 +3174,14 @@ impl Mixer {
                     if self.aligned {
                         sample = self.bus_pads[index].process(sample, self.crossfade);
                     }
+                    if sharing {
+                        self.shared.take(&from, sample, true);
+                        sample = quiet(sample, dry);
+                    }
                     if reaches {
                         own[0] += sample[0];
                         own[1] += sample[1];
+                        add_send(&mut own_send, sample, room.own);
                     }
                     continue;
                 }
@@ -2851,11 +3203,13 @@ impl Mixer {
                             changed: false,
                         }
                     } else {
+                        let place = if r == FADER_RACK { RackPlace::Fader } else { RackPlace::Track(r) };
+                        self.volume_lanes.ride_rack(place, &mut self.racks[r], self.frame, self.rate);
                         run_rack(
                             &mut self.racks[r],
                             &mut self.drains,
                             self.drain_mask,
-                            r,
+                            Path::Rack(r),
                             x,
                             self.crossfade,
                             self.evict,
@@ -2901,23 +3255,36 @@ impl Mixer {
                 let old = bus.turn as f32 / self.crossfade as f32;
                 bus.turn -= 1;
                 let past = if bus.own_environment { 1.0 - old } else { old };
+                if sharing {
+                    self.shared.take(&from, sample.map(|x| x * past), true);
+                    self.shared.take(&from, sample.map(|x| x * (1.0 - past)), false);
+                    sample = quiet(sample, dry);
+                }
                 if reaches {
                     own[0] += sample[0] * past;
                     own[1] += sample[1] * past;
+                    add_send(&mut own_send, sample.map(|x| x * past), room.own);
                 }
                 sample = sample.map(|x| x * (1.0 - past));
+            } else if sharing {
+                self.shared.take(&from, sample, false);
+                sample = quiet(sample, dry);
             }
             if reaches {
                 combined[0] += sample[0];
                 combined[1] += sample[1];
+                add_send(&mut shared_send, sample, room.plain);
             }
         }
-        // Evaluated every frame (they glide on the frame clock), so a room
-        // that returns never catches up over the frames it was away.
-        let dry = self.dry.value(self.frame, self.rate);
-        let wet = self.wet.value(self.frame, self.rate);
         let mut sum = if self.drain_mask & SONG != 0 || self.room_drain.is_some() {
-            let song = self.swapping_song(combined, beat, &post, dry, wet, &mut drains_changed);
+            let song = self.swapping_song(
+                combined,
+                beat,
+                &post,
+                [shared_send, own_send],
+                levels,
+                &mut drains_changed,
+            );
             [song[0] + external[0], song[1] + external[1]]
         } else if let Some(environment) = self.environment.as_mut() {
             let keys = Keys {
@@ -2937,8 +3304,9 @@ impl Mixer {
             }
             [wet[0] + external[0], wet[1] + external[1]]
         } else {
-            let room = room_stage(&mut self.room, self.mix.space, combined, dry, wet);
-            if combined != [0.0; 2] {
+            let send = [shared_send[0] + own_send[0], shared_send[1] + own_send[1]];
+            let room = room_stage(&mut self.room, self.mix.space, combined, send, levels);
+            if combined != [0.0; 2] || send != [0.0; 2] {
                 self.tail_until = self
                     .tail_until
                     .max(self.frame.saturating_add(self.room_tail + 1));
@@ -2952,6 +3320,11 @@ impl Mixer {
         if drains_changed {
             self.refresh_drain_mask();
         }
+        if self.shared.running() {
+            sum = self.shared_stage(sum);
+        } else if self.mix.shared.is_some() {
+            sum = [0.0; 2];
+        }
         let mut master_strip = self.master.process(sum);
         let master_bit = Path::Rack(MASTER_RACK).bit();
         if self.racks[MASTER_RACK].chain.is_some() || self.drain_mask & master_bit != 0 {
@@ -2960,7 +3333,7 @@ impl Mixer {
                 &mut self.racks[MASTER_RACK],
                 &mut self.drains,
                 self.drain_mask,
-                MASTER_RACK,
+                Path::Rack(MASTER_RACK),
                 x,
                 self.crossfade,
                 self.evict,
@@ -3042,6 +3415,7 @@ mod tests {
         let mut program = VolumeProgram {
             origin: 0, beats_per_frame: 1. / 24000., offset: 4.,
             repeat: 4., glide_beats: 0.016, points: std::array::from_fn(|_| Vec::new()),
+            ..Default::default()
         };
         for (a,b) in [(0.,1.), (1.,0.)] {
             program.points[0] = vec![[4.,a], [8.,b]];

@@ -110,6 +110,21 @@ fn finished_exports_land_on_their_loudness_under_the_ceiling_and_never_turn_a_so
     }
 }
 
+/// The receipt's loudness is the written file's.
+#[test]
+fn an_audio_export_reports_the_loudness_of_its_file() {
+    let dir = scratch("finish-reading");
+    let (song, setup) = material(&dir, Material::Drums, 48_000, 2);
+    let path = dir.join("song.wav");
+    let rendered = write_audio_finished(song, &setup, Codec::Wav(Format::Float32), Finish::AsIs, &path, None, &mut |_| {}).unwrap();
+    let wav = read_wav(&path).unwrap();
+    let frames: Vec<[f32; 2]> = wav.samples.chunks(2).map(|f| [f[0], f[1]]).collect();
+    let (lufs, dbtp) = levels(&frames, 48_000);
+    assert!((f64::from(rendered.loudness.unwrap()) - lufs).abs() < 0.01, "{lufs}");
+    assert!((f64::from(rendered.true_peak.unwrap()) - dbtp).abs() < 0.01, "{dbtp}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn as_is_is_the_export_byte_for_byte_and_a_stop_leaves_nothing() {
     let dir = scratch("finish-asis");

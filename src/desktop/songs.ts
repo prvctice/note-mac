@@ -10,18 +10,20 @@ import {DESKTOP_BRIDGE_VERSION} from './protocol.js';
 import {MAX_TRACKS_VIEWS, NoteStorage} from '../core/storage.js';
 import type {TimelineView} from '../ui/note-timeline.js';
 import type {ExportKind, ExportReceipt, SongsState} from '../platform/protocol.generated.js';
-import {toast} from '../ui/notify.js';
+import {toast, alert} from '../ui/notify.js';
 
 /** One song as the Library lists it. `name` null: the default name (songName). Times are ms since the epoch. */
 export interface Song { id: string; name: string | null; created: number; modified: number; firstTake: number | null; current: boolean; empty: boolean }
-/** `undoable`: the deleted song that can still be brought back (the native list holds it until the next deletion or until
-    NOTE quits). */
-export interface SongList { current: string; undoable: string | null; songs: Song[] }
+/** A song in Recently deleted. */
+export interface DeletedSong { id: string; name: string | null; created: number; modified: number; firstTake: number | null; deleted: number }
+/** `undoable`: the deleted song the Undo key brings back (the last one deleted since NOTE started). `deleted`: every
+    song in Recently deleted, the latest first. */
+export interface SongList { current: string; undoable: string | null; songs: Song[]; deleted: DeletedSong[] }
 export interface SongVersion { id: string; savedAt: number; recovered: boolean }
 /** A song action's answer: the list, and when it opened a song, the looper's revision once it held it. */
 type Answer = SongList & {revision?: number; notice?: string};
-/** A deleted song, while it can be brought back: until the next deletion or until NOTE quits, whatever else happens to
-    the songs (the native list holds its file that long: SongList.undoable). `opened` is the song that was open once it
+/** The deleted song the Undo key holds: until the next deletion or until NOTE quits, whatever else happens to the songs
+    (SongList.undoable; after that it is in Recently deleted). `opened` is the song that was open once it
     was deleted: a song that was open opens again only while that one still is. `revision` is the loop's then: ⌘Z takes
     it only while nothing has changed the loop since; the Library's Undo always does. */
 interface Deleted { label: string; id: string; wasOpen: boolean; opened: string; revision: number }
@@ -86,7 +88,7 @@ async function call<T = SongList>(action: Record<string, unknown>): Promise<T> {
     if (!tauri) throw Error('Songs are a desktop feature.');
     return tauri.core.invoke<T>('desktop_songs', {version: DESKTOP_BRIDGE_VERSION, action});
 }
-function accept(next: SongList): SongList { list = {current: next.current, undoable: next.undoable, songs: next.songs}; listError = ''; changed(); return list; }
+function accept(next: SongList): SongList { list = {current: next.current, undoable: next.undoable, songs: next.songs, deleted: next.deleted ?? []}; listError = ''; changed(); return list; }
 /** Take an answer that opened a song: the list now, and the page's view once it shows the song the engine loaded (so
     what follows, an undo's offer or the first-take time, reads the opened song, not the one before it). */
 async function opened(answer: Answer): Promise<void> {
@@ -96,7 +98,12 @@ async function opened(answer: Answer): Promise<void> {
     if (answer.notice) toast(answer.notice);
 }
 async function refresh(): Promise<SongList> {
-    try { return accept(await call({kind: 'list'})); }
+    try {
+        const answer = await call<Answer>({kind: 'list'}), now = accept(answer);
+        // Said once by the native list (it rebuilt itself from the song files).
+        if (answer.notice) void alert(answer.notice);
+        return now;
+    }
     catch (error) { listError = String((error as Error)?.message ?? error); changed(); throw error; }
 }
 const currentSong = () => list?.songs.find(s => s.id === list!.current) || null;
@@ -177,8 +184,13 @@ export interface Songs {
     duplicate(id: string): Promise<Song>;
     versionHistory(id: string): Promise<SongVersion[]>;
     restoreVersion(id: string, version: string): Promise<{copy: Song; missingAudio: number}>;
-    /** Delete, recoverably (the Library's Undo, or ⌘Z). The open song first gives way to the most recent other. */
+    /** Delete, recoverably (Recently deleted; the Library's Undo, or ⌘Z). The open song first gives way to the most
+        recent other. */
     remove(id: string): Promise<void>;
+    /** Put a song from Recently deleted back in the list, under its own name, without opening it. */
+    bringBack(id: string): Promise<void>;
+    /** Take a song out of Recently deleted for good: its files go to the Mac's Trash. */
+    removeForGood(id: string): Promise<void>;
     /** The deleted song that can be brought back, in words (“Name” deleted), and its Undo. */
     readonly deleted: string | null;
     restoreDeleted(): Promise<boolean>;
@@ -257,6 +269,14 @@ const songs: Songs = {
         await chain;
         await opened(await call<Answer>({kind: 'delete', id}));
         setDeleted({label, id, wasOpen, opened: list!.current, revision: revisionNow()});
+    }),
+    bringBack: id => ask(async () => {
+        accept(await call({kind: 'restore', id, open: false}));
+        if (deleted?.id === id) setDeleted(null);
+    }),
+    removeForGood: id => ask(async () => {
+        accept(await call({kind: 'remove', id}));
+        if (deleted?.id === id) setDeleted(null);
     }),
     get deleted() { return deleted?.label ?? null; },
     restoreDeleted,

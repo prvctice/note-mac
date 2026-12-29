@@ -1,6 +1,6 @@
 # Mixer racks: protocol and data model (for the Mixer screens)
 
-Every Mixer strip — Track 1–4, Drums, Master — has its own **rack**: a chain of up to eight effect **units** the
+Every Mixer strip — the tracks, Drums, Master and the song's shared channels — has its own **rack**: a chain of up to eight effect **units** the
 player adds from a menu, reorders, switches off, removes and turns knob by knob; or loads by name from a **saved chain**.
 The engine half is built (desktop protocol **version 33**, which also carries the Sound square's own fields). This page is what the screens need. Types are generated in
 `src/platform/protocol.generated.ts`; the fake host (`tests/lib/fake-desktop.mjs`) answers every command;
@@ -12,6 +12,8 @@ The engine half is built (desktop protocol **version 33**, which also carries th
   plays through its own sound slot (its input bus), so its rack hears that track alone. The strip's existing EQ, pan and
   fader sit *before* the instrument's chain in this engine (they always have), so they are before the rack too.
 - **Drums**: drum machine → its kit chain → **rack** → the drums' fader and pan.
+- **Shared channel**: what the strips send it → its low cut → **rack** → its fader and pan → the mix (docs/gain-staging.md).
+  A track that sends to one plays through its own sound slot, as one with a rack does.
 - **Master**: mix → master EQ and level → **rack** → make-up gain → the output's true-peak limiter (always last).
 - The Mixer's meter and live spectrum of a track with a rack read *after* the rack (what the strip plays). Drums and
   Master already read after it.
@@ -21,7 +23,7 @@ The engine half is built (desktop protocol **version 33**, which also carries th
 `{type: 'rack', action: RackAction, gesture?: number | null}` → reply `RackState` (every strip afterward).
 Client helper: `desktopRack(action, gesture)` in `src/desktop/client.ts` (also `NoteDesktop.rack`).
 
-`strip` is `{kind: 'track', track: 0..3}`, `{kind: 'drums'}` or `{kind: 'master'}`. Units are named by `id`
+`strip` is `{kind: 'track', track: 0..3}`, `{kind: 'drums'}`, `{kind: 'master'}` or `{kind: 'shared', track: id}` (a shared channel, by its id). Units are named by `id`
 (stable while they move); positions count from the top (0).
 
 | action | fields | does |
@@ -35,7 +37,15 @@ Client helper: `desktopRack(action, gesture)` in `src/desktop/client.ts` (also `
 | `load` | `strip, chain` | fills the rack with a saved chain's units (by id) |
 | `saveAs` | `strip, name` | writes the rack as the player's chain (`<library>/chains/<id>.json`) |
 | `clear` | `strip` | removes every unit |
+| `shared` | `edit` | one edit of the shared channels (below) |
+| `volume` | `strip, points, revision` | replaces the strip's volume lane: `[beat, gain]` points, none to clear it; refused when the song is past `revision` |
+| `lane` | `strip, to, points, revision` | the same for another control: `to` is `pan`, `reverb`, `lowCut`, `send<id>` or `fx:<unit>.<param>`, each point's value a place from 0 to 1 along the control's travel (docs/gain-staging.md) |
 | `readChains` | (none) | reads the player's saved chains again (after a chain file was imported, renamed or deleted: `src-tauri/src/library_files.rs`); no strip changes |
+
+`edit` is `{kind: 'add'}`, `{kind: 'remove', id}`, `{kind: 'rename', id, name}`,
+`{kind: 'set', id, control: 'level' | 'pan' | 'lowCut', value}` (dB, −1 to 1, Hz), `{kind: 'mute' | 'solo', id, on}` or
+`{kind: 'send', id, strip, value}` (what a track or the drums send, 0 to 1). A new channel is "Shared N", with no sends.
+Mute and solo are not undo steps, as a track's are not.
 
 **Gestures (undo).** Every edit is an undo step of the song (⌘Z). A knob drag sends all its `set`s with one
 `gesture` number and becomes one step; use a fresh number per drag (e.g. `nextGesture()` from
@@ -62,8 +72,9 @@ await desktopRack({kind: 'load', strip: {kind: 'master'}, chain: 'master-tape-gl
 State lane `racks` (`snapshot.racks`), also the reply of every `rack` message:
 
 ```
-RackState {revision, strips: RackStripView[6], menu: RackMenuGroup[], chains: RackChainInfo[],
+RackState {revision, strips: RackStripView[], shared: SharedChannel[], menu: RackMenuGroup[], chains: RackChainInfo[],
            maxUnits: 8, stripBudget: 160, sessionBudget: 480, sessionCost, notice}
+SharedChannel {id, name, level?, pan?, lowCut?, mute?, solo?, sends?: {track0: 0.4, drums: 0.2}}
 RackStripView {strip, chain (saved chain id) | null, name | null, changed (edited since loaded), cost, units}
 RackUnitView {id, type, name ("Room reverb"), on, cost, options: RackOption[], params: RackParam[]}
 RackParam {key, id, label, unit, min, max, default, value, text ("0.4 Hz"), display, front (0..4 | null), glide}
@@ -71,6 +82,9 @@ RackOption {name, value, choices}
 RackMenuGroup {name, units: [{type, name, cost}]};  RackChainInfo {id, name, description, builtin, units, cost}
 ```
 
+- `strips` are the tracks, the drums, the master, then the shared channels in the order of `shared`. Absent fields of a
+  shared channel are at rest (0 dB, centre, off).
+- The meters lane carries `shared` while metering: each channel's peak, rms and its units' reductions.
 - `params` come with the **front** ones first, in order (`front` 0,1,2…); the rest (`front: null`) go behind ⋯.
 - `text` is the value as the unit shows it; `display` says how to show a value the page computes while dragging:
   `{kind:'hz'}` "0.4 Hz"/"4.5 kHz"; `{kind:'seconds'}` "2.1 s"; `{kind:'ms', scale}` value×scale "20 ms";
@@ -134,8 +148,10 @@ noise off; Phaser audible and slow (0.4 Hz, mix 50); Limiter transparent (−1 d
 
 Racks are part of the song: `LoopData.racks` (`SongRacks {tracks: (Rack|null)[], drums?, master?}`,
 `Rack {chain?, name?, edited?, units: RackUnit[]}`, `RackUnit {type, id, on?, options?, values}`), format **version 7**.
-A song without effects saves exactly as before (no `racks`, its old version). Racks move with their tracks when a track
-is removed; each track owns its own. The export plays them.
+A song with shared channels adds
+`SongRacks.shared: SharedChannel[]` (each with its `rack`), and one with lanes other than volume adds
+`SongRacks.lanes: {'<strip>:<to>': [beat, place][]}` beside `volume`; both are **version 10**. A lane goes with its track, its effect or its shared channel. A song without effects saves exactly as before (no `racks`, its old version). Racks and sends move with their tracks when a track
+is removed; a duplicated track sends what its original does; each track owns its own. The export plays them.
 
 ## Saved chains
 

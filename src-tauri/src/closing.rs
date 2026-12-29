@@ -268,7 +268,6 @@ fn failed(app: &tauri::AppHandle, token: u32, from: Phase, error: String) {
         return;
     }
     state.handle.release_player();
-    crate::update::cancel(app, token);
     trace(app, "save-failed", Some(&error));
     // Silent QA drives the same decision function; it never answers a dialog
     // belonging to a normal user's session.
@@ -319,15 +318,20 @@ pub fn decide(app: &tauri::AppHandle, action: &str) -> Result<(), String> {
     match state.handle.lifecycle().decide(decision)? {
         Decided::Retry(token) => {
             trace(app, "retry", None);
+            crate::update::retried(app, token);
             begin(app, token);
         }
         // The control thread reads the discard from the lifecycle while it
         // drains: no message that could be refused.
         Decided::Discard(intent) => {
             trace(app, "discard", None);
+            crate::update::cancel(app);
             carry_out(app, intent);
         }
-        Decided::KeepOpen => trace(app, "kept-open", None),
+        Decided::KeepOpen => {
+            trace(app, "kept-open", None);
+            crate::update::cancel(app);
+        }
     }
     Ok(())
 }

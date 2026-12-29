@@ -78,6 +78,7 @@ pub unsafe extern "C" fn note_strip_initial(
         gain,
         pan,
         eq: [low, mid, high],
+        cut: 0.0,
     }) {
         Ok(()) => 0,
         Err(_) => 2,

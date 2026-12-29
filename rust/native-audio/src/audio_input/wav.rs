@@ -8,13 +8,19 @@ type Result<T> = std::result::Result<T, String>;
 /// RIFF + fmt(16) + fact + data headers.
 const HEADER_BYTES: u64 = 56;
 const MAX_BYTES: u64 = note_instrument::library::wav::MAX_BYTES;
+/// Seconds of audio before a take is first put on the disk itself, then
+/// between the times after that: what a power cut can take from a take.
+const FIRST_SYNC_SECONDS: u64 = 1;
+const SYNC_SECONDS: u64 = 5;
 
 /// Streaming IEEE float32 WAV (format tag 3 with a `fact` chunk).
 ///
 /// The header is rewritten about once per second of audio (and on `finish`),
 /// so a process that dies mid-take leaves a valid file holding everything up
 /// to the last patch; any later bytes sit after the declared data chunk and
-/// readers ignore them. Only `finish` calls `sync_all`.
+/// readers ignore them. A patched header only reaches the drive's cache: the
+/// recorder syncs the file every few seconds ([`Self::begin_sync`]) so a power
+/// cut leaves the take too.
 pub struct WavWriter {
     file: BufWriter<File>,
     path: PathBuf,
@@ -22,6 +28,8 @@ pub struct WavWriter {
     channels: u16,
     frames: u64,
     unpatched: u64,
+    /// The frame count from which the next sync is due.
+    sync_at: u64,
     bytes: Vec<u8>,
 }
 
@@ -43,6 +51,7 @@ impl WavWriter {
             channels,
             frames: 0,
             unpatched: 0,
+            sync_at: FIRST_SYNC_SECONDS * rate as u64,
             bytes: Vec::new(),
         };
         writer.write_header()?;
@@ -93,6 +102,29 @@ impl WavWriter {
         self.file.seek(SeekFrom::End(0)).map_err(io)?;
         self.unpatched = 0;
         Ok(())
+    }
+
+    /// Whether enough audio arrived since the last sync.
+    pub fn sync_due(&self) -> bool {
+        self.frames >= self.sync_at
+    }
+
+    /// The header says all the take holds, and the file is ready to be put on
+    /// the drive: [`Syncing::run`], on a thread that may wait for it. Until it
+    /// is done nothing may be written here, or the drive could be left with a
+    /// header that says more than it holds.
+    pub fn begin_sync(&mut self) -> Result<Syncing> {
+        self.sync_at = self.frames + SYNC_SECONDS * self.rate as u64;
+        self.patch()?;
+        let file = self
+            .file
+            .get_ref()
+            .try_clone()
+            .map_err(|e| format!("Sync {}: {e}", self.path.display()))?;
+        Ok(Syncing {
+            file,
+            path: self.path.clone(),
+        })
     }
 
     /// Appends interleaved frames (length must be a multiple of `channels`).
@@ -181,6 +213,23 @@ impl WavWriter {
         file.sync_all()
             .map_err(|e| format!("Sync {}: {e}", self.path.display()))?;
         Ok(self.frames)
+    }
+}
+
+/// A take's file on its way to the drive ([`WavWriter::begin_sync`]).
+pub struct Syncing {
+    file: File,
+    path: PathBuf,
+}
+
+impl Syncing {
+    /// Tens of milliseconds as a rule, seconds on a drive that stalls.
+    pub fn run(self) -> Result<()> {
+        #[cfg(test)]
+        tests::stall(&self.path);
+        self.file
+            .sync_data()
+            .map_err(|e| format!("Sync {}: {e}", self.path.display()))
     }
 }
 
@@ -326,6 +375,25 @@ pub(crate) mod tests {
             .unwrap()
             .push((path.to_path_buf(), frames));
     }
+    /// Syncs of these files wait until [`release_syncs`]: a stalled drive.
+    static STALLED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    static RELEASED: std::sync::Condvar = std::sync::Condvar::new();
+    pub fn stall_syncs(path: &Path) {
+        STALLED.lock().unwrap().push(path.to_path_buf());
+    }
+    pub fn release_syncs(path: &Path) {
+        STALLED.lock().unwrap().retain(|p| p != path);
+        RELEASED.notify_all();
+    }
+    pub(super) fn stall(path: &Path) {
+        let stalled = STALLED.lock().unwrap();
+        // (Bounded, so a failed test ends.)
+        let _ = RELEASED
+            .wait_timeout_while(stalled, std::time::Duration::from_secs(20), |s| {
+                s.iter().any(|p| p == path)
+            })
+            .unwrap();
+    }
     pub(super) fn write_limit(path: &Path) -> Option<u64> {
         WRITE_LIMITS
             .lock()
@@ -363,9 +431,20 @@ pub(crate) mod tests {
         let target = dir.path("take-3.wav");
         let samples: Vec<f32> = (0..2 * 2700).map(|i| (i as f32 * 0.01).sin()).collect();
         let mut w = WavWriter::create(&partial, 1000, 2).unwrap();
+        let mut synced = vec![];
         for chunk in samples.chunks(2 * 300) {
             w.write_frames(chunk).unwrap();
+            if w.sync_due() {
+                synced.push(w.frames());
+                w.begin_sync().unwrap().run().unwrap();
+                // Everything up to here is declared, not only the last
+                // whole second.
+                let header = std::fs::read(&partial).unwrap()[52..56].to_vec();
+                assert_eq!(u32::from_le_bytes(header.try_into().unwrap()) as u64, w.frames() * 8);
+            }
         }
+        // Due after the first second, then every five.
+        assert_eq!(synced, [1200]);
         // Killed: no finish; the header was last patched at 2400 frames.
         // Dropping flushes the buffer like a kill after the OS took it.
         drop(w);

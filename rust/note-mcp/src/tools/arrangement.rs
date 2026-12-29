@@ -7,7 +7,7 @@ pub fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "get_song_arrangement", title: "Read the open song's arrangement",
-            description: "Read the running song's tempo, tracks, parts, MIDI notes and automation. The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). Track and layer indices start at zero. Notes and parts (`regions`) are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
+            description: "Read the running song's tempo, time signature, tracks, parts, MIDI notes and automation. A beat is a quarter note and `beats_per_bar` says how many make a bar (4 in 4/4, 3 in 6/8). The automation map lists all volume lanes as [absolute beat, linear gain] pairs from silence (0) to fader level (1). `lanes` lists every other automated control by `<strip>:<control>` (pan, reverb, lowCut, send<id>, fx:<effect>.<parameter>) as [absolute beat, place along the control from 0 to 1] pairs; read only. `shared` lists the song's shared effect channels: their strips, racks and what each track (`track0`…) and the drums send them, 0 to 1. Track and layer indices start at zero. Notes and parts (`regions`) are paged separately using the same offset and limit. Use the returned session, song_id and revision with edit_song_arrangement.",
             schema: || object(json!({
                 "track": track(),
                 "offset":{"type":"integer","minimum":0,"description":"Skip this many notes and parts after filtering (default 0)."},

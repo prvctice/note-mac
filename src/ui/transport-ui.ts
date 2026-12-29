@@ -52,6 +52,7 @@
      not open arms it and counts in at least a bar, so the level shows before the take. The website passes no
      audioTracks: none of it is made there.
    src/app.ts makes it (createTransport) and hands its Display and timeline to the panel and the test facade. */
+import {feltBeats, songMeter} from './time-signature.js';
 import {LIMITS} from '../record/loop-format.js';
 import {toast as notifyToast, alert as notifyAlert, notice, dismiss as dismissToast, state as notifyState} from './notify.js';
 import type {DisplayIconValueInput, DisplayValues, DisplayZone, IconName, PartId} from './note-display.js';
@@ -64,6 +65,7 @@ import {trackIds, tracksRoom, tracksShown, tracksVary, trackLabel, trackName, cl
 import {NoteDisplay, STATUS_SEP} from './note-display.js';
 import {createVolumeLane} from './volume-lane.js';
 import {NoteTimeline} from './note-timeline.js';
+import {createNoteRollUi, type NoteRollUi} from './note-roll.js';
 import {createTracksHeight} from './tracks-height.js';
 import {NoteDeal} from './note-deal.js';
 import {NoteInstruments} from '../audio/audio-instruments.js';
@@ -103,7 +105,7 @@ type BandLooper = Looper;
 type BandState = Pick<LooperState, 'state' | 'layers' | 'beats' | 'waiting' | 'armed' | 'tracks'> & Partial<LooperState>;
 interface Named { name: string }
 /** The band's own storage keys (storage.ts STORAGE_KEYS). */
-type BandKey = 'tracksOpen' | 'tracksSplit' | 'tracksFollow' | 'tracksSnap';
+type BandKey = 'tracksOpen' | 'tracksSplit' | 'tracksFollow' | 'tracksSnap' | 'tracksGrid';
 interface CapOptions { title?: string; on?: () => unknown; value?: () => DisplayIconValueInput; reserve?: string }
 interface MenuFor { t: number; kind: string; button: HTMLElement | null; group: number | null }
 
@@ -158,6 +160,8 @@ export interface TransportApi {
   toggle(): void;
   /** Choose audio files to bring onto tracks (the desktop): onto the selected track, at the playhead. */
   importAudio(): boolean;
+  /** Move, duplicate, insert or delete the cycle range on every track (Edit → Section). */
+  section(op: 'move' | 'duplicate' | 'insert' | 'delete'): void;
   /** The loop on or off (↻). */
   toggleLoop(): void;
   /** A message outside a panel (the menu bar's, an export's, a capture's): a toast, or an alert when it is a refusal or
@@ -180,7 +184,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   };
   // The band's own keys, as text, through the one storage layer (storage.ts STORAGE_KEYS).
   const store = {get: (id: BandKey) => NoteStorage.read(id), set: (id: BandKey, value: string) => { NoteStorage.write(id, value); }};
-  const BEATS_PER_BAR = 4, OPEN_KEY = 'tracksOpen', SPLIT_KEY = 'tracksSplit', FOLLOW_KEY = 'tracksFollow', SNAP_KEY = 'tracksSnap';
+  const OPEN_KEY = 'tracksOpen', SPLIT_KEY = 'tracksSplit', FOLLOW_KEY = 'tracksFollow', SNAP_KEY = 'tracksSnap', GRID_KEY = 'tracksGrid';
   const rail = $('instrument-rail'), body = document.body;
 
   // ===== The band: a header per track (a column aligned to its lane) and the lanes, the full width. The
@@ -235,9 +239,22 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const drumSolo = capButton('Solo', 'tracks-solo', () => drumLane?.latch('solo', !drumLane.strip().solo), 'Solo Drums', 'solo', {on: () => isPressed(drumSolo)});
   drumMute.setAttribute('aria-pressed', 'false'); drumSolo.setAttribute('aria-pressed', 'false');
   const drumCaps = el('div', 'tracks-caps tracks-drums-caps'); drumCaps.append(drumMute, drumSolo); drumsHead.append(drumCaps);
-  // Quantize, per track: – · 1/4 · 1/8 · 1/16 (the grid in beats; 0 is off), printed beside its glyph. The looper
-  // keeps the original timing.
-  const QUANTIZE: [number, string, string][] = [[0, '–', 'Off'], [1, '1/4', '1/4'], [0.5, '1/8', '1/8'], [0.25, '1/16', '1/16']];
+  // Quantize, per track: – · 1/4 · 1/8 · 1/16 and their triplets (the grid in beats; 0 is off), printed beside its
+  // glyph, and how far it moves a note (Strength, 100% all the way). The looper keeps the original timing.
+  // An audio part's three settings, as the Menu prints them and their windows type them (GAIN_DB; fades in beats,
+  // as long as the part at most).
+  const decibels = (v: number) => (v > 0.04 ? '+' : v < -0.04 ? '−' : '') + Math.abs(Math.round(v * 10) / 10), beats = (v: number) => String(Math.round(v * 100) / 100);
+  type PartValues = {gain: number; fadeIn: number; fadeOut: number; length: number};
+  const fadeSound = (key: 'fadeIn' | 'fadeOut', title: string) => ({title, key, unit: 'beats', reserve: '88.88', min: 0, step: .25, text: beats,
+    read: (p: PartValues) => p[key], max: (p: PartValues) => p.length, said: (p: PartValues) => p[key] ? beats(p[key]) + ' beats' : 'Off'});
+  const PART_SOUND = {
+    'part-volume': {title: 'Part volume', key: 'gain' as 'gain', unit: 'dB', reserve: '−60.0', min: -60, step: .5, text: decibels, read: (p: PartValues) => p.gain,
+      max: (_: PartValues) => 12, said: (p: PartValues) => decibels(p.gain) + ' dB'},
+    'fade-in': fadeSound('fadeIn', 'Fade in'), 'fade-out': fadeSound('fadeOut', 'Fade out'),
+  };
+  const QUANTIZE: [number, string, string][] = [[0, '–', 'Off'], [1, '1/4', '1/4'], [0.5, '1/8', '1/8'], [0.25, '1/16', '1/16'],
+    [2 / 3, '1/4T', '1/4 triplet'], [1 / 3, '1/8T', '1/8 triplet'], [1 / 6, '1/16T', '1/16 triplet']];
+  const strengthOf = (t: number) => Math.round((looper.quantizeStrength?.(t) ?? 1) * 100);
   const quantizeOf = (t: number) => QUANTIZE.find(([d]) => Math.abs(d - (+looper.quantized(t) || 0)) < 1e-6) || QUANTIZE[0];
   const phone = matchMedia('(max-width: 700px)');
   // The instrument a track plays (main.js: the track's own, else the selection) and its name. main.js changes it
@@ -250,7 +267,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const setTrackInstrument = (t: number, id: string) => host.setTrackInstrument(t, id);
   // Selecting a track (its header): it becomes the record target (looper.arm) and the selection (Delete clears it;
   // paste lands on it). The header wears the ring while the track is the selection.
-  const selectTrack = (t: number) => { looper.arm(t); timeline.select({kind: 'track', track: t}); if (soundPage?.isOpen()) soundPage.open(t); };
+  const selectTrack = (t: number) => { looper.arm(t); timeline.select({kind: 'track', track: t}); timeline.revealLane(t); if (soundPage?.isOpen()) soundPage.open(t); };
   // A track's name everywhere the band says it (src/core/tracks.ts trackLabel: its own, the song's, else "Track N"). A
   // name just typed stands in for the engine's until the engine shows it (or a moment has passed), so the header never
   // flashes the old name back.
@@ -288,7 +305,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const mute = capButton('Mute', 'tracks-mute', () => looper.mute(t, !looper.muted(t)), 'Mute Track ' + n, 'mute', {on: () => isPressed(mute)});
     const solo = capButton('Solo', 'tracks-solo', () => looper.solo(t, !looper.soloed(t)), 'Solo Track ' + n, 'solo', {on: () => isPressed(solo)});
     const quantize = capButton('Quantize', 'tracks-quantize', event => openBandMenu(t, 'quantize', quantize, event.detail === 0), 'Quantize Track ' + n, 'quantize',
-      {on: () => isExpanded(quantize), reserve: '1/16', value: () => { const [d, value] = quantizeOf(t); return {text: value, lit: d > 0}; }});
+      {on: () => isExpanded(quantize), reserve: '1/16T', value: () => { const [d, value] = quantizeOf(t); return {text: value, lit: d > 0}; }});
     const more = capButton('Options', 'tracks-more', event => openBandMenu(t, 'more', more, event.detail === 0), 'Track ' + n + ' options', 'more', {on: () => isExpanded(more)});
     for (const b of [mute, solo]) b.setAttribute('aria-pressed', 'false');
     for (const b of [quantize, more]) { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
@@ -314,7 +331,13 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // to what opened it; a press outside or the band closing closes them too.
   let menu: KitMenu | null = null, menuFor: MenuFor | null = null;
   const mac0 = /Mac|iP/.test(navigator.platform), cmdKey = mac0 ? '⌘' : 'Ctrl+';
-  const quantizeItems = (t: number): MenuItem[] => { const now = quantizeOf(t)[0]; return QUANTIZE.map(([d, , label]) => ({label, checked: d === now, run: () => looper.quantize(t, d)})); };
+  const quantizeItems = (t: number): MenuItem[] => {
+    const now = quantizeOf(t)[0];
+    const items: MenuItem[] = QUANTIZE.map(([d, , label]) => ({label, checked: d === now, run: () => looper.quantize(t, d)}));
+    if (looper.setQuantizeStrength) items.push('-', {label: 'Strength…', hint: strengthOf(t) + '%', disabled: !now,
+      run: () => queueMicrotask(() => openSheet(t, 'strength', heads$[t]?.quantize ?? null, true))});
+    return items;
+  };
   // As the Sound panel offers them: with the stock suite in the library (desktop; its entries are `bundled`), the six
   // take the built-ins' place, which stay playable by id; the website offers its built-ins. The player's own follow.
   const stockInstruments = (): readonly {id: string; name: string; description: string}[] => {
@@ -387,7 +410,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const now = acts.filter(can), later = acts.filter(i => !can(i));
     const rule = () => { if (items.length && items[items.length - 1] !== '-') items.push('-'); };
     if (rename || saveSound) { rule(); if (rename) items.push(rename);
-      if (volume && opener) items.push({label: 'Volume automation', run: () => { closeMenu(false); volume?.open('track' + t); }});
+      if (volume && opener) items.push({label: 'Automation', run: () => { closeMenu(false); timeline.closeRoll(); volume?.open('track' + t); }});
       if (saveSound) items.push(saveSound); items.push('-'); }
     items.push(...now);
     // Selected notes: their velocity, the keys' steps with their keys and a value typed.
@@ -401,6 +424,13 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     if (part.kind === 'region' && looper.clearMovement && looper.regions().find(r => r.layer === part.layer && r.track === t)?.movement) {
       rule();
       items.push({label: 'Clear movement', disabled: passRuns(), run: () => { looper.clearMovement!(part.layer!); }});
+    }
+    // An audio part's volume and fades, typed or stepped (its handles on the part do the fades too).
+    const sounding = part.kind === 'region' && part.track === t ? timeline.audioPart() : null;
+    if (sounding) {
+      rule();
+      for (const kind of ['part-volume', 'fade-in', 'fade-out'] as const) items.push({label: PART_SOUND[kind].title + '…', hint: PART_SOUND[kind].said(sounding), disabled: passRuns(),
+        run: () => { closeMenu(false); openSheet(t, kind, null, true); }});
     }
     // An audio part whose take's tempo is known: follow the song's (its pitch kept), or keep its own speed.
     if (audioTracks && part.kind === 'region') {
@@ -425,6 +455,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     later.push(...dangers.filter(i => !can(i)));
     if (later.length) { rule(); items.push(...later); }
     while (items[items.length - 1] === '-') items.pop();
+    if (editsNotes(t) && timeline.rollTrack !== t) {
+      const chosen = timeline.selection().kind === 'region' && timeline.selection().track === t;
+      items.unshift({label: 'Edit notes', ...(chosen ? {shortcut: mac0 ? '↩' : 'Enter'} : {}), run: () => { closeMenu(false); openNotes(t); }}, '-');
+    }
     return items;
   }
   // The band's own Menu (its ⋯ at the tools' right): the song's actions, the same as the menu bar's (the website has no
@@ -434,10 +468,11 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       {label: 'Undo', shortcut: cmdKey + 'Z', disabled: !looper.canUndo, run: () => command('undo')},
       {label: 'Redo', shortcut: mac0 ? '⇧⌘Z' : 'Ctrl+Shift+Z', disabled: !looper.canRedo, run: () => command('redo')}, '-',
       {label: 'Add 8 bars', disabled: trackRecording() || !looper.length || looper.length >= LIMITS.beats,
-        run: () => looper.setLength(Math.min(LIMITS.beats, looper.length + 32))},
+        run: () => looper.setLength(Math.min(LIMITS.beats, looper.length + 8 * beatsPerBar()))},
       {label: 'Fit whole song', shortcut: cmdKey + '0', run: () => command('zoomFit')},
+      {label: 'Snap grid…', hint: NoteTimeline.SNAP_GRIDS.find(([step]) => step === timeline.snapStep)?.[1], run: () => queueMicrotask(() => { if (opener) openMenu(opener, snapGridItems(), {label: 'Snap grid'}); })},
       {label: 'Keyboard shortcuts', run: () => { if (openShortcuts) openShortcuts(); else openSheet(last.armed || 0, 'shortcuts', opener, true); }}];
-    if (volume) items.unshift({label: 'Master volume automation', run: () => { closeMenu(false); volume?.open('master'); }});
+    if (volume) items.unshift({label: 'Master automation', run: () => { closeMenu(false); timeline.closeRoll(); volume?.open('master'); }});
     if (desktopCapabilities.tracks) items.unshift(
       {label: 'Recall…', shortcut: recallShortcut, disabled: trackRecording(), run: () => toggleRecall(opener, true)}, '-');
     // The song out of the app (desktop): File → Export's two. Not while it records or has nothing to play.
@@ -460,6 +495,23 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const MENU_NAMES: Record<string, string> = {quantize: 'Quantize', instrument: 'Instrument', takes: 'Takes', more: 'Options', song: 'Song'};
   // keys: opened from the keyboard (focus goes to the checked item, else the first; it returns to what opened it).
   // at: the point to drop from when there is no key (a badge's client box, a right-click).
+  // The range on the ruler, on every track (also in the menu bar's Edit → Section).
+  function editSection(op: 'move' | 'duplicate' | 'insert' | 'delete') {
+    // A move asks which bar the section is to start at.
+    if (op === 'move') {
+      if (!ranged()) toast('Set a range on the ruler first.');
+      else if (trackRecording()) toast('Finish recording first.');
+      else openSheet(last.armed || 0, 'section-bar', null, true);
+      return;
+    }
+    const refusal = timeline.section(op);
+    if (refusal) toast(refusal);
+  }
+  // The ruler's bar over the whole song is no range to move or delete.
+  const ranged = () => { const c = looper.cycle; return !!c && (c.start > 1e-6 || c.end < looper.length - 1e-6); };
+  const sectionItems = (): MenuItem[] => ([['duplicate', 'Duplicate section'], ['move', 'Move section to bar…'],
+    ['insert', 'Insert empty bars'], ['delete', 'Delete section']] as const)
+    .map(([op, label]) => ({label, disabled: !looper.length || trackRecording() || (op === 'move' || op === 'delete') && !ranged(), run: () => editSection(op)}));
   function openBandMenu(t: number, kind: string, button: HTMLElement | null, keys: boolean, at: {x: number; y: number} | null = null, group: number | null = null, items?: MenuItem[]) {
     if (menu?.open && menuFor && menuFor.t === t && menuFor.kind === kind && menuFor.group === group && menuFor.button === button && button) { closeMenu(keys); return; }
     closeMenu(false); closeSheet(false);
@@ -467,7 +519,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     const list = items || (kind === 'quantize' ? quantizeItems(t) : kind === 'instrument' ? instrumentItems(t) : kind === 'takes' ? takesItems(t, group) : moreItems(t, button));
     if (!list.length) return;
     const opener = button || at || {x: 8, y: 8};
-    const mine = openMenu(opener, list, {label: kind === 'song' ? 'Song' : (MENU_NAMES[kind] || 'Options') + ' · ' + word(t), keyboard: keys, columns: kind === 'instrument' ? 2 : 1,
+    const mine = openMenu(opener, list, {label: kind === 'song' ? 'Song' : kind === 'section' ? (ranged() ? 'Section' : 'Section · the whole song') : (MENU_NAMES[kind] || 'Options') + ' · ' + word(t), keyboard: keys, columns: kind === 'instrument' ? 2 : 1,
       onClose: () => { if (menu === mine) { menu = null; menuFor = null; } display.refreshIcons(); }});
     menu = mine; menuFor = {t, kind, button, group};
     mine.el.classList.add('tracks-band-menu');
@@ -490,20 +542,25 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     else if (trackRecording()) toast('Finish recording before opening Recall.');
     else openSheet(last.armed || 0, 'recall', button, keys);
   }
-  type SheetKind = 'recall' | 'input' | 'shortcuts' | 'velocity' | 'save-sound';
-  let sheet: {dispose?: () => void; el: HTMLElement; t: number; kind: SheetKind; button: HTMLElement | null; display: ReturnType<typeof kitDisplay> | null; returnTo: HTMLElement | null} | null = null;
+  type PartSound = NonNullable<ReturnType<typeof timeline.audioPart>>;
+  type PartKind = 'part-volume' | 'fade-in' | 'fade-out';
+  type SheetKind = 'recall' | 'input' | 'shortcuts' | 'velocity' | 'strength' | 'save-sound' | 'section-bar' | PartKind;
+  const isPart = (kind: SheetKind): kind is PartKind => kind === 'part-volume' || kind === 'fade-in' || kind === 'fade-out';
+  let sheet: {dispose?: () => void; sync?: () => void; el: HTMLElement; t: number; kind: SheetKind; button: HTMLElement | null; display: ReturnType<typeof kitDisplay> | null; returnTo: HTMLElement | null} | null = null;
   const inSheet = (node: Node | null) => !!node && (!!sheet?.el.contains(node) || !!(node as Element).closest?.('.kit-pop:not(.tracks-sheet)') && !!sheet);
   function openSheet(t: number, kind: SheetKind, button: HTMLElement | null, keys: boolean) {
     closeMenu(false); closeSheet(false);
     const reading = kind === 'velocity' ? timeline.velocity() : null;
     if (kind === 'velocity' && !reading) return;
+    const sounding = isPart(kind) ? timeline.audioPart() : null;
+    if (isPart(kind) && !sounding) return;
     const title = kind === 'input' ? word(t) + ' input' : kind === 'velocity' ? 'Velocity' + (reading!.count > 1 ? ' · ' + reading!.count + ' notes' : '')
-      : kind === 'save-sound' ? 'Save sound as instrument' : kind === 'recall' ? 'Recall' : 'Keyboard shortcuts';
+      : kind === 'section-bar' ? 'Move section to bar' : isPart(kind) ? PART_SOUND[kind].title + ' · ' + word(t) : kind === 'strength' ? 'Quantize strength · ' + word(t) : kind === 'save-sound' ? 'Save sound as instrument' : kind === 'recall' ? 'Recall' : 'Keyboard shortcuts';
     const head = kh('div', 'tracks-sheet-head', kh('span', 'tracks-sheet-title', title));
     const close = iconKey('close', 'Close', {compact: true, run: () => closeSheet(true)});
     let screen: ReturnType<typeof kitDisplay> | null = null, body: HTMLElement;
     let entry: HTMLElement | null = null;
-    let dispose: (() => void) | undefined;
+    let dispose: (() => void) | undefined, sync: (() => void) | undefined;
     if (kind === 'recall') {
       const review = recallSheet(message => {
         closeSheet(true);
@@ -522,6 +579,37 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
         input: v => { if (sheet?.kind !== 'velocity') return; runEdit('velocity:set:' + Math.round(v), t); }});
       entry = win.el;
       body = kh('div', 'tracks-velocity', win.el);
+    } else if (kind === 'strength') {
+      // Quantize → Strength…: how far the track's notes move toward the grid. Each drag, step or typed value is one
+      // undo step; the value asked for stands until the engine's arrives.
+      let asked = strengthOf(t), askedAt = 0;
+      const win = windowed({label: 'Strength', value: () => performance.now() - askedAt < 1500 ? asked : strengthOf(t), text: v => String(Math.round(v)), unit: '%',
+        reserve: '100', min: 0, max: 100, step: 1, steps: true, parse: text => { const v = parseFloat(text.trim()); return Number.isFinite(v) ? v : NaN; },
+        input: (v, g) => { if (sheet?.kind !== 'strength') return; asked = v; askedAt = performance.now(); looper.setQuantizeStrength?.(t, v / 100, g); win.sync(); }});
+      body = kh('div', 'tracks-velocity tracks-strength', win.el);
+      sync = () => win.sync();
+    } else if (kind === 'section-bar') {
+      // Each step or typed number moves the range on the ruler, on every track, to start at that bar (one undo step).
+      const bar = beatsPerBar, at = () => looper.cycle ? Math.round(looper.cycle.start / bar()) + 1 : 1;
+      const bars = looper.cycle ? Math.max(1, Math.round((looper.length - (looper.cycle.end - looper.cycle.start)) / bar()) + 1) : 1;
+      let asked = at(), askedAt = 0;
+      const win = windowed({label: 'Start at bar', value: () => performance.now() - askedAt < 1500 ? asked : at(), text: v => String(Math.round(v)), unit: 'bar',
+        reserve: '888', min: 1, max: bars, step: 1, steps: true, parse: text => { const v = parseFloat(text.trim()); return Number.isFinite(v) ? v : NaN; },
+        input: v => { if (sheet?.kind !== 'section-bar' || !looper.cycle) return; asked = Math.round(v); askedAt = performance.now(); looper.section?.('move', (asked - 1) * bar()); win.sync(); }});
+      entry = win.el;
+      body = kh('div', 'tracks-velocity tracks-strength', win.el);
+      sync = () => win.sync();
+    } else if (isPart(kind)) {
+      // ⋯ → Part volume…, Fade in…, Fade out…: the selected audio part. Each drag, step or typed value is one undo
+      // step; the value asked for stands until the engine's arrives.
+      const what = PART_SOUND[kind], layer = sounding!.layer;
+      const read = () => { const now = timeline.audioPart(); return now && now.layer === layer ? what.read(now) : null; };
+      let asked = what.read(sounding!), askedAt = 0;
+      const win = windowed({label: what.title, value: () => performance.now() - askedAt < 1500 ? asked : read() ?? asked, text: what.text, unit: what.unit,
+        reserve: what.reserve, min: what.min, max: what.max(sounding!), step: what.step, steps: true, parse: text => { const v = parseFloat(text.trim().replace('−', '-')); return Number.isFinite(v) ? v : NaN; },
+        input: (v, g) => { if (sheet?.kind !== kind || read() == null) return; asked = v; askedAt = performance.now(); looper.shapeAudio?.(layer, {[what.key]: v}, g); win.sync(); }});
+      body = kh('div', 'tracks-velocity tracks-strength', win.el);
+      sync = () => win.sync();
     } else if (kind === 'save-sound') {
       // ⋯ → Save sound as instrument… (desktop): the track's instrument as it sounds now (its pad, knobs and fields) as a
       // new instrument of yours, named here (src/desktop/library-files.ts). Return or Save keeps it, Esc closes. The
@@ -560,7 +648,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', title); pop.setAttribute('popover', 'manual');
     document.body.append(pop);
     const returnTo = button || (document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
-    sheet = {el: pop, t, kind, button, display: screen, returnTo, dispose};
+    sheet = {el: pop, t, kind, button, display: screen, returnTo, dispose, sync};
     button?.setAttribute('aria-expanded', 'true');
     if (kind === 'recall' && button !== recall) recall?.setAttribute('aria-expanded', 'true');
     // The controls name themselves on the display while touched; at rest it reads the input.
@@ -583,16 +671,21 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       pop.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as Element).classList?.contains('kit-entry')) setTimeout(() => { if (sheet?.el === pop) closeSheet(true); }); }, true);
       return;
     }
-    if (keys) (pop.querySelector<HTMLElement>('.tracks-input button:not(:disabled), .tracks-input [role=spinbutton]') || close).focus({preventScroll: true});
+    if (keys) (pop.querySelector<HTMLElement>('.tracks-input button:not(:disabled), .tracks-input [role=spinbutton], .tracks-strength [role=spinbutton]') || close).focus({preventScroll: true});
     else pop.focus({preventScroll: true});
   }
   function placeSheet() {
     if (!sheet) return;
     const pop = sheet.el, m = pop.getBoundingClientRect(), W = innerWidth, H = innerHeight;
     // A velocity sheet stands under the selected notes (above them where there is no room), else at the band's top left.
-    const notesAt = sheet.kind === 'velocity' ? timeline.selectionRect() : null;
-    const r = sheet.button?.isConnected ? sheet.button.getBoundingClientRect() : notesAt ? notesAt : sheet.kind === 'velocity' ? (b => ({left: b.left + 8, right: b.left + 8, top: b.top + 8, bottom: b.top + 8}))(well.getBoundingClientRect()) : {left: 8, right: 8, top: H / 2, bottom: H / 2};
+    const notesAt = sheet.kind === 'velocity' ? timeline.selectionRect() : null, inBand = sheet.kind === 'velocity' || sheet.kind === 'section-bar' || isPart(sheet.kind);
+    // A part's sheet stands over its part (under it where there is no room), so the part stays in sight as it changes.
+    // The section's stands over the ruler, so the whole song stays in sight.
+    const partAt = isPart(sheet.kind) ? timeline.audioPart()?.rect ?? null
+      : sheet.kind === 'section-bar' ? (b => ({left: b.left + 8, right: b.left + 8, top: b.top, bottom: b.bottom}))(well.getBoundingClientRect()) : null;
+    const r = sheet.button?.isConnected ? sheet.button.getBoundingClientRect() : partAt ? partAt : notesAt ? notesAt : inBand ? (b => ({left: b.left + 8, right: b.left + 8, top: b.top + 8, bottom: b.top + 8}))(well.getBoundingClientRect()) : {left: 8, right: 8, top: H / 2, bottom: H / 2};
     let left = r.left, top = r.bottom + 4;
+    if (partAt) top = r.top - 4 - m.height >= 8 ? r.top - 4 - m.height : top;
     if (top + m.height > H - 8) top = r.top - 4 - m.height;
     if (sheet.kind === 'recall' && !sheet.button) {
       left = (W - m.width) / 2;
@@ -682,7 +775,11 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   if (addSlot && addKey) { addSlot.append(addKey); dealKit(addSlot); addSlot.classList.add('kit'); tools.classList.add('with-add'); tools.append(addSlot); }
   tools.append(zoomOut, zoomSlider, zoomIn);
   const snapCap = capButton('Snap to grid', 'tracks-snap', () => command('snap'), 'Snap to grid', 'snap',
-    {on: () => isPressed(snapCap), title: 'Snap to grid · press ⌥ after starting a drag to invert snap'});
+    {on: () => isPressed(snapCap), title: 'Snap to grid · right-click for the grid · press ⌥ after starting a drag to invert snap'});
+  // The grid dragged things land on: the zoom's own, or a triplet grid (the Snap key's right-click and the song Menu).
+  const snapGridItems = (): MenuItem[] => NoteTimeline.SNAP_GRIDS.map(([step, , label]) => ({label, checked: timeline.snapStep === step,
+    run: () => { timeline.setSnapStep(step); if (step) timeline.setSnap(true); showTools(); }}));
+  contextMenu(snapCap, snapGridItems, {label: 'Snap grid'});
   const followCap = capButton('Follow', 'tracks-follow', () => command('follow'), 'Follow the playhead', 'follow', {on: () => isPressed(followCap)});
   // The band's status line, first in the right tools: a state that lasts (the count-in counting down, waiting for the
   // first note, an input ● is opening) in plain words, no box. The ruler keeps clear of it as of the tools (insetRuler).
@@ -696,6 +793,8 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     zoomSlider.value = String(sliderAt(timeline.zoom));
     followCap.setAttribute('aria-pressed', String(timeline.follow));
     snapCap.setAttribute('aria-pressed', String(timeline.snap));
+    const chosenGrid = NoteTimeline.SNAP_GRIDS.find(([step]) => step && step === timeline.snapStep)?.[2];
+    snapCap.setAttribute('aria-label', 'Snap to grid' + (chosenGrid ? ', ' + chosenGrid : ''));
     const bars = countBars();
     countIn.disabled = !hasCountIn(); countIn.dataset.on = String(bars > 0); // the attributes redraw its cap
     countIn.setAttribute('aria-label', 'Count-in: ' + (bars ? bars + (bars === 1 ? ' bar' : ' bars') : 'off'));
@@ -805,7 +904,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // start. The engine takes the first empty track when that one holds notes.
   function importAudio(): boolean {
     if (!audioTracks) return false;
-    setOpen(true);
+    setOpen(true); timeline.closeRoll();
     const selected = timeline.selection();
     audioTracks.chooseFiles({lane: selected.kind && selected.track != null ? selected.track : looper.armed, at: Math.max(0, looper.position || 0)});
     return true;
@@ -826,7 +925,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   let echoUntil = 0, echoPast = 0, echoAfter = '.';
   const echo = (after = '.') => { echoUntil = performance.now() + 1500; echoPast = looper.revision ?? -1; echoAfter = after; };
   // Clear all is one more edit: said once the looper has done it, with how to undo it.
-  const clearAll = () => { echo(' · ' + (mac ? '⌘Z' : 'Ctrl+Z') + ' to undo'); looper.clear(); };
+  const clearAll = () => { timeline.closeRoll(); echo(' · ' + (mac ? '⌘Z' : 'Ctrl+Z') + ' to undo'); looper.clear(); };
   const COMMANDS: Record<string, () => unknown> = {
     playStop: () => $('display-play')?.click(), toStart: () => { if (looper.length) looper.locate(0); },
     // ⌘R is ● (the one record key; a bare R is a note key). A host that cannot record (the web host) has no ●.
@@ -838,6 +937,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const command = (name: string) => (COMMANDS[name] ? (COMMANDS[name](), true) : runEdit(name));
   // ⋯ → Clear Track n: the same clear as Delete on a selected track (the command layer's), with its undo hint.
   const clearTrack = (t: number) => {
+    if (timeline.rollTrack === t) timeline.closeRoll();
     // An audio track's parts hold no notes (the edit model clears notes): the looper clears its parts.
     const audioParts = !!audioUi?.isAudio(t) && !!last.tracks?.[t]?.layers;
     if (audioParts) looper.clearTrack(t);
@@ -922,6 +1022,9 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       if (lower === 'z' && event.shiftKey) name = 'redo';
       if ((name === 'copy' || name === 'cut') && String(window.getSelection?.() || '')) return; // page text stays the page's
       if (name && !COMMANDS[name] && !timeline.can(name)) { sayWhy(name, event); return; } // nothing to do: leave the key to the browser
+    } else if (k === 'Enter' && !event.shiftKey && !onControl && notesToEdit() != null) {
+      // Return on a selected MIDI part, the band holding the keys, opens its notes (Home still goes to the start).
+      event.preventDefault(); if (!event.repeat) openNotes(notesToEdit()!); return;
     } else if (k === ' ' && !onControl && !event.repeat) name = 'playStop';
     else if ((k === 'Enter' || k === 'Home') && !onControl) name = 'toStart';
     if (name && TRANSPORT.has(name)) {
@@ -948,12 +1051,31 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     }
     else if (k === 'Escape') {
       if (timeline.cancel()) { event.preventDefault(); return; }
-      if (!NoteUI.layers().some(l => l.isOpen()) && timeline.can('deselect')) name = 'deselect'; // an open layer's Esc is nearer
+      if (NoteUI.layers().some(l => l.isOpen())) return; // an open layer's Esc is nearer
+      if (timeline.can('deselect')) name = 'deselect';
+      // Nothing selected, nothing under way: back from one track's notes to the lanes.
+      else if (timeline.closeRoll()) { event.preventDefault(); return; }
     }
     if (!name) return;
     event.preventDefault(); if (k.startsWith('Arrow')) event.stopPropagation();
     command(name);
   });
+
+  // ===== One track's notes close up (note-roll.ts; the timeline draws it where the lanes are).
+  const editsNotes = (t: number) => !audioUi?.isAudio(t);
+  function openNotes(t: number) {
+    if (!editsNotes(t)) return;
+    volume?.close(); soundPage?.close(); closeSheet(false);
+    // The track shown is the one the keys play (and record), as with its instrument word.
+    if (!passRuns()) looper.arm(t);
+    if (timeline.openRoll(t)) setTimeout(() => { if (timeline.rollTrack != null) well.focus({preventScroll: true}); });
+  }
+  /** The track of the selected MIDI part while the band holds the keys and shows its lanes, else null. */
+  function notesToEdit(): number | null {
+    if (!open || soundPage?.isOpen() || volume?.isOpen() || timeline.rollTrack != null || !band.contains(document.activeElement)) return null;
+    const sel = timeline.selection();
+    return sel.kind === 'region' && editsNotes(sel.track) ? sel.track : null;
+  }
 
   // ===== The looper (two tracks, one length; the core's: src/record/looper-host.ts). Saved shortly after each change;
   // a reload brings it back paused. Every publish renders here (subscribed below, once the band is built).
@@ -961,7 +1083,9 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   let madeDisplay: Display | null = null;
   let timeline: TimelineView = null!, last: BandState = {state: 'empty', layers: 0, beats: 0, waiting: false, armed: 0, tracks: []};
   const looper: BandLooper = looperHost.looper;
-  const timing = host.loopTiming, beatsPerBar = () => Math.min(16, Math.max(1, Math.round(+timing.meter?.()! || BEATS_PER_BAR)));
+  // The song's time signature, for the whole window; only the desktop's looper (timeline edits) chooses one.
+  songMeter.bind({get meter() { return looper.meter; }, setMeter: looper.commitTimeline && looper.setMeter ? v => looper.setMeter!(v) : undefined});
+  const beatsPerBar = songMeter.beats;
 
   // ===== The well
   // The deal's track pairs ink the lanes and the headers; a region's take badge opens its takes here.
@@ -970,14 +1094,16 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   const midiOnly = () => recordTracks && !!host.midiOnly;
   const recordInDaw = 'MIDI Only · Record in your DAW';
   const splitStored = +store.get(SPLIT_KEY)!;
-  timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, tempo: () => host.tempo, audio: audioTracks,
+  timeline = NoteTimeline.create(well, {looper, midiOnly, meter: beatsPerBar, felt: () => feltBeats(songMeter.value()), tempo: () => host.tempo, audio: audioTracks,
     onError: tell,onMessage:(text,no)=>no?refused(text):toast(text),
     follow: store.get(FOLLOW_KEY) !== '0', split: splitStored > 0 && splitStored < 1 ? splitStored : .5, snap: store.get(SNAP_KEY) !== '0',
+    snapStep: Number(store.get(GRID_KEY)) || 0, onSnapStep: step => { store.set(GRID_KEY, String(step)); },
     audition: {on: (t, midi, velocity) => host.auditionOn(t, midi, velocity), off: (t, midi) => host.auditionOff(t, midi)},
     onTakes: ({track, group, rect}) => openBandMenu(track, 'takes', null, false, {x: rect.left, y: rect.bottom + 4}, group),
     // A right-click on a lane: the part under it is selected (the timeline), and the track's ⋯ Menu opens there with that
     // part's takes alone (an empty lane: every take group's, as ⋯ lists them).
-    onContext: ({track, group, x, y}) => openBandMenu(track, 'more', null, false, {x, y}, null, moreItems(track, null, group)),
+    onContext: ({ruler, track, group, x, y}) => ruler ? openBandMenu(track, 'section', null, false, {x, y}, null, sectionItems())
+      : openBandMenu(track, 'more', null, false, {x, y}, null, moreItems(track, null, group)),
     onView: ({follow, split}) => { store.set(FOLLOW_KEY, follow ? '1' : '0'); store.set(SPLIT_KEY, split.toFixed(3)); showView(); },
     onSnap: snap => { store.set(SNAP_KEY, snap ? '1' : '0'); showTools(); },
     onLoop: () => $('display-loop')?.click(),
@@ -985,7 +1111,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     // The selected notes' velocity on the Display, in the key's place (live through a velocity drag, each ⌥↑ ⌥↓ step and
     // a typed value): one value, or the range when they differ.
     onVelocity: reading => { velocityReading = reading; showVelocity(); },
-    onLanes: () => showView()});
+    onLanes: () => showView(),
+    onRoll: frame => roll.frame(frame)});
+  const roll: NoteRollUi = createNoteRollUi({band, tools, heads, well, ruler: NoteTimeline.RULER, timeline: () => timeline, name: word,
+    instrument: instrumentName});
   if (VARY && desktopCapabilities.desktopApp) volume = createVolumeLane({
     tools, heads, well, timeline, looper, meter: beatsPerBar, busy: passRuns, say: message => toast(message),
     names: () => Array.from({length: shownCount}, (_, t) => ({name: word(t), instrument: audioUi?.isAudio(t) ? 'Audio' : instrumentName(t)})),
@@ -1028,6 +1157,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   audioTracks?.onFileDrag(e => {
     const moving = e.phase === 'enter' || e.phase === 'over', name = e.names.find(n => /\.(wav|wave|aif|aiff|aifc|flac|mp3|m4a|aac|caf)$/i.test(n));
     const held = moving && name != null && e.x != null && e.y != null && !e.names.some(n => /\.note(song|instrument|kit|chain)$/i.test(n));
+    if (held) timeline.closeRoll(); // files land on the lanes
     const target = timeline.dropFiles(held ? {x: e.x!, y: e.y!, alt: e.alt, name: name!, count: e.count} : null);
     if (moving) audioTracks.dropLane(target);
   });
@@ -1435,7 +1565,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     else if (now === 'count') line(countWords(), true);
     else if (now === 'waiting') line('Waiting for your first note', true);
     else if (now === 'recording') {
-      const bar = Math.floor(Math.max(0, looper.position) / beatsPerBar() + 1e-6) + 1;
+      const bar = Math.floor(Math.max(0, drawnPosition()) / beatsPerBar() + 1e-6) + 1;
       if (was !== 'recording') { voiceBar = 0; voiceTake = saidTake = 0; }
       if (bar !== voiceBar) { voiceBar = bar; voiceTake = liveTake(); }
       if (!open) line('Recording ' + track + (voiceTake ? ' · Take ' + voiceTake : '') + ' · bar ' + bar, true);
@@ -1452,29 +1582,35 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   // attribute, which another module could change.
   const clickOn = () => !!NoteStore.get().session.metronomeOn;
   const recordingTake = () => take.active && !take.starting;
-  const moving = () => looper.beat != null || recordingTake() || enginePhase() === 'countIn' || (clickOn() && host.clickBeat != null);
+  // The desktop's beat is 0, never null, at rest: the phase says whether time moves (an idle Display sleeps).
+  const timeMoves = () => runs(enginePhase());
+  const moving = () => timeMoves() || recordingTake() || (clickOn() && host.clickBeat != null);
+  // The position every picture here shows: as heard, per frame, where the host has it (desktop/playhead.ts).
+  const drawnPosition = () => looper.playhead ?? looper.position;
   function displayClock() {
-    return {click: clickOn() ? host!.clickBeat : null, beat: looper.beat, length: looper.length, meter: beatsPerBar(), live: moving()};
+    const beat = looper.moving ? drawnPosition() : looper.beat;
+    return {click: clickOn() ? host!.clickBeat : null, beat, length: looper.length, meter: beatsPerBar(), live: moving()};
   }
   function update() {
     const length = looper.length;
     // The time code: the looper's position in seconds (it counts while recording or playing, holds when stopped,
     // and is 0 after a clear); while a take records and the tracks are not yet running (waiting for the first
     // note), the take's elapsed time. Whole tenths, so the Display redraws ten times a second.
-    const secs = recordingTake() && looper.beat == null ? (performance.now() - takeStart) / 1000 : looper.position * 60 / (host!.tempo || 120);
+    const position = drawnPosition();
+    const secs = recordingTake() && looper.beat == null ? (performance.now() - takeStart) / 1000 : position * 60 / (host!.tempo || 120);
     display.set({time: Math.floor(secs * 10 + 1e-6) / 10});
     // The loop's position in its length (a stopped loop keeps its place); no loop, no bar. A first take has no length
     // yet: the bar spans the whole bars recorded so far (the length the loop takes if you stop now, a tick at each bar
     // line), and fills as you play.
     const first = !length && enginePhase() === 'recording';
     if (first) {
-      const m = beatsPerBar(), at = Math.max(0, looper.position), bars = Math.max(1, Math.ceil(at / m - 1e-6));
+      const m = beatsPerBar(), at = Math.max(0, position), bars = Math.max(1, Math.ceil(at / m - 1e-6));
       progress.hidden = ticks.hidden = false;
       progress.style.transform = 'scaleX(' + Math.min(1, at / (bars * m)).toFixed(4) + ')';
       if (ticks.style.getPropertyValue('--bars') !== String(bars)) ticks.style.setProperty('--bars', String(bars));
     } else {
       ticks.hidden = true; progress.hidden = !length;
-      if (length) progress.style.transform = 'scaleX(' + Math.min(1, Math.max(0, looper.position / length)).toFixed(4) + ')';
+      if (length) progress.style.transform = 'scaleX(' + Math.min(1, Math.max(0, position / length)).toFixed(4) + ')';
     }
     voice();
   }
@@ -1528,9 +1664,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
     heads$.forEach(({head}, t) => { const off = t >= n; if (head.hidden !== off) head.hidden = off; });
     if (VARY) document.documentElement.style.setProperty('--tracks-n', String(n));
     band.dataset.tracks = String(n);
-    if (menuFor && menuFor.t >= n) closeMenu(false);
-    if (sheet && sheet.t >= n) closeSheet(false);
-    // A name typed a moment ago stood for a track's place: the places moved (a track came or went), so it goes.
+    // One that is open stands for a track's place, and the places moved.
+    if (menuFor) closeMenu(false);
+    if (sheet) closeSheet(false);
+    // A name typed a moment ago does too.
     typedNames.clear();
     return true;
   }
@@ -1676,8 +1813,10 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       mute.setAttribute('aria-pressed', String(muted)); head.toggleAttribute('data-muted', muted);
       solo.setAttribute('aria-pressed', String(soloed)); head.toggleAttribute('data-soloed', soloed);
       quantize.dataset.on = String(label !== 'Off'); quantize.dataset.value = value; // the attributes redraw its cap
-      quantize.setAttribute('aria-label', 'Quantize ' + said + ': ' + label.toLowerCase());
+      const strength = strengthOf(t);
+      quantize.setAttribute('aria-label', 'Quantize ' + said + ': ' + label.toLowerCase() + (label !== 'Off' && strength < 100 ? ', strength ' + strength + '%' : ''));
     });
+    sheet?.sync?.();
     // The live region: the state in words, said once per change (a new take is one; a bar or a beat is not).
     // Written when the state's words change, so a message told in between (tell) stands until the next state.
     const track = targetWords(armed, s.withAudio), takeNow = inPass(p) ? liveTake() : 0, ofTake = takeNow ? ' · Take ' + takeNow : '';
@@ -1686,7 +1825,7 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
       : p === 'empty' ? 'Ready when you are' : p === 'overdubbing' ? 'Overdubbing ' + track + ofTake
       : (p === 'paused' ? 'Stopped' : 'Playing') + ' · ' + bars(s.beats));
     if (words !== stateWords) { stateWords = words; say(words); }
-    if (timeline) { timeline.refresh(); if (countMoved) showView(); showTools(); syncDrums(); }
+    if (timeline) { timeline.refresh(); if (countMoved) showView(); showTools(); syncDrums(); if (timeline.rollTrack != null) roll.refresh(); }
     showAddKey();
     if (looper) syncTransport();
     display.refreshIcons();
@@ -1724,5 +1863,5 @@ export function createTransport({instrument: host, looperHost, ui: NoteUI, recor
   }
   const edits: EditTarget = {can: name => !!editNow(name), run: name => { const act = editNow(name); act?.(); return !!act; }};
   return {display, timeline, preparing: () => !!audioUi?.preparing(), setDrumLane, transport: transportCommand, edits, say: voiceSay,
-    isOpen: () => open, toggle: () => setOpen(!open), importAudio, toggleLoop: () => $('display-loop')?.click()};
+    isOpen: () => open, toggle: () => setOpen(!open), importAudio, section: editSection, toggleLoop: () => $('display-loop')?.click()};
 }

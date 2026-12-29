@@ -191,7 +191,13 @@ export function mountExportWindow(doc: Document): {element: HTMLElement} {
   const big = () => hero.el.clientHeight >= FOOT.least;
   function rest(view: ExportView): DisplayPart[] {
     const time = {label: 'time', value: duration(exportSeconds(view))};
-    return big() ? [time] : [{label: 'song', value: view.name}, {label: 'as', value: formatOf(view)}, time];
+    // A finished audio file's loudness, as measured (BS.1770): a reading only.
+    // Only its integrated loudness: the one readout that fits beside the line saying where the file went.
+    const lufs = view.state === 'finished' ? view.receipt?.loudness : null;
+    const read = lufs == null ? null : {label: 'lufs', value: lufs.toFixed(1).replace('-', '\u2212')};
+    // In the window's big form it takes the time's place.
+    if (big()) return [read ?? time];
+    return [{label: 'song', value: view.name}, {label: 'as', value: formatOf(view)}, time, ...(read ? [read] : [])];
   }
   /** Everything it shows, from the state lane's view; the keys only when its state changed. */
   function render(): void {

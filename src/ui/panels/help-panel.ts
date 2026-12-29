@@ -11,7 +11,7 @@
    On the web, Performance offers a lighter picture and local audio diagnostics. Otherwise it has no display (it reads nothing out) and no controls but its pages and First steps' one key,
    "Show the guide again", which runs the first-run guide from step 1 (src/ui/first-run-guide.ts, through src/ui/guide-replay.ts). */
 import type {SidePanel, PanelContext} from '../side-panel.js';
-import {webPerformanceReport} from '../../desktop/client.js';
+import {webPerformanceReport, desktopTutorials} from '../../desktop/client.js';
 import {performanceEnabled, setPerformanceMode, pictureQuality} from '../../core/scene-quality.js';
 import {h, section, keycap, key, latch} from '../kit.js';
 import {replayGuide} from '../guide-replay.js';
@@ -117,6 +117,12 @@ function buildHelp(): HTMLElement {
   const again = section('First steps', h('p', 'help-p', 'Four steps: play a note, choose a sound, record a loop, add drums.'),
     h('div', 'help-keys-row', key('Show the guide again', {compact: true, run: replayGuide})));
   again.classList.add('help-first-steps'); prose.append(again);
+  // The website's help: one page a job, with pictures (NOTE-Landing's help). The app opens it in the browser.
+  if (desktopCapabilities.desktopApp) {
+    const online = section('Tutorials', h('p', 'help-p', 'Step-by-step pages with pictures: recording, chords, drums, mixing, exporting and more.'),
+      h('div', 'help-keys-row', key('Open tutorials on the web', {compact: true, run: desktopTutorials})));
+    online.classList.add('help-tutorials'); prose.append(online);
+  }
   if (!desktopCapabilities.desktopApp && webPerformanceReport) prose.append(performanceSection(webPerformanceReport));
   for (const [title, lines] of guide(desktopCapabilities)) prose.append(section(title, ...lines.map(t => h('p', 'help-p', t))));
   if (desktopCapabilities.desktopApp) {

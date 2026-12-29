@@ -102,7 +102,6 @@ pub const STOPPED: &str = "The export was stopped.";
 pub type Stop = Arc<AtomicBool>;
 /// The bounce host's bar in beats: a song is in 4/4, so its click reports
 /// 4/4.
-const BOUNCE_BAR: f64 = 4.0;
 
 /// What a bounce rendered.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,6 +120,13 @@ pub struct Rendered {
     /// Takes the song plays whose files are gone: they bounce as silence,
     /// as the live session plays them.
     pub missing_takes: u32,
+    /// A set of files asked for in 24-bit was written as float32 because
+    /// one went over full scale (stems, DAWproject).
+    pub float_for_headroom: bool,
+    /// An audio file's integrated loudness (LUFS, none when silent) and true
+    /// peak (dBTP) as written to it, where the writer measured them.
+    pub loudness: Option<f32>,
+    pub true_peak: Option<f32>,
 }
 impl Rendered {
     pub fn seconds(&self) -> f64 {
@@ -176,6 +182,8 @@ mod level_tests;
 mod live_tests;
 #[cfg(test)]
 mod rack_tests;
+#[cfg(test)]
+mod lane_tests;
 #[cfg(test)]
 mod stems_tests;
 #[cfg(test)]

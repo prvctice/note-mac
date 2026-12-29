@@ -80,7 +80,7 @@ const helpers = page => {
     // ---- Quantize.
     await page.clickOn(head(0) + ' .tracks-quantize'); await opened('Quantize · Track 1');
     let m = await menu();
-    assert.deepEqual(m.rows.map(r => [r.label, r.role, r.checked]), [['Off', 'menuitemradio', 'true'], ['1/4', 'menuitemradio', 'false'], ['1/8', 'menuitemradio', 'false'], ['1/16', 'menuitemradio', 'false']]);
+    assert.deepEqual(m.rows.map(r => [r.label, r.role, r.checked]), [['Off', 'menuitemradio', 'true'], ...['1/4', '1/8', '1/16', '1/4 triplet', '1/8 triplet', '1/16 triplet'].map(l => [l, 'menuitemradio', 'false']), [undefined, undefined, undefined], ['Strength…', 'menuitem', null]]);
     assert.equal(await read(`document.querySelector(${J(head(0) + ' .tracks-quantize')}).getAttribute('aria-expanded')`), 'true', 'its cap says it is open');
     await shot('menu-quantize', `document.querySelector('.kit-pop').getBoundingClientRect()`, 60);
     await page.clickOn('.kit-pop [role=menu] [data-label="1/8"]'); await closed();
@@ -96,7 +96,7 @@ const helpers = page => {
     assert.equal(await read(`document.activeElement?.dataset.label + ' ' + document.activeElement?.getAttribute('aria-checked')`), '1/8 true', 'focus on the checked item');
     await page.key('Escape'); await closed();
     assert.equal(await read(`document.activeElement === document.querySelector(${J(head(0) + ' .tracks-quantize')}) && document.activeElement.getAttribute('aria-expanded')`), 'false', 'Esc: focus back on the cap, closed');
-    ok('Quantize: a kit Menu of Off · 1/4 · 1/8 · 1/16, the current checked; 1/8 quantizes; Enter opens on 1/8, Esc returns to the cap');
+    ok('Quantize: a kit Menu of Off · 1/4 · 1/8 · 1/16, their triplets and Strength…, the current checked; 1/8 quantizes; Enter opens on 1/8, Esc returns to the cap');
 
     // ---- The source button keeps its arrow even when a long library name is ellipsized.
     const source = head(0) + ' .tracks-instrument';
@@ -181,7 +181,7 @@ const helpers = page => {
     // A desktop song chooses its tracks: Add track (on every track's ⋯) before the destructive items, Clear and Remove
     // (any track of two or more: tests/desktop-ui/tracks-count.mjs covers Remove). Rename… first of the track's own
     // (tests/desktop-ui/track-names.mjs covers it).
-    assert.deepEqual(more, ['Take 1', 'Take 2', 'Take 3', 'Rename…', 'Volume automation', 'Save sound as instrument…', 'Add track', 'Duplicate track', 'Duplicate track without content', 'Clear Track 1', 'Remove Track 1', 'Copy', 'Paste', 'Duplicate', 'Split', 'Delete', 'Cycle to selection']);
+    assert.deepEqual(more, ['Edit notes', 'Take 1', 'Take 2', 'Take 3', 'Rename…', 'Automation', 'Save sound as instrument…', 'Add track', 'Duplicate track', 'Duplicate track without content', 'Clear Track 1', 'Remove Track 1', 'Copy', 'Paste', 'Duplicate', 'Split', 'Delete', 'Cycle to selection']);
     assert.deepEqual(m.rows.filter(r => r.title).map(r => r.title), ['Takes']);
     const sc = Object.fromEntries(m.rows.filter(r => r.sc).map(r => [r.label, r.sc]));
     assert.deepEqual(sc, {Copy: '⌘C', Paste: '⌘V', Duplicate: '⌘D', Split: '⌘E', Delete: '⌫'});
@@ -211,7 +211,7 @@ const helpers = page => {
     // ---- The band's Song Menu: the song's actions (the website reaches them here: it has no menu bar).
     await page.clickOn('#tracks-band .tracks-song'); await opened('Song');
     m = await menu();
-    assert.deepEqual(labels(m), ['Recall…', 'Master volume automation', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Keyboard shortcuts', 'Export audio…', 'Export MIDI…', 'Export video…', 'Export universal folder…', 'Export DAWproject…', 'Save song as file…', 'Import audio file…', 'Clear all']);
+    assert.deepEqual(labels(m), ['Recall…', 'Master automation', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Snap grid…', 'Keyboard shortcuts', 'Export audio…', 'Export MIDI…', 'Export video…', 'Export universal folder…', 'Export DAWproject…', 'Save song as file…', 'Import audio file…', 'Clear all']);
     assert.deepEqual(Object.fromEntries(m.rows.filter(r => r.sc).map(r => [r.label, r.sc])), {'Recall…': '⇧⌘R', Undo: '⌘Z', Redo: '⇧⌘Z', 'Fit whole song': '⌘0', 'Export audio…': '⇧⌘E', 'Export MIDI…': '⌥⇧⌘E', 'Save song as file…': '⇧⌘S'});
     await page.key('Escape'); await closed();
     ok('Song Menu: Undo · Redo · Fit whole song · Keyboard shortcuts · Export audio… · Export MIDI… · Export video… · Save song as file… · Import audio file… · Clear all');
@@ -255,7 +255,7 @@ const helpers = page => {
     await opened('Options · Track 2');
     assert.deepEqual(await read(`(s => [s.kind, s.layer])(__vizi.timeline.selection())`), ['region', r1.layer], 'the part is selected');
     const partMenu = labels(await menu());
-    assert.ok(!partMenu.includes('Take 1') && partMenu[0] === 'Copy' && !(await menu()).rows[0]?.off, 'Track 2’s part: no takes; Copy first and enabled for the selected part: ' + J(partMenu));
+    assert.ok(!partMenu.includes('Take 1') && partMenu[0] === 'Edit notes' && partMenu[1] === 'Copy' && !(await menu()).rows[0]?.off, 'Track 2’s part: no takes; Copy first and enabled for the selected part: ' + J(partMenu));
     await shot('menu-region-context', `(a => { const b = document.querySelector('.note-timeline-canvas').getBoundingClientRect(); const l = Math.min(a.left, ${px}) - 80, t = Math.min(a.top, ${py}) - 60; return {x: l, y: t, width: Math.max(a.right, ${px}) - l + 80, height: Math.max(a.bottom, ${py}) - t + 40}; })(document.querySelector('.kit-pop').getBoundingClientRect())`, 0);
     await page.clickOn('.kit-pop [role=menu] [data-label="Duplicate"]'); await closed();
     await page.waitFor(`__vizi.looper.regions().filter(r => r.track === 1).length === 2`, {what: 'the part duplicated'});
@@ -263,7 +263,7 @@ const helpers = page => {
     const r0b = await region(0), qx = Math.round((r0b.x0 + r0b.x1) / 2), qy = Math.round(r0b.y0 + (r0b.y1 - r0b.y0) * .75);
     await page.mouse('mouseMoved', qx, qy); await page.mouse('mousePressed', qx, qy, {button: 'right', buttons: 2}); await page.mouse('mouseReleased', qx, qy, {button: 'right', buttons: 2});
     await opened('Options · Track 1');
-    assert.deepEqual(labels(await menu()).slice(0, 4), ['Take 1', 'Take 2', 'Take 3', 'Copy']);
+    assert.deepEqual(labels(await menu()).slice(0, 5), ['Edit notes', 'Take 1', 'Take 2', 'Take 3', 'Copy']);
     await page.key('Escape'); await closed();
     ok('A right-click on a part selects it and opens ⋯ there (Duplicate duplicated Track 2’s part; Track 1’s lists its takes)');
 
@@ -384,7 +384,7 @@ const helpers = page => {
     await page.key('Escape'); await closed();
     await page.clickOn('#tracks-band .tracks-song'); await opened('Song');
     const web = await read(`[...document.querySelectorAll('.kit-pop [role=menu] [role^=menuitem]')].map(i => i.dataset.label)`);
-    assert.deepEqual(web, ['Recall…', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Keyboard shortcuts', 'Clear all'], 'the song\'s actions, no Export on the website');
+    assert.deepEqual(web, ['Recall…', 'Undo', 'Redo', 'Add 8 bars', 'Fit whole song', 'Snap grid…', 'Keyboard shortcuts', 'Clear all'], 'the song\'s actions, no Export on the website');
     await page.clickOn('.kit-pop [role=menu] [data-label="Keyboard shortcuts"]');
     await page.waitFor(`!!document.querySelector('.tracks-sheet[data-kind=shortcuts][role=dialog]')`, {what: 'the shortcuts sheet'});
     const keys = await read(`[...document.querySelectorAll('.tracks-sheet .tracks-sheet-key')].map(r => [[...r.querySelectorAll('[data-kit=keycap]')].map(k => k.textContent).join(' '), r.querySelector('dd').textContent])`);

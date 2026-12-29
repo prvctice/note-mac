@@ -9,8 +9,11 @@ mod custom_host;
 mod drum_host;
 mod drum_samples;
 mod instrument_host;
+mod lane_host;
 mod library_host;
 mod loop_host;
+mod loudness_host;
+pub use loudness_host::LoudnessReading;
 mod live_timing;
 mod midi_host;
 mod midi_output;
@@ -29,6 +32,7 @@ pub mod residency;
 mod rhodes_host;
 mod settings_host;
 mod settings_undo;
+mod shared_host;
 pub(crate) mod song_mix_host;
 pub mod sound;
 use crate::{
@@ -38,6 +42,7 @@ use crate::{
 pub use click_host::ClickSnapshot;
 use custom_host::CustomNote;
 pub use custom_host::{Instruments, PlanOutcome};
+pub use shared_host::SharedMeter;
 pub use drum_host::{kit_for as drum_kit_for, kits as drum_kits};
 pub use drum_samples::{
     DrumSampleAction, DrumSampleReceipt, DrumSampleSnapshot, KitEntry as DrumKitEntry, PadSource,
@@ -63,7 +68,18 @@ pub const FINISH_TAKES_SECONDS: f64 = 1.5;
 /// drops.
 pub const PIANO_RELEASE_SECONDS: f64 = 2.0;
 // Match the original engine: long releases must not accumulate unbounded tails.
+// A chord of more than this keeps as many tails as it had keys (`tail_room`).
 const MAX_RELEASING: usize = 32;
+/// Voices kept free of held notes and release tails for what lands on top of
+/// them: every one of the drum kit's twelve pads ringing, and the chords'
+/// bass.
+const SPARE_VOICES: usize = 16;
+/// The most notes the player and the song hold together (and, with their
+/// release tails, the most voices they take): all the renderer's but the
+/// spare ones. A note past it takes the place of one that fades quickly
+/// (the note bus picks it: a doubled backing note first, never a key the
+/// player holds while the song has one to give).
+pub const HELD_VOICES: usize = VOICES - SPARE_VOICES;
 use note_audio_control::{session::Session as VoiceSession, timers::Timers, Voice as LogicalVoice};
 pub use note_core::music_settings::Organ as OrganSettings;
 use note_core::{demo, expression, note_bus as bus, pitch, transport};
@@ -225,7 +241,8 @@ pub struct VisualEvent {
 }
 #[derive(Clone, Copy, Debug)]
 pub enum VisualEventKind {
-    Midi(note_core::midi_input::NativeEvent),
+    /// An input event, and the handle of the keyboard it came from.
+    Midi(note_core::midi_input::NativeEvent, u32),
     /// Presentation state was dropped; the following edges replay current ownership.
     Reset {
         dropped: u64,
@@ -531,6 +548,13 @@ pub struct Host {
     bus: bus::NoteBus,
     player_release_revision: u64,
     wheels: [Option<note_core::loop_format::WheelPoint>; crate::render::TRACKS as usize],
+    /// The mod wheel as it stands (0 at rest): it lifts the armed track's
+    /// pad Y from the player's setting toward the top, and lets go at rest.
+    live_mod: f64,
+    /// The track and wheel step the held notes were last given.
+    live_applied: (usize, u8),
+    /// That track's pad Y as heard, while the wheel is up.
+    live_pad: Option<(usize, f64)>,
     // Boxed: the host travels by value (bounce/stack_tests.rs).
     movement: Box<movement_host::Movement>,
     pending: BTreeMap<u32, Pending>,
@@ -539,6 +563,12 @@ pub struct Host {
     voice_timers: BTreeMap<u32, Vec<u32>>,
     voices: Box<VoiceSession<VOICES>>,
     releasing: VecDeque<u32>,
+    /// The release tails allowed now: [`MAX_RELEASING`], or the most notes
+    /// held since the tails last ran out, so letting go of a big chord does
+    /// not cut it.
+    tail_room: usize,
+    /// [`HELD_VOICES`], except where a test compares with the website's.
+    held_limit: usize,
     /// Mono (legato) voices sounding, per instrument and destination: the
     /// voice and how many of the bus's keys it plays (a legato note adds
     /// one; the voice releases when the last is let go).
@@ -564,6 +594,8 @@ pub struct Host {
     accompaniment_volume: f64,
     mixer: note_core::mixer::MixerState,
     mixer_meters: Option<crate::render::MeterFrame>,
+    shared: Box<shared_host::SharedHost>,
+    loudness: Box<loudness_host::LoudnessMeter>,
     meter_start: u64,
     instruments: instrument_host::InstrumentHost,
     organ: OrganSettings,
@@ -597,7 +629,11 @@ pub struct Host {
     audition: Option<audition_host::Audition>,
     recall: Box<recall_host::Recall>,
     /// The drum machine's hits and pads (drum_host.rs).
-    drums: drum_host::DrumHost,
+    drums: Box<drum_host::DrumHost>,
+    /// The room amounts the renderer has been sent, and the tracks playing
+    /// in a room of their own (mixer_host.rs `sync_rooms`).
+    rooms_sent: Box<[Option<(f64, f64)>; note_dsp::mixer::ROOM_SENDS]>,
+    own_rooms: [bool; crate::render::TRACKS as usize],
     /// The Mixer strips' racks (rack_host.rs).
     racks: Box<rack_host::RackHost>,
     /// The chord performer every player note goes through (chords_host.rs).
@@ -653,12 +689,38 @@ pub struct TurnView {
     /// The looper's tempo, when it has a view ([`Snapshot::looper`]).
     pub tempo: Option<f64>,
 }
+/// A callback that has not come for this long has stopped: the heard time holds
+/// there instead of running on.
+const CLOCK_STALE_NS: u64 = 200_000_000;
+/// The live output anchor, shared with whoever answers the page: it keeps
+/// telling the time while the control thread is busy.
+#[derive(Clone, Default)]
+pub struct OutputClock {
+    anchor: Option<std::sync::Arc<crate::audio_input::AnchorCell>>,
+    monitor_latency: u64,
+}
+impl std::fmt::Debug for OutputClock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OutputClock")
+    }
+}
+impl OutputClock {
+    /// The renderer seconds being heard at `mono_ns`, by the same rule that
+    /// places a recorded key (`loop_host::heard_at`). `None` without a device clock.
+    pub fn heard(&self, mono_ns: u64) -> Option<f64> {
+        let anchor = self.anchor.as_ref()?.read()?;
+        let now = mono_ns.min(anchor.mono_ns.saturating_add(CLOCK_STALE_NS));
+        loop_host::heard_at(anchor, now, self.monitor_latency)
+    }
+}
 /// Owned ordinary-thread view; it contains no callback or renderer references.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
     pub state: demo::State,
     pub stopped: bool,
     pub audio_time: f64,
+    /// What the speakers are playing, asked whenever it is wanted.
+    pub output_clock: OutputClock,
     pub sample_rate: u32,
     pub lit_notes: Vec<f64>,
     pub expression: expression::Value,
@@ -669,6 +731,10 @@ pub struct Snapshot {
     pub sound: SoundSettings,
     pub mixer: note_core::mixer::MixerState,
     pub mixer_meters: Option<crate::render::MeterFrame>,
+    /// The shared channels' own, with the others.
+    pub shared_meters: Vec<SharedMeter>,
+    /// The Master strip's reading; with the meters, none otherwise.
+    pub loudness: Option<LoudnessReading>,
     /// The built-in the player sounds through (the fallback while a custom
     /// definition is selected; see `choice`).
     pub instrument: Instrument,
@@ -725,7 +791,7 @@ impl Host {
         }
         let capture =
             CaptureBuffer::new(record_seconds.map(|n| (rate as f64 * n).ceil() as usize))?;
-        let mut bus = bus::NoteBus::for_playback(32);
+        let mut bus = bus::NoteBus::for_playback(HELD_VOICES);
         bus.subscribe(1);
         let mut host = Self {
             port,
@@ -736,12 +802,17 @@ impl Host {
             bus,
             player_release_revision: 0,
             wheels: [None; crate::render::TRACKS as usize],
+            live_mod: 0.0,
+            live_applied: (0, 0),
+            live_pad: None,
             movement: Default::default(),
             pending: BTreeMap::new(),
             timers: Timers::default(),
             voice_timers: BTreeMap::new(),
             voices: Box::new(VoiceSession::new().map_err(|e| e.to_string())?),
-            releasing: VecDeque::new(),
+            releasing: VecDeque::with_capacity(HELD_VOICES + 1),
+            tail_room: MAX_RELEASING,
+            held_limit: HELD_VOICES,
             mono_voices: note_sound_core::MonoVoices::new(),
             refused_voice_starts: 0,
             stopped_release_tails: 0,
@@ -763,6 +834,8 @@ impl Host {
                 crate::render::TRACKS,
             )),
             mixer_meters: None,
+            shared: Default::default(),
+            loudness: Box::new(loudness_host::LoudnessMeter::new(rate)),
             meter_start: 0,
             organ: OrganSettings::default(),
             organ_keys: Box::default(),
@@ -797,7 +870,9 @@ impl Host {
             audition: None,
             preview: None,
             recall: Box::default(),
-            drums: drum_host::DrumHost::default(),
+            drums: Default::default(),
+            rooms_sent: Default::default(),
+            own_rooms: Default::default(),
         };
         host.republish_instruments()?;
         if interactive {
@@ -820,7 +895,27 @@ impl Host {
     pub fn interactive_mode(&self) -> bool {
         self.interactive
     }
+    /// The Sound panel's settings. A Reverb moved here is the armed
+    /// track's, and no other's.
     pub fn set_sound(&mut self, settings: SoundSettings) -> Result<()> {
+        let moved = settings.reverb != self.sound.reverb;
+        if moved {
+            self.settle_rooms();
+        }
+        self.apply_sound(settings)?;
+        if moved && self.looping.is_some() && !self.stopped() {
+            let armed = self.armed_track();
+            if let Some(added) = self.mixer.strips().get(armed).map(|s| s.reverb_added) {
+                if self.mixer.set_room(armed, Some(settings.reverb), added) {
+                    self.sync_rooms()?;
+                }
+            }
+        }
+        Ok(())
+    }
+    /// The settings themselves, no track's room with them: a restore, a
+    /// song opening with its own mix (both bring the tracks' amounts).
+    fn apply_sound(&mut self, settings: SoundSettings) -> Result<()> {
         if !note_core::music_settings::Sound::from(settings).valid() {
             return Err("Invalid instrument sound settings.".into());
         }
@@ -1119,13 +1214,30 @@ impl Host {
             && self.voices.get(id).is_some_and(|v| !v.state().ended)
         {
             self.releasing.push_back(id);
-            while self.releasing.len() > MAX_RELEASING {
-                let tail = self.releasing.pop_front().unwrap();
-                self.stopped_release_tails = self.stopped_release_tails.saturating_add(1);
-                // Stop uses the shared short fade. Physical ownership remains
-                // with the renderer until its ordinary retirement receipt.
-                self.voice_command(tail, voice::Command::Stop)?;
-            }
+            self.trim_tails()?;
+        }
+        Ok(())
+    }
+    /// Test seam: hold as few notes as the website, which shares the policy
+    /// but not the limit. Before any note.
+    #[doc(hidden)]
+    pub fn hold_at_most(&mut self, voices: usize) {
+        self.held_limit = voices;
+        self.bus = bus::NoteBus::for_playback(voices);
+        self.bus.subscribe(1);
+    }
+    /// Stop the oldest release tails past what may ring: `tail_room`, and
+    /// never more than the held notes leave of [`HELD_VOICES`].
+    fn trim_tails(&mut self) -> Result<()> {
+        let room = self
+            .tail_room
+            .min(HELD_VOICES.saturating_sub(self.bus.held_voices()));
+        while self.releasing.len() > room {
+            let tail = self.releasing.pop_front().unwrap();
+            self.stopped_release_tails = self.stopped_release_tails.saturating_add(1);
+            // Stop uses the shared short fade. Physical ownership remains
+            // with the renderer until its ordinary retirement receipt.
+            self.voice_command(tail, voice::Command::Stop)?;
         }
         Ok(())
     }
@@ -1140,6 +1252,10 @@ impl Host {
             bus::Command::Off { midi, .. } => Some(*midi),
             _ => None,
         };
+        let pressed = matches!(command, bus::Command::On(_));
+        if pressed && self.releasing.is_empty() && self.bus.held_voices() <= MAX_RELEASING {
+            self.tail_room = MAX_RELEASING;
+        }
         let mut operation = self.bus.begin(command);
         let mut reply = bus::Reply::None;
         while let Some(action) = self.bus.advance(&mut operation, reply) {
@@ -1288,6 +1404,10 @@ impl Host {
                 }
                 _ => return Err("Unexpected bus effect in the native audio host.".into()),
             }
+        }
+        if pressed {
+            self.tail_room = self.tail_room.max(self.bus.held_voices());
+            self.trim_tails()?;
         }
         // First delivery failure reaches the existing caller's terminal device
         // path promptly. Later cleanup commands finish without rethrowing it;
@@ -1554,11 +1674,14 @@ impl Host {
                         crate::render::MixerControl::Rack { place } => {
                             json!({"kind":"mixer-control","operation":"rack","place":format!("{place:?}")})
                         }
-                        crate::render::MixerControl::BusFader { plan, gain, pan } => {
+                        crate::render::MixerControl::Room { slot, plain, own } => {
+                            json!({"kind":"mixer-control","operation":"room","slot":slot,"plain":plain,"own":own})
+                        }
+                        crate::render::MixerControl::BusFader { plan, gain, pan, cut } => {
                             if status == Applied::Stale {
                                 self.drum_fader_stale();
                             }
-                            json!({"kind":"mixer-control","operation":"bus-fader","plan":plan.map(|p|[p.0 as f64,p.1 as f64]),"gain":gain,"pan":pan})
+                            json!({"kind":"mixer-control","operation":"bus-fader","plan":plan.map(|p|[p.0 as f64,p.1 as f64]),"gain":gain,"pan":pan,"cut":cut})
                         }
                     };
                     self.command(json!({"intent":intent,"appliedFrame":frame,"status":format!("{status:?}")}));
@@ -1703,7 +1826,13 @@ impl Host {
                 }
             }
         }
+        let playing = self
+            .looping
+            .as_ref()
+            .is_some_and(|l| l.core().playing_beat_at(self.now(), l.tempo).is_some());
+        self.loudness.follow(playing);
         while let Ok(pcm) = self.port.capture.pop() {
+            self.loudness.push(&pcm.left[..pcm.len], &pcm.right[..pcm.len]);
             self.capture.push(&pcm)?;
             if let Some(send) = &mut self.audio_send {
                 send.push(&pcm);
@@ -1770,11 +1899,13 @@ impl Host {
         }
         self.resend_strips()?;
         self.sync_drum_fader()?;
+        self.sync_rooms()?;
         self.sync_drum_samples()?;
         self.sync_residency()?;
         if self.interactive {
             self.sync_movement()?;
         }
+        self.apply_live_mod()?;
         self.due(self.now())?;
         self.chords_tick()?;
         self.bass_tick()?;
@@ -1796,6 +1927,10 @@ impl Host {
         self.refresh_click()?;
         if self.interactive {
             self.sync_wheels()?;
+            self.sync_shared()?;
+            // A lane that goes lets go of its effect before the effect is
+            // set, and one that stays finds the effect that runs now.
+            self.sync_volume_lanes()?;
             self.sync_racks()?;
             self.sync_volume_lanes()?;
             self.sync_sound()?;
@@ -2068,6 +2203,10 @@ impl Host {
             state: self.sequencer.state(),
             stopped: self.stopped(),
             audio_time: self.now(),
+            output_clock: OutputClock {
+                anchor: self.looping.as_ref().and_then(|l| l.anchor_cell()),
+                monitor_latency: self.port.shared.monitor_latency.load(Ordering::Acquire),
+            },
             lit_notes: self
                 .lights
                 .iter()
@@ -2078,8 +2217,10 @@ impl Host {
             leases: self.voices.active_leases(),
             peak,
             sound: self.sound,
-            mixer: self.mixer.clone(),
+            mixer: self.mixer_view(),
             mixer_meters: self.mixer_meters,
+            shared_meters: self.shared_meters(),
+            loudness: self.mixer_meters.map(|_| self.loudness.reading()),
             instrument: self.instruments.builtin(),
             choice: self.selected_choice(),
             organ: self.organ.clone(),
@@ -2131,6 +2272,7 @@ impl Host {
             self.piano_after_device_drop()?;
             self.voices.after_renderer_drop();
             self.releasing.clear();
+            self.tail_room = MAX_RELEASING;
             self.click.after_device_drop();
             *self.organ_keys = Default::default();
             self.timers.clear();
@@ -2138,7 +2280,7 @@ impl Host {
             self.pending.clear();
             self.lights.clear();
             self.queue = transport::TransportQueue::default();
-            self.bus = bus::NoteBus::for_playback(32);
+            self.bus = bus::NoteBus::for_playback(self.held_limit);
             self.expression.clear();
             if let Some(visual) = self.visual.as_mut() {
                 visual.lights.clear();
@@ -2168,6 +2310,81 @@ impl Host {
 mod tests {
     use super::*;
     use crate::render::{Renderer, BLOCK};
+
+    fn run(renderer: &mut Renderer, host: &mut Host, blocks: usize) {
+        let mut out = vec![0.0f32; BLOCK * 2];
+        for _ in 0..blocks {
+            renderer.output(&mut out[..], 2, false);
+            let now = host.now();
+            host.pump(now).unwrap();
+        }
+    }
+
+    /// The notes held at once reach all the renderer's voices but the spare
+    /// ones, a big chord keeps its tails when let go, and past the ceiling
+    /// every new note still sounds while the player's held keys stay.
+    #[test]
+    fn many_notes_are_held_up_to_the_renderers_voices_and_the_players_stay() {
+        let (mut renderer, port) = Renderer::new(48000).unwrap();
+        let mut host = Host::interactive(port, 48000, None).unwrap();
+        assert_eq!(HELD_VOICES, 80);
+        // A chord of 64: all held (32 was the limit), and all its tails ring.
+        for midi in 30..94 {
+            host.player_on(midi, 0.7).unwrap();
+        }
+        run(&mut renderer, &mut host, 20);
+        assert_eq!(host.bus.held_voices(), 64);
+        for midi in 30..94 {
+            host.player_off(midi).unwrap();
+        }
+        assert_eq!(host.releasing.len(), 64);
+        assert_eq!(host.stopped_release_tails, 0);
+        run(&mut renderer, &mut host, 2000);
+        assert_eq!((host.releasing.len(), host.voices.active_leases()), (0, 0));
+        // The player holds eight; the song piles far past the ceiling.
+        for midi in 20..28 {
+            host.player_on(midi, 0.7).unwrap();
+        }
+        assert_eq!(host.tail_room, MAX_RELEASING, "a small chord has the usual room");
+        let song = bus::Owner::Loop(Some(0));
+        for midi in 28..128 {
+            host.bus_command(bus::Command::On(bus::Note {
+                midi: f64::from(midi),
+                velocity: 0.5,
+                owner: song,
+                x: None,
+                y: None,
+                voice: None,
+            }))
+            .unwrap();
+            // About twenty notes a second: a replaced voice's fade keeps its
+            // slot for a tenth of a second.
+            run(&mut renderer, &mut host, 8);
+            assert!(host.bus.held_voices() <= HELD_VOICES);
+        }
+        assert_eq!(host.bus.held_voices(), HELD_VOICES);
+        assert!((20..28).all(|midi| host.bus.voice_at(f64::from(midi), bus::Owner::Player).is_some()));
+        // A full house and a chord struck within one callback: each note
+        // takes a held note's place, and none is refused.
+        run(&mut renderer, &mut host, 40);
+        assert_eq!(host.refused_voice_starts, 0);
+        for midi in 130..146 {
+            host.bus_command(bus::Command::On(bus::Note {
+                midi: f64::from(midi - 20) + 0.5,
+                velocity: 0.5,
+                owner: bus::Owner::Player,
+                x: None,
+                y: None,
+                voice: None,
+            }))
+            .unwrap();
+        }
+        assert_eq!(host.refused_voice_starts, 0);
+        assert_eq!(host.bus.held_voices(), HELD_VOICES);
+        assert!(host.voices.active_leases() <= VOICES);
+        run(&mut renderer, &mut host, 40);
+        assert!(host.voices.active_leases() <= HELD_VOICES + 1, "the replaced notes faded out");
+    }
 
     /// At a 1024-frame buffer a start timed
     /// 12 ms after the clock read just after a callback's first chunk is
@@ -2615,7 +2832,7 @@ mod tests {
     }
     fn kind_name(event: &VisualEvent) -> &'static str {
         match event.kind {
-            VisualEventKind::Midi(_) => "midi",
+            VisualEventKind::Midi(..) => "midi",
             VisualEventKind::Reset { .. } => "reset",
             VisualEventKind::VoiceOn { .. } => "voice-on",
             VisualEventKind::VoiceRefused { .. } => "voice-refused",

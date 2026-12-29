@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import {writeFileSync, mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {sleep} from '../lib/browser.mjs';
+import {SLOW} from '../lib/slow.mjs';
 import {withDesktopPage, arrangeKit} from '../../scripts/desktop-ui-shots.mjs';
 
 const args = process.argv.slice(2), shots = args.includes('--shots') ? args[args.indexOf('--shots') + 1] : null;
@@ -269,7 +270,7 @@ await withDesktopPage(async ({page, fake, errors}) => {
     frames.sort((a, b) => a - b);
     const p50 = frames[frames.length >> 1], p95 = frames[Math.floor(frames.length * .95)], max = frames[frames.length - 1];
     console.log('   frame ms (band, ' + frames.length + ' frames, 4,800 notes): p50 ' + p50.toFixed(2) + ' · p95 ' + p95.toFixed(2) + ' · max ' + max.toFixed(2));
-    assert.ok(p95 < 8, 'p95 under half a 60 fps frame: ' + p95.toFixed(2) + ' ms');
+    assert.ok(p95 < 8 * SLOW, 'p95 under half a 60 fps frame' + (SLOW > 1 ? ', times ' + SLOW : '') + ': ' + p95.toFixed(2) + ' ms');
   });
 
   await check('8. the band\'s canvas stays within the backing-store cap however big its box is', async () => {

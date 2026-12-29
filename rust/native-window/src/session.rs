@@ -123,7 +123,7 @@ impl VisualInbox {
                     VisualEventKind::LightOn { .. } => self.receipts.light_on += 1,
                     VisualEventKind::LightOff { .. } => self.receipts.light_off += 1,
                     VisualEventKind::Move { .. } => self.receipts.moves += 1,
-                    VisualEventKind::Midi(_)
+                    VisualEventKind::Midi(..)
                     | VisualEventKind::VoiceRefused { .. }
                     | VisualEventKind::Hit { .. }
                     | VisualEventKind::Chord(_) => {}
@@ -173,10 +173,12 @@ pub enum Command {
         reply: SyncSender<Result<Value, String>>,
     },
     OpenDevice,
-    MidiConnect(Option<note_core::midi_input::NativeDevice>),
+    /// Turn MIDI on; the ports turned off, and the non-keyboards turned on.
+    MidiConnect(Vec<note_core::midi_input::NativeDevice>, Vec<note_core::midi_input::NativeDevice>),
     MidiDisconnect,
     MidiRefresh,
-    MidiSelect(String),
+    MidiSwitch(String, bool),
+    MidiChannel(note_core::midi_input::NativeDevice, Option<u8>),
     MidiModulation(note_core::midi_input::NativeDevice, u16),
     MidiDisplay(note_core::midi_input::NativeDevice, bool, String),
     MidiVelocity(note_core::midi_input::NativeDevice, Vec<u8>),
@@ -1690,7 +1692,7 @@ fn run(
             }
             // Audio takes live next to the autosave, referenced by id.
             if let Err(e) = device.host.set_audio_directory(dir.join("audio")) {
-                eprintln!("NOTE audio takes: {e}");
+                note_native_audio::report!("NOTE audio takes: {e}");
             }
             // Drum samples beside the takes (content-addressed), user kits
             // beside the songs.
@@ -1777,14 +1779,14 @@ fn run(
         let storage = Persistence::combined_status(&persistence);
         if interactive && !storage.loading {
             if let Err(e) = device.host.place_recovered_takes_after_restore(storage.error.is_none()) {
-                eprintln!("NOTE recovered takes: {e}");
+                note_native_audio::report!("NOTE recovered takes: {e}");
             }
         }
         if !storage.loading {
             if let Some(value) = pending_preferences.take() {
                 match initialize_preferences(&mut device.host, value) {
                     Ok(Some(notice)) => {
-                        eprintln!("NOTE preferences: {notice}");
+                        note_native_audio::report!("NOTE preferences: {notice}");
                         events.push(json!({"kind":"preferences-refused","notice":notice,"wall":wall}));
                     }
                     Ok(None) => {}
@@ -2037,10 +2039,11 @@ fn run(
                     let _ = reply.try_send(result);
                     Ok(())
                 }
-                Command::MidiConnect(chosen) => midi.connect(&mut device.host, chosen),
+                Command::MidiConnect(off, on) => midi.connect(&mut device.host, off, on),
                 Command::MidiDisconnect => midi.disconnect(&mut device.host),
                 Command::MidiRefresh => midi.rescan(&mut device.host),
-                Command::MidiSelect(id) => midi.select(&mut device.host, &id),
+                Command::MidiSwitch(id, on) => midi.switch(&mut device.host, &id, on),
+                Command::MidiChannel(input, channel) => midi.channel(&mut device.host, &input, channel),
                 Command::MidiConfigure(configuration) => {
                     midi.configure(&mut device.host, configuration)
                 }
@@ -2138,7 +2141,7 @@ fn run(
                     } else {
                         initialize_preferences(&mut device.host, value).map(|notice| {
                             if let Some(notice) = notice {
-                                eprintln!("NOTE preferences: {notice}");
+                                note_native_audio::report!("NOTE preferences: {notice}");
                                 events.push(json!({"kind":"preferences-refused","notice":notice,"wall":wall}));
                             }
                         })
@@ -2340,15 +2343,21 @@ fn run(
                     .loop_load
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
-                loop_loader.poll(&mut device.host, wall, |generation| {
+                // Like every other failure here: end the loop, so the song
+                // is still saved below.
+                if let Err(e) = loop_loader.poll(&mut device.host, wall, |generation| {
                     control.is_current(generation)
-                })?;
+                }) {
+                    error = Some(e);
+                }
             }
             let output_unavailable = !device.output_available();
             let ready = target.lifecycle.phase().plays() && !output_unavailable
                 && !restoring && !loop_loader.loading();
             if link.enabled() {
-                link.pump(&mut device.host, &target.lifecycle, ready)?;
+                if let Err(e) = link.pump(&mut device.host, &target.lifecycle, ready) {
+                    error = Some(e);
+                }
             }
             if let Err(e) = pump_midi_input(
                 &mut midi,

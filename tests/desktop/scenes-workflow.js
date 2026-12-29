@@ -26,9 +26,9 @@
    result.actual=saved();check(JSON.stringify(result.actual)===JSON.stringify(expected),'Scene switching preserves the complete saved arrangement and visual');
   }else{
    const original=structuredClone(data());result.catalog=NoteScenes.list.map(scene=>scene.id);
-   check(result.catalog.length===15&&new Set(result.catalog).size===15,'All 15 visual IDs are distinct');
+   check(result.catalog.join(' ')==='murmuration constellation shimmer static halation blue-hour cumulus aquarium garden pool passage signal cloud prism overflow phosphor-cat','The 16 visuals, in order: '+result.catalog.join(' '));
    const names=NoteScenes.list.map(scene=>scene.name.trim());
-   check(names.every(Boolean)&&new Set(names).size===15,'All 15 visual names are distinct');
+   check(names.every(Boolean)&&new Set(names).size===16,'All 16 visual names are distinct');
    const observer={on:[],off:[],moves:[]},unsubscribe=app.bus.subscribe({name:'scene catalog QA',lightOn:(_note,e)=>observer.on.push(e),lightOff:(_note,midi,at)=>observer.off.push({midi,at}),move:(midi,x,y,at)=>observer.moves.push({midi,x,y,at})});
    app.looper.play();await until(()=>app.looper.state==='playing','native loop playback');
    const visit=async(id,pass)=>{

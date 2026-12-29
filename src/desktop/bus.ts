@@ -2,7 +2,7 @@
 import type { NoteBus, NoteBusOptions, NoteDestination, HeldNote, PulseNote, NoteOn, RawNoteOn, NoteSource, Voice, DragEvent } from '../core/note-bus.js';
 import { createDrumPulses, DRUM_OWNER } from '../core/drum-pulses.js';
 import { provideFilmPresentation } from '../core/film.js';
-import { snapshot, subscribeEvents as subscribe, fail, desktopEnsure, desktopSend, desktopStatus, desktopCanPlay, noteReceipts } from './client.js';
+import { snapshot, hostCapabilities, subscribeEvents as subscribe, fail, desktopEnsure, desktopSend, desktopStatus, desktopCanPlay, noteReceipts } from './client.js';
 type DesktopEvent = typeof snapshot.events[number];
 export function createDesktopBus(options: NoteBusOptions): NoteBus {
     const held = new Map<number, HeldNote>(), pulses = new Map<number, PulseNote>(), voices = new Map<string, Voice>();
@@ -17,6 +17,8 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
         drag?: DragEvent;
         released: boolean;
     }>();
+    // Pitches this window sent down and has not let go: what it must release when its key-ups may no longer reach it.
+    const own = new Set<number>();
     const lightSources = new Map<number, NoteSource>();
     const nativeInputs = new Map<number, NoteOn>();
     const sourceFor = (owner: string): NoteSource => owner === 'player' ? 'facade' : owner === 'demo' ? 'demo' : 'loop';
@@ -126,6 +128,7 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
             queue.push(request);
             pending.set(n.midi, queue);
             desktopEnsure();
+            own.add(n.midi);
             // A request the native side never received gets no voiceOn or
             // voiceRefused: drop it here, or the next voiceOn for this pitch
             // would bind it instead of its own request.
@@ -141,6 +144,7 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
                     if (state)
                         state.released = true;
                 }
+                own.delete(n.midi);
                 void desktopSend({ type: 'off', midi: n.midi }).catch(fail);
             }
         },
@@ -159,6 +163,7 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
                             state.released = true;
                     }
             pending.clear();
+            own.clear();
             void desktopSend({ type: 'release' }).catch(fail);
             if (!keepPlayback)
                 void desktopSend({ type: 'loop', action: 'stop' }).catch(fail);
@@ -178,6 +183,9 @@ export function createDesktopBus(options: NoteBusOptions): NoteBus {
             };
         },
     };
+    // In the app, focus may move to another NOTE window while the MIDI keyboard and pedal still play (focus.rs releases
+    // everything when NOTE is left). Only the computer and pointer notes started here would hang.
+    if (!hostCapabilities) bus.releaseOwn = () => { for (const midi of [...own]) bus.off({ source: 'facade', midi }); };
     /** One event of the engine's visual lane, as the scenes hear it (the live lane's, or a film's: presentation). */
     function accept(e: DesktopEvent): void {
         if(e.type==='midi') {

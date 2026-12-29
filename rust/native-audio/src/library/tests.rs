@@ -601,10 +601,14 @@ pub(crate) fn fast() -> Timing {
 }
 impl Rig {
     pub fn new(name: &str) -> Self {
+        Self::timed(name, fast())
+    }
+    /// A rig whose folder watcher runs at `timing`.
+    pub fn timed(name: &str, timing: Timing) -> Self {
         let temp = Temp::new(name);
         let (renderer, port) = Renderer::new(RATE).unwrap();
         let host = Host::interactive(port, RATE, None).unwrap();
-        let mut library = Library::start(Paths::at(&temp.0), Budget::DEFAULT, fast()).unwrap();
+        let mut library = Library::start(Paths::at(&temp.0), Budget::DEFAULT, timing).unwrap();
         library.attach(RATE);
         let mut host = host;
         // The stock suite installs on the first pump, before any
@@ -834,7 +838,10 @@ fn end_to_end_a_folder_becomes_a_playable_instrument_that_changes_and_leaves() {
 
 #[test]
 fn rapid_writes_settle_into_one_load_and_half_written_files_wait() {
-    let mut rig = Rig::new("debounce");
+    // A settle no gap between the writes below reaches, even on a slow
+    // machine where a 20 ms sleep and two blocks take far longer.
+    let settle = Duration::from_millis(500);
+    let mut rig = Rig::timed("debounce", Timing { settle, ..fast() });
     let dir = rig.temp.0.join("instruments/busy");
     std::fs::create_dir_all(dir.join("samples")).unwrap();
     std::fs::write(
@@ -852,7 +859,7 @@ fn rapid_writes_settle_into_one_load_and_half_written_files_wait() {
     }
     let entry = rig.ready("busy", 0);
     assert_eq!(entry.name, "Busy 9");
-    rig.until(0.5, |_| false);
+    rig.until(1.0, |_| false);
     let installs = rig.starts("install-library");
     assert_eq!(installs, 1, "the writes settle into one load");
     // A recording written in two halves: nothing is reported until it is
@@ -1603,22 +1610,37 @@ fn the_suite_ships_and_plays_at_pitch_and_its_pad_moves_it() {
         // (10 cents has been seen); eight seconds tell the saws apart, so the
         // reading is their power-weighted mean.
         let held = if id == "note-star-saw" { 8.0 } else { 1.0 };
-        let a3 = rig.play(57, held);
-        let attack = a3
-            .iter()
-            .position(|v| v.abs() > 1e-3)
-            .unwrap_or_else(|| panic!("{id} sounds"));
-        // Over most of the held second: a slow ensemble or chorus bends the
-        // pitch it is heard at by its depth, so a short window reads where
-        // in the sweep it lands (which moves with when the plan bound); a
-        // longer one reads its centre.
-        let span = if id == "note-star-saw" {
-            7 * RATE as usize
-        } else {
-            38400
-        };
-        let body = &a3[attack + 4800..(attack + 4800 + span).min(a3.len())];
-        let hz = fundamental_partial(body, RATE);
+        // A bow is never the same twice: its force, its speed and the hair's
+        // noise are drawn from the frame the key lands on, which here depends
+        // on how long the loads took. Over 80 bows the Strings read from 0.8
+        // to 10.4 cents, 4 of them past the limit below, the middle one 4.6:
+        // the section's tuning is the middle of five.
+        let bows = if id == "note-strings" { 5 } else { 1 };
+        let mut readings = Vec::new();
+        for bow in 0..bows {
+            if bow > 0 {
+                // The last bow rings out.
+                rig.step(400);
+            }
+            let a3 = rig.play(57, held);
+            let attack = a3
+                .iter()
+                .position(|v| v.abs() > 1e-3)
+                .unwrap_or_else(|| panic!("{id} sounds"));
+            // Over most of the held second: a slow ensemble or chorus bends the
+            // pitch it is heard at by its depth, so a short window reads where
+            // in the sweep it lands (which moves with when the plan bound); a
+            // longer one reads its centre.
+            let span = if id == "note-star-saw" {
+                7 * RATE as usize
+            } else {
+                38400
+            };
+            let body = &a3[attack + 4800..(attack + 4800 + span).min(a3.len())];
+            readings.push(fundamental_partial(body, RATE));
+        }
+        readings.sort_by(f64::total_cmp);
+        let hz = readings[readings.len() / 2];
         eprintln!("{id}: A3 at {:+.2} cents", 1200.0 * (hz / 220.0).log2());
         // In tune with A3 (an organ's 16' foot reads an octave down).
         let cents = 1200.0 * (hz / 220.0).log2();

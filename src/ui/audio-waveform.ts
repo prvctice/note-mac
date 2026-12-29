@@ -86,3 +86,24 @@ export function waveformColumns(peaks: WaveformPeaks | null | undefined, part: W
   }
   return out;
 }
+
+/** A part's volume and fades (AudioClip): each fade `[start, end]` in beats from `at`. */
+export interface PartShape extends PartTempo { gain?: number; fadeIn?: readonly number[]; fadeOut?: readonly number[] }
+/** A part as it sounds along the song: its level, and each fade's `[start, end]` in song beats. */
+export interface Envelope { gain: number; head: readonly [number, number] | null; tail: readonly [number, number] | null }
+/** The fades' lengths in beats, from the start and back from the end of a part on `start`–`end`. */
+export function fadeLengths(clip: PartShape, start: number, end: number): [number, number] {
+  const room = Math.max(0, end - start), within = (v: number) => Math.min(room, Math.max(0, v));
+  return [clip.fadeIn ? within(clip.at + clip.fadeIn[1] - start) : 0, clip.fadeOut ? within(end - clip.at - clip.fadeOut[0]) : 0];
+}
+/** The part's envelope. A live loop's part fades in once and fades out at its last repeat's end, `repeated` beats
+    after its own. */
+export function envelopeOf(clip: PartShape, repeated = 0): Envelope {
+  const span = (r: readonly number[] | undefined, by: number): [number, number] | null => r ? [clip.at + r[0] + by, clip.at + r[1] + by] : null;
+  return {gain: 10 ** ((clip.gain || 0) / 20), head: span(clip.fadeIn, 0), tail: span(clip.fadeOut, repeated)};
+}
+/** A fade's gentle curve: 0–1 across it, the engine's quarter sine. */
+export const fadeCurve = (t: number) => Math.sin(Math.min(1, Math.max(0, t)) * Math.PI / 2);
+export function envelopeAt({gain, head, tail}: Envelope, beat: number): number {
+  return gain * (head ? fadeCurve((beat - head[0]) / (head[1] - head[0])) : 1) * (tail ? fadeCurve((tail[1] - beat) / (tail[1] - tail[0])) : 1);
+}

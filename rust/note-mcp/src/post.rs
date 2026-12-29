@@ -34,6 +34,7 @@ fn strip(rate: f64, v: &Value, pan: bool) -> Result<Option<Strip>, String> {
         gain: note_core::mixer::gain(v["level"].as_f64().unwrap_or(0.0)),
         pan: if pan { v["pan"].as_f64().unwrap_or(0.0) } else { 0.0 },
         eq: [eq(0), eq(1), eq(2)],
+        cut: 0.0,
     };
     Strip::new(rate, Specification { bands: bands(), pan }, parameters)
         .map(Some)

@@ -44,6 +44,7 @@ import {NoteInstruments} from '../../audio/audio-instruments.js';
 import type {GraphicPainter} from '../kit.js';
 import {footLive, ticker, fill, hline, word, dbShare} from './foot-live.js';
 import {trackChannel} from '../../core/tracks.js';
+import {FOLLOWS, laneNow} from '../automation.js';
 
 // ===== The foot screen: the instrument's level over the last four seconds, from the armed track's
 // strip meter (the mixer's RMS, sampled twenty times a second while Sound is docked), a lamp column a sample in the
@@ -77,9 +78,9 @@ function soundLevel(g: GraphicPainter): string {
 const listen = ticker(() => {
   const lp = footLive.looper(), m = footLive.meter(trackChannel(lp ? Math.max(0, lp.armed) : 0));
   heard.push(m && Number.isFinite(m.rms) ? m.rms : -Infinity); if (heard.length > HISTORY) heard.splice(0, heard.length - HISTORY);
-  soundRedraw();
+  soundRedraw(); followRoom();
 });
-let soundRedraw = () => {};
+let soundRedraw = () => {}, followRoom = () => {};
 
 declare module '../side-panel.js' {
   interface SidePanelIds { sound: true }
@@ -470,9 +471,16 @@ export function buildSoundView(_doc: Document): SoundView {
   // the readout sound-controls writes (-val), and a typed value is read in those units.
   interface Dial { row: HTMLElement; label: HTMLLabelElement; value: HTMLElement; name(): string }
   const dials: Dial[] = [];
+  // The armed track's reverb is the Mixer's own: automation on it is shown here too.
+  let roomShown: string | null = null, level: HTMLInputElement | null = null;
+  const roomHeld = () => {
+    const u = laneNow(level?.dataset.channel ?? '', 'reverb');
+    return u == null ? null : {value: u, text: Math.round(u * 100) + '%'};
+  };
   const dial = (id: string, setting: string | null, label: string, range: [number, number, number], extra = ''): HTMLElement => {
     const input = h('input'); input.type = 'range'; input.id = id; [input.min, input.max, input.step] = range.map(String) as [string, string, string];
     if (setting) input.dataset.setting = setting;
+    if (id === 'set-volume') level = input;
     input.setAttribute('aria-orientation', 'horizontal');
     const value = hidden('span', id + '-val'), name = h('label', 'kit-sr', label); name.htmlFor = id;
     const knob = knobForRange(input, {label, ...(id === 'set-volume' ? {
@@ -482,12 +490,13 @@ export function buildSoundView(_doc: Document): SoundView {
       target: () => String(current) + ':' + input.ownerDocument.getElementById('set-volume')?.dataset.channel,
       hint: () => input.dataset.note || 'Double-click to reset this knob',
       reset: () => { input.dispatchEvent(new Event('note-knob-reset')); },
-    } : {}), format: () => value.textContent || '', parse: text => fromDisplay(input, text, () => String(current ?? ''))});
+    } : id === 'set-reverb' && desktop ? {held: roomHeld, hint: () => roomHeld() ? FOLLOWS : ''} : {}), format: () => value.textContent || '', parse: text => fromDisplay(input, text, () => String(current ?? ''))});
     new MutationObserver(() => { knob.sync(); changed(); }).observe(value, {childList: true, characterData: true, subtree: true});
     new MutationObserver(() => { knob.rename(name.textContent || label); changed(); }).observe(name, {childList: true, characterData: true, subtree: true});
     const r = h('div', 'panel-row sound-dial' + extra, name, knob.el, value);
     if (/^set-(k[123]|glide)$/.test(id) || id === 'set-volume') r.dataset.midiTarget = id === 'set-volume' ? 'level' : id.slice(4);
     new MutationObserver(changed).observe(r, {attributes: true, attributeFilter: ['hidden']});
+    if (id === 'set-reverb') followRoom = () => { const held = roomHeld()?.text ?? null; if (held === roomShown) return; roomShown = held; knob.sync(); changed(); };
     dials.push({row: r, label: name, value, name: () => name.textContent || label});
     return r;
   };

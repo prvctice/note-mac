@@ -11,6 +11,7 @@
 //   - The Tracks band's Song Menu has Export video… (it opens the same step); the Library's open song offers Video… on its
 //     Export Menu and Export video… on its more Menu; another song's are there, disabled (open it to film it).
 //   - The Export window's words: a video's phase reads Filming the visual once its sound is bounced; finished, Filmed “…”.
+//     (Left out, and said so, when the film clips are not here.)
 //   node tests/desktop-ui/video-export.mjs        (needs the TypeScript build)
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
@@ -18,6 +19,7 @@ import {fileURLToPath} from 'node:url';
 import {launch, sleep} from '../lib/browser.mjs';
 import {installFakeDesktop} from '../lib/fake-desktop.mjs';
 import {filmFrames} from '../lib/film-page.mjs';
+import {hasFootage} from '../lib/footage.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const ok = text => console.log('ok', text);
@@ -95,7 +97,8 @@ try {
   // ---- The visuals made of footage: every frame shows its own picture of the clip, and the clips play on afterwards.
   await read(`(() => { const make = document.createElement.bind(document); window.clips = [];
     document.createElement = (tag, ...rest) => { const el = make(tag, ...rest); if (tag === 'video') clips.push(el); return el; }; return true; })()`);
-  for (const [id, name] of [['signal', 'Signal'], ['shimmer', 'Shimmer']]) {
+  const footage = hasFootage('scenes/signal/assets/', 'filming Signal and Shimmer');
+  for (const [id, name] of footage ? [['signal', 'Signal'], ['shimmer', 'Shimmer']] : []) {
     await read(`__vizi.shell.visual.choose('${id}'), true`);
     await page.waitFor(`__vizi.sceneWorld === '${id}'`, {what: name, timeout: 20000}); await sleep(500);
     await read(`window.NoteDesktop.menu('export-video'), true`);
@@ -113,7 +116,7 @@ try {
     await page.waitFor(`clips.some(v => v.src && !v.paused && v.currentTime > 2) && !document.getElementById('film-still')`, {what: name + ' plays on after its film'});
   }
   await read(`__vizi.shell.visual.choose('cloud'), true`); await sleep(800);
-  ok('Signal and Shimmer film: each frame moves the clip one frame on, and the clips play on afterwards');
+  if (footage) ok('Signal and Shimmer film: each frame moves the clip one frame on, and the clips play on afterwards');
 
   // ---- The Tracks band's Song Menu.
   if (!await read(`document.body.classList.contains('tracks-open')`)) { await read(`window.NoteDesktop.menu('view-tracks'), true`); await sleep(900); }
@@ -130,5 +133,5 @@ try {
   }
 
   if (errors.length) throw Error('Page errors: ' + errors.join(' | '));
-  console.log('video-export: all passed');
+  console.log('video-export: ' + (footage ? 'all passed' : 'passed, but Signal and Shimmer were not filmed (their clips are missing)'));
 } finally { await close(); }

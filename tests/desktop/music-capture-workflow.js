@@ -17,7 +17,12 @@
    check(!native().audio.click.enabled,'Reopen retains the existing click-off startup policy');
    result.actual=data();check(stable(result.actual)===stable(window.__noteMusicCaptureExpected),'Captured and subsequently edited native music reopens exactly');
    // The page's preferences leave out the tempo, the count-in, the click switch and volume, and loop playback: each is published once in its own field.
-   const captured=await window.NoteDesktop.captureMusic(),{bpm,countIn,metronomeOn,metronomeVolume,loopPlayback,...shared}=captured.preferences;check(stable(shared)===stable(result.actual.preferences),'Fresh-process capture reads native preferences');
+   const captured=await window.NoteDesktop.captureMusic(),{bpm,countIn,metronomeOn,metronomeVolume,loopPlayback,...shared}=captured.preferences;
+   // A track without a room amount of its own leaves it out of the capture (it hears its instrument's); the page shows 0.
+   for(const strip of Object.values(shared.mixer))if('pan' in strip&&!('reverb' in strip))Object.assign(strip,{reverb:0,reverbAdded:false});
+   // Name what differs: a field added to one side alone is a preference the page cannot show, or a capture that misses one.
+   const page=result.actual.preferences,differs=[...new Set([...Object.keys(shared),...Object.keys(page)])].filter(key=>stable(shared[key])!==stable(page[key]));
+   check(!differs.length,'Fresh-process capture reads native preferences: '+differs.map(key=>key+' '+stable(shared[key])+' / '+stable(page[key])).join(', '));
    check(bpm===native().audio.loop.tempo&&countIn===native().audio.click.countIn,'Fresh-process capture reads the engine\'s tempo and count-in');
    check(metronomeVolume===native().audio.click.volume,'Fresh-process capture reads the click volume on its dedicated channel');
    check(captured.preferences.metronomeOn===false,'Fresh-process live capture reads the disabled click');
@@ -47,6 +52,11 @@
    check(native().audio.preferences.mixer.track0.level===-6&&stable(app.looper.snapshot())===stable(original),'Mutating a captured object cannot change native music or its UI mirror');
    result.stages.push('gesture FIFO -> completed preferences/document/mute receipt -> later gestures; detached values');
    await window.NoteDesktop.send({type:'tempo',bpm:137});await until(()=>native().audio.loop.tempo===137,'final tempo');
+   // Track 2 gets a room amount and a low cut of its own: both are captured and reopen (the capture leaves them out only while they are off).
+   await window.NoteDesktop.send({type:'mixer',strip:1,key:'reverb',value:.4});await window.NoteDesktop.send({type:'mixer',strip:1,key:'lowCut',value:120});
+   await until(()=>native().audio.preferences.mixer.track1.reverb===.4&&native().audio.preferences.mixer.track1.lowCut===120,'track 2 room and low cut');
+   const roomed=(await window.NoteDesktop.captureMusic()).preferences.mixer;
+   check(roomed.track1.reverb===.4&&roomed.track1.reverbAdded===true&&roomed.track1.lowCut===120&&!('reverb' in roomed.track0),'The capture holds the room and low cut a track was given, and only those: '+stable(roomed));
    await window.NoteDesktop.send({type:'click',action:'set',enabled:true});
    await until(()=>native().audio.click.enabled,'click enabled before saving');
    await invoke('desktop_save');result.expected=data();

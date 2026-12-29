@@ -18,7 +18,7 @@ use note_native_audio::control::{Choice, Host, MidiPlayer};
 use note_native_audio::render::{Renderer, SeededEntropy, BLOCK};
 use note_core::config::TRACK_COUNT;
 use note_core::web_control::{Op, Scope, WebControl};
-use note_web_session::{WebSession, CLICK_LOOP, CLICK_METRONOME, SUITE};
+use note_web_session::{WebSession, CLICK_LOOP, CLICK_METRONOME, LIVE_KEYS, SUITE};
 
 const RATE: u32 = 48000;
 const SEED: u64 = 0x5eed_0f_ab1e;
@@ -66,6 +66,9 @@ impl Desk {
     fn new(id: &'static str) -> Self {
         let (renderer, port) = Renderer::new(RATE).unwrap();
         let mut host = Host::interactive(port, RATE, None).unwrap();
+        // The website holds fewer notes (its CPU); the policy past the limit
+        // is one, so these compare the two at its number.
+        host.hold_at_most(LIVE_KEYS);
         // The web session keeps every stock instrument loaded (ten of the
         // renderer's twelve plan slots); the desktop host parks the ones
         // used longest ago past `LOADED_TARGET` (eight), and one reloaded
@@ -377,13 +380,13 @@ impl Web {
                 } => self.session.pad_hit(voice, pad, velocity, step, &sound).unwrap(),
                 // The engine's kits by id (`engine-session.js` maps the id to
                 // its index; one it has not got plays the default).
-                Op::Drums { kit, level, pan } => self.session.set_drums(kit.as_deref(), level, pan).unwrap(),
+                Op::Drums { kit, level, pan, reverb, low_cut } => self.session.set_drums(kit.as_deref(), level, pan, reverb, low_cut).unwrap(),
                 // The Mixer, as `engine-session.js` hands it on.
                 Op::MuteGates { mask, deferred } => self.session.set_mute_gates(mask, deferred).unwrap(),
                 Op::Strip { strip, key, value } => self.session.set_strip(strip, usize::from(key), value).unwrap(),
                 Op::Strips { strips } => {
                     for (i, s) in strips.iter().enumerate() {
-                        self.session.stage_strip(i, s.level, s.pan, [s.low, s.mid, s.high]).unwrap();
+                        self.session.stage_strip(i, s.level, s.pan, [s.low, s.mid, s.high], (s.reverb, s.reverb_added), s.low_cut).unwrap();
                     }
                     self.session.send_strips().unwrap();
                 }
@@ -655,7 +658,7 @@ fn the_sustain_pedal_holds_and_lets_go_as_on_the_desktop() {
 
 #[test]
 fn past_thirty_two_held_keys_the_oldest_is_let_go_as_on_the_desktop() {
-    // 36 keys held at once (the note bus holds 32), then all let go.
+    // 36 keys held at once on a bus of the website's 32, then all let go.
     use Live::*;
     let mut script = Vec::new();
     for n in 0..36u8 {
@@ -803,6 +806,7 @@ fn desktop_lanes(host: &Host) -> serde_json::Value {
         takes: l.takes.clone(),
         instruments: l.instrument_ids.to_vec(),
         quantize: l.quantize.to_vec(),
+        quantize_strength: l.quantize_strength.to_vec(),
         document: l
             .document
             .as_ref()
@@ -814,6 +818,8 @@ fn desktop_lanes(host: &Host) -> serde_json::Value {
     let transport = l.map(|l| wire::TransportState {
         state: l.state.clone(),
         position: l.position,
+        at: l.at,
+        rate: l.rate,
         tempo: l.tempo,
         pass: l.pass.clone(),
         can_undo: l.can_undo,
@@ -859,6 +865,7 @@ fn desktop_message_at(host: &mut Host, message: &serde_json::Value, mono_ns: Opt
                 text("action").unwrap(),
                 small("track"),
                 message.get("value").and_then(|v| v.as_f64()),
+                gesture,
             )
             .map_err(str::to_owned)
             .and_then(|c| host.struck(mono_ns, |h| h.hand_loop(c)).map(|_| ()));

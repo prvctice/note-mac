@@ -298,6 +298,33 @@ pub(crate) fn interrupted(dir: &Path) -> bool {
         && fs::read(path).is_ok_and(|b| v.matches(&b)))
 }
 
+/// Song `id`'s history folder, if it has one.
+pub(super) fn folder(dir: &Path, id: &str) -> Option<PathBuf> {
+    directory(dir, id, false).ok().flatten()
+}
+
+/// The song whose history holds this very music, the most recent first: how a
+/// rebuilt list knows which song the autosave is (songs.rs `rebuild`).
+pub(super) fn song_with(dir: &Path, bytes: &[u8], may: impl Fn(&str) -> bool) -> Option<String> {
+    let folders = fs::read_dir(dir.join(DIR).join(HISTORY)).ok()?;
+    folders
+        .flatten()
+        .filter_map(|folder| {
+            let id = folder.file_name().to_str()?.to_owned();
+            if !valid_id(&id) || !may(&id) {
+                return None;
+            }
+            let newest = scan(&directory(dir, &id, false).ok()??)
+                .ok()?
+                .into_iter()
+                .find(|v| v.matches(bytes))?
+                .stamp;
+            Some((newest, id))
+        })
+        .max()
+        .map(|(_, id)| id)
+}
+
 fn missing_audio(dir: &Path, doc: &Value) -> usize {
     let audio = dir.join("audio");
     let mut missing = BTreeSet::new();

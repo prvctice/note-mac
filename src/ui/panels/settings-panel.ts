@@ -32,7 +32,7 @@
    Everything comes from the native side, so the same panel runs in a floating window: the session's published state
    (src/desktop/client.ts: the output, MIDI, the audio input), desktop_settings (src/desktop/settings.ts: the outputs
    list, the folders, the MCP server, the assistants, the version) and the skills (src/desktop/skills.ts). Choices go back the same way: selectOutput, outputBuffer, testOutput, audioDevice,
-   midiConnect / midiSelect / midiDisconnect / midiRefresh / midiConfigure / midiPanic. The export choices are the shared
+   midiConnect / midiSwitch / midiRefresh / midiConfigure / midiPanic. The export choices are the shared
    store's (note.export-format.v1, note.export-wav-depth.v1), followed across windows. Each Setting has at most one plain
    line of help; results and errors are the display's. */
 import {controllerSettings} from './controller-settings.js';
@@ -52,8 +52,9 @@ import {listFolder} from '../list-folder.js';
 import {GLYPH, glyphOf, tile, skillInk, paperInk, sayGraphic, centred, ranWords, typeset} from '../skills-ui.js';
 import {AUDIO_FORMATS, formatWord, lastAudioFormat, rememberAudioFormat, wavDepth, rememberWavDepth, RATES, rateWord, exportRate, rememberExportRate, type AudioFormat, type WavDepth, type ExportRate} from '../../desktop/export.js';
 import {NoteStorage} from '../../core/storage.js';
+import {midiChoices} from '../../desktop/controller-map.js';
 import {copyText} from '../copy-text.js';
-import {followUpdate, lastCheck, reviewUpdate, showBackups, updateChecksOn, setUpdateChecks, updateDownloadsOn, setUpdateDownloads, updateStatus} from '../update-notice.js';
+import {followUpdate, lastCheck, reviewUpdate, showBackups, chooseBackup, updateChecksOn, setUpdateChecks, updateDownloadsOn, setUpdateDownloads, updateStatus} from '../update-notice.js';
 import type {GraphicPainter} from '../kit.js';
 import {footLive, ticker, fill, word, dbShare} from './foot-live.js';
 
@@ -301,31 +302,38 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   let midiKey = '';
   const midiList = h('div', 'set-midi-list');
   const lookAgain = key('Look again', {hint: 'scan for keyboards', run: () => {
-    const m = snapshot.midi;
-    if (m.enabled) send({type: 'midiRefresh'}); else send({type: 'midiConnect', chosen: m.chosen ?? null});
+    if (snapshot.midi.enabled) { send({type: 'midiRefresh'}); return; }
+    const {off, on} = midiChoices(NoteStorage.read('midiDevice'));
+    send({type: 'midiConnect', off, on});
   }});
   lookAgain.id = 'settings-midi-look';
+  const inputs = () => snapshot.midi.inputs;
+  const current = () => inputs().find(i => i.handle === snapshot.midi.current) ?? inputs()[0] ?? null;
   function midiRows() {
     const m = snapshot.midi;
-    const rows = m.devices.map(d => row({name: d.name || 'MIDI keyboard', lit: () => snapshot.midi.input?.id === d.id,
-      hint: () => snapshot.midi.input?.id === d.id ? ['connected: press to disconnect', 'connected'] : 'press to connect',
-      choose: () => {
-        const now = snapshot.midi;
-        if (now.input?.id === d.id) send({type: 'midiDisconnect'});
-        else if (now.enabled) send({type: 'midiSelect', id: d.id});
-        else send({type: 'midiConnect', chosen: {id: d.id, name: d.name}});
-      }}));
+    const rows = m.devices.map(d => {
+      const on = () => inputs().some(i => i.id === d.id), paired = () => snapshot.midi.daw === d.id;
+      return row({name: d.name || 'MIDI keyboard', lit: on,
+        hint: () => on() ? ['on: press to turn off', 'on'] : paired() ? ['its buttons work with the keyboard', 'buttons'] : 'press to turn on',
+        choose: () => {
+          if (paired()) return;
+          if (snapshot.midi.enabled) { send({type: 'midiSwitch', id: d.id, on: !on()}); return; }
+          const {off, on: extra} = midiChoices(NoteStorage.read('midiDevice'));
+          send({type: 'midiConnect', off: off.filter(x => x.id !== d.id && x.name !== d.name), on: [...extra, {id: d.id, name: d.name}]});
+        }});
+    });
     midiList.replaceChildren(list(rows, {label: 'Keyboards', empty: NO_KEYBOARDS}));
     return rows;
   }
   let rows = midiRows();
-  const channelValue = () => { const c = snapshot.midi.configuration?.channel; return c == null ? 'all' : String(c); };
+  const channelValue = () => { const c = current()?.channel; return c == null ? 'all' : String(c); };
   const channel = picker<string>({label: 'Channel', options: CHANNELS, value: channelValue, width: 200, hint: 'the channel your keyboard plays on',
-    choose: v => { const c = snapshot.midi.configuration; send({type: 'midiConfigure', configuration: {...c, channel: v === 'all' ? null : Number(v)}}); }});
+    choose: v => controllers.channel(v === 'all' ? null : Number(v))});
   channel.el.id = 'settings-midi-channel';
   const release = key('Release', {hint: 'lets go of every held note', run: () => send({type: 'midiPanic'})}); release.id = 'settings-midi-release';
   function syncMidi() {
     const m = snapshot.midi, key = JSON.stringify(m.devices);
+    channel.el.disabled = !m.inputs.length;
     if (key !== midiKey) { midiKey = key; rows = midiRows(); }
     for (const r of rows) r.sync();
     channel.sync();
@@ -468,11 +476,13 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   }});
   check.id = 'settings-check-now';
   offs.push(followUpdate(check, p => { happening = updateStatus(p); said(); }));
-  const backups = key('Show in Finder', {hint: 'Library snapshots before updates', run: () => { void showBackups().catch(failed); }});
+  const backups = key('Show in Finder', {hint: 'Library backups', run: () => { void showBackups().catch(failed); }});
   backups.id = 'settings-show-backups';
+  const restore: HTMLButtonElement = key('Restore…', {hint: 'choose a backup by date', run: () => { void chooseBackup(restore).catch(failed); }});
+  restore.id = 'settings-restore-backup';
   // The instrument library (where an assistant's instruments land) beside the songs: the folders NOTE keeps.
   const general = [section('Instrument library', setting('Folder', reveal('instruments', 'the instrument library'), libraryPath.el)),
-    section('Songs', setting('Folder', reveal('songs', 'the songs'), songsPath.el), setting('Backups', backups, 'Saved before each update.')),
+    section('Songs', setting('Folder', reveal('songs', 'the songs'), songsPath.el), setting('Backups', h('span', 'set-keys', backups, restore), 'Made daily and before updates.')),
     section('NOTE', setting('Version', version.el), setting('Automatic', updates.el, 'Every few hours.'),
       setting('Downloads', downloads.el, 'While NOTE is quiet.'), setting('Updates', check, state))];
   // Another window changed it: follow.
@@ -613,7 +623,13 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   /** The list read again (a skill to choose once it is in: a new one, a copy). */
   function readSkills(choose: string | null = null): void {
     if (!store) return;
-    store.list().then(list => { skills = list; if (choose && list.some(s => s.name === choose)) chosenName = choose; syncSkills(); }).catch(failed);
+    store.list().then(list => { skills = list; 
+      const named = !!choose && list.some(s => s.name === choose);
+      if (named) { chosenName = choose; if (list.find(s => s.name === choose)!.builtIn) shut.builtIn = false; else shut.yours = false; }
+      syncSkills();
+      // A copy or a new one lands at the end of the list, often below what shows.
+      if (named) skillsList.querySelector(`.kit-row[data-skill="${choose}"]`)?.scrollIntoView({block: 'nearest'});
+    }).catch(failed);
   }
   function syncSkills(): void {
     const n = skills?.length;
@@ -675,8 +691,8 @@ function buildView(changed: () => void, turn: (page: string) => void): View {
   return {el,
     rest(page) {
       switch (page) {
-        case 'midi': { const m = snapshot.midi, c = m.configuration?.channel;
-          return [{label: 'keyboard', value: m.input?.name || 'none'}, {label: 'channel', value: c == null ? 'all' : String(c + 1)}]; }
+        case 'midi': { const k = current(), c = k?.channel;
+          return [{label: 'keyboard', value: k?.name || 'none'}, {label: 'channel', value: c == null ? 'all' : String(c + 1)}]; }
         case 'daw': return [];
         case 'video': return video.rest();
         case 'export': return [{label: 'format', value: formatWord(lastAudioFormat())}, {label: 'rate', value: rateWord(exportRate())}, {label: 'depth', value: DEPTHS.find(d => d.value === wavDepth())!.label}];

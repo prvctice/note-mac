@@ -1,7 +1,7 @@
 // Audio tracks through the real UI, silently, with a file standing in for the
 // microphone (NOTE_DESKTOP_INPUT_FILE): a Piano part on track 1; Track 2 made
 // audio, its input set (the first pair, Left only), armed and recorded from its
-// own menu and header (the input open only while an audio track is armed or
+// own menu, input sheet and header (the input open only while an audio track is armed or
 // recording); each audio take counts in a bar with the count-in off (the
 // looper's floor); a second take Record opens by itself; save, then a new
 // process restores both.
@@ -16,7 +16,6 @@
   }};
   const send=message=>window.NoteDesktop.send(message);
   const $=selector=>document.querySelector(selector);
-  const word=(selector,text)=>{const b=[...document.querySelectorAll(selector)].find(b=>b.textContent.trim()===text);check(b,'No '+text);b.click();};
   const audio=()=>native().audioTracks;
   // The bridge version the page speaks (16 introduced audio tracks).
   const peaks=async id=>window.__TAURI__.core.invoke('desktop_command',{version:native().version,message:{type:'audioPeaks',id}}).catch(()=>null);
@@ -41,61 +40,73 @@
       }
       app.looper.finish();await until(()=>app.looper.state==='playing','piano finish');
       app.looper.stop();await until(()=>app.looper.state==='paused','piano pause');
-      // Everything about the audio track through the track's own menu, at the window's ordinary size: Track 2's
-      // instrument word opens its menu (no sound page without the hidden pro flag); MIDI · Audio first, then the input in
-      // the instruments' place.
+      // Everything about the audio track through the track's own menu and input sheet, at the window's ordinary size:
+      // Track 2's instrument word opens its menu (no sound page without the hidden pro flag), MIDI and Audio first;
+      // once it is an audio track the word opens its input sheet instead.
       check(innerWidth>700,'A desktop-sized window: '+innerWidth);
       if(!document.body.classList.contains('tracks-open'))$('#tracks-toggle').click();
       await until(()=>document.body.classList.contains('tracks-open'),'band open');
       check(!$('#sound-page')&&!document.querySelector('.sound-page'),'No sound page without the pro flag');
-      const menu=()=>$('#tracks-band .tracks-menu'),shown=n=>!!n&&n.getClientRects().length>0;
+      const menu=()=>$('.kit-pop.tracks-band-menu [role=menu]'),sheet=()=>$('.kit-pop.tracks-sheet[data-kind=input]'),shown=n=>!!n&&n.getClientRects().length>0;
+      const items=()=>[...(menu()?.querySelectorAll('[role^=menuitem]')||[])],item=label=>items().find(i=>i.dataset.label===label);
       const word$=$(`.tracks-head[data-track="1"] .tracks-instrument`);
       check(word$.getAttribute('aria-haspopup')==='menu','The instrument word opens a menu');
       const openMenu=async t=>{
         const opener=$(`.tracks-head[data-track="${t}"] .tracks-instrument`);
-        if(menu().hidden||opener.getAttribute('aria-expanded')!=='true')opener.click();
-        await until(()=>!menu().hidden&&opener.getAttribute('aria-expanded')==='true','Track '+(t+1)+' instrument menu');
-        await until(()=>shown(menu().querySelector('.tracks-kind')),'MIDI · Audio in the menu');
+        if(!shown(menu())||opener.getAttribute('aria-expanded')!=='true')opener.click();
+        await until(()=>shown(menu())&&opener.getAttribute('aria-expanded')==='true'&&menu().getAttribute('aria-label')==='Instrument · Track '+(t+1),'Track '+(t+1)+' instrument menu');
+        check(items()[0]?.dataset.label==='MIDI'&&items()[0].getAttribute('aria-checked')==='true'&&items()[1]?.dataset.label==='Audio'&&items()[1].getAttribute('aria-checked')==='false','MIDI and Audio stand first, MIDI checked');
+      };
+      const openSheet=async()=>{
+        word$.click();
+        await until(()=>shown(sheet())&&word$.getAttribute('aria-expanded')==='true','the input sheet');
+        check(sheet().getAttribute('role')==='dialog'&&!shown(menu()),'The input is a dialog, not a menu');
       };
       // A MIDI part cannot become audio while it holds notes: the menu says so and the kind stays.
       await openMenu(0);
-      check(shown(menu().querySelector('.tracks-menu-grid')),'A MIDI track\'s menu offers the instruments');
-      word('#tracks-band .tracks-menu .tracks-kind .tracks-menu-item','Audio');await wait(300);
+      check(item('Piano')?.getAttribute('aria-checked')==='true'&&item('Electric piano')&&item('Bass'),'A MIDI track\'s menu offers the instruments, its own checked');
+      item('Audio').click();await wait(300);
       check(audio().tracks[0].kind==='midi','A track with notes keeps its kind');
       await openMenu(1);
-      word('#tracks-band .tracks-menu .tracks-kind .tracks-menu-item','Audio');
+      item('Audio').click();
       await until(()=>audio().tracks[1].kind==='audio','track 2 becomes audio');
       check(audio().input.simulated,'The microphone is replaced by the test file');
       await until(()=>audio().input.devices.length>0,'inputs listed');
-      // Choosing Audio closes the menu: the header holds Arm, Monitor and the level (the word reopens the input menu).
-      await until(()=>menu().hidden,'Audio closes the menu');
-      await until(()=>/Mono 1/.test(word$.textContent),'The word names the input: '+word$.textContent);
+      // Choosing Audio closes the menu: the header holds Arm, Monitor and the level (the word reopens the input's sheet).
+      await until(()=>!menu(),'Audio closes the menu');
+      await until(()=>/Mono 1/.test(word$.textContent)&&word$.getAttribute('aria-haspopup')==='dialog','The word names the input: '+word$.textContent);
       const head1=$('.tracks-head[data-track="1"]');
       check(shown(head1.querySelector('.tracks-arm'))&&shown(head1.querySelector('.tracks-monitor'))&&!head1.querySelector('.tracks-level').hidden,'The header shows Arm, Monitor and the level');
       check(!audio().input.open,'Nothing opens the input but Arm or Record');
-      // The input menu is a dialog under the same MIDI · Audio; Monitor is no longer in it.
-      await openMenu(1);
-      await until(()=>shown(menu().querySelector('.tracks-audio'))&&menu().getAttribute('role')==='dialog','the input panel in the menu');
-      check(!shown(menu().querySelector('.tracks-menu-grid')),'An audio track offers no instruments');
-      check(![...menu().querySelectorAll('button')].some(b=>b.textContent.trim()==='Monitor'),'Monitor is on the header, not in the input menu');
+      await openSheet();
+      const kinds=()=>[...sheet().querySelectorAll('.tracks-kind [role=radio]')];
+      check(kinds().map(b=>b.textContent.trim()).join(',')==='MIDI,Audio'&&kinds()[1].getAttribute('aria-checked')==='true','The sheet starts with MIDI · Audio, Audio chosen');
       // Channels are the device's pairs (Inputs 1–2, …), then what the track takes from the pair: Stereo · Left only ·
       // Right only. The first pair, Stereo, then Left only: each side reaches the engine and the header word, which
       // names Left only of the first pair Mono 1.
-      const pairs='#tracks-band .tracks-menu .tracks-audio .tracks-audio-pairs .tracks-menu-item',sides='#tracks-band .tracks-menu .tracks-audio .tracks-audio-sides .tracks-menu-item';
-      const track2=()=>audio().tracks[1],checked=(selector,text)=>[...document.querySelectorAll(selector)].find(b=>b.textContent.trim()===text)?.getAttribute('aria-checked')==='true';
-      word(pairs,'Inputs 1–2');
-      await until(()=>track2().firstChannel===0&&checked(pairs,'Inputs 1–2'),'the first pair chosen');
-      check(shown(menu().querySelector('.tracks-audio-sides')),'Stereo · Left only · Right only under the pair');
-      word(sides,'Stereo');
-      await until(()=>track2().source==='stereo'&&checked(sides,'Stereo')&&/Stereo/.test(word$.textContent),'Stereo from the first pair: '+word$.textContent);
-      word(sides,'Left only');
-      await until(()=>track2().source==='mono1'&&track2().firstChannel===0&&checked(sides,'Left only')&&/Mono 1/.test(word$.textContent),'Left only of the first pair is Mono 1: '+word$.textContent);
+      const track2=()=>audio().tracks[1],pairs=()=>sheet().querySelector('.kit-picker[aria-label^="Input pair"]');
+      const side=text=>[...sheet().querySelectorAll('.tracks-input-sides [role=radio]')].find(b=>b.textContent.trim()===text);
+      const chosen=text=>side(text)?.getAttribute('aria-checked')==='true';
+      check(sheet().querySelector('.kit-picker[aria-label^="Input device"]'),'The sheet offers the device');
+      pairs().click();
+      const pair=()=>$('.kit-pop [role=menu][aria-label="Input pair"] [data-label="Inputs 1–2"]');
+      await until(()=>shown(pair()),'the pairs');pair().click();
+      await until(()=>track2().firstChannel===0&&pairs().getAttribute('aria-label')==='Input pair: Inputs 1–2','the first pair chosen');
+      check(shown(sheet()),'Choosing a pair leaves the sheet open');
+      check(shown(side('Stereo'))&&shown(side('Left only'))&&shown(side('Right only')),'Stereo · Left only · Right only under the pair');
+      side('Stereo').click();
+      await until(()=>track2().source==='stereo'&&chosen('Stereo')&&/Stereo/.test(word$.textContent),'Stereo from the first pair: '+word$.textContent);
+      side('Left only').click();
+      await until(()=>track2().source==='mono1'&&track2().firstChannel===0&&chosen('Left only')&&/Mono 1/.test(word$.textContent),'Left only of the first pair is Mono 1: '+word$.textContent);
       check(!audio().input.open,'Choosing channels does not open the input');
-      check(menu().querySelector('.tracks-audio-latency'),'Latency is in the input panel');
-      // Esc closes the menu back to the word.
-      menu().querySelector('.tracks-audio .tracks-menu-item').focus();
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-      await until(()=>menu().hidden,'Esc closes the menu');
+      check(sheet().querySelector('.tracks-input-trim')&&sheet().querySelector('.tracks-input-gain')&&sheet().querySelector('.tracks-input-monitor'),'Gain, Monitor and Latency trim are in the sheet');
+      // Esc closes the sheet back to the word.
+      const closeSheet=async()=>{
+        sheet().querySelector('.tracks-input-monitor').focus();
+        document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+        await until(()=>!sheet()&&word$.getAttribute('aria-expanded')==='false'&&document.activeElement===word$,'Esc closes the sheet back to the word');
+      };
+      await closeSheet();
       head1.querySelector('.tracks-monitor').click();
       await until(()=>audio().tracks[1].monitor,'monitor on');
       // Arm on the header opens the input for its track.
@@ -107,8 +118,10 @@
       $('.tracks-head[data-track="0"] .tracks-name').click();
       await until(()=>app.looper.armed===0&&!audio().input.open&&!audio().input.armed,'selecting a MIDI track closes the input');
       check(arm(1).getAttribute('aria-pressed')==='false','Arm is unlit');
-      // The Devices card cannot open it either without an audio target.
-      check($('#audio-input-connect').disabled,'Connect needs an audio track');
+      // Nothing else opens it either without an audio target: the engine refuses, with a notice.
+      await send({type:'audioArm',enabled:true});
+      await until(()=>/Choose an audio track/.test(audio().notice||''),'opening the input needs an audio track');
+      await wait(200);check(!audio().input.open&&!audio().input.armed,'The refused input stays closed');
       // With the MIDI track armed, Track 2's Arm arms it alongside (one pass records both); its Arm again drops it.
       arm(1).click();
       await until(()=>audio().input.open&&app.looper.armed===0&&app.looper.withAudio===1,'Arm alongside the MIDI track');
@@ -120,7 +133,7 @@
       await until(()=>app.looper.armed===1,'Track 2 is the record target');
       if(!audio().input.open)arm(1).click();
       await until(()=>audio().input.open&&app.looper.armed===1&&app.looper.withAudio==null,'armed again');
-      check(!$('#audio-input-connect').disabled,'Connect can disconnect it');
+      check(!arm(1).disabled&&arm(1).getAttribute('aria-pressed')==='true','Arm can close it');
       // The count-in is off (above), yet an audio take counts in a bar: the looper's floor, so the level shows first.
       app.looper.record();await until(()=>app.looper.state==='overdubbing'&&app.looper.countIn,'an audio take counts in a bar with the count-in off');
       await until(()=>audio().recording,'take begins');
@@ -128,7 +141,11 @@
       // While the take records, its input cannot change: the controls are disabled, and a refused command (sent raw,
       // as an older page might) is a notice; the session and the take carry on.
       await until(()=>arm(1).disabled,'Arm is locked while recording');
-      check($('#audio-input-connect').disabled && $('#audio-input-device').disabled,'The Devices card is locked while recording');
+      await openSheet();
+      const held=b=>!!b&&(b.disabled||b.getAttribute('aria-disabled')==='true');
+      await until(()=>held(sheet().querySelector('.kit-picker[aria-label^="Input device"]'))&&held(pairs()),'The input device and its pair are locked while recording');
+      check(['Stereo','Left only','Right only'].every(t=>held(side(t))||held(side(t).closest('[role=radiogroup]'))),'What it takes from the pair is locked while recording');
+      await closeSheet();
       await send({type:'audioArm',enabled:false});
       await until(()=>/Finish recording/.test(audio().notice||''),'the refusal is a notice');
       await send({type:'audioDevice',deviceId:'no-such-input'});

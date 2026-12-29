@@ -1,7 +1,13 @@
-// Volume lives on the song clock, independent of a strip's mixer fader.
+// A strip's automation, on the song clock: one lane a strip, its name the menu of
+// what it shows. Volume is independent of the strip's mixer fader; every other
+// lane has its control (automation.ts). A lane runs 0 to 1 along that control.
 // Keep a gesture local until release so a drag sends exactly one edit.
-import {fmtDb, openMenu, type KitMenu} from './kit.js';
-import {snapshot, desktopRack} from '../desktop/client.js';
+import {fmtDb, fmtPan, openMenu, type KitMenu, type MenuItem} from './kit.js';
+import {snapshot, desktopRack, desktopStateNow} from '../desktop/client.js';
+import {trackChannel} from '../core/tracks.js';
+import {stripOf} from '../drums/drum-model.js';
+import {cutAt, cutPlace, laneAt, lanePoints} from './automation.js';
+import {rackOf, rackText, sharedChannels, travel} from './panels/mixer-rack.js';
 import type {RackStrip} from '../platform/protocol.generated.js';
 import {NoteDeal} from './note-deal.js';
 import type {TimelineView, TimelineLooper} from './note-timeline.js';
@@ -13,18 +19,49 @@ type Options = {
 };
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 const level = (gain: number) => fmtDb(20 * Math.log10(gain)) + ' dB';
-function gainAt(points: Point[], beat: number) {
-  const i = points.findIndex(([b]) => b > beat);
-  if (i < 0) return points.at(-1)?.[1] ?? 1;
-  if (!i) return points[0][1];
-  const [a, g] = points[i - 1], [b, h] = points[i];
-  return g + (h - g) * (beat - a) / (b - a);
+const percent = (u: number) => Math.round(u * 100) + '%';
+/** What a lane can move: its words, where it lies without points (as the control is set) and where a fade ends. */
+interface Control { to: string; label: string; item: string; rest: number; floor: number; text(u: number): string }
+const VOLUME: Control = {to: 'volume', label: 'Volume', item: 'Volume', rest: 1, floor: 0, text: level};
+const addressOf = (key: string): RackStrip => key === 'master' || key === 'drums' ? {kind: key}
+  : key.startsWith('shared') ? {kind: 'shared', track: +key.slice(6)} : {kind: 'track', track: +key.slice(5)};
+/** The strip's own setting of a control, under any lane. */
+function settingOf(key: string, k: 'pan' | 'reverb' | 'lowCut'): number {
+  const strip = addressOf(key);
+  if (strip.kind === 'drums') return stripOf(snapshot.drums?.machine ?? null)[k] ?? 0;
+  if (strip.kind === 'shared') return k === 'reverb' ? 0 : sharedChannels().find(c => c.id === strip.track)?.[k] ?? 0;
+  const mixer = snapshot.audio?.preferences?.mixer as Record<string, Partial<Record<string, unknown>> | undefined> | undefined;
+  const v = mixer?.[strip.kind === 'track' ? trackChannel(strip.track) : 'master']?.[k];
+  return typeof v === 'number' ? v : 0;
+}
+/** One control of a strip, or null when the strip has none by that name. */
+function controlOf(key: string, to: string): Control | null {
+  const {kind} = addressOf(key), sends = kind === 'track' || kind === 'drums';
+  if (to === 'volume') return VOLUME;
+  if (to === 'pan') return kind === 'master' ? null : {to, label: 'Pan', item: 'Pan', rest: (settingOf(key, 'pan') + 1) / 2, floor: .5, text: u => fmtPan(2 * u - 1)};
+  if (to === 'lowCut') return {to, label: 'Low cut', item: 'Low cut', rest: cutPlace(settingOf(key, 'lowCut')), floor: 0, text: u => { const hz = Math.round(cutAt(u)); return hz ? hz + ' Hz' : 'Off'; }};
+  if (to === 'reverb') return sends ? {to, label: 'Reverb', item: 'Reverb', rest: settingOf(key, 'reverb'), floor: 0, text: percent} : null;
+  if (to.startsWith('send')) {
+    const channel = sends && sharedChannels().find(c => 'send' + c.id === to);
+    return channel ? {to, label: 'To ' + channel.name, item: channel.name, rest: channel.sends?.[key] ?? 0, floor: 0, text: percent} : null;
+  }
+  for (const unit of rackOf(addressOf(key))?.units ?? []) for (const p of unit.params) if (to === 'fx:' + unit.id + '.' + p.key) {
+    const scale = travel(p), word = p.display.kind === 'percent' ? '%' : p.display.kind === 'db' ? ' dB' : '';
+    return {to, label: unit.name + ' ' + p.label.toLowerCase(), item: p.label, rest: scale.pos(p.value), floor: 0, text: u => rackText(p.display, scale.val(u)) + word};
+  }
+  return null;
+}
+/** Everything a strip's lane can show. */
+function controlsOf(key: string): {own: Control[]; sends: Control[]; effects: {name: string; controls: Control[]}[]} {
+  const some = (names: string[]) => names.map(to => controlOf(key, to)).filter(c => !!c);
+  return {own: some(['volume', 'pan', 'reverb', 'lowCut']), sends: some(sharedChannels().map(c => 'send' + c.id)),
+    effects: (rackOf(addressOf(key))?.units ?? []).map(u => ({name: u.name, controls: some(u.params.map(p => 'fx:' + u.id + '.' + p.key))}))};
 }
 
 export function createVolumeLane({timeline, looper, tools, heads, well, names, kit, meter, busy, say}: Options) {
   const toggle = document.createElement('button');
   toggle.className = 'volume-toggle';
-  toggle.title = 'Volume automation';
+  toggle.title = 'Automation';
   toggle.setAttribute('aria-label', toggle.title);
   toggle.setAttribute('aria-pressed', 'false');
   toggle.innerHTML = '<svg width="23" height="20" viewBox="0 0 23 20" aria-hidden="true"><path d="M1 15H6L16 5H22" fill="none" stroke="currentColor" stroke-width="1.6"/><g fill="currentColor"><circle cx="6" cy="15" r="2.6"/><circle cx="16" cy="5" r="2.6"/></g></svg>';
@@ -37,12 +74,18 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
   done.textContent = 'Done';
   done.onclick = close;
   const lanes = new Map<string, ReturnType<typeof makeRow>>();
+  // What each strip's lane shows: its volume until another is chosen from its name.
+  const showing = new Map<string, string>();
   let menu: KitMenu | null = null;
-  let key = '', frame = 0, selected = -1, revision = -1, pending = false;
+  let key = '', frame = 0, selected = -1, revision = -1, pending = false, again = false;
   let points: Point[] = [], drag: {id: number; before: Point[]; dx: number; dy: number; x: number; y: number} | null = null;
   const state = () => snapshot.audio?.loop;
-  const empty: Point[] = [];
-  const saved = (strip = key): Point[] => state()?.document?.racks?.volume?.[strip] ?? empty;
+  const shown = (strip = key): Control => {
+    const control = controlOf(strip, showing.get(strip) ?? 'volume');
+    if (!control) showing.delete(strip);
+    return control ?? VOLUME;
+  };
+  const saved = (strip = key): Point[] => lanePoints(strip, shown(strip).to);
   const length = () => Math.min(4096, looper.length);
   const range = () => {
     const c = looper.loop && looper.cycle;
@@ -53,32 +96,51 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     const row = document.createElement('div');
     row.className = 'volume-row';
     row.dataset.strip = strip;
-    row.innerHTML = '<div class="volume-head"><button class="volume-identity"><strong></strong><span></span></button><output></output><button class="volume-more">•••</button></div><canvas class="volume-curve" tabindex="0"></canvas>';
-    const name = row.querySelector('strong')!, instrument = row.querySelector('span')!;
+    row.innerHTML = '<div class="volume-head"><button class="volume-identity" aria-haspopup="menu"><strong></strong><span><b></b><svg viewBox="0 0 8 5" width="8" height="5" aria-hidden="true"><path d="M1 1l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><i></i></span></button><output></output><button class="volume-more">•••</button></div><canvas class="volume-curve" tabindex="0"></canvas>';
+    const name = row.querySelector('strong')!, shows = row.querySelector('b')!, others = row.querySelector('i')!;
     const identity = row.querySelector<HTMLButtonElement>('.volume-identity')!;
     const more = row.querySelector<HTMLButtonElement>('.volume-more')!;
     const canvas = row.querySelector('canvas')!, readout = row.querySelector('output')!;
-    identity.onclick = () => { if (activate(strip)) canvas.focus({preventScroll:true}); };
+    identity.onclick = event => {
+      if (menu?.open) { menu.close(); return; }
+      if (!activate(strip)) return;
+      const now = shown(strip).to, drawn = (c: Control) => !!lanePoints(strip,c.to).length;
+      const dot = (on: boolean) => on ? {mark:true, hint:'Has points'} : {};
+      const item = (c: Control): MenuItem => ({label:c.item, checked:c.to === now, run:() => show(strip,c.to), ...dot(drawn(c))});
+      const list = (items: MenuItem[], label: string) => {
+        menu = openMenu(identity, items, {keyboard:event.detail === 0, label, onClose:() => { menu = null; }});
+      };
+      const label = name.textContent + ' automation', {own, sends, effects} = controlsOf(strip);
+      // An effect opens its own controls: the first menu stays small however many effects there are.
+      list([...own.map(item), ...(sends.length ? [{title:'Sends'}, ...sends.map(item)] : []),
+        ...(effects.length ? [{title:'Effects'}, ...effects.map(({name: unit, controls}): MenuItem => ({label:unit + '…', checked:controls.some(c => c.to === now),
+          run:() => list([{title:unit}, ...controls.map(item)], label), ...dot(controls.some(drawn))}))] : [])], label);
+    };
     const options = (from: HTMLElement | {x: number; y: number}, keyboard: boolean) => {
-      const title = name.textContent + ' · Volume';
+      const control = shown(strip), title = name.textContent + ' · ' + control.label, still = resting(control);
       menu = openMenu(from, [
-        {title}, {label:'Fade in', run:() => preset('in')}, {label:'Duck', run:() => preset('duck')},
-        {label:'Fade out', run:() => preset('out')}, '-',
+        {title}, {label:'Fade in', disabled:still && control.floor > 0, run:() => preset('in')}, {label:'Duck', disabled:still, run:() => preset('duck')},
+        {label:'Fade out', disabled:still && control.floor > 0, run:() => preset('out')}, '-',
         {label:'Delete point', disabled:selected < 0, run:() => remove(selected)},
         {label:'Clear curve', disabled:!points.length, run:() => void commit([])}
       ], {keyboard, label:title, onClose:() => { menu = null; }});
     };
     more.onclick = event => { if (activate(strip)) options(more, event.detail === 0); };
     bind(canvas, strip, options);
-    return {row, name, instrument, identity, more, canvas, readout, ctx:canvas.getContext('2d')!,
+    return {row, name, shows, others, identity, more, canvas, readout, ctx:canvas.getContext('2d')!,
       ink:'', lastDraw:'', lastPoints:null as Point[] | null};
   }
+  const othersDrawn = (strip: string, to: string) => {
+    const {own, sends, effects} = controlsOf(strip);
+    return [...own, ...sends, ...effects.flatMap(e => e.controls)].some(c => c.to !== to && lanePoints(strip,c.to).length);
+  };
   function sync() {
     if (drag || pending || revision === state()?.revision) return;
     menu?.close(false);
     const inks = timeline.trackInks();
     const labels = names().map((label,i) => ({...label, strip:'track'+i, ink:inks[i].bg}));
     labels.push({name:'Drums', instrument:kit(), strip:'drums', ink:NoteDeal.current.on.band.ink('#62cc64')},
+      ...sharedChannels().map(c => ({name:c.name, instrument:'Effects', strip:'shared'+c.id, ink:NoteDeal.current.band?.text ?? NoteDeal.INK.white})),
       {name:'Master', instrument:'Full mix', strip:'master', ink:NoteDeal.current.band?.text ?? '#f9df52'});
     if (!labels.some(l => l.strip === key)) key = labels[0].strip;
     for (const [strip,lane] of lanes) if (!labels.some(l => l.strip === strip)) {
@@ -90,12 +152,15 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       if (lane.row !== rows.children[i]) rows.insertBefore(lane.row,rows.children[i] ?? null);
       lane.ink = ink;
       lane.row.style.setProperty('--volume-ink',ink); lane.row.style.setProperty('--volume-word',NoteDeal.current.on.band.block(ink,ink).word);
+      const {label, to} = shown(strip), more = othersDrawn(strip,to);
       lane.name.textContent = name;
-      lane.instrument.textContent = instrument;
-      lane.identity.title = name + ' · ' + instrument;
-      lane.more.title = 'Volume options for ' + name;
+      lane.shows.textContent = label;
+      lane.others.hidden = !more;
+      lane.identity.title = name + ' · ' + instrument + '. Choose what this lane shows' + (more ? '. Others have points' : '');
+      lane.identity.setAttribute('aria-label',name + ' · ' + label + (more ? ', others have points' : ''));
+      lane.more.title = label + ' options for ' + name;
       lane.more.setAttribute('aria-label',lane.more.title);
-      lane.canvas.setAttribute('aria-label',name + ' volume. Click to add a point. Drag or use arrows to adjust. Delete removes it.');
+      lane.canvas.setAttribute('aria-label',name + ' ' + label.toLowerCase() + '. Click to add a point. Drag or use arrows to adjust. Delete removes it.');
       lane.row.classList.toggle('is-active',strip === key);
     });
     revision = state()?.revision ?? -1;
@@ -115,6 +180,14 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     }
     return true;
   }
+  function show(strip: string, to: string) {
+    if (!activate(strip)) return;
+    showing.set(strip,to);
+    revision = selected = -1; sync();
+    lanes.get(strip)!.canvas.focus({preventScroll:true});
+  }
+  /** Nothing drawn, and set where a fade would end: there is nothing to fade. */
+  const resting = (c: Control) => !points.length && Math.abs(c.rest - c.floor) < .02;
   let area = 0, count = 0, height = 0;
   function layout(reveal = false) {
     if (area !== rows.clientHeight || count !== lanes.size) {
@@ -178,7 +251,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
   function open(strip: string) {
     if (pending) return;
     if (!length() || !state()?.document) { say('Add music to the song first.'); return; }
-    if (busy()) { say('Finish recording to edit volume.'); return; }
+    if (busy()) { say('Finish recording to edit automation.'); return; }
     if (!key) {
       timeline.cancel(); timeline.select(null);
       heads.inert = true;
@@ -195,24 +268,45 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
   }
   toggle.onclick = () => key ? close() : open('track' + looper.armed);
 
+  /** The page has read the song an accepted edit made: the next edit names that revision, not the one before. */
+  async function published(before: number) {
+    const start = performance.now();
+    while ((state()?.revision ?? -1) <= before) {
+      if (snapshot.error) throw Error(snapshot.error);
+      if (performance.now() - start > 15000) throw Error('The song is still updating. Check the curve before trying again.');
+      await desktopStateNow();
+      if ((state()?.revision ?? -1) <= before) await new Promise<void>(resolve => setTimeout(resolve, 16));
+    }
+  }
   async function commit(next: Point[], index = -1) {
-    if (pending) return;
-    if (busy() || !state()?.document || revision !== state()?.revision || next.length > 512) {
+    if (busy() || !state()?.document || (!pending && revision !== state()?.revision) || next.length > 512) {
       say(next.length > 512 ? 'A curve holds up to 512 points.' : 'Song changed. Please try that edit again.');
       revision = -1; sync(); return;
     }
     points = next; selected = index;
-    if (JSON.stringify(next) === JSON.stringify(saved())) return;
-    const strip: RackStrip = key === 'master' || key === 'drums' ? {kind: key} : {kind: 'track', track: +key.slice(5)};
+    // One edit at a time: what the hand makes meanwhile goes as one when this one shows.
+    if (pending) { again = true; return; }
+    const lane = key, strip = addressOf(lane), {to, label} = shown(), same = (curve: Point[]) => JSON.stringify(curve) === JSON.stringify(lanePoints(lane,to));
+    if (same(next)) return;
     pending = true;
     try {
-      await desktopRack({kind: 'volume', strip, points: next, revision});
+      do {
+        again = false;
+        const sent = next, from = revision;
+        await desktopRack(to === 'volume' ? {kind: 'volume', strip, points: sent, revision: from} : {kind: 'lane', strip, to, points: sent, revision: from});
+        await published(from);
+        // Something else moved the curve since (an Undo): what was made on the old one goes.
+        if (!same(sent)) throw Error('Song changed. Please try that edit again.');
+        revision = state()!.revision;
+        next = drag ? drag.before : points;
+      } while (again && !same(next));
     } catch (error) {
+      if (drag) cancel();
       revision = -1;
-      say(error instanceof Error ? error.message : 'Could not save the volume curve.');
+      say(error instanceof Error ? error.message : `Could not save the ${label.toLowerCase()} curve.`);
     } finally {
       pending = false;
-      if (key) sync();
+      if (key && !drag) { revision = -1; sync(); }
     }
   }
   function remove(i: number) {
@@ -222,22 +316,25 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     if (drag || pending) return;
     const [left, right] = range(), span = Math.min(meter(), (right - left) / 2);
     if (!(span > 0)) return;
+    const {rest, floor} = shown();
+    // A control that is off everywhere fades from or to its top.
+    const flat = resting(shown()), gainAt = (curve: Point[], beat: number) => laneAt(curve, beat, rest);
     const a = name === 'in' ? left : name === 'out' ? right - span : clamp(looper.position, left, right - span);
-    const b = a + span, before = gainAt(points, a), after = gainAt(points, b);
+    const b = a + span, before = flat ? 1 : gainAt(points, a), after = flat ? 1 : gainAt(points, b);
     let change: Point[], focus: number;
     if (name === 'duck') {
       // Follow the MCP envelope (native-audio/src/automation.rs). Include every
       // existing corner, even a zero in the middle or a point on a ramp.
-      const ramp = span / 8, floor = 10 ** (-12 / 20);
+      const ramp = span / 8, duck = 10 ** (-12 / 20);
       const beats = new Set([a, a + ramp, b - ramp, b]);
       for (const [beat] of points) if (a < beat && beat < b) beats.add(beat);
       change = [...beats].sort((x, y) => x - y).map(beat => {
         const depth = Math.min(1, (beat - a) / ramp, (b - beat) / ramp);
-        return [beat, gainAt(points, beat) * (1 - depth * (1 - floor))];
+        return [beat, floor + (gainAt(points, beat) - floor) * (1 - depth * (1 - duck))];
       });
       focus = a + ramp;
     } else {
-      change = name === 'in' ? [[a, 0], [b, after]] : [[a, before], [b, 0]];
+      change = name === 'in' ? [[a, floor], [b, after]] : [[a, before], [b, floor]];
       focus = name === 'in' ? a : b;
     }
     const prior = points.filter(([beat]) => beat < a), later = points.filter(([beat]) => beat > b);
@@ -267,17 +364,20 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     frame = requestAnimationFrame(draw);
     const geo = geometry(lanes.get(key)!.canvas);
     if (!geo.w || !geo.h || !(geo.scale > 0)) return;
-    const pos = looper.position, dpr = window.devicePixelRatio || 1;
+    const pos = looper.playhead ?? looper.position, dpr = window.devicePixelRatio || 1;
     const signature = [geo.w,geo.h,dpr,geo.start,geo.scale,length(),meter()].join('/');
     for (const [strip,lane] of lanes) {
+      const control = shown(strip);
+      // Its effect or shared channel went, or has another name.
+      if (lane.shows.textContent !== control.label) { revision = -1; continue; }
       const curve = strip === key ? points : saved(strip), index = strip === key ? selected : -1;
-      const value = level(curve[index]?.[1] ?? gainAt(curve,pos));
+      const value = control.text(curve[index]?.[1] ?? laneAt(curve,pos,control.rest));
       if (lane.readout.value !== value) lane.readout.value = value;
       // The timeline already paints the moving playhead. Only redraw changed envelopes.
-      const stamp = signature + '/' + index + '/' + lane.ink + (index >= 0 && drag ? '/drag' : '');
+      const stamp = signature + '/' + index + '/' + lane.ink + '/' + (curve.length ? '' : control.rest) + (index >= 0 && drag ? '/drag' : '');
       if (stamp === lane.lastDraw && curve === lane.lastPoints) continue;
       lane.lastDraw = stamp; lane.lastPoints = curve;
-      paint(lane,curve,index,geo,dpr);
+      paint(lane,control,curve,index,geo,dpr);
     }
   }
   // The curve's own surfaces: today's on a black band, the case's lanes and words on a colored one.
@@ -288,7 +388,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
   }
   let faces: ReturnType<typeof surface> | null = null;
   NoteDeal.subscribe(() => { faces = null; revision = -1; for (const lane of lanes.values()) lane.lastDraw = ''; });
-  function paint({canvas,ctx,ink}: ReturnType<typeof makeRow>, curve: Point[], index: number, geo: ReturnType<typeof geometry>, dpr: number) {
+  function paint({canvas,ctx,ink}: ReturnType<typeof makeRow>, {rest, text: words}: Control, curve: Point[], index: number, geo: ReturnType<typeof geometry>, dpr: number) {
     const {w,h,start,scale,x,y} = geo;
     if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
       canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
@@ -300,9 +400,9 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     ctx.fillStyle = face.grid;
     for (let b = Math.ceil(start / every) * every; b <= Math.min(length(), start + w / scale); b += every) ctx.fillRect(Math.round(x(b)),0,1,h);
     for (const gain of [0,.5,1]) ctx.fillRect(0,Math.round(y(gain)),w,1);
-    ctx.beginPath(); ctx.moveTo(x(0),y(curve[0]?.[1] ?? 1));
+    ctx.beginPath(); ctx.moveTo(x(0),y(curve[0]?.[1] ?? rest));
     for (const [beat,gain] of curve) ctx.lineTo(x(beat), y(gain));
-    ctx.lineTo(x(length()), y(gainAt(curve,length())));
+    ctx.lineTo(x(length()), y(laneAt(curve,length(),rest)));
     if (!curve.length) { ctx.setLineDash([5,4]); ctx.globalAlpha = .65; }
     ctx.strokeStyle = face.halo; ctx.lineWidth = 4; ctx.stroke();
     ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
@@ -315,7 +415,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     });
     const point = curve[index];
     if (point && drag && x(point[0]) >= 0 && x(point[0]) <= w) {
-      const [b,g] = point, text = 'Bar ' + (1+Math.floor(b/bar)) + ' · ' + (1+b%bar).toFixed(2) + '   ' + level(g);
+      const [b,g] = point, text = 'Bar ' + (1+Math.floor(b/bar)) + ' · ' + (1+b%bar).toFixed(2) + '   ' + words(g);
       ctx.font = '500 12px system-ui'; const tw = ctx.measureText(text).width + 16;
       const left = x(b)+tw+12 < w ? x(b)+10 : Math.max(1,x(b)-tw-10), top = clamp(y(g)-12,1,h-25);
       ctx.fillStyle = face.label; ctx.beginPath(); ctx.roundRect(left,top,tw,24,6); ctx.fill();
@@ -344,8 +444,8 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       return index;
     }
     canvas.onpointerdown = e => {
-      if (e.button !== 0 || drag || pending) return;
-      if (!activate(strip)) return;
+      if (e.button !== 0 || drag) return;
+      if (pending ? strip !== key : !activate(strip)) return;
       canvas.focus({preventScroll:true});
       const r = canvas.getBoundingClientRect(), {x,y,height} = geometry(canvas);
       const px = e.clientX-r.left, py = e.clientY-r.top, before = points;
@@ -353,7 +453,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
       selected = hit(e);
       if (selected < 0) {
         const b = time(px,e.altKey), g = clamp(1-(py-pad)/height,0,1);
-        const base: Point[] = points.length ? points : [[0,1],[length(),1]];
+        const base: Point[] = points.length ? points : [[0,shown().rest],[length(),shown().rest]];
         points = base.filter(p => p[0] !== b);
         points.push([b,g]); points.sort((a,b) => a[0]-b[0]);
         selected = points.findIndex(p => p[0] === b);
@@ -398,7 +498,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     if (e.key === 'Escape') drag ? cancel() : close();
     else if (e.key === 'Delete' || e.key === 'Backspace') deletePoint();
     else if (e.key.startsWith('Arrow')) {
-      if (!drag && !pending && points[selected]) {
+      if (!drag && points[selected]) {
         const [b,g] = points[selected], delta = e.shiftKey ? 0.01 : 0.05;
         const dt = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
         const dg = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
@@ -407,7 +507,7 @@ export function createVolumeLane({timeline, looper, tools, heads, well, names, k
     } else if (!(e.metaKey || e.ctrlKey) || !['a','x','v','d','c','e'].includes(e.key.toLowerCase()) || (e.shiftKey && e.key.toLowerCase() === 'e')) return false;
     e.preventDefault(); e.stopPropagation(); return true;
   }
-  const canDelete = () => !!key && !menu?.open && !drag && !pending && !!points[selected];
+  const canDelete = () => !!key && !menu?.open && !drag && !!points[selected];
   function deletePoint() { if (canDelete()) remove(selected); }
   return {open,close,handle,isOpen:() => !!key,canDelete,deletePoint};
 }

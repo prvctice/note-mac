@@ -315,7 +315,7 @@ fn with_samples(song: &mut Song, dir: &Path) {
 
 /// Play `song` in real time (the null test's way) and check it equals
 /// `bounced` bit for bit: the number of drum hits it played.
-fn drums_play_as_bounced(song: &Song, setup: &Setup, bounced: &[[f32; 2]]) -> usize {
+pub(super) fn drums_play_as_bounced(song: &Song, setup: &Setup, bounced: &[[f32; 2]]) -> usize {
     let mut live = Bounce::prepare(song.clone(), setup).unwrap();
     live.preroll(512).unwrap();
     let pressed = live.frame;
@@ -2324,7 +2324,9 @@ fn removing_a_middle_track_while_notes_sound_keeps_them_sounding() {
     let balance = |a: &[[f32; 2]]| 20.0 * (side(a, 0) / side(a, 1)).log10();
     assert!(cut.iter().all(|f| f[0].is_finite() && f[1].is_finite()), "no NaN or infinity");
     let mixer = mixer.unwrap();
-    assert_eq!(mixer.strips()[1], song(true).settings.mixer.strips()[2], "Track 3's strip moved to Track 2");
+    // (With the room amount Track 3 was hearing, now its own.)
+    let moved = note_core::mixer::Strip { reverb: None, ..mixer.strips()[1] };
+    assert_eq!(moved, song(true).settings.mixer.strips()[2], "Track 3's strip moved to Track 2");
     let near = removed_at.saturating_sub(2048)..(removed_at + 2048).min(n);
     let late = (4.0 * 0.5 * rate) as usize..(8.0 * 0.5 * rate) as usize;
     let (cut_late, ref_late, wrong_late) = (&cut[late.clone()], &reference[late.clone()], &wrong[late.clone()]);
@@ -2486,4 +2488,172 @@ fn a_dip_inside_a_single_host_pull_is_rendered() {
         assert!(changes > 100, "dip lasting {width} beats changed {changes} frames");
         assert_eq!(plain[..22000], duck[..22000]);
     }
+}
+
+/// A strip's low cut is heard in the bounce, on a track and on the drums,
+/// and off it is as if it had never been.
+#[test]
+fn a_low_cut_is_in_the_bounce_and_off_changes_nothing() {
+    use note_core::mixer::Strip;
+    let dir = scratch("low-cut");
+    let (mut song, setup) = fixture(&dir, 1);
+    with_drums(&mut song);
+    let (plain, _) = bounce(&song, &setup);
+    let level = |samples: &[[f32; 2]]| rms(samples);
+    for track in 0..2 {
+        song.settings.mixer.set_strip(track, Strip { low_cut: 400.0, ..Strip::defaults(false) });
+    }
+    let (tracks, _) = bounce(&song, &setup);
+    assert!(level(&tracks) < level(&plain) * 0.97, "{} {}", level(&tracks), level(&plain));
+    for track in 0..2 {
+        song.settings.mixer.set_strip(track, Strip::defaults(false));
+    }
+    assert!(same_bytes(&bounce(&song, &setup).0, &plain));
+    let beat = song.document.drums.as_mut().unwrap();
+    beat.strip.low_cut = 400.0;
+    let (drums, _) = bounce(&song, &setup);
+    assert!(!same_bytes(&drums, &plain));
+    assert!(level(&drums) < level(&plain), "{} {}", level(&drums), level(&plain));
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// A recorded track keeps its room whatever instrument is selected.
+#[test]
+fn selecting_an_instrument_leaves_a_recorded_tracks_room_alone() {
+    let dir = scratch("room-selection");
+    let (mut song, setup) = fixture(&dir, 2);
+    // Only the takes, straight into the song's room.
+    let value = json!({
+        "version": 3, "length": 8, "instruments": ["note-electric-piano", null], "kinds": ["midi", "audio"],
+        "layers": [{"track": 1, "notes": [], "span": [0, 4], "audio": {"id": "take-1", "at": 0}}]
+    });
+    song.document = note_core::loop_format::sanitize_audio(&value, note_core::config::TRACK_COUNT)
+        .expect("a valid song")
+        .into();
+    song.settings.sound.reverb = 0.1;
+    let mut other = song.settings.sound;
+    other.reverb = 0.6;
+    song.settings.sounds.insert(Instrument::Rhodes.id().to_owned(), other);
+    let render = |select: Option<Instrument>| {
+        let mut bounce = Bounce::prepare(song.clone(), &setup).unwrap();
+        if let Some(instrument) = select {
+            bounce.host.select_instrument(Choice::Builtin(instrument)).unwrap();
+        }
+        let mut out = Vec::new();
+        bounce
+            .render(
+                &mut |frames| {
+                    out.extend_from_slice(frames);
+                    Ok(())
+                },
+                &mut |_| {},
+            )
+            .unwrap();
+        out
+    };
+    let (before, after) = (render(None), render(Some(Instrument::Rhodes)));
+    assert!(rms(&before) > 1e-3, "the take sounds");
+    assert!(same_bytes(&before, &after), "selecting an instrument changed the recorded track");
+}
+
+/// A take with no amount of its own bounces, plays and exports as a stem in
+/// the room the song was saved in, not the first track's instrument's.
+#[test]
+fn a_take_bounces_in_the_room_the_song_was_saved_in() {
+    let dir = scratch("room-saved");
+    let (mut song, setup) = fixture(&dir, 2);
+    let value = json!({
+        "version": 3, "length": 8, "instruments": ["note-bells", null], "kinds": ["midi", "audio"],
+        "layers": [
+            {"track": 0, "notes": [{"id": 1, "midi": 60, "beat": 0, "duration": 2, "velocity": 0.8}]},
+            {"track": 1, "notes": [], "span": [0, 4], "audio": {"id": "take-1", "at": 0}}
+        ]
+    });
+    song.document = note_core::loop_format::sanitize_audio(&value, note_core::config::TRACK_COUNT)
+        .expect("a valid song")
+        .into();
+    // Saved with the Piano played last (0.08), the Bells at 0.3.
+    song.settings.sound.reverb = 0.08;
+    let mut bells = song.settings.sound;
+    bells.reverb = 0.3;
+    song.settings.sounds.insert("note-bells".to_owned(), bells);
+    let at = |amount: f64| {
+        let mut song = song.clone();
+        assert!(song.settings.mixer.set_room(1, Some(amount), false));
+        song
+    };
+    let stem = |song: &Song| {
+        let keep = note_dsp::mixer::Mix { isolate: Some(1), master: false, space: true, shared: None };
+        let mut out = Vec::new();
+        Bounce::prepare_mix(song.clone(), &setup, None, keep)
+            .unwrap()
+            .render_exact(u64::from(RATE) * 4, &mut |f| { out.extend_from_slice(f); Ok(()) }, &mut |_| {})
+            .unwrap();
+        out
+    };
+    let (bounced, _) = bounce(&song, &setup);
+    assert!(same_bytes(&bounced, &bounce(&at(0.08), &setup).0), "the bounce is in the saved room");
+    assert!(!same_bytes(&bounced, &bounce(&at(0.3), &setup).0));
+    drums_play_as_bounced(&song, &setup, &bounced);
+    assert!(same_bytes(&stem(&song), &stem(&at(0.08))), "and so is its stem");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Each track sends its own amount into the one room: heard the same live
+/// and bounced, and one track's amount leaves another's stem as it was.
+#[test]
+fn each_tracks_room_is_its_own_live_bounced_and_in_stems() {
+    let dir = scratch("room-sends");
+    let (mut song, setup) = fixture(&dir, 2);
+    let value = json!({
+        "version": 3, "length": 8, "instruments": ["note-electric-piano", null], "kinds": ["midi", "audio"],
+        "layers": [
+            {"track": 0, "notes": [{"id": 1, "midi": 60, "beat": 0, "duration": 2, "velocity": 0.8}]},
+            {"track": 1, "notes": [], "span": [0, 4], "audio": {"id": "take-1", "at": 0}}
+        ]
+    });
+    song.document = note_core::loop_format::sanitize_audio(&value, note_core::config::TRACK_COUNT)
+        .expect("a valid song")
+        .into();
+    with_drums(&mut song);
+    let stem = |song: &Song, track: usize| {
+        let keep = note_dsp::mixer::Mix { isolate: Some(track), master: false, space: true, shared: None };
+        let mut out = Vec::new();
+        Bounce::prepare_mix(song.clone(), &setup, None, keep)
+            .unwrap()
+            .render_exact(u64::from(RATE) * 4, &mut |f| { out.extend_from_slice(f); Ok(()) }, &mut |_| {})
+            .unwrap();
+        out
+    };
+    let set = |song: &mut Song, track: usize, amount: f64, added: bool| {
+        assert!(song.settings.mixer.set_room(track, Some(amount), added));
+    };
+    // Every track dry, the drums too.
+    for track in 0..note_core::config::TRACK_COUNT {
+        set(&mut song, track, 0.0, false);
+    }
+    let dry = [stem(&song, 0), stem(&song, 1), stem(&song, crate::render::TRACKS as usize)];
+    // The audio take's room alone.
+    let mut one = song.clone();
+    set(&mut one, 1, 0.5, false);
+    assert!(same_bytes(&stem(&one, 0), &dry[0]), "the MIDI track is as it was");
+    assert!(same_bytes(&stem(&one, crate::render::TRACKS as usize), &dry[2]), "the drums are as they were");
+    assert!(!same_bytes(&stem(&one, 1), &dry[1]), "the take takes the room");
+    // A track in its instrument's own room sends only an amount set by hand.
+    let mut own = song.clone();
+    set(&mut own, 0, 0.5, false);
+    assert!(same_bytes(&stem(&own, 0), &dry[0]), "the instrument's Reverb never reached its own room");
+    set(&mut own, 0, 0.5, true);
+    assert!(!same_bytes(&stem(&own, 0), &dry[0]), "the strip's Reverb does");
+    // The drums' own strip.
+    let mut drums = song.clone();
+    drums.document.drums.as_mut().unwrap().strip.reverb = 0.4;
+    assert!(!same_bytes(&stem(&drums, crate::render::TRACKS as usize), &dry[2]));
+    assert!(same_bytes(&stem(&drums, 1), &dry[1]));
+    // All of it together, as a real-time play hears it.
+    set(&mut drums, 0, 0.3, true);
+    set(&mut drums, 1, 0.6, false);
+    let (bounced, _) = bounce(&drums, &setup);
+    drums_play_as_bounced(&drums, &setup, &bounced);
+    fs::remove_dir_all(dir).unwrap();
 }

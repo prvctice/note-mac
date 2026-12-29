@@ -9,11 +9,12 @@
    why on the status line and the panel shows the engine's machine again. 'machine' changes are told once per task, so a
    burst of edits redraws the panel once. */
 import type {DrumMachine, DrumEdit} from '../platform/protocol.generated.js';
-import {snapshot, subscribe, subscribeEvents, desktopDrum, desktopDrumSample, desktopSend, pickDrumSound, onFileDrag, dropTarget, fail, panelWindow, desktop} from '../desktop/client.js';
+import {snapshot, subscribe, subscribeEvents, desktopDrum, desktopDrumSample, desktopSend, pickDrumSound, onFileDrag, dropTarget, fail, panelWindow, desktop, playhead} from '../desktop/client.js';
 import {askTransport} from '../ui/transport-ask.js';
 import {desktopCapabilities} from '../desktop/capabilities.js';
 import {openGetApp} from '../ui/get-app.js';
 import {createPredictions} from './drum-predictions.js';
+import {advanceView} from './drum-model.js';
 import {createMemoryDrumClient, nextGesture, type DrumClient, type DrumChange, type DrumKit, type DrumTransport} from './drum-client.js';
 
 export function createDesktopDrumClient(): DrumClient {
@@ -21,7 +22,7 @@ export function createDesktopDrumClient(): DrumClient {
   const emit = (c: DrumChange): void => { for (const fn of [...listeners]) { try { fn(c); } catch (error) { fail(error); } } };
   const predictions = createPredictions(snapshot.drums?.machine ?? null, snapshot.drums?.revision ?? -1);
   let lastDrums = snapshot.drums, lastKits = snapshot.drumKits, lastSamples = snapshot.drumSamples, lastLoop = snapshot.audio?.loop ?? null, lastView = JSON.stringify(lastLoop?.state.drums ?? null);
-  let transportKey = '', machineTold = false;
+  let transportKey = '', machineTold = false, lastSignature = snapshot.audio?.loop?.state.meter ?? '4/4';
   /** 'machine', once per task however many edits changed it. */
   const machineChanged = (): void => {
     if (machineTold) return;
@@ -31,13 +32,35 @@ export function createDesktopDrumClient(): DrumClient {
   const transport = (): DrumTransport => {
     const loop = snapshot.audio?.loop, phase = loop?.state.phase;
     return {playing: phase === 'playing' || phase === 'recording' || phase === 'overdubbing', recording: phase === 'recording' || phase === 'overdubbing',
-      tempo: loop?.tempo ?? 100, bar: 4, beat: loop ? loop.position : null,
+      tempo: loop?.tempo ?? 100, bar: 4, beat: loop ? playhead.read(performance.now()) : null,
       running: !!phase && phase !== 'empty' && phase !== 'paused', playable: !!loop?.state.playable};
+  };
+  /** The step marker's view at the beat being heard: the engine publishes it ten times a second, the marker moves
+      with the playhead. */
+  const heardView = () => {
+    const loop = snapshot.audio?.loop, view = loop?.state.drums ?? null, machine = predictions.shown;
+    if (!loop || !view || !machine) return view;
+    const s = loop.state, cycle = s.loop && s.beats > 0 ? s.cycle.end - s.cycle.start : 0;
+    return advanceView(machine, view, s.beat, playhead.read(performance.now()), cycle);
+  };
+  // Frames are watched only while the song travels; 'view' is told when a marker's step changes.
+  let frame = 0, told = '';
+  const watch = (): void => {
+    if (frame || typeof requestAnimationFrame !== 'function' || !listeners.size || !playhead.moving || !snapshot.audio?.loop?.state.drums) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const steps = String(heardView()?.steps ?? '');
+      if (steps !== told) { told = steps; emit('view'); }
+      watch();
+    });
   };
   const unsubscribe = subscribe(s => {
     if (s.drums !== lastDrums) {
       lastDrums = s.drums;
       if (predictions.publish(s.drums?.machine ?? null, s.drums?.revision ?? -1)) machineChanged();
+      // A new time signature is told even with no machine yet: the bar has other steps.
+      const signature = s.audio?.loop?.state.meter ?? '4/4';
+      if (signature !== lastSignature) { lastSignature = signature; machineChanged(); }
     }
     if (s.drumKits !== lastKits) { lastKits = s.drumKits; emit('kits'); }
     if (s.drumSamples !== lastSamples) { lastSamples = s.drumSamples; emit('samples'); }
@@ -48,6 +71,7 @@ export function createDesktopDrumClient(): DrumClient {
       if (key !== transportKey) { transportKey = key; emit('transport'); }
       const view = JSON.stringify(loop?.state.drums ?? null);
       if (view !== lastView) { lastView = view; emit('view'); }
+      watch();
     }
   });
   const unsubscribeEvents = subscribeEvents(s => {
@@ -62,8 +86,9 @@ export function createDesktopDrumClient(): DrumClient {
   } : {getApp: () => { openGetApp(); }};
   return {
     get machine(): DrumMachine | null { return predictions.shown; },
+    get signature() { return snapshot.audio?.loop?.state.meter ?? '4/4'; },
     get kitChanged(): boolean { return !!snapshot.drums?.kitChanged; },
-    get view() { const t = transport(); return t.playing ? snapshot.audio?.loop?.state.drums ?? null : null; },
+    get view() { return transport().playing ? heardView() : null; },
     get kits(): readonly DrumKit[] { return snapshot.drumKits ?? []; },
     ...sampler,
     // Read each time, never spread in: a spread copies what a getter says once.
@@ -92,8 +117,8 @@ export function createDesktopDrumClient(): DrumClient {
     // The one transport's ▶, run by the main window (it owns the transport), docked or floating.
     playStop() { askTransport('playStop', panelWindow); },
     gesture: nextGesture,
-    subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; },
-    dispose() { unsubscribe(); unsubscribeEvents(); listeners.clear(); },
+    subscribe(fn) { listeners.add(fn); watch(); return () => { listeners.delete(fn); }; },
+    dispose() { unsubscribe(); unsubscribeEvents(); listeners.clear(); if (frame) cancelAnimationFrame(frame); },
   };
 }
 

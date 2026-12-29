@@ -12,7 +12,7 @@ export const TRANSPORT_SHORTCUTS: readonly Shortcut[] = [['⌘R', 'Record / stop
 /** The Tracks band's keys: they act on what the band shows. */
 export const TRACKS_SHORTCUTS: readonly Shortcut[] = [
   ['⌫', 'Delete the selected part or notes (a track: clear)'], ['⌘A', 'Select all notes'], ['Esc', 'Deselect'], ['⌘X', 'Cut'], ['⌘C', 'Copy'],
-  ['⌘V', 'Paste at the playhead'], ['⌘D', 'Duplicate, flush after it'], ['⌘E', 'Split a part at the playhead'], ['← →', 'Nudge a grid step (⇧ a bar)'],
+  ['⌘V', 'Paste at the playhead'], ['⌘D', 'Duplicate, flush after it'], ['⌘E', 'Split a part at the playhead'], ['Return', 'Edit notes (a MIDI part selected)'], ['← →', 'Nudge a grid step (⇧ a bar)'],
   ['↑ ↓', 'Semitone (⇧ octave)'], ['⌥↑ ⌥↓', 'Velocity: louder, softer (⇧ a bigger step)'], ['Drag', 'Snaps to the grid or a nearby part'],
   ['⌥-drag part', 'Copy a part from its strip or empty space'], ['Drag then ⌥', 'Invert snap for this drag'], ['Drag ↻', 'Repeat a part: its loop grip, top right'], ['⌥-drag ↕', 'Velocity: up or down on a note (the selection with it)'], ['⌘= ⌘−', 'Zoom in / out'], ['⌘0', 'Zoom to fit the song']];
 /** The song in and out of the app (desktop: the menu bar's File: song files, then Export). */

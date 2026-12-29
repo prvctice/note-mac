@@ -74,8 +74,8 @@ pub struct WavInfo {
     pub bits: u16,
     pub frames: usize,
     /// Where the samples start and how many bytes they take.
-    data_at: u64,
-    data_len: u64,
+    pub data_at: u64,
+    pub data_len: u64,
 }
 impl WavInfo {
     /// Seconds of audio.
@@ -274,15 +274,12 @@ pub fn info(path: &Path) -> Result<WavInfo, WavError> {
     walk(&mut FileSource { file, len })
 }
 
-/// Decode a WAV in memory.
-pub fn parse(bytes: &[u8]) -> Result<Wav, WavError> {
-    let info = info_of(bytes)?;
-    let start = info.data_at as usize;
-    let data = &bytes[start..start + info.data_len as usize];
+/// Decode `data`, whole samples of the WAV `info` describes, as [`Wav`] keeps
+/// them.
+pub fn samples(info: &WavInfo, data: &[u8]) -> Vec<f32> {
     let width = usize::from(info.bits / 8);
     let finite = |x: f32| if x.is_finite() { x } else { 0.0 };
-    let samples: Vec<f32> = data
-        .chunks_exact(width)
+    data.chunks_exact(width)
         .map(|s| match (info.encoding, info.bits) {
             (Encoding::Pcm, 8) => (f32::from(s[0]) - 128.0) / 128.0,
             (Encoding::Pcm, 16) => f32::from(i16::from_le_bytes([s[0], s[1]])) / 32768.0,
@@ -297,7 +294,15 @@ pub fn parse(bytes: &[u8]) -> Result<Wav, WavError> {
                 finite(f64::from_le_bytes(s.try_into().unwrap_or([0; 8])) as f32)
             }
         })
-        .collect();
+        .collect()
+}
+
+/// Decode a WAV in memory.
+pub fn parse(bytes: &[u8]) -> Result<Wav, WavError> {
+    let info = info_of(bytes)?;
+    let start = info.data_at as usize;
+    let data = &bytes[start..start + info.data_len as usize];
+    let samples = samples(&info, data);
     Ok(Wav {
         rate: info.rate,
         channels: info.channels,

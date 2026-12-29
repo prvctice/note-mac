@@ -9,6 +9,8 @@ const browser = await launch({root: resolve(fileURLToPath(new URL('../../', impo
 const {page} = browser;
 page.on(m => { if (m.method === "Runtime.exceptionThrown") console.error(m.params.exceptionDetails.exception?.description); });
 const device = {id:'mini', name:'Minilab37 MIDI'};
+let handle = 0;
+const open = (...devices) => devices.map(d => ({...d, handle: ++handle, channel: null}));
 const cc = (number, value, channel = 0) => page.eval(`__fakeDesktop.emit('midi', {event:{type:'control', program:false, number:${number}, value:${value}, channel:${channel}}})`);
 const map = "JSON.parse(localStorage.getItem('note.panel-bridge.v1')).controllers";
 const k1 = "Number(document.querySelector('#set-k1').value)";
@@ -17,7 +19,7 @@ try {
   const fake = await installFakeDesktop(page);
   await fake.boot({query:'deal=sunny'});
   await sleep(900);
-  await fake.set({midi: {enabled:true, devices:[device], input:device}});
+  await fake.set({midi: {enabled:true, devices:[device], inputs:open(device)}});
   await page.waitFor(map + "?.mini");
   await page.eval("__vizi.sidePanel.show('settings', {page:'midi'}), true");
   await sleep(400);
@@ -89,6 +91,14 @@ try {
   await scrollTo('settings-controllers');
   await win.clickOn('#settings-controllers');
   await win.waitFor("document.querySelector('#controller-learn').offsetWidth > 0");
+  // A knob that is elsewhere leaves the control where it is until it passes it.
+  const rest = await page.eval(k1), far = rest < .5 ? 127 : 0;
+  await cc(76, far); await sleep(200);
+  assert.equal(await page.eval(k1), rest, 'no jump on touch');
+  await page.waitFor("/ · move (up|down) to \\d+/.test(" + map + ".result)", {what:'the same hint Master gives'});
+  await win.waitFor("document.querySelector('#controller-monitor').textContent.includes('76')");
+  await cc(76, 127 - far);
+  await page.waitFor("Math.abs(" + k1 + " - " + (127 - far) + "/127) < .006", {what:'taken over as it passes'});
   await cc(76, 94);
   await page.waitFor("Math.abs(" + k1 + " - 94/127) < .006", {what:'knob on active instrument'});
   await win.waitFor("document.querySelector('#controller-monitor').textContent.includes('76')", {what:'live monitor'});
@@ -103,15 +113,18 @@ try {
   assert.ok(Math.abs(await page.eval(k1)-94/127) < .006);
   await cc(21, 0, 1); await sleep(180);
   assert.ok(Math.abs(await page.eval(k1)-94/127) < .006);
-  await cc(21, 20);
+  await cc(21, 20); await sleep(180);
+  assert.ok(Math.abs(await page.eval(k1)-94/127) < .006, 'a newly learned knob waits too');
+  await cc(21, 100); await cc(21, 20);
   await page.waitFor("Math.abs(" + k1 + " - 20/127) < .006");
-  // A swipe must reach both the Sound pad and the instrument, without touching X.
-  const y = "NoteDesktop.snapshot().soundFields.tracks[0].controls?.values?.pad_y";
+  // The mod wheel is the engine's: every channel is routed to it and the page writes no setting.
+  assert.equal((await fake.messages('midiModulation')).at(-1).channels, 65535);
+  const sounds = (await fake.messages('soundFields')).length;
   for (const v of [0, 110, 30]) {
     await cc(1, v, 12);
-    await page.waitFor("Math.abs(" + y + " - " + v + "/127) < .001", {what:'CC1 reaches Sound Y'});
-    await page.waitFor("Math.abs(parseFloat(document.querySelector('.sound-pad-point').style.top) - (1-" + v + "/127)*100) < .01", {what:'modulation visible'});
+    await win.waitFor("document.querySelector('#controller-monitor').textContent.includes('CC 1 · " + v + "')", {what:'the wheel on the monitor'});
   }
+  assert.equal((await fake.messages('soundFields')).length, sounds, 'no saved pad position');
   // Start well away from unity. A fast descent past 93 must not lose the
   // fader when the 0.1 dB readout rounded its previous position to 0 dB.
   await cc(82, 95); await cc(82, 93); await cc(82, 55);
@@ -179,7 +192,10 @@ try {
   await page.clickOn(preset);
   await page.waitFor(`!!document.querySelector('${preset}.lit')`);
   const saved = await page.eval(k1);
-  await cc(76, 117);
+  // The preset moved the knob's control: it re-arms.
+  await cc(76, 117); await sleep(200);
+  assert.equal(await page.eval(k1), saved, 'no jump after a preset');
+  await cc(76, 0); await cc(76, 127); await cc(76, 117);
   await page.waitFor("Math.abs(" + k1 + " - 117/127) < .006");
   await cc(112,64); await cc(112,65); await cc(113,127); await cc(113,0);
   await page.waitFor("Math.abs(" + k1 + " - " + saved + ") < .006", {what:'recall saved sound'});
@@ -217,7 +233,10 @@ try {
   const turned = [];
   await sleep(300);
   for (const _ of listed) {
+    // Each step is read once the list has taken it: a busy machine can be behind the dial by more than a moment.
+    const was = await page.eval(rowValue(candidate));
     await cc(114, 65); await sleep(30);
+    await page.waitFor(`${rowValue(candidate)} !== ${JSON.stringify(was)}`, {what: 'the dial moves on from ' + was});
     turned.push(await page.eval(rowValue(candidate)));
   }
   const first = listed.indexOf(sound) + 1;
@@ -243,12 +262,12 @@ try {
   await page.waitFor(map + ".learning === 'glide'");
   await cc(27, 64);
   await page.waitFor(map + ".assignments['0/27']?.target === 'glide'");
-  await cc(27, 127);
+  await cc(27, 0); await cc(27, 127);
   await page.waitFor(glide('glide') + ' === 1');
   await page.eval("document.querySelector('#instrument-buttons button[data-value=note-synth]').click()");
   await page.waitFor("NoteDesktop.snapshot().audio.instrument === 'note-synth'");
   await sleep(300);
-  await cc(27, 127);
+  await cc(27, 0); await cc(27, 127);
   await page.waitFor(glide('k2') + ' === 1');
   await page.eval("document.querySelector('#instrument-buttons button[data-value=" + sound + "]').click()");
   await page.waitFor("NoteDesktop.snapshot().audio.instrument === " + JSON.stringify(sound));
@@ -278,39 +297,52 @@ try {
   await press(93);
   await page.waitFor(phase+" === 'paused'", {what:'Shift Stop during recording'});
   console.log('ok Shift Play, Stop, Record, Stop during pass, Loop and ordinary CC isolation');
-  await fake.set({midi:{input:{id:'other', name:'Generic'}}});
+  await fake.set({midi:{inputs:open({id:'other', name:'Generic'})}});
   await page.waitFor(map + ".device === 'Generic'");
   assert.deepEqual(await page.eval(map + '.assignments'), {});
   assert.equal(await page.eval(map + '.touch'), 75, 'new keyboard defaults to Normal');
-  await fake.set({midi:{input:device}});
+  await fake.set({midi:{inputs:open(device)}});
   await page.waitFor(map + ".assignments['0/21']?.target === 'k1'");
   await page.waitFor(map + ".touch === 100 && " + activeCurve + "?.[97] === " + soft[97]);
   const savedDevice = "JSON.parse(localStorage.getItem('note.midi-device.v1'))";
-  await fake.set({midi:{input:device, chosen:device, enabled:true}});
-  await page.waitFor(savedDevice+"?.id === 'mini'");
-  const channel = value => page.eval('NoteDesktop.send({type:"midiConfigure",configuration:{...NoteDesktop.snapshot().midi.configuration,channel:'+value+'}}),true');
-  await channel(12);
-  await page.waitFor(savedDevice+".channel === 12");
-  await page.send('Page.addScriptToEvaluateOnNewDocument', {source:
-    "window.__fakeDesktop.set({midi:{devices:[{id:'other',name:'Other'},"+JSON.stringify(device)+"]}})"});
-  await page.reload();
-  await page.waitFor("window.NoteDesktop?.snapshot().midi.input?.id === 'mini'", {what:'restore last keyboard, not first input'});
-  await page.waitFor(map + '.touch === 100 && ' + activeCurve + '?.[97] === ' + soft[97], {what:'Soft restored after restart'});
+  const mappings = "JSON.parse(localStorage.getItem('note.midi-mappings.v1'))";
+  await fake.set({midi:{devices:[device], enabled:true}});
+  await page.waitFor(savedDevice+"?.version === 2");
+  // An install from before several keyboards: one chosen keyboard with its channel.
+  const seed = async (saved, devices) => {
+    await page.eval("localStorage.setItem('note.midi-device.v1',"+JSON.stringify(JSON.stringify(saved))+"),true");
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {source:
+      "window.__fakeDesktop.set({midi:{devices:"+JSON.stringify(devices)+"}})"});
+    await page.reload();
+  };
+  const other = {id:'other', name:'Other'};
+  await seed({...device, channel:12}, [other, device]);
+  await page.waitFor("window.NoteDesktop?.snapshot().midi.inputs.length === 2", {what:'every keyboard plays, the saved one among them'});
+  await page.waitFor("NoteDesktop.snapshot().midi.inputs.find(i=>i.id==='mini').channel === 12", {what:'its channel 13 is its own'});
+  assert.equal(await page.eval("NoteDesktop.snapshot().midi.inputs.find(i=>i.id==='other').channel"), null);
+  await page.waitFor(activeCurve + '?.[97] === ' + soft[97] + " || __fakeDesktop.messages('midiVelocity').some(m=>m.device.id==='mini'&&m.curve[97]===" + soft[97] + ")", {what:'Soft restored after restart'});
   assert.equal((await fake.messages('midiConnect')).length,1);
-  await page.waitFor("NoteDesktop.snapshot().midi.configuration.channel === 12", {what:'channel 13 restored'});
-  await channel(0);
-  await page.waitFor(savedDevice+".channel === 0");
+  assert.equal((await page.eval(mappings))[JSON.stringify([device.id,device.name])].channel, 12);
+  await page.waitFor(savedDevice+"?.version === 2 && !("+savedDevice+".channel >= 0)");
+  console.log('ok one saved keyboard upgrades: every keyboard plays, its channel and response stay its');
+  // Turned off stays off across a restart, whether the player did it now or before the upgrade.
+  await page.eval("NoteDesktop.send({type:'midiSwitch',id:'other',on:false}), true");
+  await page.waitFor(savedDevice+".off.some(d=>d.id==='other')");
   await page.reload();
-  await page.waitFor("window.NoteDesktop?.snapshot().midi.input?.id === 'mini' && NoteDesktop.snapshot().midi.configuration.channel === 0", {what:'channel 1 survives reload'});
-  await channel(null);
-  await page.waitFor(savedDevice+".channel === null");
+  await page.waitFor("window.NoteDesktop?.snapshot().midi.inputs.map(i=>i.id).join() === 'mini'", {what:'the one turned off stays off'});
+  await page.waitFor("NoteDesktop.snapshot().midi.inputs[0].channel === 12", {what:'channel survives reload'});
+  await seed({...other, enabled:false}, [other, device]);
+  await page.waitFor("window.NoteDesktop?.snapshot().midi.inputs.map(i=>i.id).join() === 'mini'", {what:'an old disconnected keyboard stays off'});
+  console.log('ok a keyboard turned off stays off');
+  await fake.set({midi:{inputs:open(device)}});
   const next = {...device, id:'next'};
   const change = async (input, devices) => {
-    await fake.set({midi:{input:null,devices:[]}});
+    await fake.set({midi:{inputs:[],devices:[]}});
     await page.waitFor(map+".device === ''");
-    await fake.set({midi:{input,chosen:input,devices}});
+    await fake.set({midi:{inputs:open(input),devices}});
     await page.waitFor(map+".mini");
   };
+  await page.waitFor(map + ".assignments['0/21']?.target === 'k1'", {what:'its learned knob still its'});
   const bindings = await page.eval(map+'.assignments');
   assert.equal(bindings['0/21'].target,'k1');
   await change(next,[device,next]);
@@ -333,9 +365,9 @@ try {
   assert.deepEqual(await page.eval(map+'.assignments'),{},'ambiguous saved names never borrow bindings');
   await change(next,[device,next]);
   assert.deepEqual(await page.eval(map+'.assignments'),bindings,'exact ID wins despite duplicate names');
-  console.log('ok channel recall, ID change, factory preference, duplicate name isolation');
+  console.log('ok ID change, factory preference, duplicate name isolation');
   await page.eval("NoteDesktop.send({type:'midiDisconnect'}), true");
-  await page.waitFor(savedDevice+"?.enabled === false", {what:'explicit disconnect remembered'});
+  await page.waitFor(savedDevice+"?.enabled === false", {what:'MIDI switched off is remembered'});
   await page.reload();
   await page.waitFor("window.NoteDesktop?.snapshot().audio?.initialized && window.__vizi");
   await sleep(350);

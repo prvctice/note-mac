@@ -34,7 +34,7 @@ impl Sim {
             now: 10.0,
             bpm,
             beat: Some(0.0),
-            meter: Meter { bar, cycle: None, recorded: &[] },
+            meter: Meter { bar, unit: 1.0, cycle: None, recorded: &[] },
             pending: Vec::new(),
             sounding: None,
             played: Vec::new(),
@@ -485,7 +485,7 @@ fn the_bass_changes_nothing_of_what_the_performer_plays() {
     let run = |mode: Mode, performance: Performance| {
         let mut performer = Performer::new();
         let mut clock = Clock { now: 5.0, lead: LEAD, bpm: 110.0, beat: Some(0.0), strike: None };
-        let meter = Meter { bar: 4.0, cycle: None, recorded: &[] };
+        let meter = Meter { bar: 4.0, unit: 1.0, cycle: None, recorded: &[] };
         performer.configure(Settings { shown: true, performance, rate: Rate::Eighth, bass: mode, ..Settings::default() }, &clock);
         let mut out = Vec::new();
         for step in 0..2000 {
@@ -520,7 +520,7 @@ fn settings_kept_before_the_bass_open_with_it_off() {
 #[test]
 fn a_recorded_bass_has_the_line_to_itself_while_it_plays() {
     // An eight-beat loop with a bass in its second bar.
-    let recorded = |notes: &'static [(f64, f64)]| Meter { bar: 4.0, cycle: Some((0.0, 8.0)), recorded: notes };
+    let recorded = |notes: &'static [(f64, f64)]| Meter { bar: 4.0, unit: 1.0, cycle: Some((0.0, 8.0)), recorded: notes };
     for mode in [Mode::Root, Mode::Fifth, Mode::Walking] {
         let mut sim = Sim::new(mode, 120.0, 4.0);
         sim.meter = recorded(&[(4.0, 5.9), (6.0, 8.0)]);

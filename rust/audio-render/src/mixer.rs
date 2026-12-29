@@ -67,6 +67,15 @@ pub enum MixerControl {
     InputChain {
         track: usize,
     },
+    /// What a track (or, at `note_dsp::mixer::DRUM_SEND`, the drums) sends
+    /// into the song's room: `plain` from a bus that takes the room, `own`
+    /// from one with an environment of its own. Sent for each track once
+    /// its amount is its own; until then it takes [`Self::Sound`]'s.
+    Room {
+        slot: usize,
+        plain: f64,
+        own: f64,
+    },
     /// The drums' strip: a fader (linear `gain`, `pan` −1…1) after the bus
     /// of custom plan `slot` at `generation` (the song's kit), or off
     /// (`None`). `Stale` when that plan is not the slot's current one.
@@ -74,6 +83,7 @@ pub enum MixerControl {
         plan: Option<(usize, u64)>,
         gain: f64,
         pan: f64,
+        cut: f64,
     },
     /// Set parameters of the rack at `place` published as `layout`
     /// (`CommandPort::set_rack`); `Stale` when another (or none) runs.
@@ -101,6 +111,15 @@ pub enum MixerControl {
 /// rest as they are. Both hosts' one mapping.
 pub fn strip_control(strip: usize, key: note_core::mixer::Key, value: f64) -> MixerControl {
     use note_core::mixer::Key;
+    // The room amount is a send, not a part of the strip's own chain; set
+    // by hand it applies to whatever the track plays.
+    if key == Key::Reverb {
+        return MixerControl::Room {
+            slot: strip,
+            plain: value,
+            own: value,
+        };
+    }
     MixerControl::Strip {
         strip,
         field: match key {
@@ -109,6 +128,8 @@ pub fn strip_control(strip: usize, key: note_core::mixer::Key, value: f64) -> Mi
             Key::Low => Field::Low,
             Key::Mid => Field::Mid,
             Key::High => Field::High,
+            Key::Reverb => unreachable!("sent as MixerControl::Room"),
+            Key::LowCut => Field::LowCut,
         },
         value: if key == Key::Level {
             note_core::mixer::gain(value)
@@ -129,6 +150,7 @@ pub fn strip_values(s: &note_core::mixer::Strip) -> Parameters {
         gain: note_core::mixer::gain(s.level),
         pan: s.pan.unwrap_or(0.0),
         eq: [s.low, s.mid, s.high],
+        cut: s.low_cut,
     }
 }
 /// `Shared::spectrum_strip` for the strip the Mixer's display analyses (a
@@ -278,7 +300,7 @@ impl Renderer {
             }
             MixerControl::VolumeLanes(values) => self.mixer.set_volume_lanes(values).map(|_| Applied::Ok),
             MixerControl::Beat(grid) => self.mixer.set_beat(grid).map(|_| Applied::Ok),
-            MixerControl::BusFader { plan, gain, pan } => {
+            MixerControl::BusFader { plan, gain, pan, cut } => {
                 let bus = match plan {
                     Some((slot, generation)) => match self.plan_bus(slot, generation) {
                         Some(bus) => Some(bus),
@@ -288,14 +310,14 @@ impl Renderer {
                 };
                 self.mixer
                     .set_bus_fader(bus, gain, pan, note_core::mixer::RAMP)
+                    .and_then(|_| self.mixer.set_bus_low_cut(cut, note_core::mixer::RAMP))
                     .map(|_| Applied::Ok)
             }
             MixerControl::RackParams { place, layout, set } => {
-                match place.index() {
-                    Some(i) if self.mixer.rack(place).is_some() && self.rack_layouts[i] == layout => {
-                        self.mixer.set_rack_params(place, &set).map(|_| Applied::Ok)
-                    }
-                    _ => Ok(Applied::Stale),
+                if self.rack_runs(place, layout) {
+                    self.mixer.set_rack_params(place, &set).map(|_| Applied::Ok)
+                } else {
+                    Ok(Applied::Stale)
                 }
             }
             MixerControl::RackEnabled {
@@ -303,13 +325,15 @@ impl Renderer {
                 layout,
                 block,
                 on,
-            } => match place.index() {
-                Some(i) if self.mixer.rack(place).is_some() && self.rack_layouts[i] == layout => self
-                    .mixer
-                    .set_rack_enabled(place, usize::from(block), on)
-                    .map(|_| Applied::Ok),
-                _ => Ok(Applied::Stale),
-            },
+            } => {
+                if self.rack_runs(place, layout) {
+                    self.mixer
+                        .set_rack_enabled(place, usize::from(block), on)
+                        .map(|_| Applied::Ok)
+                } else {
+                    Ok(Applied::Stale)
+                }
+            }
             MixerControl::Environment
             | MixerControl::InputChain { .. }
             | MixerControl::Rack { .. } => {
@@ -320,6 +344,7 @@ impl Renderer {
     }
     fn mixer_setting(&mut self, control: MixerControl) -> Result<(), note_dsp::Error> {
         match control {
+            MixerControl::Room { slot, plain, own } => self.mixer.set_room_send(slot, plain, own),
             MixerControl::Strips { values, initial } => {
                 self.mixer
                     .set_strips(&values, note_core::mixer::RAMP, initial)

@@ -208,8 +208,30 @@ impl Host {
             return Err("The native music session is closed.".into());
         }
         let choice = instrument.into();
+        let armed = self.armed_track_if_looping();
+        let before = self.room_instrument(armed)?;
         self.instrument_command(selection::Command::Select(choice.id().into()))?;
-        self.recall_empty_position(self.armed_track())
+        self.recall_empty_position(self.armed_track())?;
+        self.room_follows_instrument(before)
+    }
+    fn armed_track_if_looping(&mut self) -> Option<usize> {
+        (self.looping.is_some() && !self.stopped()).then(|| self.armed_track())
+    }
+    /// Track `track`'s instrument now, to tell whether a choice changed it.
+    fn room_instrument(&mut self, track: Option<usize>) -> Result<Option<(usize, Choice)>> {
+        Ok(match track.filter(|&t| t < crate::render::TRACKS as usize) {
+            Some(t) => Some((t, self.instrument_for(bus::Owner::Loop(Some(t as u32)))?)),
+            None => None,
+        })
+    }
+    /// A track given another instrument takes that instrument's Reverb.
+    fn room_follows_instrument(&mut self, before: Option<(usize, Choice)>) -> Result<()> {
+        let Some((track, was)) = before else { return Ok(()) };
+        let now = self.instrument_for(bus::Owner::Loop(Some(track as u32)))?;
+        if now != was {
+            self.set_instrument_room(track, &now)?;
+        }
+        Ok(())
     }
     pub fn set_track_instrument(
         &mut self,
@@ -220,18 +242,21 @@ impl Host {
             return Err("The native music session is closed.".into());
         }
         let choice = instrument.into();
+        let before = self.room_instrument(self.looping.is_some().then_some(track))?;
         self.instrument_command(selection::Command::SetTrack {
             track: FieldValue::Number(track as f64),
             id: choice.id().into(),
         })?;
-        self.recall_empty_position(track)
+        self.recall_empty_position(track)?;
+        self.room_follows_instrument(before)
     }
     /// Put back `choice`'s own Release, Tone and Reverb, whether it is the
     /// one played now or not. The monitor level stays.
     pub(super) fn restore_voice(&mut self, choice: Choice, sound: SoundSettings) -> Result<()> {
         if self.plays_choice(&choice) {
             let volume = self.sound.volume;
-            return self.set_sound(SoundSettings { volume, ..sound });
+            // The tracks' rooms are their strips' steps.
+            return self.apply_sound(SoundSettings { volume, ..sound });
         }
         self.instruments.stash(choice, sound);
         self.settings_changed()
@@ -529,6 +554,11 @@ impl Host {
                         volume: sound.volume,
                         reverb: sound.reverb,
                     })?;
+                }
+                // Another instrument's Reverb about to be heard: the
+                // tracks keep what they have.
+                if sound.reverb != self.sound.reverb {
+                    self.settle_rooms();
                 }
                 self.sound = sound;
             }

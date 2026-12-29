@@ -75,9 +75,13 @@ impl Drop for Scratch {
 const STAGING: &str = ".note-update";
 /// A staging folder whose NOTE ended in the middle of an update.
 fn abandoned(name: &str) -> bool {
+    left_by_an_ended_note(name, STAGING)
+}
+/// A `scratch` folder of this prefix whose process no longer runs.
+fn left_by_an_ended_note(name: &str, prefix: &str) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let Some((pid, stamp)) = name
-        .strip_prefix(STAGING)
+        .strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix('-')?.split_once('-'))
     else {
         return false;
@@ -240,6 +244,9 @@ pub struct State {
     broken: Mutex<Option<(String, String)>>,
     pending: Mutex<Option<(u32, feed::Prepared)>>,
     installed: Mutex<Option<feed::Prepared>>,
+    /// A backup to restore: waiting for the close's save, then for the exit.
+    restoring: Mutex<Option<(u32, String)>>,
+    restore: Mutex<Option<String>>,
 }
 fn ready(update: &feed::Prepared) -> Progress {
     Progress::Ready {
@@ -426,7 +433,7 @@ fn fetch(app: &tauri::AppHandle, version: String, digest: String) {
                 report(&app, now);
             }
             Err(error) => {
-                eprintln!("NOTE did not get the update by itself. {error}");
+                note_native_audio::report!("NOTE did not get the update by itself. {error}");
                 let halt = error.downcast_ref::<Halt>();
                 // The connection: the next look tries again, quietly.
                 if matches!(halt, Some(Halt::Lost(_) | Halt::Refused(_))) {
@@ -491,7 +498,11 @@ pub enum Action {
     /// Automatic downloads went off, or (`discard`) checks did.
     Stop { discard: bool },
     Install { version: String, digest: String },
+    /// Open the backups folder.
     Backups,
+    BackupList,
+    /// Save, restart and put this backup in place of the Library.
+    Restore { name: String },
 }
 
 #[tauri::command]
@@ -539,6 +550,8 @@ fn handle(app: &tauri::AppHandle, request: Action) -> Result<Value> {
             }
             Ok(Value::Null)
         }
+        Action::BackupList => Ok(serde_json::to_value(backup::list(&d.data_dir)?)?),
+        Action::Restore { name } => begin_restore(app, name),
         Action::Install { version, digest } => {
             let updates = app.state::<State>();
             let _one = updates
@@ -621,14 +634,44 @@ fn install(
     Ok(json!({"scheduled":true}))
 }
 
-pub fn cancel(app: &tauri::AppHandle, token: u32) {
-    let updates = app.state::<State>();
-    let mut slot = updates.pending.lock().unwrap();
-    if slot.as_ref().is_some_and(|(n, _)| *n == token) {
-        let (_, update) = slot.take().unwrap();
-        let now = ready(&update);
-        *updates.staged.lock().unwrap() = Some(update);
+/// The closing save failed and is tried again, as another close.
+pub fn retried(app: &tauri::AppHandle, token: u32) {
+    app.state::<State>().carry(token);
+}
+/// NOTE stays open, or closes without saving.
+pub fn cancel(app: &tauri::AppHandle) {
+    if let Some(now) = app.state::<State>().let_go() {
         report(app, now);
+    }
+}
+
+// What waits for a close's save.
+impl State {
+    /// It goes on waiting, for the close `token`.
+    fn carry(&self, token: u32) {
+        if let Some((waits_for, _)) = self.restoring.lock().unwrap().as_mut() {
+            *waits_for = token;
+        }
+        if let Some((waits_for, _)) = self.pending.lock().unwrap().as_mut() {
+            *waits_for = token;
+        }
+    }
+    /// No save comes: the restore is dropped, the update ready for a click.
+    fn let_go(&self) -> Option<Progress> {
+        self.restoring.lock().unwrap().take();
+        let (_, update) = self.pending.lock().unwrap().take()?;
+        let now = ready(&update);
+        *self.staged.lock().unwrap() = Some(update);
+        Some(now)
+    }
+    /// The close `token` saved: a backup asked for goes to the exit.
+    fn hand_over(&self, token: u32) -> bool {
+        let asked = self.restoring.lock().unwrap().take_if(|(n, _)| *n == token);
+        let handed = asked.is_some();
+        if let Some((_, name)) = asked {
+            *self.restore.lock().unwrap() = Some(name);
+        }
+        handed
     }
 }
 
@@ -697,8 +740,104 @@ fn tidy(source: &feed::Source, running: &str) -> Result<()> {
     done.into_iter().collect()
 }
 
+/// After a launch has had time to open, then this often, NOTE asks whether
+/// today's backup is made.
+const BACKUP_AFTER: std::time::Duration = std::time::Duration::from_secs(90);
+const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Tell the person the daily backup fails, or works again (src/ui/problems.ts).
+fn say_backup(app: &tauri::AppHandle, failed: bool, space: bool) {
+    if let Some(view) = app.get_webview_window("main") {
+        let _ = view.eval(format!(
+            "window.dispatchEvent(new CustomEvent('note-backup',{{detail:{}}}))",
+            json!({"failed":failed,"space":space})
+        ));
+    }
+}
+
+/// Only the installed NOTE makes and clears daily backups: a development build
+/// or a test run shares the folder's name and must not.
+fn keep_daily_backups(app: &tauri::AppHandle) {
+    let installed = std::env::current_exe().is_ok_and(|exe| {
+        crate::settings::release_build(exe.parent(), env!("CARGO_PKG_VERSION"))
+    });
+    if !installed || app.state::<Desktop>().qa_dir.is_some() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        quiet::work_in_background(true);
+        std::thread::sleep(BACKUP_AFTER);
+        let mut failing = false;
+        loop {
+            // Never while anything plays or records, or is being saved.
+            let busy = || sounding(&app) || idle(&app).is_err();
+            if !busy() {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                match backup::daily(&app.state::<Desktop>().data_dir, now, &busy) {
+                    // Put off, because something began to sound: not a failure.
+                    Err(_) if busy() => {}
+                    Err(error) => {
+                        // Said and logged when it starts to fail, not on every try.
+                        if !failing {
+                            failing = true;
+                            note_native_audio::report!("NOTE could not back up the Library today. {error}");
+                            say_backup(&app, true, error.to_string().contains("Not enough free disk space"));
+                        }
+                    }
+                    Ok(_) if failing => {
+                        failing = false;
+                        say_backup(&app, false, false);
+                    }
+                    Ok(_) => {}
+                }
+            }
+            std::thread::sleep(BACKUP_EVERY);
+        }
+    });
+}
+
+/// Restore `name` once the work is saved: NOTE closes, and the NOTE that
+/// follows puts the backup in place before it opens anything.
+fn begin_restore(app: &tauri::AppHandle, name: String) -> Result<serde_json::Value> {
+    let (d, updates) = (app.state::<Desktop>(), app.state::<State>());
+    let _one = updates
+        .clicked
+        .try_lock()
+        .map_err(|_| "NOTE is busy updating.")?;
+    if idle(app).is_err() {
+        return Err("Stop playback and recording, then try again.".into());
+    }
+    if !backup::offers(&d.data_dir, &name) {
+        return Err("That backup is no longer there.".into());
+    }
+    let mut slot = updates.restoring.lock().unwrap();
+    let Request::Begun(token) = d.handle.lifecycle().request_close(Intent::Quit) else {
+        return Err("NOTE is already closing.".into());
+    };
+    *slot = Some((token, name));
+    drop(slot);
+    closing::begin(app, token);
+    Ok(json!({"scheduled":true}))
+}
+
+/// Start the NOTE that takes over from this one.
+fn successor(program: &Path) -> Command {
+    use std::process::Stdio;
+    let mut child = Command::new(program);
+    child
+        .env("NOTE_REPLACING_PID", std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    child
+}
+
 /// Clear what past updates left, once this version has proved it runs.
 pub fn settle(app: &tauri::AppHandle) {
+    keep_daily_backups(app);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -714,7 +853,7 @@ pub fn settle(app: &tauri::AppHandle) {
             return;
         }
         if let Err(error) = tidy(&source, env!("CARGO_PKG_VERSION")) {
-            eprintln!("NOTE could not clear up after an update. {error}");
+            note_native_audio::report!("NOTE could not clear up after an update. {error}");
         }
     });
 }
@@ -723,11 +862,12 @@ pub fn settle(app: &tauri::AppHandle) {
 // is never reached. Normal close and quit do no update work.
 pub fn after_save(app: &tauri::AppHandle, token: u32) -> Result<()> {
     let state = app.state::<State>();
-    let mut slot = state.pending.lock().unwrap();
-    if !slot.as_ref().is_some_and(|(n, _)| *n == token) {
+    if state.hand_over(token) {
         return Ok(());
     }
-    let (_, ready) = slot.take().unwrap();
+    let Some((_, ready)) = state.pending.lock().unwrap().take_if(|(n, _)| *n == token) else {
+        return Ok(());
+    };
     let data = &app.state::<Desktop>().data_dir;
     report(app, Progress::Backup);
     if let Err(error) = ready.apply(data) {
@@ -756,6 +896,7 @@ pub fn wait_for_parent() {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         // The old one still owns the lock. Don't open an incomplete Library.
+        backup::gave_up_waiting();
         std::process::exit(1);
     }
 }
@@ -769,18 +910,25 @@ pub fn restart(app: &tauri::AppHandle) {
     // On the way out, an update nobody clicked is not left beside the app.
     state.unasked.lock().unwrap().stop();
     state.staged.lock().unwrap().take();
+    if let Some(name) = state.restore.lock().unwrap().take() {
+        let started = std::env::current_exe().and_then(|program| {
+            successor(&program)
+                .env(backup::RESTORE_ENV, name)
+                .spawn()
+                .map(|_| ())
+        });
+        if let Err(error) = started {
+            note_native_audio::report!("NOTE could not restart to restore a backup. {error}");
+            backup::never_began(&app.state::<Desktop>().data_dir);
+        }
+        return;
+    }
     let Some(ready) = state.installed.lock().unwrap().take() else {
         return;
     };
     let desk = app.state::<Desktop>();
     let start = || {
-        use std::process::Stdio;
-        let mut child = Command::new(ready.target.join("Contents/MacOS/note-desktop"));
-        child
-            .env("NOTE_REPLACING_PID", std::process::id().to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        let mut child = successor(&ready.target.join("Contents/MacOS/note-desktop"));
         if let Some(qa) = &desk.qa_dir {
             let next = qa.join("reopened");
             std::fs::create_dir_all(&next)?;
@@ -805,6 +953,7 @@ pub fn restart(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use note_native_audio::lifecycle::{Decided, Decision, Lifecycle};
     const QA: &str = "com.prvctice.note.update-test";
     const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -1058,6 +1207,61 @@ mod tests {
             assert_eq!(update.notes, "New things.");
             feed::verify_bundle(&update.staged(), "99.0.0", QA)?;
             Ok(())
+        }
+    }
+    /// A close that asked for `ask`, with its save failed once.
+    fn failed_close(state: &State, ask: impl FnOnce(&State, u32)) -> Lifecycle {
+        let life = Lifecycle::default();
+        let Request::Begun(token) = life.request_close(Intent::Quit) else { panic!() };
+        ask(state, token);
+        assert!(life.frontend_flushed(token) && life.save_failed(token, Phase::Saving));
+        life
+    }
+    fn restore_asked(state: &State, token: u32) {
+        *state.restoring.lock().unwrap() = Some((token, "Library-1".into()));
+    }
+    fn update_asked(state: &State, token: u32) {
+        let update = feed::Prepared {
+            package: feed::Package::Universal,
+            target: PathBuf::new(),
+            id: QA.into(),
+            work: scratch(&std::env::temp_dir(), "note-retry-test").unwrap(),
+            version: "99.0.0".into(),
+            digest: "d".into(),
+            notes: String::new(),
+        };
+        *state.pending.lock().unwrap() = Some((token, update));
+    }
+    #[test]
+    fn a_retried_save_still_restores_or_updates() {
+        for ask in [restore_asked, update_asked] {
+            let state = State::default();
+            let life = failed_close(&state, ask);
+            let Ok(Decided::Retry(again)) = life.decide(Decision::Retry) else { panic!() };
+            state.carry(again);
+            // A second failure and retry change nothing.
+            assert!(life.save_failed(again, Phase::Preparing));
+            let Ok(Decided::Retry(again)) = life.decide(Decision::Retry) else { panic!() };
+            state.carry(again);
+            assert!(life.frontend_flushed(again));
+            let restores = state.hand_over(again);
+            let updates = state.pending.lock().unwrap().take_if(|(n, _)| *n == again).is_some();
+            assert!(restores != updates);
+            assert_eq!(state.restore.lock().unwrap().take().is_some(), restores);
+        }
+    }
+    #[test]
+    fn keeping_note_open_drops_the_restore_and_keeps_the_update_ready() {
+        for ask in [restore_asked, update_asked] {
+            let state = State::default();
+            let life = failed_close(&state, ask);
+            assert_eq!(life.decide(Decision::KeepOpen), Ok(Decided::KeepOpen));
+            let now = state.let_go();
+            assert_eq!(matches!(now, Some(Progress::Ready { .. })), state.staged.lock().unwrap().is_some());
+            // The next quit is only a quit.
+            let Request::Begun(token) = life.request_close(Intent::Quit) else { panic!() };
+            assert!(!state.hand_over(token));
+            assert!(state.pending.lock().unwrap().is_none() && state.restore.lock().unwrap().is_none());
         }
     }
     fn only(digest: &str) -> Vec<String> {

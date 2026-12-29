@@ -180,6 +180,8 @@ export interface NoteBus {
   off(note: NoteOff): void;
   /** Every held pitch: keepPlayback releases only the player's voices (as player releases), else every voice. */
   releaseAll(keepPlayback: boolean): void;
+  /** Desktop app only: let go the notes this window itself holds (its computer keys and pointers), leaving MIDI. */
+  releaseOwn?(): void;
   /** The voice an owner sounds at a pitch. */
   voiceAt(midi: number, owner?: string): Voice | undefined;
   /** Held voices across every owner. */

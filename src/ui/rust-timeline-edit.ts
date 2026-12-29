@@ -17,7 +17,7 @@ export interface RustTimelineEditCore {
   note_timeline_edit_item(id: number, index: number, member: number): number;
   note_timeline_edit_free(id: number): void;
   note_timeline_edit_live(): number;
-  note_timeline_edit_grid_step(pixelsPerBeat: number, bar: number): number;
+  note_timeline_edit_grid_step(pixelsPerBeat: number, bar: number, beat: number): number;
   note_timeline_edit_snap_beat(beat: number, grid: number, free: number): number;
 }
 const FUNCTIONS = ['note_timeline_edit_version', 'note_timeline_edit_lane', 'note_timeline_edit_clamp',
@@ -204,7 +204,7 @@ export function createRustTimelineEditBackend(exports: WebAssembly.Exports): Tim
     regionDuplicate: (looper, layer) => run(17, {looper}, layer),
     regionSplit: (looper, layer, beat) => run(18, {looper}, layer, beat),
     regionLoop: (looper, layer, times) => run(19, {looper}, layer, times),
-    gridStep: (pixelsPerBeat, bar) => core.note_timeline_edit_grid_step(pixelsPerBeat, bar),
+    gridStep: (pixelsPerBeat, bar, beat = 1) => core.note_timeline_edit_grid_step(pixelsPerBeat, bar, beat),
     snapBeat: (beat, grid, free) => core.note_timeline_edit_snap_beat(beat, grid, Number(free)),
   };
   publicEdit = edit;

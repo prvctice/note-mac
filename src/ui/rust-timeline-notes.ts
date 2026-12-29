@@ -6,7 +6,7 @@ import type {TimelineClipNote,TimelineNote} from './note-timeline.js';
     part with no notes (audio) selects, and a selection follows its part by key. */
 /** enabled: true, every gesture and command; 'select', only what changes nothing in the song (selection, a marquee,
     ⌘A, ⌘C on notes, Escape: a pass runs and the engine takes no edit); false, no editor (a press only selects). */
-export interface NotesContext {length:number;loop:boolean;quantize:readonly number[];enabled:boolean|'select';revision?:number;meter?:number;parts?:readonly RegionSource[]}
+export interface NotesContext {length:number;loop:boolean;quantize:readonly number[];strength?:readonly number[];snapStep?:number;enabled:boolean|'select';revision?:number;meter?:number;beat?:number;parts?:readonly RegionSource[]}
 export interface NotePreview {readonly id:number;readonly beat:number;readonly midi:number;readonly duration:number;readonly velocity?:number}
 export interface NoteChange {readonly id:number;readonly beat?:number;readonly midi?:number;readonly duration?:number;readonly velocity?:number}
 export interface NoteBox {readonly id:number;readonly x:number;readonly y:number;readonly width:number;readonly height:number}
@@ -250,7 +250,7 @@ export function createRustTimelineNotesBackend(exports:WebAssembly.Exports):Time
         check();const replace=force||notes!==last;const size=replace?notes.length:0;
         if(!Number.isSafeInteger(size)||size<0||size>LIMIT)throw Error('Rust note gesture input has too many notes.');
         const parts=(context.parts??[]).filter(r=>r&&Number.isFinite(r.start)&&Number.isFinite(r.end)).slice(0,PARTS);
-        const p:number[]=[context.length,Number(context.loop),...Array.from({length:ENGINE_TRACKS},(_,track)=>context.quantize[track]||0),context.enabled==='select'?2:Number(context.enabled),Number(replace),size,context.revision??NaN,Math.min(16,Math.max(1,Math.round(context.meter??4)||4)),parts.length];
+        const p:number[]=[context.length,Number(context.loop),...Array.from({length:ENGINE_TRACKS},(_,track)=>context.quantize[track]||0),...Array.from({length:ENGINE_TRACKS},(_,track)=>context.strength?.[track]??1),context.snapStep??0,context.enabled==='select'?2:Number(context.enabled),Number(replace),size,context.revision??NaN,Math.min(16,Math.max(1,Math.round((context.meter??4)*2)/2||4)),context.beat??1,parts.length];
         if(replace)for(let i=0;i<size;i++){
           const n=notes[i],id=n.id,raw=n.raw;
           const flags=Number(!!n.open)|Number(!!n.draft)*2|Number(n.active===false)*4|Number(id!=null)*8|Number(raw!=null)*16;

@@ -101,6 +101,12 @@ fn audio_input_callback_paths_never_allocate() {
                     start_frame: frame,
                     end_frame: frame + 20_000,
                     fade_in: 0,
+                    // A part with a volume and both fades.
+                    shape: note_native_audio::audio_input::Shape {
+                        gain: 0.5,
+                        fade_in: [frame as i64, frame as i64 + 400],
+                        fade_out: [frame as i64 + 10_000, frame as i64 + 20_000],
+                    },
                 })
                 .unwrap(),
             40 => control.stop(round - 40, frame + 100).unwrap(),

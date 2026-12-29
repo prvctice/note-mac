@@ -86,10 +86,19 @@ impl AudioTracks {
             note["version"] = json!(2);
             note["song"] = json!(source());
         }
-        let _ = std::fs::write(
-            start_path(&dir, &id),
-            serde_json::to_vec(&note).unwrap_or_default(),
-        );
+        // The take still records; only putting it back after a crash is lost,
+        // which is worth saying. (The writer thread syncs the note.)
+        let path = start_path(&dir, &id);
+        let written = serde_json::to_vec(&note)
+            .map_err(std::io::Error::from)
+            .and_then(|bytes| std::fs::write(&path, bytes));
+        if let Err(error) = written {
+            let _ = std::fs::remove_file(&path);
+            self.notice = Notice::Said(format!(
+                "This take is recording, but NOTE could not note where it began, so it would not come back after a crash: {error}"
+            ));
+            self.changed();
+        }
     }
     /// Recover the partials in `dir` that are quiet now, and drop the start
     /// notes of takes that are no longer being written.
@@ -179,10 +188,12 @@ fn with_part(
         length: 0.0,
         end_set: false,
         cycle: None,
+        meter: None,
         layers: vec![],
         muted: vec![false; TRACKS],
         soloed: vec![false; TRACKS],
         quantize: vec![0.0; TRACKS],
+        strength: vec![],
         instruments: vec![None; TRACKS],
         kinds: vec![TrackKind::Midi; TRACKS],
         sound: None,
@@ -227,7 +238,8 @@ fn with_part(
         doc.drums.as_deref(),
         tracks,
     );
-    doc.version = loop_format::with_racks(version, doc.racks.as_deref());
+    let version = loop_format::with_racks(version, doc.racks.as_deref());
+    doc.version = loop_format::with_editing(version, &doc.quantize, &doc.strength, &doc.layers, doc.meter, doc.drums.as_deref());
     Some(doc)
 }
 
@@ -282,9 +294,12 @@ impl Host {
         if view.state.phase.in_pass() {
             return Ok(false);
         }
-        let bar = match self.click_command(note_core::click_controller::Command::Meter) {
-            Ok(note_core::click_controller::Outcome::Number(m)) if m >= 1.0 => m.round(),
-            _ => 4.0,
+        let bar = match self.song_meter() {
+            Some(meter) => meter.bar(),
+            None => match self.click_command(note_core::click_controller::Command::Meter) {
+                Ok(note_core::click_controller::Outcome::Number(m)) if m >= 1.0 => m.round(),
+                _ => 4.0,
+            },
         };
         let mut doc = view.document.as_ref().clone();
         let mut placed = Vec::new();

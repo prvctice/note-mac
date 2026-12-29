@@ -76,7 +76,7 @@ try {
   ok('doors: the tempo and the Play word open it docked (Key & tempo, no page selector); again it closes; the pop-out key');
 
   // ---- The display at rest.
-  assert.equal(await status(), 'tempo 100 bpm, meter 4/4, key C, mode free', 'the rest readout');
+  assert.equal(await status(), 'tempo 100 bpm, time signature 4/4, key C, mode free', 'the rest readout');
 
   // ---- Tempo: drag, keys, typing, steps; the engine and every surface follow; typing plays no notes.
   const TEMPOS = `({readout: __vizi.readout.bpm, figure: document.getElementById('bpm-num').textContent, spin: document.getElementById('bpm-display').getAttribute('aria-valuenow'), tempo: __vizi.tempo})`;
@@ -182,7 +182,7 @@ try {
   assert.deepEqual(await read(`(s => [s.scaleMode, s.root, s.scale])(__vizi.store.get().settings)`), ['scale', 4, 'major']);
   assert.equal(await read(`__vizi.readout.key`), 'E major', 'the Display\'s key follows');
   await read(`document.activeElement?.blur?.(), true`); await page.mouse('mouseMoved', 1300, 200); await settle();
-  assert.match(await status(), /^tempo \d+ bpm, meter 4\/4, key E major, mode in key$/, 'the rest readout follows');
+  assert.match(await status(), /^tempo \d+ bpm, time signature 4\/4, key E major, mode in key$/, 'the rest readout follows');
   const sp = await center(scalePicker);
   await page.mouse('mouseMoved', sp.x, sp.y); await sleep(150);
   assert.equal(await status(), 'scale Major. in key bends notes into it', 'a hovered picker names itself, its hint for In key');

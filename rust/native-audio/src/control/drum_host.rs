@@ -399,6 +399,7 @@ impl Host {
             plan: wanted.plan,
             gain: wanted.gain,
             pan: wanted.pan,
+            cut: wanted.cut,
         })?;
         self.drums.fader = Some(wanted);
         Ok(())

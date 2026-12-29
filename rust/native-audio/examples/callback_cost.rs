@@ -611,8 +611,8 @@ fn measure_from(mut m: Meter, mut renderer: Renderer, mut host: Host, seconds: f
 /// one empty bar. The last bar's release tails overlap the next chord, as
 /// when a player changes chords. How many voices of it play before
 /// callbacks miss their deadline (see `Player` for the segments and the
-/// early stop). Song notes, not the player's keys: the player's note bus
-/// holds at most 32 keys (`bus::NoteBus::new(32)`), a song track more.
+/// early stop). Song notes, not the player's keys; either way the note bus
+/// holds at most `control::HELD_VOICES`.
 fn chords(id: &str, seconds: f64) {
     let (mut renderer, mut host) = host();
     host.put_instrument(id, note_instrument::suite(id).unwrap()).unwrap();

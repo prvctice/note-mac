@@ -709,8 +709,18 @@ window.addEventListener('resize', () => { galaxy.resize(); keyboardView.build();
 if (keysEl && typeof ResizeObserver === 'function') new ResizeObserver(() => { if (twoOctaves() !== keysTwo) keyboardView.build(); }).observe(keysEl);
 // Losing focus must not strand a held note: its sustain interval would keep pumping light and motes into the water
 // forever, and the key stays dead because the keyup that would have cleared it never arrives.
-window.addEventListener('blur', () => releaseAllNotes(platform.preservePlaybackOnBlur));
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllNotes(platform.preservePlaybackOnBlur); });
+// The desktop app lets go only what this window holds: the MIDI keyboard and pedal keep sounding while focus moves
+// among NOTE's own windows.
+function windowLeft() {
+  if (!noteBus.releaseOwn) { releaseAllNotes(platform.preservePlaybackOnBlur); return; }
+  noteBus.releaseOwn();
+  keyboardInput?.reset();
+  canvasInput?.reset();
+  computerKeys?.reset();
+  readout.update(false);
+}
+window.addEventListener('blur', windowLeft);
+document.addEventListener('visibilitychange', () => { if (document.hidden) windowLeft(); });
 midiKeyboard.attach();
 guardZoom(document);
 frameLoop.start();

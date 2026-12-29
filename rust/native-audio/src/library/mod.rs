@@ -463,7 +463,7 @@ impl Library {
         self.write_status();
         // Once the suite is in: an old song and selection open on it.
         if let Err(error) = host.adopt_suite() {
-            eprintln!("NOTE library: the suite could not take over the old selection: {error}");
+            crate::report!("NOTE library: the suite could not take over the old selection: {error}");
         }
     }
     /// Install the stock instruments the attached host does not have
@@ -646,7 +646,7 @@ impl Library {
                 // tracks and the selection that play it move to the Piano
                 // before it is released, so the audio never stops.
                 if let Err(error) = host.fall_back_missing() {
-                    eprintln!("NOTE library: {error}");
+                    crate::report!("NOTE library: {error}");
                 }
                 // A full queue: try the removal again next pump.
                 if host.library_ids().contains(&id) && host.remove_library(&id).is_err() {
@@ -684,7 +684,7 @@ impl Library {
         let key = (host.used_instruments(), self.catalog.revision());
         if self.checked.as_ref() != Some(&key) {
             if let Err(error) = host.fall_back_missing() {
-                eprintln!("NOTE library: {error}");
+                crate::report!("NOTE library: {error}");
             }
             self.checked = Some((host.used_instruments(), self.catalog.revision()));
         }

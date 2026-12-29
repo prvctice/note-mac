@@ -100,8 +100,9 @@ impl Host {
             self.settings_changed()?;
         }
         self.restore_mixer(saved.mixer, true)?;
+        // Saved with one room amount for all: every track had that one.
         self.send_mixer(crate::render::MixerControl::Warm(selected))?;
-        self.set_sound(saved.sound.into())?;
+        self.apply_sound(saved.sound.into())?;
         self.set_organ(saved.organ)?;
         self.set_count_in(saved.count_in)?;
         self.set_click_volume(saved.metronome_volume)?;
@@ -120,9 +121,9 @@ impl Host {
             // Switching to the built-in loads its stash; the restored sound
             // is the player's current one, and the stashes stay as restored.
             let (sound, sounds) = (self.sound, self.instruments.sounds);
-            self.select_instrument(selected)?;
+            self.keeping_rooms(|h| h.select_instrument(selected))?;
             self.instruments.sounds = sounds;
-            self.set_sound(sound)?;
+            self.apply_sound(sound)?;
             self.migrate_selection(by_player)?;
         }
         Ok(())

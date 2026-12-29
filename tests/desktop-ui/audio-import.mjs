@@ -3,7 +3,8 @@
 //   Files dragged over the lanes show where they would land and name that place to the native side (snapping as a part
 //   does, ⌥ freely), nowhere else; a drop goes there; a file coming in shows its progress and a ✕ that stops it; the
 //   tempo question and its answers; Import audio file… in the Song menu and the menu bar; Follow tempo in the part's
-//   Menu; a part catching up with the tempo shows its progress and nothing to stop.
+//   Menu; a part catching up with the tempo shows its progress and nothing to stop. A fade's drag is one edit, and none
+//   when the song changes under it.
 //   node tests/desktop-ui/audio-import.mjs [--shots DIR]     (needs a build: node scripts/build-ts.mjs)
 import assert from 'node:assert/strict';
 import {writeFileSync, mkdirSync} from 'node:fs';
@@ -168,6 +169,28 @@ async function run(width, height) {
     const audio = (await fake.state()).loop.document.layers.map(l => l.audio).filter(Boolean);
     assert.deepEqual(audio.map(a => [a.id, a.tempo]), [['take-3', 0], ['take-3', 0]], J(audio));
     ok(tag + ': a copy of a part that keeps its speed keeps its speed');
+    // A fade's drag: one edit. The song changed under it, it goes: the part it began on may be another by then.
+    await fake.set({loop: SONG}); await sleep(600);
+    const part = () => read(`__vizi.timeline.audioPart()`), shapes = async () => (await fake.messages('edit')).filter(m => m.action.kind === 'audioShape');
+    const fadeIn = async meanwhile => {
+      await read(`__vizi.timeline.select({kind: 'region', layer: 1}), true`); await sleep(200);
+      const {rect, fadeIn: was} = await part(), x = Math.min(rect.left + was / geo.per + 8, rect.right - 20);
+      let y = rect.top + 4;
+      for (; y < rect.top + 40; y += 2) { await page.mouse('mouseMoved', x, y); if (await read(`document.querySelector('.note-timeline-canvas').title === 'Drag to fade in'`)) break; }
+      assert.ok(y < rect.top + 40, 'the fade handle is under the pointer');
+      await page.mouse('mousePressed', x, y);
+      for (let i = 1; i <= 5; i++) await page.mouse('mouseMoved', x + 1 / geo.per * i / 5, y, {held: true});
+      await meanwhile?.();
+      await page.mouse('mouseMoved', x + 1.2 / geo.per, y, {held: true});
+      await page.mouse('mouseReleased', x + 1.2 / geo.per, y); await sleep(300);
+    };
+    await fadeIn();
+    assert.equal((await shapes()).length, 1);
+    const faded = (await part()).fadeIn;
+    assert.ok(faded > .5, 'the part fades in: ' + faded);
+    await fadeIn(async () => { await fake.send({type: 'loop', action: 'undo'}); await sleep(300); });
+    assert.equal((await shapes()).length, 1, 'a fade under way when the song changes is let go');
+    ok(tag + ': a fade is one edit, let go when the song changes under it');
     assert.deepEqual(errors, [], 'no page errors');
   }, {width, height});
 }

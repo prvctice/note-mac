@@ -15,6 +15,7 @@
    A gesture in the window (the pad, a knob, the tempo's drag) shows at once in the window (the pad draws its own dot;
    a knob or the tempo keeps the value it was given until the main window has it, or for a moment), and reaches the main
    window as an ask at most once a frame (the latest value), so the engine follows as directly as it does docked. */
+import {SIGNATURES, songMeter, type Signature} from '../time-signature.js';
 import {soundView} from './sound-panel.js';
 import {asGesture, handGesture} from '../hand.js';
 import {serveBridge, bridgeClient} from '../panel-bridge.js';
@@ -54,14 +55,14 @@ export interface PlayState {
   tempo: number; range: {min: number; max: number}; click: boolean; clickVolume: number;
   scales: string[]; scaleLabels: Record<string, string>; rootNames: string[];
   /** The figure's live half: the click's beat (whole beats; null while silent), the bar's beats, the sounding pitches. */
-  beat: number | null; meter: number; sounding: number[];
+  beat: number | null; signature: Signature; sounding: number[];
 }
 
 /** The main window's side: the host's state served, a window's asks run on the host's own objects. */
 export function serveControls(o: {
   host: SoundControlsHost; controls: SoundControls;
   tempo(): number; range: {min: number; max: number}; clickOn(): boolean; clickVolume(): number; setClickVolume(percent: number): void; setTempo(bpm: number): void;
-  clickBeat(): number | null; meter(): number;
+  clickBeat(): number | null;
   bus?: {subscribe(d: NoteDestination): () => void} | null;
   /** A Sound or Play window is open (while one is, the moving parts are published as they move). */
   floating(): boolean;
@@ -124,13 +125,14 @@ export function serveControls(o: {
       return {
         tempo: Math.round(o.tempo()), range: o.range, click: o.clickOn(), clickVolume: o.clickVolume(),
         scales: host.scales, scaleLabels: host.scaleLabels, rootNames: [...host.rootNames],
-        beat: beat == null ? null : Math.floor(beat), meter: Math.round(o.meter() || 4), sounding: [...sounding].sort((a, b) => a - b),
+        beat: beat == null ? null : Math.floor(beat * 2) / 2, signature: songMeter.value(), sounding: [...sounding].sort((a, b) => a - b),
       };
     },
     actions: acts({
       scale: (v: string) => { if (host.scales.includes(v)) host.setScale(v); },
       scaleMode: (v: string) => { if (v === 'scale' || v === 'chromatic') host.setScaleMode(v); },
       root: (n: number) => { const r = Math.round(Number(n)); if (r >= 0 && r < 12) host.setRoot(r); },
+      signature: (v: Signature) => { if (SIGNATURES.includes(v)) songMeter.set(v); },
       clickTap: () => { host.click.tap(); },
       tapTempo: () => { host.click.tapTempo(); },
       /** The tempo's drag: a request, shown at once (as the docked drag's). */
@@ -329,6 +331,7 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
   // Play's own half: Tap, the tempo's typed entry (Return or a click on the window), its arrows, and the figure's beat and
   // sounding notes (a bus of its own, fed from the served pitches).
   const lights = new Set<NoteDestination>();
+  songMeter.bind({get meter() { return play()?.signature; }, setMeter: v => { ask(pb, 'signature', v); }});
   connectPlay({tapTempo: () => { ask(pb, 'tapTempo'); }, get tempo() { return tempo(); },
     setTempo: bpm => { tempoHeld = {v: clamp(Math.round(bpm)), at: now()}; paintTempo(); ask(pb, 'setTempo', bpm, handGesture()); },
     get metronomeVolume() { return volume(); },
@@ -342,7 +345,7 @@ export function remoteControls(doc: Document = document): {controls: SoundContro
       settleVolume = window.setTimeout(() => following(), HOLD_MS + 50);
     },
     onMetronomeVolume(fn) { volumeListeners.add(fn); return () => { volumeListeners.delete(fn); }; },
-    get clickBeat() { return play()?.beat ?? null; }, loopTiming: {meter: () => play()?.meter || 4}},
+    get clickBeat() { return play()?.beat ?? null; }},
   // The range as served when the tempo is typed (not as it stood when this window connected).
   {get min() { return range().min; }, get max() { return range().max; }}, doc, {subscribe(d) { lights.add(d); return () => { lights.delete(d); }; }});
   doc.getElementById('bpm-display')?.addEventListener('keydown', event => {

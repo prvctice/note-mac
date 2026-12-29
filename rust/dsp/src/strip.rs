@@ -1,4 +1,4 @@
-//! Fixed stereo EQ -> optional stereo pan -> gain. Product policy (strip names,
+//! Low cut (off unless asked for) -> fixed stereo EQ -> optional stereo pan -> gain. Product policy (strip names,
 //! dB fader floors/ranges, saved values and channel ownership) stays in the shared
 //! mixer model. The host supplies its band specification and linear gain.
 use crate::{
@@ -23,6 +23,8 @@ pub struct Parameters {
     pub gain: f64,
     pub pan: f64,
     pub eq: [f64; 3],
+    /// The low cut's corner in Hz (a 12 dB per octave high-pass); 0: off.
+    pub cut: f64,
 }
 impl Default for Parameters {
     fn default() -> Self {
@@ -30,6 +32,7 @@ impl Default for Parameters {
             gain: 1.0,
             pan: 0.0,
             eq: [0.0; 3],
+            cut: 0.0,
         }
     }
 }
@@ -38,12 +41,17 @@ impl Parameters {
         match field {
             Field::Gain => self.gain = value,
             Field::Pan => self.pan = value,
+            Field::LowCut => self.cut = value,
             _ => self.eq[field as usize - 2] = value,
         }
     }
 
     fn values(self) -> [f64; 5] {
         [self.gain, self.pan, self.eq[0], self.eq[1], self.eq[2]]
+    }
+    /// A low cut's corner: off, or a frequency it can be.
+    pub(crate) fn valid_cut(hz: f64) -> bool {
+        hz == 0.0 || (LOW_CUT.0..=LOW_CUT.1).contains(&hz)
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,12 +62,106 @@ pub enum Field {
     Low,
     Mid,
     High,
+    LowCut,
 }
 impl Field {
     pub fn from_code(code: u32) -> Option<Self> {
-        [Self::Gain, Self::Pan, Self::Low, Self::Mid, Self::High]
+        [Self::Gain, Self::Pan, Self::Low, Self::Mid, Self::High, Self::LowCut]
             .get(code as usize)
             .copied()
+    }
+}
+
+/// The corners a low cut takes (Hz).
+pub const LOW_CUT: (f64, f64) = (20.0, 400.0);
+/// Butterworth, as the biquad takes a high-pass's Q (in dB).
+const LOW_CUT_Q: f64 = -3.010_299_956_639_812;
+
+/// A strip's high-pass, 12 dB per octave. Off, it is not there: the samples
+/// pass bit for bit and it keeps no history. It comes and goes by a fade
+/// from the dry sound and its corner glides, so neither clicks.
+#[derive(Clone, Debug)]
+pub(crate) struct LowCut {
+    hz: Target,
+    mix: Target,
+    /// The corner the filters are tuned to (0: not running).
+    tuned: f32,
+    filters: Option<[Biquad; 2]>,
+}
+impl LowCut {
+    /// At once, as a strip's first values.
+    pub(crate) fn new(hz: f64) -> Self {
+        Self {
+            hz: Target::constant(if hz > 0.0 { hz } else { LOW_CUT.0 }),
+            mix: Target::constant(if hz > 0.0 { 1.0 } else { 0.0 }),
+            tuned: 0.0,
+            filters: None,
+        }
+    }
+    /// Head for `hz` (0: off) from `frame`; `hz` passed [`Parameters::valid_cut`].
+    pub(crate) fn set(&mut self, hz: f64, frame: u64, tau: f64, rate: f64) {
+        if hz > 0.0 {
+            if self.filters.is_none() && self.mix.target == 0.0 {
+                // Not there yet: it fades in where it is asked to be.
+                self.hz = Target::constant(hz);
+            } else {
+                self.hz.set_current(hz, frame, tau, rate);
+            }
+            self.mix.set_current(1.0, frame, tau, rate);
+        } else if self.mix.target != 0.0 || self.mix.value != 0.0 {
+            self.mix.set_current(0.0, frame, tau, rate);
+        }
+    }
+    /// As [`Self::set`], for a lane that moves it all the time: nothing when
+    /// it is on its way there. `jump`: at once.
+    pub(crate) fn ride(&mut self, hz: f64, frame: u64, tau: f64, rate: f64, jump: bool) {
+        if jump {
+            *self = Self::new(hz);
+        } else if hz == 0.0 || self.mix.target == 0.0 || self.hz.target != hz as f32 {
+            // (The way in or out is one fade, not one for every step.)
+            if hz > 0.0 && self.mix.target == 1.0 {
+                self.hz.set_current(hz, frame, tau, rate);
+            } else if (hz > 0.0) != (self.mix.target == 1.0) {
+                self.set(hz, frame, tau, rate);
+            }
+        }
+    }
+    pub(crate) fn resume(&mut self, from: u64, frame: u64, rate: f64) {
+        self.hz.resume_suspended(from, frame, rate);
+        self.mix.resume_suspended(from, frame, rate);
+    }
+    #[inline]
+    pub(crate) fn process(&mut self, input: [f32; 2], frame: u64, rate: f64) -> [f32; 2] {
+        if self.mix.target == 0.0 && self.mix.value == 0.0 {
+            self.filters = None;
+            return input;
+        }
+        let mut mix = self.mix.value(frame, rate);
+        if self.mix.target == 0.0 && mix < 1e-4 {
+            self.mix = Target::constant(0.0);
+            self.filters = None;
+            return input;
+        }
+        if self.mix.target == 1.0 && mix > 1.0 - 1e-4 {
+            mix = 1.0;
+        }
+        let hz = self.hz.value(frame, rate);
+        if self.filters.is_none() || hz != self.tuned {
+            let c = Coefficients::new(Kind::Highpass, rate, f64::from(hz), LOW_CUT_Q, 0.0)
+                .expect("Validated low cut trajectory");
+            match &mut self.filters {
+                Some(filters) => filters.iter_mut().for_each(|f| f.retune(c)),
+                none => *none = Some([Biquad::new(c); 2]),
+            }
+            self.tuned = hz;
+        }
+        let filters = self.filters.as_mut().expect("Just made");
+        let mut out = input;
+        for (sample, filter) in out.iter_mut().zip(filters) {
+            let cut = filter.process(*sample);
+            *sample = if mix == 1.0 { cut } else { *sample + (cut - *sample) * mix };
+        }
+        out
     }
 }
 
@@ -111,6 +213,7 @@ pub struct Strip {
     specification: Specification,
     requested: Parameters,
     targets: [Target; 5],
+    cut: LowCut,
     filters: [[Biquad; 2]; 3],
     filter_automated: [bool; 3],
     gains: [f32; 3],
@@ -148,6 +251,7 @@ impl Strip {
             || parameters.gain < 0.0
             || parameters.pan.abs() > 1.0
             || (!specification.pan && parameters.pan != 0.0)
+            || !Parameters::valid_cut(parameters.cut)
         {
             return Err(Error::InvalidParameter);
         }
@@ -162,6 +266,7 @@ impl Strip {
             specification,
             requested: parameters,
             targets: parameters.values().map(Target::constant),
+            cut: LowCut::new(parameters.cut),
             filters,
             filter_automated: [false; 3],
             gains: parameters.eq.map(|g| g as f32),
@@ -194,6 +299,7 @@ impl Strip {
         for target in &mut self.targets {
             target.resume_suspended(self.frame, frame, self.rate);
         }
+        self.cut.resume(self.frame, frame, self.rate);
         self.frame = frame;
     }
     /// Validate once for all live instances, including a strip with no voices.
@@ -217,6 +323,7 @@ impl Strip {
                 let band = specification.bands[field as usize - 2];
                 Coefficients::web_audio_eq(band.kind, rate, band.frequency, band.q, value)?;
             }
+            Field::LowCut if !Parameters::valid_cut(value) => return Err(Error::InvalidParameter),
             _ => {}
         }
         Ok(())
@@ -227,11 +334,30 @@ impl Strip {
         Ok(())
     }
     pub(crate) fn apply_target(&mut self, field: Field, value: f64, tau: f64) {
+        if field == Field::LowCut {
+            self.cut.set(value, self.frame, tau, self.rate);
+            self.requested.keep(field, value);
+            return;
+        }
         self.targets[field as usize].set_current(value, self.frame, tau, self.rate);
         if (field as usize) >= 2 && !self.frame.is_multiple_of(crate::AUTOMATION_QUANTUM) {
             self.filter_automated[field as usize - 2] = self.varying(field as usize);
         }
         self.requested.keep(field, value);
+    }
+    pub(crate) fn rate(&self) -> f64 {
+        self.rate
+    }
+    /// Move the pan or the low cut for a lane: what was asked for stays
+    /// ([`Self::requested`]). `jump`: at once.
+    pub(crate) fn ride(&mut self, field: Field, value: f64, tau: f64, jump: bool) {
+        if field == Field::LowCut {
+            self.cut.ride(value, self.frame, tau, self.rate, jump);
+        } else if jump {
+            self.targets[field as usize] = Target::constant(value);
+        } else if self.targets[field as usize].target != value as f32 {
+            self.targets[field as usize].set_current(value, self.frame, tau, self.rate);
+        }
     }
     /// Finite stereo input. A mono source is duplicated before entering the
     /// strip, matching the website's explicit two-channel input node.
@@ -241,6 +367,7 @@ impl Strip {
                 self.filter_automated[i] = self.varying(i + 2);
             }
         }
+        input = self.cut.process(input, self.frame, self.rate);
         for (i, band) in self.specification.bands.iter().enumerate() {
             let gain = self.targets[i + 2].value(self.frame, self.rate);
             if gain != self.gains[i] {
@@ -351,5 +478,61 @@ mod tests {
             assert_eq!(s.process([0.9, -0.7]), [0.0; 2]);
         }
         assert_eq!(s.frame(), 9192);
+    }
+
+    fn sine(hz: f64, n: usize) -> [f32; 2] {
+        [(0.5 * (std::f64::consts::TAU * hz * n as f64 / 48000.0).sin()) as f32; 2]
+    }
+    /// Level through `s` of a sine at `hz` once settled, against the sine's (dB).
+    fn gain_at(cut: f64, hz: f64) -> f64 {
+        let mut s = Strip::new(48000.0, spec(true), Parameters { cut, ..Default::default() }).unwrap();
+        let mut sum = 0.0;
+        for n in 0..96000 {
+            let y = s.process(sine(hz, n));
+            if n >= 48000 {
+                sum += f64::from(y[0]) * f64::from(y[0]);
+            }
+        }
+        10.0 * (sum / 48000.0 / 0.125).log10()
+    }
+    #[test]
+    fn low_cut_takes_12_db_an_octave_below_its_corner() {
+        assert!((gain_at(200.0, 200.0) + 3.01).abs() < 0.05, "{}", gain_at(200.0, 200.0));
+        assert!((gain_at(200.0, 50.0) + 24.1).abs() < 0.2, "{}", gain_at(200.0, 50.0));
+        assert!((gain_at(400.0, 50.0) - gain_at(400.0, 25.0) - 12.0).abs() < 0.1);
+        assert!(gain_at(200.0, 2000.0).abs() < 0.01);
+        assert!(Strip::new(48000.0, spec(true), Parameters { cut: 10.0, ..Default::default() }).is_err());
+    }
+    #[test]
+    fn low_cut_fades_in_and_out_without_a_step_and_off_is_bit_for_bit() {
+        let mut plain = Strip::new(48000.0, spec(true), Parameters::default()).unwrap();
+        let mut cut = plain.clone();
+        let (mut last, mut most) = (0.0f32, 0.0f32);
+        for n in 0..96000 {
+            if n == 4800 {
+                cut.set_target(Field::LowCut, 120.0, 0.007).unwrap();
+            }
+            if n == 12000 {
+                cut.set_target(Field::LowCut, 400.0, 0.007).unwrap();
+            }
+            if n == 24000 {
+                cut.set_target(Field::LowCut, 0.0, 0.007).unwrap();
+            }
+            let x = sine(100.0, n);
+            let (a, b) = (plain.process(x), cut.process(x));
+            if n > 0 {
+                most = most.max((b[0] - last).abs());
+            }
+            last = b[0];
+            if n < 4800 {
+                assert_eq!(a, b, "frame {n}");
+            } else if n >= 48000 {
+                // Gone again: what is left of its sound in the flat EQ's history.
+                assert!((a[0] - b[0]).abs() < 1e-7, "frame {n}: {a:?} {b:?}");
+            }
+        }
+        assert!(cut.cut.filters.is_none(), "off, it is not running");
+        // A 100 Hz sine of 0.5 steps 0.0066 a frame; a switch would step far more.
+        assert!(most < 0.012, "{most}");
     }
 }

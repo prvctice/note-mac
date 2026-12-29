@@ -137,6 +137,8 @@ async function checkInks(deal) {
   // material or one of the deal's inks, their pairs, the tracks' inks, or the danger red.
   const allowed = await read(`import('/src/ui/note-deal.js').then(async ({NoteDeal}) => { const {pairOf} = await import('/src/ui/kit.js'); const d = NoteDeal.deal(${J(deal)});
     const inks = [...NoteDeal.ROLES.map(r => d.ink(r)), ...d.tracks.map(t => t.bg)]; return [...new Set([...inks, ...inks.map(pairOf), '#ff6b5e'])]; })`);
+  // Colours that ease are read once they have arrived.
+  await page.waitFor(`document.getAnimations().every(a => !(a instanceof CSSTransition) || a.playState !== 'running')`, {what: 'the colours settled'});
   const stray = await read(`(() => { const ok = new Set(${J(allowed.map(rgb))}), out = new Set();
     for (const e of document.querySelectorAll('.kit-sheet *, .kit-pop *')) {
       if (e.closest('.sw')) continue;   // the sheet's own swatches name the inks
@@ -385,7 +387,9 @@ try {
 
   // Trackpad increments smaller than the 0 dB detent must accumulate.
   await kf(Q('slider','Track 1 level')); await page.key('0');
-  for (let i=0;i<22;i++) await page.send('Input.dispatchMouseEvent', {type:'mouseWheel',x:near.x,y:near.y,deltaX:0,deltaY:-1});
+  // Sent without waiting on each: a fader starts its sum again after 220 ms of quiet, longer than a busy machine can
+  // take to answer one event.
+  await Promise.all(Array.from({length:22}, () => page.send('Input.dispatchMouseEvent', {type:'mouseWheel',x:near.x,y:near.y,deltaX:0,deltaY:-1})));
   await sleep(110);
   assert.ok((await state()).level>0, 'slow trackpad movement can cross unity');
   // ---- Picker and Menu: aria-haspopup and aria-expanded, menuitemradio, keys choose, focus returns

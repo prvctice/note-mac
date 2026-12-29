@@ -133,6 +133,12 @@ node_modules/
 /scenes/overflow/overflow-disco.js
 /scenes/overflow/overflow-physics.js
 /scenes/overflow/overflow-scene.js
+/scenes/phosphor-cat/app-scene.js
+/scenes/phosphor-cat/cat.js
+/scenes/phosphor-cat/head.js
+/scenes/phosphor-cat/letters.js
+/scenes/phosphor-cat/play.js
+/scenes/phosphor-cat/screen.js
 /scenes/prism/prism-scene.js
 /scenes/shared-pool/atmosphere.js
 /scenes/shared-pool/ball-motion.js
@@ -178,6 +184,7 @@ node_modules/
 /src/audio/rust-transport.js
 /src/core/app-settings.js
 /src/core/case.js
+/src/core/dropouts.js
 /src/core/drum-pulses.js
 /src/core/events.js
 /src/core/families.js
@@ -188,6 +195,7 @@ node_modules/
 /src/core/instrument.js
 /src/core/loading-scene.js
 /src/core/main.js
+/src/core/messages.js
 /src/core/music.js
 /src/core/note-bus.js
 /src/core/note-normalizer.js
@@ -238,6 +246,8 @@ node_modules/
 /src/desktop/output-choice.js
 /src/desktop/pad.js
 /src/desktop/panels.js
+/src/desktop/playhead.js
+/src/desktop/problem-words.js
 /src/desktop/protocol.js
 /src/desktop/settings.js
 /src/desktop/setups.js
@@ -309,6 +319,7 @@ node_modules/
 /src/ui/audio-feedback.js
 /src/ui/audio-track-ui.js
 /src/ui/audio-waveform.js
+/src/ui/automation.js
 /src/ui/canvas-size.js
 /src/ui/cases.js
 /src/ui/chords.js
@@ -316,6 +327,7 @@ node_modules/
 /src/ui/design-system.js
 /src/ui/display-glyphs.js
 /src/ui/display-motion.js
+/src/ui/dropout-notice.js
 /src/ui/drum-lane.js
 /src/ui/drum-machine.js
 /src/ui/drums-panel.js
@@ -349,11 +361,14 @@ node_modules/
 /src/ui/matrix-text.js
 /src/ui/menu-actions.js
 /src/ui/message-line.js
+/src/ui/message-relay.js
+/src/ui/message-strip.js
 /src/ui/note-audition.js
 /src/ui/note-deal.js
 /src/ui/note-display.js
 /src/ui/note-intro.js
 /src/ui/note-knob.js
+/src/ui/note-roll.js
 /src/ui/note-timeline.js
 /src/ui/note-ui.js
 /src/ui/notify.js
@@ -378,6 +393,7 @@ node_modules/
 /src/ui/panels/sound-panel.js
 /src/ui/panels/video-settings.js
 /src/ui/panels/visual-panel.js
+/src/ui/problems.js
 /src/ui/readout.js
 /src/ui/recall.js
 /src/ui/release-ui.js
@@ -398,6 +414,7 @@ node_modules/
 /src/ui/sound-fields.js
 /src/ui/sound-pad.js
 /src/ui/takes-shelf.js
+/src/ui/time-signature.js
 /src/ui/timeline-edit.js
 /src/ui/track-count.js
 /src/ui/tracks-height.js

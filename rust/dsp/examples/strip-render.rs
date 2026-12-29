@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         gain: args[6].parse()?,
         pan: args[7].parse()?,
         eq: [args[8].parse()?, args[9].parse()?, args[10].parse()?],
+        cut: 0.0,
     };
     let mut strip = Strip::new(args[0].parse()?, specification, parameters)?;
     let mut changes = Vec::new();

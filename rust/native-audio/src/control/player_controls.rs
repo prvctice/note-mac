@@ -209,7 +209,7 @@ impl Host {
         // switch back to the last instrument tuned outside a song.
         if let Some(id) = self.instruments.opening_instrument.take() {
             if self.empty_for_positions() && self.installed(&id) && self.selected_choice().id() != id {
-                self.select_instrument(Choice::Custom(id))?;
+                self.keeping_rooms(|h| h.select_instrument(Choice::Custom(id)))?;
             }
         }
         // The tracks the song does not use were given the old selection too
@@ -284,7 +284,7 @@ impl Host {
             self.instrument_command(note_core::instrument_selection::Command::Keep(
                 NEW_TRACK_INSTRUMENT.to_owned(),
             ))?;
-            self.select_instrument(Choice::Custom(NEW_TRACK_INSTRUMENT.to_owned()))?;
+            self.keeping_rooms(|h| h.select_instrument(Choice::Custom(NEW_TRACK_INSTRUMENT.to_owned())))?;
             self.opened_on_suite(Some((code, stash)))?;
             return Ok(None);
         }
@@ -292,7 +292,7 @@ impl Host {
             return Ok(None);
         };
         let opening = self.open_on_suite(m.to, saved)?;
-        self.select_instrument(Choice::Custom(m.to.to_owned()))?;
+        self.keeping_rooms(|h| h.select_instrument(Choice::Custom(m.to.to_owned())))?;
         self.opened_on_suite(opening)?;
         Ok(Some(m))
     }
@@ -399,6 +399,79 @@ impl Host {
         }
         controls
     }
+    /// [`Self::controls_on_track`] as it sounds now: the mod wheel on top of
+    /// the armed track's pad Y. What is saved and recorded reads without it.
+    pub(super) fn heard_on_track(
+        &self,
+        id: &str,
+        compiled: &note_instrument::CompiledInstrument,
+        track: usize,
+    ) -> ControlValues {
+        let mut controls = self.controls_on_track(id, compiled, track);
+        if self.live_mod > 0.0
+            && track == self.armed_track()
+            && !self.movement.hands(track).any(|(name, _)| name == "pad_y")
+        {
+            if let Some(y) = compiled.macro_value(&controls, "pad_y") {
+                let _ = compiled.set_macro(&mut controls, "pad_y", y + (1.0 - y) * self.live_mod);
+            }
+        }
+        controls
+    }
+    /// The mod wheel moved to `amount` (0..1). The take and Recall keep what
+    /// it makes of pad Y; [`Self::apply_live_mod`] gives it to held notes.
+    pub(super) fn set_live_mod(&mut self, amount: f64, bend: u16) -> Result<()> {
+        if amount == self.live_mod {
+            return Ok(());
+        }
+        self.live_mod = amount;
+        self.capture_live_mod(bend)
+    }
+    /// Recorded and exported as the pad Y it reaches from the player's own
+    /// setting, so a take replays without the controller.
+    pub(super) fn capture_live_mod(&mut self, bend: u16) -> Result<()> {
+        if !(self.loop_in_pass() || self.interactive) {
+            return Ok(());
+        }
+        let track = self.armed_track();
+        let (choice, compiled) = self.track_definition(track)?;
+        let Some(compiled) = compiled else { return Ok(()) };
+        let setting = note_sound_core::controls_on_track(
+            choice.id(),
+            &compiled,
+            self.sound_fields.track_controls(track),
+        );
+        if let Some(base) = compiled.macro_value(&setting, "pad_y") {
+            let step = |v: f64| (v.clamp(0.0, 1.0) * 127.).round() as u8;
+            self.capture_midi_wheel(bend, bend, Some((step(base), step(base + (1.0 - base) * self.live_mod))));
+        }
+        Ok(())
+    }
+    /// Once per control pass, however fast the wheel moved; also follows the
+    /// armed track.
+    pub fn apply_live_mod(&mut self) -> Result<()> {
+        let track = self.armed_track();
+        let next = (track, (self.live_mod * 127.).round() as u8);
+        let last = self.live_applied;
+        if next != last {
+            if last.1 != 0 && last.0 != track {
+                self.refresh_wheel_pad(last.0)?;
+            }
+            if last.1 != 0 || next.1 != 0 {
+                self.refresh_wheel_pad(track)?;
+            }
+            self.live_applied = next;
+        }
+        self.live_pad = None;
+        if next.1 != 0 {
+            let (choice, compiled) = self.track_definition(track)?;
+            if let Some(compiled) = compiled {
+                let heard = self.heard_on_track(choice.id(), &compiled, track);
+                self.live_pad = compiled.macro_value(&heard, "pad_y").map(|y| (track, y));
+            }
+        }
+        Ok(())
+    }
     // Replay into live voice controls without writing back into the saved
     // instrument or recording a new edit on every playback pump.
     pub(super) fn refresh_wheel_pad(&mut self, track: usize) -> Result<()> {
@@ -429,7 +502,7 @@ impl Host {
                 return controls;
             }
         }
-        self.controls_on_track(id, compiled, self.controls_track(owner))
+        self.heard_on_track(id, compiled, self.controls_track(owner))
     }
     /// What track `track` plays now, with its compiled definition when it
     /// is a custom one.
@@ -486,10 +559,11 @@ impl Host {
                 }),
                 Choice::Builtin(_) => false,
             };
-            // A track with a rack (rack_host.rs) plays through its own
+            // A track with a rack (rack_host.rs), or one that sends to a
+            // shared channel (shared_host.rs), plays through its own
             // slot: its own copy of a chained definition, else the slot
             // with its instrument's bus head.
-            let racked = self.track_racked(track);
+            let racked = self.track_apart(track);
             let bus = if info.is_some_and(|t| t.kind.is_audio()) {
                 TrackBus::Audio
             } else if fields {
@@ -732,7 +806,7 @@ impl Host {
         let Some(slot) = self.custom.set.read(|set| set.custom(id).and_then(|c| c.slot())) else {
             return Ok(());
         };
-        let controls = self.controls_on_track(id, compiled, track);
+        let controls = self.heard_on_track(id, compiled, track);
         self.port
             .commands
             .live(slot, track, controls)
@@ -779,7 +853,7 @@ impl Host {
                 p.bus == TrackBus::Instrument && matches!(&p.choice, Choice::Custom(c) if *c == id)
             });
             let controls = match track {
-                Some(t) => self.controls_on_track(&id, &compiled, t),
+                Some(t) => self.heard_on_track(&id, &compiled, t),
                 None => compiled.default_controls(),
             };
             // The plan was prepared at the chain's defaults; only what moved

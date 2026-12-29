@@ -27,7 +27,7 @@ NOTE is a music app for Mac with 15 synthesized instruments and 15 visuals that 
 - **Recall.** NOTE keeps up to the last three minutes of the notes you played. Click the clock beside Mixer (⇧⌘R) to hear them and keep them on a track or save them as MIDI. It records no microphone audio.
 - **Effects.** On Mac, every Mixer strip (each track, the drums and the master) has a rack of up to eight effects, with saved chains.
 - **Mastering in Export.** Audio and video exports can take a finish: **As is**, **Warm** or **Loud**. **Listen…** compares them before you export.
-- **Visuals.** Fifteen scenes, including video, camera and street-camera sources in [Signal and Shimmer](scenes/README.md). **Video Out** shows the scene on another screen.
+- **Visuals.** Sixteen scenes, including video, camera and street-camera sources in [Signal and Shimmer](scenes/README.md). **Video Out** shows the scene on another screen.
 - **A local assistant.** The [assistant server](rust/note-mcp/README.md) lets an assistant you connect build instruments, edit the drum part and arrangement, and master exports.
 
 ## Install on Mac
@@ -161,7 +161,7 @@ The independent **MIDI Out** switch controls the local MIDI port.
 In **Settings → DAW**, turn on **Link**. Enable Link in Live or another compatible app
 on this Mac or the same local network. Allow local network access if macOS asks. The peer count
 and tempo appear in Settings. NOTE joins at the existing tempo. A tempo change in either app reaches
-the other. With a peer connected, Play queues the current song position for the next four-beat bar.
+the other. With a peer connected, Play queues the current song position for the next bar.
 Press Space again to cancel. Without a peer, Play works immediately.
 
 Turn on **Sync Start/Stop** in both apps to share playback commands. Leave it off for independent

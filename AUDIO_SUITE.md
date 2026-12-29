@@ -17,7 +17,7 @@ The Mac app sends the mix to your audio device. In the browser, an AudioWorklet 
 
 ## Signal chain and gain staging
 
-Each instrument's voices run through that instrument's own chain. The six track strips and the drum strip are mixed into the master strip. The master is followed by make-up gain and a true-peak limiter, and recording and export are taken after the limiter. The drum meter is reported separately.
+Each instrument's voices run through that instrument's own chain. The six track strips and the drum strip are mixed into the master strip, with the song's [shared effect channels](docs/gain-staging.md#shared-channels) when it has any. The master is followed by make-up gain and a true-peak limiter, and recording and export are taken after the limiter. The drum meter is reported separately.
 
 The Mac listening level changes what you hear without changing the exported mix. The metronome is for monitoring. See [gain staging](docs/gain-staging.md) for output levels and measurements.
 

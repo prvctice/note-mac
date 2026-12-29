@@ -103,12 +103,13 @@ impl Host {
             Some(document) => self.replace_loop_document(document, tempo, guard)?,
             None => self.clear_loop_document(guard)?,
         };
+        self.loudness.start_over();
         let mix = mix.and_then(|value| self.loaded_song_mix(value));
         if let Some(mix) = mix {
             // The music is the song's now: a mix that does not go through
             // (a full control queue) leaves the session's, and says so.
             if let Err(error) = self.apply_song_mix(&mix) {
-                eprintln!("NOTE: the song opened with the session's mix: {error}");
+                crate::report!("NOTE: the song opened with the session's mix: {error}");
             }
             receipt.settings_revision = self.settings_revision;
         }
@@ -159,7 +160,16 @@ impl Host {
         self.restore_mixer(mix.mixer.clone(), false)?;
         let mut active = self.instruments.custom().and_then(|id| mix.sounds.get(id)).copied().unwrap_or(mix.sound);
         active.volume = mix.sound.volume;
-        self.set_sound(active.into())?;
+        // A track saved with no amount of its own was heard at the
+        // session's (the instrument played last, not the one selected on
+        // opening): it takes that before the selected one's is applied.
+        // (The same amount: it goes on following, and the song is as saved.)
+        if active.reverb != mix.sound.reverb {
+            self.apply_sound(mix.sound.into())?;
+            self.settle_rooms();
+        }
+        self.apply_sound(active.into())?;
+        self.sync_rooms()?;
         self.set_organ(mix.organ.clone())?;
         if let Some(scene) = &mix.scene {
             self.song_scene = Some(Arc::new(scene.clone()));
@@ -191,6 +201,87 @@ mod tests {
     }
     fn guard(host: &Host) -> LoopLoadGuard {
         LoopLoadGuard { revision: host.snapshot().looper.unwrap().revision, settings_revision: host.settings_revision() }
+    }
+
+    /// A song saved with one room amount for all gives every track that
+    /// amount, whatever the session had; one saved since keeps each track's.
+    #[test]
+    fn a_song_saved_with_one_room_opens_with_it_on_every_track() {
+        let rooms = |h: &Host| -> Vec<(Option<f64>, bool)> {
+            h.snapshot().mixer.strips()[..h.mixer.strips().len() - 1].iter().map(|s| (s.reverb, s.reverb_added)).collect()
+        };
+        let (mut renderer, mut host) = host();
+        host.set_mixer(1, Key::Reverb, 0.9).unwrap();
+        run(&mut renderer, &mut host, 4).unwrap();
+        let old = json!({"mixer": {"track0": {"level": -3}, "master": {}},
+            "sound": {"attackMs": 16, "releaseMs": 700, "brightness": 8500, "volume": 0.85, "reverb": 0.2}});
+        let g = guard(&host);
+        host.open_song_document(Some(song(60.0)), 100.0, Some(&old), g).unwrap();
+        run(&mut renderer, &mut host, 4).unwrap();
+        assert!(rooms(&host).iter().all(|r| *r == (Some(0.2), false)), "{:?}", rooms(&host));
+        host.set_mixer(1, Key::Reverb, 0.6).unwrap();
+        run(&mut renderer, &mut host, 4).unwrap();
+        let saved = host.song_mix().to_value();
+        assert_eq!(saved["mixer"]["track1"]["reverb"], 0.6);
+        assert_eq!(saved["mixer"]["track1"]["reverbAdded"], true);
+        let (mut renderer, mut again) = self::host();
+        let g = guard(&again);
+        again.open_song_document(Some(song(60.0)), 100.0, Some(&saved), g).unwrap();
+        run(&mut renderer, &mut again, 4).unwrap();
+        assert_eq!(rooms(&again), rooms(&host));
+    }
+
+    /// A recorded track with no amount of its own opens at the room it was
+    /// heard in when the song was saved, whichever instrument opens selected.
+    #[test]
+    fn a_recorded_track_opens_in_the_room_it_was_saved_in() {
+        let doc: Document = note_core::loop_format::sanitize_audio(
+            &json!({"version": 3, "length": 8, "instruments": ["note-bells", null], "kinds": ["midi", "audio"],
+                "layers": [
+                    {"track": 0, "notes": [{"id": 1, "midi": 60, "beat": 0, "duration": 2, "velocity": 0.8}]},
+                    {"track": 1, "notes": [], "span": [0, 4], "audio": {"id": "take-1", "at": 0}}
+                ]}),
+            note_core::config::TRACK_COUNT,
+        )
+        .unwrap()
+        .into();
+        let installed = || {
+            let (mut renderer, mut host) = host();
+            for id in ["note-bells", "note-piano"] {
+                host.put_instrument(id, note_instrument::suite(id).unwrap()).unwrap();
+            }
+            run(&mut renderer, &mut host, 80).unwrap();
+            (renderer, host)
+        };
+        let heard = |h: &Host| h.snapshot().mixer.strips()[1].reverb;
+        let (mut renderer, mut source) = installed();
+        source.open_song_document(Some(doc.clone()), 100.0, None, guard(&source)).unwrap();
+        source.set_sound(SoundSettings { reverb: 0.3, ..source.sound }).unwrap();
+        source.loop_command(note_core::looper::Command::Arm(1.0)).unwrap();
+        source.select_instrument(Choice::Custom("note-piano".into())).unwrap();
+        source.set_sound(SoundSettings { reverb: 0.08, ..source.sound }).unwrap();
+        run(&mut renderer, &mut source, 4).unwrap();
+        // As a song recorded with nothing chosen since is saved.
+        source.mixer.set_room(1, None, false);
+        assert_eq!(heard(&source), Some(0.08));
+        let stored = source.song_mix().to_value();
+        assert_eq!(stored["sounds"]["note-bells"]["reverb"], 0.3);
+        assert!(stored["mixer"]["track1"].get("reverb").is_none());
+
+        for startup in [false, true] {
+            let (mut renderer, mut again) = installed();
+            let g = guard(&again);
+            if startup {
+                again.replace_loop_document(doc.clone(), 100.0, g).unwrap();
+                again.restore_startup_mix(&stored).unwrap();
+            } else {
+                again.open_song_document(Some(doc.clone()), 100.0, Some(&stored), g).unwrap();
+            }
+            assert_eq!(again.selected_choice().id(), "note-bells");
+            run(&mut renderer, &mut again, 4).unwrap();
+            assert_eq!(heard(&again), Some(0.08), "startup: {startup}");
+            assert_eq!(again.sound.reverb, 0.3, "the selected instrument keeps its own");
+        }
     }
 
     #[test]
@@ -379,7 +470,7 @@ mod tests {
         assert!(host.events.iter().any(|e| e["kind"] == "mixer-strips" && e["then"] == "glide"));
         // Values the renderer refuses: the mixer stays as it was, said plainly.
         let before = host.music_settings().mixer;
-        let mut bad = [note_dsp::strip::Parameters { gain: 1.0, pan: 0.0, eq: [0.0; 3] }; crate::render::TRACKS as usize + 1];
+        let mut bad = [note_dsp::strip::Parameters { gain: 1.0, pan: 0.0, eq: [0.0; 3], cut: 0.0 }; crate::render::TRACKS as usize + 1];
         bad[0].gain = f64::NAN;
         host.send_mixer(crate::render::MixerControl::Strips { values: bad, initial: false }).unwrap();
         run(&mut renderer, &mut host, 40).expect("refused values do not stop audio");

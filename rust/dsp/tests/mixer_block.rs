@@ -6,7 +6,10 @@ use note_dsp::biquad::Kind as Filter;
 use note_dsp::chain::{BlockSpec, Chain, ChainSpec, Detector, Field, KeySource, Kind};
 use note_dsp::convolver::{Convolver, Impulse, Prepared};
 use note_dsp::instrument::{input_bus, Instrument, COUNT, INPUT_BUSES};
-use note_dsp::mixer::{BeatGrid, Configuration, Mix, Mixer, Monitor, Options, RackPlace};
+use note_dsp::mixer::{
+    BeatGrid, Configuration, Lane, LaneScale, LaneTarget, Mix, Mixer, Monitor, Options, RackPlace, SharedChannel, SharedSettings,
+    SharedStrip, VolumeProgram, DRUM_SEND,
+};
 use note_dsp::strip::{Band, Parameters};
 
 const RATE: f64 = 48000.0;
@@ -121,13 +124,69 @@ fn mix(isolate: Option<usize>) -> Mixer {
         .unwrap();
     m.set_rack(RackPlace::Fader, chain(Kind::Gain)).unwrap();
     m.set_rack(RackPlace::Master, chain(Kind::Limiter)).unwrap();
+    // A shared channel both tracks and the drums send to.
+    let mut strip = SharedStrip::new(4);
+    strip.sends[0] = 0.4;
+    strip.sends[1] = 0.7;
+    strip.sends[DRUM_SEND] = 0.2;
+    let channel = Box::new(SharedChannel::new(RATE, strip).unwrap());
+    assert!(m.add_shared(channel, Mixer::shared_room(1)).1.is_none());
+    m.set_rack(RackPlace::Shared(4), chain(Kind::Limiter)).unwrap();
     m
+}
+
+/// Lanes on every kind of control. Track 1's rack is `layout`.
+fn lanes(m: &Mixer, layout: u64) -> Option<Box<VolumeProgram>> {
+    let all = LaneScale::Linear { from: 0.0, to: 1.0 };
+    let side = LaneScale::Linear { from: -1.0, to: 1.0 };
+    let targets = [
+        (LaneTarget::Pan(0), side),
+        (LaneTarget::Pan(1), side),
+        (LaneTarget::LowCut(0), LaneScale::LowCut),
+        (LaneTarget::Pan(DRUM_SEND), side),
+        (LaneTarget::LowCut(DRUM_SEND), LaneScale::LowCut),
+        (LaneTarget::LowCut(DRUM_SEND + 1), LaneScale::LowCut),
+        (LaneTarget::Room(0), all),
+        (LaneTarget::Send { slot: 1, key: 4 }, all),
+        (LaneTarget::SharedPan(4), side),
+        (LaneTarget::SharedLowCut(4), LaneScale::LowCut),
+        (LaneTarget::Effect { place: RackPlace::Track(1), layout, index: 0 }, LaneScale::Log { from: 0.2, to: 8.0 }),
+        (LaneTarget::Effect { place: RackPlace::Fader, layout: 0, index: 0 }, side),
+        (LaneTarget::Effect { place: RackPlace::Shared(4), layout: 0, index: 0 }, side),
+    ];
+    Some(Box::new(VolumeProgram {
+        origin: m.frame() as i64 - 71,
+        beats_per_frame: 1.0 / 900.0,
+        offset: 0.4,
+        repeat: 3.1,
+        glide_beats: 0.4,
+        shared: vec![(4, vec![[0.0, 0.2], [2.0, 1.0]])],
+        lanes: targets
+            .into_iter()
+            .enumerate()
+            .map(|(i, (target, scale))| {
+                let at = i as f64 * 0.13;
+                Lane { target, scale, points: vec![[at, 0.0], [at + 1.0, 0.8], [at + 1.9, 0.3]], rest: 0.5 }
+            })
+            .collect(),
+        ..Default::default()
+    }))
 }
 
 fn command(m: &mut Mixer, chunk: usize) {
     match chunk {
+        3 => {
+            m.set_volume_program(lanes(m, 0));
+        }
         6 => {
             m.set_rack(RackPlace::Track(1), chain(Kind::Gain)).unwrap();
+            m.set_rack_layout(RackPlace::Track(1), 2);
+        }
+        9 => {
+            m.set_volume_program(lanes(m, 2));
+        }
+        44 => {
+            m.set_volume_program(None);
         }
         15 => {
             m.set_sound(
@@ -137,7 +196,15 @@ fn command(m: &mut Mixer, chunk: usize) {
             )
             .unwrap();
         }
+        20 => {
+            let mut strip = SharedStrip::new(4);
+            strip.sends[0] = 0.9;
+            strip.pan = -0.5;
+            let settings = SharedSettings { strips: vec![strip], ..Default::default() };
+            m.set_shared(&settings, 0.01).unwrap();
+        }
         24 => {
+            m.set_rack(RackPlace::Shared(4), chain(Kind::Gain)).unwrap();
             m.set_rack(RackPlace::Fader, None).unwrap();
         }
         31 => {

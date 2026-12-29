@@ -17,6 +17,10 @@ fn wheel_take_records_both_wheels_and_replays_without_the_device() {
     let mut midi = crate::control::MidiPlayer::default();
     midi.set_minilab(true);
     r.until(0.25);
+    // The wheel lifts pad Y from the player's own setting toward the top.
+    let base = r.host.track_player_controls(0).unwrap().into_iter().find(|c| c.name == "pad_y").unwrap().value;
+    let step = |v: f64| (v * 127.).round() as u8;
+    let lifted = |wheel: f64| step(base + (1. - base) * wheel / 127.);
     r.host.loop_command(Command::Record).unwrap();
     midi.packet(&mut r.host, &[0x90, 48, 98, 55, 88, 60, 79]).unwrap();
     r.until(0.5);
@@ -31,7 +35,7 @@ fn wheel_take_records_both_wheels_and_replays_without_the_device() {
     midi.release(&mut r.host).unwrap();
     let view = r.host.snapshot().looper.unwrap();
     let smf = crate::bounce::song_midi(&view, r.host.instruments(), "Both wheels").unwrap();
-    for packet in [[0xe0, 127, 127], [0xe0, 0, 0], [0xe0, 0, 64], [0xb0, 1, 127], [0xb0, 1, 40], [0xb0, 1, 0]] {
+    for packet in [[0xe0, 127, 127], [0xe0, 0, 0], [0xe0, 0, 64], [0xb0, 1, 127], [0xb0, 1, lifted(40.)], [0xb0, 1, step(base)]] {
         assert!(smf.windows(3).any(|w| w == packet), "Missing {packet:?}");
     }
     let doc = view.document.as_ref().as_ref().unwrap();
@@ -41,8 +45,8 @@ fn wheel_take_records_both_wheels_and_replays_without_the_device() {
     assert_eq!(take.layers[0].notes.len(), 3);
     assert_eq!(points.iter().map(|p| p.bend).collect::<Vec<_>>(), [8192, 16383, 0, 8192]);
     assert_eq!(points[1].pad_y, Some(127));
-    assert_eq!(points[2].pad_y, Some(40));
-    assert_eq!(points[3].pad_y, Some(0));
+    assert_eq!(points[2].pad_y, Some(lifted(40.)));
+    assert_eq!(points[3].pad_y, Some(step(base)), "at rest, the setting");
     assert!((points[1].beat - 0.5).abs() < 0.02, "{points:?}");
     r.host.loop_command(Command::Undo).unwrap();
     assert!(r.host.snapshot().looper.unwrap().notes.is_empty());
@@ -70,6 +74,33 @@ fn wheel_take_records_both_wheels_and_replays_without_the_device() {
     fresh.until(fresh.host.now() + note_core::transport::TIMING[2] + 0.03);
     assert_eq!(fresh.host.wheels[0].unwrap().bend, 0);
     fresh.host.loop_command(Command::Stop(String::new())).unwrap();
+}
+
+#[test]
+fn aftertouch_is_recorded_as_the_pad_height_it_reached() {
+    use looper::Command;
+    let mut r = Rig::new(&["note-synth"]);
+    r.host.select_instrument(Choice::Custom("note-synth".into())).unwrap();
+    r.host.set_loop_tempo(120.).unwrap();
+    let base = r.host.track_player_controls(0).unwrap().into_iter().find(|c| c.name == "pad_y").unwrap().value;
+    let step = |v: f64| (v * 127.).round() as u8;
+    let mut midi = crate::control::MidiPlayer::default();
+    r.until(0.25);
+    r.host.loop_command(Command::Record).unwrap();
+    midi.packet(&mut r.host, &[0x90, 48, 98]).unwrap();
+    r.until(0.5);
+    midi.packet(&mut r.host, &[0xd0, 127]).unwrap();
+    r.until(0.75);
+    midi.packet(&mut r.host, &[0xd0, 0]).unwrap();
+    r.until(1.);
+    midi.packet(&mut r.host, &[0x80, 48, 0]).unwrap();
+    r.host.loop_command(Command::Stop(String::new())).unwrap();
+    let view = r.host.snapshot().looper.unwrap();
+    let points = &view.document.as_ref().as_ref().unwrap().layers[0].wheels;
+    assert_eq!(
+        points.iter().map(|p| p.pad_y).collect::<Vec<_>>(),
+        [Some(step(base)), Some(step(base + (1. - base) * 0.5)), Some(step(base))]
+    );
 }
 
 struct Rig {
@@ -748,6 +779,7 @@ fn felt_song() -> looper::Document {
         version: 2,
         length: 4.0,
         end_set: false,
+        meter: None,
         layers: vec![note_core::loop_format::Layer {
             track: 0.0,
             notes,
@@ -757,6 +789,7 @@ fn felt_song() -> looper::Document {
         muted: vec![false, false],
         soloed: vec![false, false],
         quantize: vec![0.0, 0.0],
+        strength: vec![],
         instruments: vec![Some("lofi".into()), Some("organ".into())],
         cycle: None,
         kinds: Vec::new(),

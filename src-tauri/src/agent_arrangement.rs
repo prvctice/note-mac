@@ -83,8 +83,12 @@ fn arrangement(args: &Value, song: &LoopSnapshot) -> Result<Value, String> {
     }).collect();
     let notes = song.notes.iter().filter(|n| track.is_none_or(|t| t == n.track));
     let regions = song.regions.iter().filter(|r| track.is_none_or(|t| t == r.track));
+    let signature = song.state.meter.unwrap_or_default();
     Ok(json!({
+        "time_signature":signature, "beats_per_bar":signature.bar(),
         "automation":song.state.racks.as_ref().map(|r| &r.volume).cloned().unwrap_or_default(),
+        "lanes":song.state.racks.as_ref().map(|r| &r.lanes).cloned().unwrap_or_default(),
+        "shared":song.state.racks.as_ref().map(|r| r.shared.as_slice()).unwrap_or_default(),
         "bpm":song.tempo, "beats":song.state.beats, "cycle":song.state.cycle, "transport":song.state.state,
         "tracks":tracks, "note_count":notes.clone().count(), "region_count":regions.clone().count(),
         "notes":notes.skip(offset).take(limit).collect::<Vec<_>>(),

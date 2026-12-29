@@ -89,7 +89,10 @@ pub const LIVE_LEAD_SECONDS: f64 = note_core::transport::TIMING[2];
 /// `TIMING[3]` (2 ms), the least lead `note_on` keeps.
 pub const WEB_LIVE_LEAD_SECONDS: f64 = note_core::transport::TIMING[3];
 /// Voices the note bus holds at once (the player's keys and the song's
-/// notes together), with the desktop host's mixed-playback policy.
+/// notes together), with the desktop host's mixed-playback policy. The desktop
+/// holds `control::HELD_VOICES`; the website stays at 32 because it renders 64
+/// voices on one core, where a big chord is already late
+/// (docs/engine/PERFORMANCE.md).
 pub const LIVE_KEYS: usize = 32;
 /// The player controls in the order the message interface numbers them:
 /// the pad's x and y, the three knobs, then Glide.
@@ -282,6 +285,8 @@ struct Drums {
     /// The song's drums: its kit's id (none: no drums) and strip.
     song: Option<String>,
     strip: Option<DrumStrip>,
+    /// The drums' room amount the renderer has.
+    room: f64,
     held: DrumVoices,
     fader: Option<Fader>,
     /// Hits refused for want of a free voice.
@@ -662,6 +667,11 @@ impl WebSession {
                 reverb: sound.reverb,
             })
             .map_err(|_| FULL)?;
+        // As the desktop host's first pump does: from here strips are sent
+        // into the room one by one.
+        port.commands
+            .mixer(MixerControl::Room { slot: note_dsp::mixer::DRUM_SEND, plain: 0.0, own: 0.0 })
+            .map_err(|_| FULL)?;
         port.shared.meters_requested.store(true, Ordering::Release);
         Ok(Self {
             renderer,
@@ -744,6 +754,7 @@ impl WebSession {
                 pads: false,
                 song: None,
                 strip: None,
+                room: 0.0,
                 held: DrumVoices::new(MAX_DRUM_VOICES),
                 fader: None,
                 refused: 0,
@@ -2275,9 +2286,18 @@ impl WebSession {
     /// pan). The kit it wants installs now, replacing the old (the old
     /// kit's sounding hits finish on its plan): ordinary work, it compiles
     /// the kit (as an instrument change does).
-    pub fn set_drums(&mut self, kit: Option<&str>, level: f64, pan: f64) -> Result<(), String> {
-        if !(level.is_finite() && pan.is_finite()) {
+    pub fn set_drums(&mut self, kit: Option<&str>, level: f64, pan: f64, reverb: f64, cut: f64) -> Result<(), String> {
+        if !(level.is_finite() && pan.is_finite() && cut.is_finite() && (0.0..=1.0).contains(&reverb)) {
             return Err("invalid drum strip".into());
+        }
+        // What the drums send into the song's room (sent only when it
+        // moves: at 0 the renderer is never told).
+        if reverb != self.drums.room {
+            self.port
+                .commands
+                .mixer(MixerControl::Room { slot: note_dsp::mixer::DRUM_SEND, plain: reverb, own: reverb })
+                .map_err(|_| FULL.to_owned())?;
+            self.drums.room = reverb;
         }
         // The same kit (the drums' strip moved: the Mixer's Drums fader)
         // keeps its id: nothing allocated.
@@ -2287,6 +2307,7 @@ impl WebSession {
         self.drums.strip = kit.map(|_| DrumStrip {
             level,
             pan,
+            low_cut: cut,
             ..DrumStrip::default()
         });
         self.sync_drum_kit()
@@ -2346,6 +2367,7 @@ impl WebSession {
                 plan: wanted.plan,
                 gain: wanted.gain,
                 pan: wanted.pan,
+                cut: wanted.cut,
             })
             .map_err(|_| FULL)?;
         self.drums.fader = Some(wanted);
@@ -2820,7 +2842,12 @@ impl WebSession {
     /// renderer glides there (it refuses a strip it has not got). Allocates
     /// nothing.
     pub fn set_strip(&mut self, strip: usize, key: usize, value: f64) -> Result<(), String> {
-        let key = *note_core::mixer::KEYS.get(key).ok_or("no such mixer key")?;
+        // The room amount and the low cut follow the strip's own keys.
+        let key = match key {
+            k if k == note_core::mixer::KEYS.len() => note_core::mixer::Key::Reverb,
+            k if k == note_core::mixer::KEYS.len() + 1 => note_core::mixer::Key::LowCut,
+            k => *note_core::mixer::KEYS.get(k).ok_or("no such mixer key")?,
+        };
         self.port
             .commands
             .mixer(note_audio_render::strip_control(strip, key, value))
@@ -2828,7 +2855,9 @@ impl WebSession {
     }
     /// Stage strip `strip`'s values (level dB, pan (none: the master's),
     /// low, mid, high dB) for [`Self::send_strips`].
-    pub fn stage_strip(&mut self, strip: usize, level: f64, pan: Option<f64>, eq: [f64; 3]) -> Result<(), String> {
+    /// `room` is the track's amount of the song's room and whether it was
+    /// set by hand (none: it sends nothing of its own).
+    pub fn stage_strip(&mut self, strip: usize, level: f64, pan: Option<f64>, eq: [f64; 3], room: (Option<f64>, bool), cut: f64) -> Result<(), String> {
         let slot = self.staged.get_mut(strip).ok_or("no such strip")?;
         *slot = note_core::mixer::Strip {
             level,
@@ -2836,6 +2865,9 @@ impl WebSession {
             low: eq[0],
             mid: eq[1],
             high: eq[2],
+            reverb: room.0,
+            reverb_added: room.1,
+            low_cut: cut,
         };
         Ok(())
     }
@@ -2847,7 +2879,17 @@ impl WebSession {
         self.port
             .commands
             .mixer(MixerControl::Strips { values, initial: false })
-            .map_err(|_| FULL.to_owned())
+            .map_err(|_| FULL.to_owned())?;
+        for slot in 0..TRACKS as usize {
+            let (plain, own) = self.staged[slot]
+                .room_send()
+                .unwrap_or((self.sound.reverb, 0.0));
+            self.port
+                .commands
+                .mixer(MixerControl::Room { slot, plain, own })
+                .map_err(|_| FULL.to_owned())?;
+        }
+        Ok(())
     }
     /// The strip the Mixer's display analyses (a track, the master at
     /// `TRACKS`; none: none), as the desktop host's `set_spectrum`.
@@ -3302,7 +3344,7 @@ mod kit_tests {
         let mut engine = WebSession::new(48_000, 0, 7).unwrap();
         prepare(&mut engine, 0).unwrap();
         engine.drums.refuse = true;
-        engine.set_drums(Some("note-kit-dust"), 0.0, 0.0).unwrap();
+        engine.set_drums(Some("note-kit-dust"), 0.0, 0.0, 0.0, 0.0).unwrap();
         assert!(engine.drum_kit_failure().unwrap().contains("note-kit-dust"));
         engine.refresh_state();
         assert_eq!(engine.state[STATE_DRUM_KIT_FAILED], 1.0);

@@ -118,12 +118,13 @@ export function exportedForms(receipt: ExportReceipt, name: string): string[] {
     const file = (receipt.path || '').split(/[\\/]/).filter(Boolean).pop() || '';
     const where = receipt.folder && file ? receipt.folder + '/' + file : receipt.folder || file;
     const missing = receipt.missingTakes ? ' · ' + receipt.missingTakes + (receipt.missingTakes === 1 ? ' missing take is silent' : ' missing takes are silent') : '';
+    const depth = receipt.floatForHeadroom ? ' · 32-bit float, so nothing clips' : '';
     const what = receipt.kind === 'midi' ? 'Exported the MIDI of “' + name + '”' : receipt.kind === 'stems' ? 'Exported a universal folder for “' + name + '”'
         : receipt.kind === 'dawproject' ? 'Exported “' + name + '” as DAWproject'
         : receipt.kind === 'video' ? 'Filmed “' + name + '”' : 'Bounced “' + name + '” as ' + formatWord(receipt.kind);
     const at = where ? ' · ' + where : '';
-    const forms = [what + ' · ' + duration(receipt.seconds) + at + missing, what + at + missing];
-    if (where) forms.push('Saved ' + where + missing, ...(file && file !== where ? ['Saved ' + file] : []));
+    const forms = [what + ' · ' + duration(receipt.seconds) + at + missing + depth, what + at + missing + depth];
+    if (where) forms.push('Saved ' + where + missing + depth, ...(file && file !== where ? ['Saved ' + file] : []));
     // The folder alone, where even the file's name is too long for the line (the song's name stands elsewhere).
     if (receipt.folder) forms.push('Saved in ' + receipt.folder);
     return [...new Set(forms)];

@@ -15,6 +15,7 @@ const ARRANGEMENT: &[&str] = &[
     "muted",
     "soloed",
     "quantize",
+    "quantizeStrength",
     "instruments",
     "kinds",
     "sound",

@@ -22,14 +22,14 @@ export function createControlLanes(fetch) {
   const loop = () => {
     const l = part.loop, s = part.song;
     return l === null || s === null ? null
-      : {revision: l.revision, notes: s.notes, regions: l.regions, takes: s.takes, instruments: l.instruments, quantize: l.quantize, document: s.document};
+      : {revision: l.revision, notes: s.notes, regions: l.regions, takes: s.takes, instruments: l.instruments, quantize: l.quantize, quantizeStrength: l.quantizeStrength, document: s.document};
   };
   /** `transport` (TransportState): the pass is the drafted notes, then the keys held. */
   const transport = () => {
     const t = part.transport;
     if (t === null) return null;
     const pass = !part.draft.length ? t.open : !t.open.length ? part.draft : part.draft.concat(t.open);
-    return {state: t.state, position: t.position, tempo: t.tempo, pass, canUndo: t.canUndo, canRedo: t.canRedo, answered: t.answered};
+    return {state: t.state, position: t.position, at: t.at, rate: t.rate, tempo: t.tempo, pass, canUndo: t.canUndo, canRedo: t.canRedo, answered: t.answered};
   };
   function read() {
     const answer = fetch({...held});

@@ -547,6 +547,7 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                         start_frame: frame + 64,
                         end_frame: frame + u64::from(RATE) * 8,
                         fade_in: 0,
+                        shape: Default::default(),
                     })
                     .unwrap();
                 tracks
@@ -559,6 +560,7 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                         start_frame: frame,
                         end_frame: frame + u64::from(RATE) * 4,
                         fade_in: 0,
+                        shape: Default::default(),
                     })
                     .unwrap();
                 // The later tracks play them too.
@@ -573,6 +575,7 @@ fn the_heaviest_output_callback_fits_its_stack_budget() {
                             start_frame: frame + 32 * track as u64,
                             end_frame: frame + u64::from(RATE) * 4,
                             fade_in: 0,
+                            shape: Default::default(),
                         })
                         .unwrap();
                 }

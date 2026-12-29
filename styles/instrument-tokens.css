@@ -20,7 +20,7 @@
   .daw-steps, .step-no, .sound-pad-surface, .sound-plane, .am-meter, .vis-screen, .home-screen, .response-chart svg, .response-legend,
   #scene-readout, .scene-howto, #note-tag, #audio-status, #pitch-guide
 ),
-:root[data-shade=dark] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, #tracks-band) {
+:root[data-shade=dark] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, #record-menu, #tracks-band) {
   --note-casing: #0d0d0c;          /* the instrument body */
   --note-text: #f2efe8;            /* 100% */
   --note-text-muted: #bdbab3;      /* labels and secondary text */
@@ -105,8 +105,8 @@
 [data-case]:not([data-case=black]) { --case-surface: case; --case-body: var(--note-casing); }   /* the body's color, for a black surface that lies on it */
 /* Light: the panels, and the windows and wells in them that are not dot-matrix screens, wear the color's paper. */
 :root[data-shade=light][data-page=panel],
-:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu),
-:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, #record-menu),
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
   --case-surface: panel; --case-scheme: light; --case-mark-filter: brightness(0); color-scheme: light; color: var(--note-text);
   --note-casing: var(--paper); --note-key: var(--paper-key); --note-text: var(--paper-text); --note-text-muted: var(--paper-muted); --note-rule: var(--paper-rule);
   --note-window: var(--paper-lane); --note-danger: #a8201a; --case-record: #c8330f;
@@ -116,8 +116,8 @@
 }
 /* What follows from those in any color. */
 [data-case]:not([data-case=black]),
-:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu),
-:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, .update-notice, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, #record-menu),
+:root[data-shade=light] :is(#side-panel, .kit-shell, .kit-pop, .home-plate, .note-toasts, .note-alert, #record-menu, [data-page=panel] body) :is(.kit-win, .kit-readout.in-win, .kit-knob .kit-entry, .kit-fader > .track > .meter, .cp-win, .sound-pad-surface, .sound-plane) {
   --note-text-faint: var(--note-text-muted);
   --note-text-disabled: color-mix(in srgb, var(--note-text-muted) 55%, var(--note-casing));
   --note-track: color-mix(in srgb, var(--note-text) 30%, var(--note-casing));

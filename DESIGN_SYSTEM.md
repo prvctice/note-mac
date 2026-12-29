@@ -110,6 +110,10 @@ defined, so a fallback can only go stale. There are no alias names.
   what it dealt, then sends each dealt root the `COLORS` event. Read `NoteDeal.current` when painting and never keep it;
   subscribe only for a color set outside a paint.
 - **Rules:** `--note-rule` (12% paper) for hairlines between sections; `--note-track` for sliders.
+- **Messages** (`src/ui/notify.ts`): one line at the top center of the scene, in three levels. News is the plain line. A
+  problem has a lamp in the `on` ink and at most one key; one that goes on moves to the title strip after 6 s
+  (`src/ui/message-strip.ts`). Work at risk is a solid `--note-danger` bar with its type in `--note-casing`, only for real
+  loss, and stays until it is fixed. The Messages key is in the strip only while something is unread.
 - **Space:** `--note-pad` 24px (20px ≤600px wide), `--note-label-gap` 4px, `--note-row-gap` 12px,
   `--note-target` 44px.
 
@@ -273,6 +277,11 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
   (`__vizi.mixer`: get, set, reset, meter; the `note-mixer` event) holds the values: the strips write through set()
   and follow note-mixer. The meter is read about 20 times a second only while the Mixer shows, and is hidden under
   reduced motion. Without an engine mixer the strips show disabled with a line saying so.
+  A song's shared channels (desktop, none at first; Add → Shared channel) are strips between Drums and Master, white
+  like Master, with Low cut, Pan, Mute, Solo, Reset and the fader in the slots every strip has. What a track or the drums
+  send them are compact knobs on one plate under its effects, shown only while the song has a shared channel.
+  A knob whose control is automated has a dot by its label, stands where its lane is now and does not turn; the panel's
+  display says why.
 - **Tracks band** (`#tracks-band`, `transport-ui.js`): the casing itself, no edge or corner of its own.
   `--tracks-h` is `clamp(276px, 36vh, 340px)`
   (312px at 701–960, 284px on phones), tall enough to letter the notes.
@@ -374,6 +383,10 @@ A label sits 4–8px from what it labels. Labels never wrap; if one would, short
       Every gesture is one looper call (one undo step) on release; Esc, a canceled pointer, lost capture or
       the window losing focus drops it with nothing changed. Playback keeps running. Touch: tap selects,
       drag moves, a drag on an empty lane scrolls, two fingers zoom.
+  - **Automation** (the curve key by the zoom, desktop): a row for every track, Drums, shared channel and Master, one
+    lane each. A click on the row's name opens a Menu of what the lane can show: Volume, Pan, Reverb, Low cut, the sends,
+    and each effect, which opens its own controls. A dot marks what has points, in the Menu and by the control's name
+    while another control with points is not shown. Points, drags, fades and Duck are the same on every lane.
   - It is a mode toggled by **Tracks** (like Hide keys), remembered in `note.tracks-open.v1`. It is not a
     `NoteUI.layer`: Esc does not close it, and opening a panel leaves it open. Its menus are
     (non-exclusive) layers, so Esc closes them back to their cap before it reaches a selection.
@@ -463,7 +476,7 @@ Film, Worlds, Light; the panel does not show them).
   Visual panel's order; a new visual goes to the front. `PROGRAMS` keeps MIDI
   assignments stable when the display order changes. In MIDI order the scenes are Constellation,
   Aquarium, Living Garden, Pool, Night Passage, Signal, Shimmer, Galaxy, Prism, Dance Floor,
-  Cumulus, Murmuration, Blue Hour, Static and Halation.
+  Cumulus, Murmuration, Blue Hour, Static, Halation and Whiskers.
 - **Look:** `{id, name, values}`, with 2–4 per scene when present. Every look in a scene sets the same keys, so
   choosing one leaves nothing behind from another. A look never sets a subject key. The first look
   equals `main.js` `DEFAULTS`. A look is applied with

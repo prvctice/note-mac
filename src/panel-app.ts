@@ -36,6 +36,7 @@ import {keysTarget, installKeysRouter, createKeyForwarder} from './input/keys-ta
 import {askTransport} from './ui/transport-ask.js';
 import {NoteDeal} from './ui/note-deal.js';
 import {BLACK_CASING} from './ui/cases.js';
+import {relayMessages} from './ui/message-relay.js';
 import {mountExportWindow} from './ui/export-window.js';
 import {mountInstrumentWindow} from './ui/instrument-window.js';
 import {mountSkillWindow} from './ui/skill-window.js';
@@ -50,6 +51,9 @@ const ACCENT = /^#[0-9a-f]{6}$/i;
 const accent = (value: string | null): void => { if (value && ACCENT.test(value)) document.documentElement.style.setProperty('--scene-accent', value); };
 accent(NoteStorage.readText('sceneAccent'));
 window.addEventListener('storage', e => { if (e.key === NoteStorage.keys.sceneAccent.key) accent(e.newValue); });
+
+// What is told here is kept in the main window's list too.
+relayMessages();
 
 const id = new URLSearchParams(location.search).get('panel') || '';
 if (id === 'export') mountExportWindow(document);

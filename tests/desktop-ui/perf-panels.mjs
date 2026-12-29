@@ -21,9 +21,11 @@ import {launch, sleep} from '../lib/browser.mjs';
 import {installFakeDesktop, openPanelWindow} from '../lib/fake-desktop.mjs';
 import {SONG} from '../../scripts/desktop-ui-shots.mjs';
 import {pageOf, windowName} from '../lib/page-sizes.mjs';
+import {SLOW} from '../lib/slow.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../../', import.meta.url)));
-const LIMIT = {long: Number(process.env.PERF_LONG || 120), displayPerFrame: 1.05, minFps: Number(process.env.PERF_FPS || 20), playLong: 50, playFps: 30};
+const LIMIT = {long: Number(process.env.PERF_LONG || 120 * SLOW), displayPerFrame: 1.05, minFps: Number(process.env.PERF_FPS || 20 / SLOW),
+  playLong: 50 * SLOW, playFps: 30 / SLOW};
 const PHASE_MS = 2000;
 /** The scenes the Visual panel switches between while docked. */
 const SWITCH = ['pool', 'passage', 'cloud'];
@@ -80,6 +82,12 @@ try {
     return true;
   }
   const knobSel = `#side-panel .kit-shell [role=slider]:not([hidden])`;
+  // A knob is turned by its dial: a press on its number types one, and nothing would move. `turned`: the values it took.
+  async function turn(panel) {
+    const dial = await read(`(k => { window.__turned = 0; window.__turns?.disconnect(); (window.__turns = new MutationObserver(m => { __turned += m.length; })).observe(k, {attributes: true, attributeFilter: ['aria-valuenow']}); return !!k.querySelector('.dial'); })(document.querySelector(${J(knobSel)}))`);
+    const row = await phase(panel, 'knob', () => drag(knobSel + (dial ? ' .dial' : ''), k => [0, -60 * Math.sin(k * Math.PI * 3)]));
+    if (row) row.turned = await read(`__turned`);
+  }
   const playing = () => read(`NoteDesktop.snapshot().audio?.loop?.state?.phase === 'playing'`);
   async function drums() {
     // A beat on several voices (kick, snare, two hats), written by clicking the steps.
@@ -117,7 +125,7 @@ try {
       await read(`document.activeElement?.blur?.(), true`); await page.mouse('mouseMoved', 300, 300); await sleep(300);
       await phase(id, 'idle', () => sleep(PHASE_MS));
       const hasKnob = await read(`!!(r => r && r.width)(document.querySelector(${J(knobSel)})?.getBoundingClientRect())`);
-      if (hasKnob && id !== 'drums') await phase(id, 'knob', () => drag(knobSel, (k) => [0, -60 * Math.sin(k * Math.PI * 3)]));
+      if (hasKnob && id !== 'drums') await turn(id);
       if (id === 'sound') await phase(id, 'pad', () => drag('#sound-pad', (k, r) => [r.w * .35 * Math.sin(k * Math.PI * 4), r.h * .35 * Math.cos(k * Math.PI * 3)]));
       if (id === 'drums') await drums();
       // The Mixer's live display with music playing: the shown strip's spectrum
@@ -198,7 +206,7 @@ try {
     await win.send('Performance.enable', {});
     await instrument(); await sleep(600);
     await win.send('Emulation.setCPUThrottlingRate', {rate: 4});
-    await phase('mixer window', 'knob', () => drag(knobSel, (k) => [0, -60 * Math.sin(k * Math.PI * 3)]));
+    await turn('mixer window');
     await phase('mixer window', 'meters', () => sleep(PHASE_MS));
     await win.send('Emulation.setCPUThrottlingRate', {rate: 1});
     on = page; await win.close();
@@ -247,6 +255,7 @@ try {
     if (r.phase !== 'idle') assert.ok(r.longMax <= LIMIT.long, `${tag}: a long task of ${r.longMax} ms (limit ${LIMIT.long})`);
     assert.ok(r.dispPerFrame <= LIMIT.displayPerFrame, `${tag}: the display repainted ${r.dispPerFrame}× per frame`);
     if (r.phase !== 'idle') assert.ok(r.fps >= LIMIT.minFps, `${tag}: ${r.fps} fps (least ${LIMIT.minFps})`);
+    if (/^mixer/.test(r.panel) && r.phase === 'knob') assert.ok(r.turned > 20, `${tag}: the knob turned (${r.turned} values)`);
     if (r.panel === 'export') {
       assert.ok(r.longMax <= LIMIT.playLong, `${tag}: a long task of ${r.longMax} ms while the fraction steps (limit ${LIMIT.playLong})`);
       assert.ok(r.moves >= 10, `${tag}: the percent moved (${r.moves} points)`);

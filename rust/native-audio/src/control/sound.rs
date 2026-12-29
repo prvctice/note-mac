@@ -865,7 +865,7 @@ impl Host {
         let macros = custom
             .as_ref()
             .filter(|_| parts.body.is_some())
-            .map(|(id, compiled, _)| self.controls_on_track(id, compiled, track).macros());
+            .map(|(id, compiled, _)| self.heard_on_track(id, compiled, track).macros());
         let layout = self.sound_fields.next_layout();
         Ok(Some(Live::for_track(
             parts,
@@ -886,7 +886,7 @@ impl Host {
             .set
             .read(|set| set.custom(id).map(|c| c.compiled().clone()))?;
         compiled.chain()?;
-        let macros = self.controls_on_track(id, &compiled, track).macros();
+        let macros = self.heard_on_track(id, &compiled, track).macros();
         let layout = self.sound_fields.next_layout();
         Live::copy_of(id, &compiled, macros, f64::from(self.rate), layout)
     }
@@ -938,7 +938,7 @@ impl Host {
             choice,
             generation,
             copy: plays[track].bus == TrackBus::Copy,
-            rack: self.track_racked(track),
+            rack: self.track_apart(track),
         }
     }
     /// The calibrated bus head of what a track plays.
@@ -1076,7 +1076,7 @@ impl Host {
             };
             let Some(macros) = self.custom.set.read(|set| {
                 set.custom(&id)
-                    .map(|c| self.controls_on_track(&id, c.compiled(), track).macros())
+                    .map(|c| self.heard_on_track(&id, c.compiled(), track).macros())
             }) else {
                 continue;
             };

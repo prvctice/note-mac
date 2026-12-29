@@ -72,7 +72,7 @@ On the website (Chrome) the key goes from the page to the audio thread as a mess
 
 ### Desktop: how many voices before it crackles
 
-`callback_cost chords <instrument>` (paced as the app runs: a real-time thread in an audio workgroup with the callback's deadline): one instrument on one track; every 2 s the song lets go of its chord and strikes a bigger one (4, 8, 12, 16, 24, 32, 40, 48, 56, 64 keys, spread over the keyboard), each held; the last chord's release tails ring under the next. "Voices" counts every sound the engine is making, tails included. A step "crackles" when 2 or more of its callbacks miss their deadline; the run stops after two crackling steps. These are song notes: one player can hold at most 32 keys (`NoteBus::new(32)`), and the engine sounds at most 96 voices (`VOICES`).
+`callback_cost chords <instrument>` (paced as the app runs: a real-time thread in an audio workgroup with the callback's deadline): one instrument on one track; every 2 s the song lets go of its chord and strikes a bigger one (4, 8, 12, 16, 24, 32, 40, 48, 56, 64 keys, spread over the keyboard), each held; the last chord's release tails ring under the next. "Voices" counts every sound the engine is making, tails included. A step "crackles" when 2 or more of its callbacks miss their deadline; the run stops after two crackling steps. These are song notes; when this was measured the player and the song held at most 32 notes together (now [80 on the desktop](#desktop-how-many-notes-are-held)), and the engine sounds at most 96 voices (`VOICES`).
 
 The figure is the biggest chord that kept up, and how many voices were sounding then; "all 96" means it never crackled; the percentage is the busiest 0.1 % of callbacks with all 96 voices sounding.
 
@@ -91,6 +91,20 @@ The figure is the biggest chord that kept up, and how many voices were sounding 
 | Drums (all 12 of the kit's sounds on every sixteenth at 120 bpm, 96 hits a second) | 30 voices, 19 % | 29 voices, 16 % | 24 voices, 23 % | 40 % | 40 % |
 
 The Piano at 256 reaches 98 % in its busiest moments with 96 voices (the strike of a 56-key chord): it did not crackle in three runs, but it has nothing to spare there.
+
+### Desktop: how many notes are held
+
+The player and the song together hold at most 80 notes (`control::HELD_VOICES`): the renderer's 96 voices less 16 kept free for what lands on top, which is all twelve drum pads and the chords' bass. A note's layers are inside its one voice; the Grand, the Organ and every library instrument count one voice a note, and a mono instrument's held keys share one. Release tails count against the same 80, oldest faded first: 32 of them, or as many as the biggest chord still ringing, so letting go of a big chord does not cut it. Past 80 a new note takes the place of one held note, which fades out (a doubled backing note first; never a key the player holds while the song has one to give). A voice that is fading keeps its slot for about a tenth of a second, so a chord of more than about 48 changed straight into another, or more than 16 new notes in a tenth of a second on a full house, leaves some of the new notes out. The website holds 32 (one core, 64 voices). Under 32 held notes nothing sounds different.
+
+Cost, paced `callback_cost` at 256 frames (typical / busiest 0.1 % of the deadline, on a Mac in use, load average 5-7), 32 held before and 80 after:
+
+| Song | 32 | 80 |
+|---|---|---|
+| `DRUMS=1 RACKS=max CHORD=1 pianos 4 stock` (32 notes held), three runs | 25-28 / 45-46 % | 21-29 / 36-48 % (the same within the runs' spread) |
+| `RAMP=32,48,64,80 chords note-electric-piano`, the 80-key step | 17 / 30 % | 15 / 31 % |
+| `RAMP=32,48,64,80 chords note-piano`, the 80-key step | 19 / 32 % | 16 / 36 % |
+
+No callback was late in any of them. That ramp changes chord to bigger chord at once, past what 96 voices take: it left 16 new notes out before and 47-48 after, and faded 89-156 tails before and 32 after.
 
 ### Desktop: four busy tracks of each instrument
 
@@ -127,7 +141,7 @@ Typical / busiest 0.1 % / worst share of the deadline; late callbacks a minute. 
 
 A minute of each (61 s runs) at 128 and at 256: **0 late callbacks** in all four. The ordinary song: 38 % typical, 46 % busiest at both; the worst case: 51 % typical, 86–87 % busiest.
 
-Headroom in voices (`RAMP=4,...,32` on top of the song: the player's chords on the armed track, growing every 2 s, up to 32 keys, the most one player holds):
+Headroom in voices (`RAMP=4,...,32` on top of the song: the player's chords on the armed track, growing every 2 s, up to 32 keys, the most one player held when this was measured):
 
 | Song | 128 | 256 |
 |---|---|---|

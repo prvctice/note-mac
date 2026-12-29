@@ -73,6 +73,9 @@ impl Sound {
 #[derive(Clone, Copy, Debug)]
 pub struct Meter<'a> {
     pub bar: f64,
+    /// The beats of one step of it, what the line walks
+    /// ([`crate::signature::TimeSignature::felt`]).
+    pub unit: f64,
     pub cycle: Option<(f64, f64)>,
     /// The notes of a bass already recorded, as the ruler's beats from and
     /// to: this one is silent under them.
@@ -108,6 +111,13 @@ impl Meter<'_> {
             4.0
         }
     }
+    fn unit(&self) -> f64 {
+        if self.unit.is_finite() && self.unit >= 0.5 {
+            self.unit
+        } else {
+            1.0
+        }
+    }
     /// How far into its bar the clock's `beat` is.
     fn into_bar(&self, beat: f64) -> f64 {
         self.place(beat).rem_euclid(self.bar())
@@ -123,8 +133,8 @@ impl Meter<'_> {
     fn step(&self, beat: f64) -> Step {
         Step {
             beat,
-            index: self.into_bar(beat + SAME).floor() as usize,
-            count: (self.bar() - SAME).ceil() as usize,
+            index: (self.into_bar(beat + SAME) / self.unit()).floor() as usize,
+            count: (self.bar() / self.unit() - SAME).ceil() as usize,
         }
     }
     /// The next beat of a bar after `beat`, or the loop coming round if that
@@ -132,7 +142,7 @@ impl Meter<'_> {
     fn next(&self, beat: f64) -> Step {
         let from = beat + SAME;
         let into = self.into_bar(from);
-        let mut ahead = (into.floor() + 1.0).min(self.bar()) - into;
+        let mut ahead = (((into / self.unit()).floor() + 1.0) * self.unit()).min(self.bar()) - into;
         if let Some((start, length)) = self.cycle.filter(|c| c.1 > SAME) {
             ahead = ahead.min(start + length - self.place(from));
         }
@@ -488,7 +498,7 @@ impl Bassist {
             let next = meter.next(on);
             let last = meter.step(on);
             let early = (next.beat - on) * spb;
-            let late = (meter.into_bar(on + SAME) % 1.0) * spb;
+            let late = (meter.into_bar(on + SAME) % meter.unit()) * spb;
             let counts = early <= NEAR && (next.strong() || self.note.is_none());
             if counts || self.note.is_none() || late <= if last.strong() { NEAR } else { ON_BEAT } {
                 self.strike(root(line.reached), clock, &mut out);

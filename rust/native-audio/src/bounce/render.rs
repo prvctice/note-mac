@@ -221,6 +221,9 @@ impl Bounce {
             peak,
             reduction_db: trace.iter().copied().fold(0.0, f32::max),
             missing_takes: self.missing.len() as u32,
+            float_for_headroom: false,
+            loudness: None,
+            true_peak: None,
         })
     }
     /// Render exactly `frames` frames from beat 0 into `sink`: the song and
@@ -277,6 +280,9 @@ impl Bounce {
             peak,
             reduction_db: deepest,
             missing_takes: self.missing.len() as u32,
+            float_for_headroom: false,
+            loudness: None,
+            true_peak: None,
         })
     }
     /// The output limiter's deepest reduction since this was last asked (dB).

@@ -25,18 +25,39 @@ pub struct Context {
     pub length: f64,
     pub looping: bool,
     pub quantize: [f64; crate::config::TRACK_COUNT],
+    /// How far each track's quantize moves a note, 0–1.
+    pub strength: [f64; crate::config::TRACK_COUNT],
     /// Beats a bar (the meter): the coarsest line of the editing grid.
     pub bar: f64,
+    /// The beats of one felt beat ([`edit::grid_step`]).
+    pub beat: f64,
+    /// A snap grid the player chose (a triplet's beats); 0: the zoom's.
+    pub snap_step: f64,
 }
 impl Context {
-    /// The grid a note on `track` moves on at `pixels_per_beat`: its track's
-    /// quantize, else the shared zoom grid (`timeline_edit::grid_step`).
+    /// Track `track`'s quantize.
+    pub fn quant(&self, track: usize) -> crate::loop_format::Quant {
+        crate::loop_format::Quant {
+            step: self.quantize.get(track).copied().unwrap_or(0.0),
+            strength: self.strength.get(track).copied().unwrap_or(1.0),
+        }
+    }
+    /// The grid at a zoom: the chosen snap grid, else `timeline_edit::grid_step`.
+    pub fn zoom_grid(&self, pixels_per_beat: f64, bar: f64) -> f64 {
+        if self.snap_step > 0.0 {
+            self.snap_step
+        } else {
+            edit::grid_step(pixels_per_beat, bar, self.beat)
+        }
+    }
+    /// The grid a note on `track` moves on at `pixels_per_beat`: the chosen
+    /// snap grid, else its track's quantize, else the zoom's.
     pub fn note_grid(&self, track: usize, pixels_per_beat: f64) -> f64 {
         let q = self.quantize.get(track).copied().unwrap_or(0.0);
-        if q > 0.0 {
+        if q > 0.0 && self.snap_step <= 0.0 {
             q
         } else {
-            edit::grid_step(pixels_per_beat, self.bar)
+            self.zoom_grid(pixels_per_beat, self.bar)
         }
     }
 }
@@ -408,7 +429,7 @@ impl NoteEditor {
             fit_note(
                 &mut fitted,
                 *change,
-                context.quantize.get(note.track).copied().unwrap_or(0.0),
+                context.quant(note.track),
                 context.length,
                 context.looping,
             );
@@ -580,7 +601,10 @@ mod tests {
                 length: 4.0,
                 looping: true,
                 quantize: [0.0; crate::config::TRACK_COUNT],
+                strength: [1.0; crate::config::TRACK_COUNT],
+                snap_step: 0.0,
                 bar: 4.0,
+                beat: 1.0,
             },
         }
     }

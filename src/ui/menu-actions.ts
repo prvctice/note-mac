@@ -4,7 +4,8 @@
 
      settings                                    Settings in its own window (or that window to the front)
      home                                        the Home plate, open or closed (src/ui/home/home.ts; ⇧⌘H)
-     help, shortcuts                             Help at Playing, at Keyboard shortcuts
+     help, shortcuts                             Help at Playing, at Keyboard shortcuts (Tutorials on the web never comes
+                                                 here: src-tauri/src/menu.rs opens it in the browser)
      view-play, view-drums, view-sound,          toggle those panels (as their doors do)
      view-visual
      view-mixer, view-library                    the panels `mixer` and `library` once registered on the host; until
@@ -21,6 +22,7 @@
      select-all, duplicate, delete               the edits of a focused side panel that has its own (the drum steps),
                                                  else the Tracks band's on its selection (only while it shows them)
      split                                       the Tracks band's
+     section-duplicate, -move, -insert, -delete  the ruler's range on every track
      play-stop, record, to-start                 the transport's own commands
      click, loop                                 the rail's click and the Display's ↻
      count-in-off, count-in-1, count-in-2        the instrument's count-in
@@ -38,7 +40,7 @@ import type {EditName} from './edit-menu.js';
 import type {Songs} from '../desktop/songs.js';
 
 export const MENU_ACTIONS = ['settings', 'home', 'help', 'shortcuts', 'new-song', 'open-song-file', 'save-song-file', 'import-midi-file', 'import-audio-file', 'import-instrument-file', 'import-kit-file', 'import-chain-file', 'export-audio', 'export-midi', 'export-stems', 'export-dawproject', 'export-video',
-  'undo', 'redo', 'duplicate', 'split', 'delete', 'select-all', 'play-stop', 'record', 'to-start', 'click', 'loop',
+  'undo', 'redo', 'duplicate', 'split', 'section-duplicate', 'section-move', 'section-insert', 'section-delete', 'delete', 'select-all', 'play-stop', 'record', 'to-start', 'click', 'loop',
   'count-in-off', 'count-in-1', 'count-in-2', 'view-play', 'view-sound', 'view-visual', 'view-mixer', 'view-drums',
   'view-library', 'view-tracks', 'view-keys'] as const;
 export type MenuAction = typeof MENU_ACTIONS[number];
@@ -118,6 +120,10 @@ export function connectMenuActions(o: MenuActionParts): MenuActions {
     'select-all': () => edit('selectAll'),
     'duplicate': () => edit('duplicate'),
     'split': () => !!t?.edits.run('split'),
+    'section-duplicate': () => { t?.section('duplicate'); return !!t; },
+    'section-move': () => { t?.section('move'); return !!t; },
+    'section-insert': () => { t?.section('insert'); return !!t; },
+    'section-delete': () => { t?.section('delete'); return !!t; },
     'delete': () => edit('delete'),
     'play-stop': () => !!t?.transport('playStop'),
     'record': () => !!t?.transport('record'),

@@ -26,6 +26,7 @@ fn parameters(v: &Value) -> Result<Parameters> {
         gain: number(&a[0])?,
         pan: number(&a[1])?,
         eq: [number(&a[2])?, number(&a[3])?, number(&a[4])?],
+        cut: 0.0,
     })
 }
 fn main() -> Result<()> {

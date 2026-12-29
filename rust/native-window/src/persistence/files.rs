@@ -15,6 +15,17 @@ pub(super) struct StoredLoop {
     /// The song's mix as stored (`note_core::song_mix`; None: an older song).
     pub mix: Option<Value>,
 }
+/// Why a saved file was not read. Only what is wrong with the file itself may
+/// move it; a failure to get at it says nothing about what it holds.
+#[derive(Debug)]
+pub(super) enum ReadError {
+    /// Damaged, or holding what this NOTE cannot open.
+    Damaged(String),
+    /// Written by a newer NOTE.
+    Newer,
+    /// Permission or I/O: the same file may read fine a moment later.
+    Unreadable(String),
+}
 pub(super) struct Files {
     dir: PathBuf,
     _lock: File,
@@ -66,40 +77,58 @@ impl Files {
             Err(e) => Err(e.to_string()),
         }
     }
-    pub fn read(&self) -> Result<Option<StoredLoop>, String> {
+    pub fn read(&self) -> Result<Option<StoredLoop>, ReadError> {
         let Some(value) = self.read_value()? else {
             return Ok(None);
         };
+        if value["version"]
+            .as_f64()
+            .is_some_and(|v| v > f64::from(note_core::loop_format::LATEST_VERSION))
+        {
+            return Err(ReadError::Newer);
+        }
         let data: looper::Document =
             note_core::loop_format::sanitize_audio(&value, note_core::config::TRACK_COUNT)
-                .ok_or("The saved loop has an invalid format.")?
+                .ok_or_else(|| ReadError::Damaged("The saved loop has an invalid format.".into()))?
                 .into();
-        Host::validate_loop_document(&data)?;
+        Host::validate_loop_document(&data).map_err(ReadError::Damaged)?;
         let bpm = value["bpm"]
             .as_f64()
             .filter(|n| n.is_finite() && (40.0..=220.0).contains(n));
         let mix = value.get("mix").filter(|m| m.is_object()).cloned();
         Ok(Some(StoredLoop { data, bpm, mix }))
     }
-    pub fn read_value(&self) -> Result<Option<Value>, String> {
-        self.check_target()?;
+    pub fn read_value(&self) -> Result<Option<Value>, ReadError> {
+        let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+        match fs::symlink_metadata(self.target()) {
+            Ok(m) if m.file_type().is_symlink() || !m.is_file() => {
+                return Err(ReadError::Damaged(format!(
+                    "The saved {} path is not a regular file.",
+                    self.name
+                )))
+            }
+            Ok(_) => (),
+            Err(e) if gone(&e) => return Ok(None),
+            Err(e) => return Err(ReadError::Unreadable(e.to_string())),
+        }
         let file = match File::open(self.target()) {
             Ok(file) => file,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(e.to_string()),
+            Err(e) if gone(&e) => return Ok(None),
+            Err(e) => return Err(ReadError::Unreadable(e.to_string())),
         };
         let mut bytes = Vec::new();
         file.take(MAX_FILE_BYTES + 1)
             .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| ReadError::Unreadable(e.to_string()))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(format!(
+            return Err(ReadError::Damaged(format!(
                 "The saved {} exceeds the native file size limit.",
                 self.name
-            ));
+            )));
         }
-        let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|e| format!("The saved {} could not be read: {e}", self.name))?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|e| {
+            ReadError::Damaged(format!("The saved {} could not be read: {e}", self.name))
+        })?;
         Ok(Some(value))
     }
     pub fn commit(&self, bytes: Option<&[u8]>, ticket: u32) -> Result<Option<String>, String> {
@@ -116,7 +145,7 @@ impl Files {
             let Some(bytes) = bytes else {
                 // An emptied loop (Clear all) never deletes the song's file: it
                 // moves aside under songs/cleared/, recoverable.
-                return self.move_aside(&ticket.to_string());
+                return self.move_aside(crate::songs::CLEARED, &ticket.to_string());
             };
             let staging = self.dir.join(format!(
                 ".{}.{}.{}.tmp",
@@ -158,23 +187,43 @@ impl Files {
     pub fn set_aside(&self) -> Result<(), String> {
         let _files = (self.name == FILE_NAME).then(super::loop_file_lock);
         self.check_target()?;
-        self.move_aside("unrestored")
+        self.move_aside(crate::songs::CLEARED, "unrestored")
     }
-    /// Move the file under songs/cleared/ (call with the loop file's lock).
-    fn move_aside(&self, tag: &str) -> Result<(), String> {
+    /// A file that cannot be used, moved out of the way of the next save and
+    /// kept under songs/unreadable/ (whatever it is, a link included).
+    pub fn set_unusable_aside(&self) -> Result<(), String> {
+        let _files = (self.name == FILE_NAME).then(super::loop_file_lock);
+        self.move_aside(crate::songs::UNREADABLE, "kept")
+    }
+    /// A copy of the file as it is, before a save replaces what could not be
+    /// restored from it.
+    pub fn keep_copy(&self) -> Result<(), String> {
+        let _files = (self.name == FILE_NAME).then(super::loop_file_lock);
+        self.check_target()?;
         if !self.target().exists() {
             return Ok(());
         }
-        let aside = self.dir.join(crate::songs::DIR).join(crate::songs::CLEARED);
+        let to = self.aside_path(crate::songs::UNREADABLE, "as-it-was")?;
+        fs::copy(self.target(), to).map(|_| ()).map_err(|e| e.to_string())
+    }
+    fn aside_path(&self, folder: &str, tag: &str) -> Result<PathBuf, String> {
+        let aside = self.dir.join(crate::songs::DIR).join(folder);
         fs::create_dir_all(&aside).map_err(|e| e.to_string())?;
-        let to = aside.join(format!(
+        Ok(aside.join(format!(
             "{}-{}-{tag}.json",
             self.staging,
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis()
-        ));
+        )))
+    }
+    /// Move the file under songs/`folder`/ (call with the loop file's lock).
+    fn move_aside(&self, folder: &str, tag: &str) -> Result<(), String> {
+        if fs::symlink_metadata(self.target()).is_err() {
+            return Ok(());
+        }
+        let to = self.aside_path(folder, tag)?;
         match fs::rename(self.target(), to) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

@@ -1,20 +1,83 @@
 //! Stored loop schema and take-group normalization. No clocks or host effects.
 //! The native structures are independent of the browser's JSON byte-buffer ABI.
+use crate::signature::TimeSignature;
 use crate::config::LEGACY_TRACKS;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod lanes;
+mod shared;
+pub use lanes::{lane_key, LaneControl};
+pub(crate) use shared::shift_keys;
+pub use shared::{SharedChannel, SharedControl, SharedEdit, SHARED_VERSION};
+
 pub const MAX_BEATS: f64 = 4096.0;
-/// The newest song format this build reads and writes (volume automation: version 8).
-pub const LATEST_VERSION: u8 = 9;
+/// The newest song format this build reads and writes (editing, shared channels and automation: version 10).
+pub const LATEST_VERSION: u8 = 10;
 /// The version of a song that holds recorded movement, or an audio part that
 /// says which tempo it counts at. Songs with neither are stored as they were
 /// before (at most 8).
 pub const MOVES_VERSION: u8 = 9;
 pub const MAX_NOTES: usize = 65_536;
-pub const GRID: [f64; 4] = [0.0, 1.0, 0.5, 0.25];
+/// The grids a track can quantize to, in beats: off, 1/4, 1/8, 1/16 and the
+/// triplets of each (three in the time of two).
+pub const GRID: [f64; 7] = [0.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0];
+/// The first of [`GRID`]'s triplets; a song that uses one needs
+/// [`EDITING_VERSION`].
+pub const FIRST_TRIPLET: usize = 4;
+/// The version of a song that uses anything of version 10: a triplet quantize
+/// or a quantize strength under 100%.
+pub const EDITING_VERSION: u8 = 10;
+
+/// A track's quantize: the grid's step in beats (0: off) and how far a note
+/// moves toward it (1: all the way).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quant {
+    pub step: f64,
+    pub strength: f64,
+}
+impl From<f64> for Quant {
+    fn from(step: f64) -> Self {
+        Self { step, strength: 1.0 }
+    }
+}
+/// A strength as a song keeps it.
+pub fn clean_strength(strength: f64) -> f64 {
+    if strength.is_finite() {
+        strength.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+/// No track pulls its notes less than all the way.
+pub fn full_strength(strength: &[f64]) -> bool {
+    strength.iter().all(|&s| s == 1.0)
+}
+/// The version a song needs for its quantize: [`EDITING_VERSION`] with a
+/// triplet grid, a strength under 100%, or an audio part with a volume or a
+/// fade (an older build would sound it otherwise), else `version`.
+pub fn with_editing(
+    version: u8,
+    quantize: &[f64],
+    strength: &[f64],
+    layers: &[Layer],
+    meter: Option<TimeSignature>,
+    drums: Option<&crate::drum_machine::DrumMachine>,
+) -> u8 {
+    let triplet = quantize.iter().any(|q| GRID[FIRST_TRIPLET..].contains(q));
+    let partial = quantize.iter().enumerate().any(|(t, &q)| {
+        q != 0.0 && strength.get(t).is_some_and(|&s| s != 1.0)
+    });
+    let shaped = layers.iter().any(|l| l.audio.as_ref().is_some_and(AudioClip::shaped));
+    let timed = meter.is_some_and(|m| !m.is_common()) || drums.is_some_and(|d| d.refitted());
+    if triplet || partial || shaped || timed {
+        version.max(EDITING_VERSION)
+    } else {
+        version
+    }
+}
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// Round a musical reach up to complete bars, with the Looper boundary tolerance.
@@ -90,8 +153,78 @@ pub struct AudioClip {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub tempo: Option<f64>,
+    /// The part's volume in dB ([`GAIN_DB`]; 0: the take as recorded). A
+    /// song that uses it, or a fade, needs [`EDITING_VERSION`].
+    #[serde(default, skip_serializing_if = "unity")]
+    #[cfg_attr(feature = "typescript", ts(optional, as = "Option<f64>"))]
+    pub gain: f64,
+    /// The fade in and the fade out, each `[start, end]` in beats from `at`,
+    /// so they stay with the audio when the part moves and both halves of a
+    /// split sound as the whole did.
+    #[serde(default, rename = "fadeIn", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub fade_in: Option<[f64; 2]>,
+    #[serde(default, rename = "fadeOut", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub fade_out: Option<[f64; 2]>,
+}
+/// The range of an audio part's volume, in dB.
+pub const GAIN_DB: [f64; 2] = [-60.0, 12.0];
+fn unity(gain: &f64) -> bool {
+    *gain == 0.0
+}
+pub fn clean_gain(db: f64) -> f64 {
+    if db.is_finite() {
+        db.clamp(GAIN_DB[0], GAIN_DB[1])
+    } else {
+        0.0
+    }
+}
+fn valid_fade([from, to]: [f64; 2]) -> bool {
+    from.is_finite() && to.is_finite() && from.abs() <= 2.0 * MAX_BEATS && to <= 2.0 * MAX_BEATS && to > from
 }
 impl AudioClip {
+    /// It sounds other than the take itself does.
+    pub fn shaped(&self) -> bool {
+        self.gain != 0.0 || self.fade_in.is_some() || self.fade_out.is_some()
+    }
+    /// The fade in's length from the part's start, in beats.
+    pub fn fade_in_beats(&self, [start, end]: [f64; 2]) -> f64 {
+        self.fade_in.map_or(0.0, |r| (self.at + r[1] - start).clamp(0.0, (end - start).max(0.0)))
+    }
+    /// The fade out's length back from the part's end, in beats.
+    pub fn fade_out_beats(&self, [start, end]: [f64; 2]) -> f64 {
+        self.fade_out.map_or(0.0, |r| (end - self.at - r[0]).clamp(0.0, (end - start).max(0.0)))
+    }
+    /// A fade of `beats` from the part's start (0: none).
+    pub fn set_fade_in(&mut self, start: f64, beats: f64) {
+        self.fade_in = (beats > 1e-9).then(|| [start - self.at, start - self.at + beats]);
+    }
+    /// A fade of `beats` up to the part's end (0: none).
+    pub fn set_fade_out(&mut self, end: f64, beats: f64) {
+        self.fade_out = (beats > 1e-9).then(|| [end - beats - self.at, end - self.at]);
+    }
+    /// The part's span changed from `was` to `now` by a trim: a fade at an
+    /// edge that moved follows it, keeping its length.
+    pub fn refade(&mut self, was: [f64; 2], now: [f64; 2]) {
+        let (head, tail) = (self.fade_in_beats(was), self.fade_out_beats(was));
+        let room = now[1] - now[0];
+        if was[0] != now[0] {
+            self.set_fade_in(now[0], head.min(room));
+        }
+        if was[1] != now[1] {
+            self.set_fade_out(now[1], tail.min(room));
+        }
+    }
+    /// A split at song beat `at`: what the halves keep. A fade across the cut
+    /// stays on both, so they sound as the whole did.
+    pub fn halves(&self, at: f64) -> (Self, Self) {
+        let cut = at - self.at;
+        let (mut left, mut right) = (self.clone(), self.clone());
+        left.fade_out = left.fade_out.filter(|r| r[0] < cut - 1e-9);
+        right.fade_in = right.fade_in.filter(|r| r[1] > cut + 1e-9);
+        (left, right)
+    }
     /// The whole of take `id` from song beat `at`, following the song when
     /// the take's own tempo is known.
     pub fn new(id: impl Into<String>, at: f64) -> Self {
@@ -99,6 +232,9 @@ impl AudioClip {
             id: id.into(),
             at,
             tempo: None,
+            gain: 0.0,
+            fade_in: None,
+            fade_out: None,
         }
     }
 }
@@ -399,13 +535,15 @@ impl Rack {
     }
 }
 /// Which strip a rack belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(tag = "kind", content = "track", rename_all = "camelCase")]
 pub enum RackStrip {
     Track(usize),
     Drums,
     Master,
+    /// A shared effect channel, by its id ([`SharedChannel::id`]).
+    Shared(u32),
 }
 impl RackStrip {
     pub fn volume_key(self) -> String {
@@ -413,6 +551,7 @@ impl RackStrip {
             Self::Track(t) => format!("track{t}"),
             Self::Drums => "drums".into(),
             Self::Master => "master".into(),
+            Self::Shared(id) => format!("shared{id}"),
         }
     }
 }
@@ -445,6 +584,10 @@ pub struct SongRacks {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[cfg_attr(feature = "typescript", ts(optional, type = "Record<string, [number, number][]>"))]
     pub volume: BTreeMap<String, Vec<[f64; 2]>>,
+    /// Automation of every other control, by [`lane_key`] (version 10).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(optional, type = "Record<string, [number, number][]>"))]
+    pub lanes: BTreeMap<String, Vec<[f64; 2]>>,
     #[serde(default)]
     pub tracks: Vec<Option<Rack>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -453,11 +596,18 @@ pub struct SongRacks {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub master: Option<Rack>,
+    /// The shared effect channels, in the order the Mixer shows them
+    /// (version 10).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "typescript", ts(optional, as = "Option<Vec<SharedChannel>>"))]
+    pub shared: Vec<SharedChannel>,
 }
 impl SongRacks {
     /// No strip has a unit.
     pub fn is_empty(&self) -> bool {
         self.volume.is_empty()
+            && self.lanes.is_empty()
+            && self.shared.is_empty()
             && self.tracks.iter().flatten().all(|r| r.units.is_empty())
             && self.drums.as_ref().is_none_or(|r| r.units.is_empty())
             && self.master.as_ref().is_none_or(|r| r.units.is_empty())
@@ -467,12 +617,14 @@ impl SongRacks {
             RackStrip::Track(t) => self.tracks.get(t)?.as_ref(),
             RackStrip::Drums => self.drums.as_ref(),
             RackStrip::Master => self.master.as_ref(),
+            RackStrip::Shared(id) => self.channel(id)?.rack.as_ref(),
         }
     }
     /// Put `rack` on `strip` (`None`, or a rack without units: none);
     /// `tracks` long.
     pub fn set(&mut self, strip: RackStrip, rack: Option<Rack>, tracks: usize) {
         let rack = rack.filter(|r| !r.units.is_empty());
+        let was = if self.lanes.is_empty() { None } else { self.get(strip).cloned() };
         match strip {
             RackStrip::Track(t) => {
                 if self.tracks.len() < tracks {
@@ -484,7 +636,13 @@ impl SongRacks {
             }
             RackStrip::Drums => self.drums = rack,
             RackStrip::Master => self.master = rack,
+            RackStrip::Shared(id) => {
+                if let Some(c) = self.channel_mut(id) {
+                    c.rack = rack;
+                }
+            }
         }
+        self.drop_effect_lanes(strip, was.as_ref());
     }
     /// Decode each strip and each volume lane independently. A damaged
     /// strip in a local autosave must not erase any other mix data. Imports
@@ -511,7 +669,12 @@ impl SongRacks {
             master: strip(&value["master"]),
             drums: strip(&value["drums"]),
             volume: BTreeMap::new(),
+            lanes: BTreeMap::new(),
+            shared: Vec::new(),
         };
+        let (shared, whole) = Self::read_shared(value.get("shared"), tracks);
+        racks.shared = shared;
+        intact &= whole;
         if let Some(raw) = value.get("tracks") {
             intact &= raw.as_array().is_some_and(|list| list.iter().skip(tracks).all(Value::is_null));
         }
@@ -519,7 +682,8 @@ impl SongRacks {
             intact &= raw.is_object();
             for (key, lane) in raw.as_object().into_iter().flatten() {
                 let known = matches!(key.as_str(), "master" | "drums")
-                    || (0..tracks).any(|t| *key == RackStrip::Track(t).volume_key());
+                    || (0..tracks).any(|t| *key == RackStrip::Track(t).volume_key())
+                    || racks.shared.iter().any(|c| *key == RackStrip::Shared(c.id).volume_key());
                 if known && lane.as_array().is_some_and(|points| points.len() <= 512) {
                     if let Ok(points) = Vec::<[f64; 2]>::deserialize(lane) {
                         if valid_volume(&points) {
@@ -533,6 +697,7 @@ impl SongRacks {
                 intact = false;
             }
         }
+        intact &= racks.read_lanes(value.get("lanes"), tracks);
         ((!racks.is_empty()).then_some(racks), intact)
     }
 
@@ -547,9 +712,12 @@ impl SongRacks {
 }
 /// The version a song needs with its racks: at least 7 when a strip has a
 /// unit (an older build refuses the song rather than play it without its
-/// effects and drop them on its next save), else `version`.
+/// effects and drop them on its next save), 8 with a volume lane and
+/// [`SHARED_VERSION`] with a shared channel or another lane, else `version`.
 pub fn with_racks(version: u8, racks: Option<&SongRacks>) -> u8 {
-    if racks.is_some_and(|r| !r.volume.is_empty()) {
+    if racks.is_some_and(|r| !r.shared.is_empty() || !r.lanes.is_empty()) {
+        version.max(SHARED_VERSION)
+    } else if racks.is_some_and(|r| !r.volume.is_empty()) {
         version.max(8)
     } else if racks.is_some_and(|r| !r.is_empty()) {
         version.max(7)
@@ -778,17 +946,37 @@ impl Layer {
     pub fn before_trim(&self, note: &LoopNote) -> bool {
         before_trim(self.trimmed, self.span, note)
     }
+    /// The recorded wheels moved by `delta` beats. `keep_prefix`: points a
+    /// trim hides may lie before the song. Without it, one point at the
+    /// song's start holds the state the wheels had there.
     pub fn shifted_wheels(&self, delta: f64, keep_prefix: bool) -> Vec<WheelPoint> {
-        let earliest = if keep_prefix { -MAX_BEATS } else { 0.0 };
-        self.wheels.iter().map(|p| WheelPoint {
-            beat: (p.beat + delta).clamp(earliest, MAX_BEATS), ..*p
-        }).collect()
+        let mut points: Vec<_> = self.wheels.iter().map(|p| WheelPoint {
+            beat: (p.beat + delta).clamp(-MAX_BEATS, MAX_BEATS), ..*p
+        }).collect();
+        if !keep_prefix {
+            let first = points.partition_point(|p| p.beat < 0.0);
+            let held = first.checked_sub(1).map(|i| WheelPoint { beat: 0.0, ..points[i] });
+            let replaced = points.get(first).is_some_and(|p| p.beat <= 1e-9);
+            points.splice(..first, held.filter(|_| !replaced));
+        }
+        points
     }
+    /// The recorded knob movement moved by `delta` beats, as
+    /// [`Layer::shifted_wheels`]: the point at the song's start holds the
+    /// value the knob passed there.
     pub fn shifted_moves(&self, delta: f64, keep_prefix: bool) -> Vec<MoveLane> {
-        let earliest = if keep_prefix { -MAX_BEATS } else { 0.0 };
         let mut lanes = self.moves.clone();
-        for point in lanes.iter_mut().flat_map(|l| &mut l.points) {
-            point[0] = (point[0] + delta).clamp(earliest, MAX_BEATS);
+        for lane in &mut lanes {
+            let start = lane.at(-delta);
+            for point in &mut lane.points {
+                point[0] = (point[0] + delta).clamp(-MAX_BEATS, MAX_BEATS);
+            }
+            if !keep_prefix {
+                let first = lane.points.partition_point(|p| p[0] < 0.0);
+                let replaced = lane.points.get(first).is_some_and(|p| p[0] <= 1e-9);
+                let held = start.filter(|_| first > 0 && !replaced);
+                lane.points.splice(..first, held.map(|value| [0.0, value]));
+            }
         }
         lanes
     }
@@ -1102,17 +1290,31 @@ pub fn span_delta(span: [f64; 2], delta: f64) -> f64 {
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[cfg_attr(feature = "typescript", ts(rename = "LoopDocument"))]
 pub struct LoopData {
-    #[cfg_attr(feature = "typescript", ts(type = "2 | 3 | 4 | 5 | 6 | 7 | 8 | 9"))]
+    #[cfg_attr(feature = "typescript", ts(type = "2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10"))]
     pub version: u8,
     pub length: f64,
     pub layers: Vec<Layer>,
     pub muted: Vec<bool>,
     pub soloed: Vec<bool>,
     pub quantize: Vec<f64>,
+    /// How far each track's quantize moves a note, 0–1 (version 10). Absent
+    /// while every track moves them all the way.
+    #[serde(
+        default,
+        rename = "quantizeStrength",
+        skip_serializing_if = "full_strength_vec"
+    )]
+    #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<f64>>", optional))]
+    pub strength: Vec<f64>,
     pub instruments: Vec<Option<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional))]
     pub cycle: Option<[f64; 2]>,
+    /// The song's time signature; absent: 4/4. Another needs
+    /// [`EDITING_VERSION`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional))]
+    pub meter: Option<TimeSignature>,
     /// Per-track kinds (version 3). Absent when every track is MIDI.
     #[serde(default, skip_serializing_if = "all_midi_vec")]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<TrackKind>>", optional))]
@@ -1194,6 +1396,9 @@ fn read_names(value: &Value, tracks: usize) -> Option<Vec<Option<String>>> {
 fn stores_no_count(tracks: &Option<usize>) -> bool {
     tracks.is_none_or(|n| n == LEGACY_TRACKS)
 }
+fn full_strength_vec(strength: &[f64]) -> bool {
+    full_strength(strength)
+}
 fn all_midi_vec(kinds: &[TrackKind]) -> bool {
     all_midi(kinds)
 }
@@ -1261,7 +1466,8 @@ fn header_version(data: &Value) -> Option<(bool, f64, &[Value], u8)> {
     let length = number(&data["length"])?;
     let source = data["layers"].as_array()?;
     let drums_only = version >= 4.0 && data["drums"].is_object();
-    if !integer(length)
+    // Whole beats, or halves: bars of 7/8 and 9/8.
+    if !integer(length * 2.0)
         || !(1.0..=MAX_BEATS).contains(&length)
         || (source.is_empty() && !drums_only)
     {
@@ -1328,6 +1534,13 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
             }
         })
         .collect();
+    let strength: Vec<f64> = (0..tracks)
+        .map(|t| {
+            number(&data["quantizeStrength"][t])
+                .filter(|_| v2)
+                .map_or(1.0, clean_strength)
+        })
+        .collect();
     let reach = if v2 { MAX_BEATS } else { length };
     let mut count = 0usize;
     let mut top: f64 = 0.0;
@@ -1359,10 +1572,26 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
                         None | Some(Value::Null) => None,
                         Some(tempo) => Some(number(tempo).filter(|t| valid_audio_tempo(*t))?),
                     };
+                    let gain = match value.get("gain") {
+                        None | Some(Value::Null) => 0.0,
+                        Some(gain) => clean_gain(number(gain)?),
+                    };
+                    let fade = |name: &str| -> Option<Option<[f64; 2]>> {
+                        match value.get(name) {
+                            None | Some(Value::Null) => Some(None),
+                            Some(v) => {
+                                let r = [number(&v[0])?, number(&v[1])?];
+                                valid_fade(r).then_some(Some(r))
+                            }
+                        }
+                    };
                     Some(AudioClip {
                         id: id.to_owned(),
                         at,
                         tempo,
+                        gain,
+                        fade_in: fade("fadeIn")?,
+                        fade_out: fade("fadeOut")?,
                     })
                 }
             }
@@ -1548,11 +1777,20 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
                 .map(str::to_owned)
         })
         .collect();
+    // The website's reader stays at v1/v2.
+    let meter = if audio && v2 {
+        serde_json::from_value::<TimeSignature>(data["meter"].clone()).ok().filter(|m| !m.is_common())
+    } else {
+        None
+    };
     let cycle = if v2 {
         data["cycle"].as_array().and_then(|values| {
             let start = number(values.first()?)?;
             let end = number(values.get(1)?)?;
-            (integer(start) && integer(end) && start >= 0.0 && start < end && end <= length)
+            // Whole beats, or halves in a time signature that may have them
+            // (7/8, 9/8).
+            let line = |beat: f64| integer(beat) || meter.is_some() && integer(beat * 2.0);
+            (line(start) && line(end) && start >= 0.0 && start < end && end <= length)
                 .then_some([start, end])
         })
     } else {
@@ -1605,23 +1843,29 @@ fn sanitize_with(data: &Value, tracks: usize, audio: bool) -> Option<LoopData> {
     };
     // The end set by hand (any version from 2).
     let end_set = v2 && data["endSet"].as_bool() == Some(true);
+    let mut version = with_racks(
+        version_for(&kinds, &layers, sound.as_ref(), drums.as_ref(), versioned),
+        racks.as_ref(),
+    );
+    if audio {
+        version = with_editing(version, &quantize[..used.max(in_use.unwrap_or(tracks))], &strength, &layers, meter, drums.as_ref());
+    }
     let mut data = LoopData {
         end_set,
         names,
-        version: with_racks(
-            version_for(&kinds, &layers, sound.as_ref(), drums.as_ref(), versioned),
-            racks.as_ref(),
-        ),
+        version,
         racks,
         drums,
         sound,
         length,
         cycle,
+        meter,
         kinds,
         layers,
         muted: flags("muted"),
         soloed: flags("soloed"),
         quantize,
+        strength,
         instruments,
         tracks: in_use,
     };
@@ -1638,6 +1882,7 @@ impl LoopData {
             self.muted.truncate(n);
             self.soloed.truncate(n);
             self.quantize.truncate(n);
+            self.strength.truncate(n);
             self.instruments.truncate(n);
             self.kinds.truncate(n);
             if let Some(sound) = &mut self.sound {
@@ -1670,6 +1915,9 @@ impl LoopData {
         }
         for t in n..self.quantize.len() {
             self.quantize[t] = 0.0;
+        }
+        for t in n..self.strength.len() {
+            self.strength[t] = 1.0;
         }
         for t in n..self.instruments.len() {
             self.instruments[t] = None;
@@ -1864,6 +2112,22 @@ pub extern "C" fn note_loop_format_live_buffers() -> usize {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_range_on_the_bar_lines_of_seven_eight_is_kept() {
+        let mut song = json!({"version": 10, "length": 10.5, "meter": "7/8", "cycle": [3.5, 7],
+            "layers": [{"track": 0, "span": [0, 7], "notes": [{"id": 1, "beat": 0, "midi": 60, "duration": 1, "velocity": 0.5}]}]});
+        let read = |song: &Value| sanitize_audio(song, 2).unwrap().cycle;
+        assert_eq!(read(&song), Some([3.5, 7.0]));
+        for refused in [json!([3.25, 7]), json!([7, 3.5]), json!([7, 14])] {
+            song["cycle"] = refused;
+            assert_eq!(read(&song), None);
+        }
+        // In 4/4 a range is whole beats, as it always was.
+        song["cycle"] = json!([3.5, 7]);
+        song.as_object_mut().unwrap().remove("meter");
+        assert_eq!(read(&song), None);
+    }
     fn note() -> Value {
         json!({"beat":0,"duration":1,"midi":60,"velocity":0.5})
     }
@@ -2062,10 +2326,11 @@ mod tests {
             assert!(sanitize_audio(&value, 2).is_none(), "{value}");
         }
         // Versions 4 and 5 are the drums', 6 more than two tracks', 7 the
-        // strips' racks, 8 volume automation, 9 recorded movement; the next
-        // is still foreign.
+        // strips' racks, 8 volume automation, 9 recorded movement, 10
+        // editing (triplet grids, quantize strength, meters), shared channels
+        // and automation of more than volume; the next is still foreign.
         assert!(sanitize_audio(
-            &json!({"version":10,"length":4,"layers":[{"track":0,"notes":[note()]}]}),
+            &json!({"version":11,"length":4,"layers":[{"track":0,"notes":[note()]}]}),
             2
         )
         .is_none());

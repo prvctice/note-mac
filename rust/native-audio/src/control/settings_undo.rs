@@ -84,6 +84,13 @@ impl Host {
         if self.looping.is_none() || self.stopped() {
             return change(self);
         }
+        // A strip kept for undo names the room it has: following, it would
+        // come back to whatever is played by then.
+        for &(what, track) in targets {
+            if let (What::Mix, Some(track)) = (what, track) {
+                self.settle_room(track);
+            }
+        }
         let mut before = Vec::with_capacity(targets.len());
         for &target in targets {
             before.push(self.setting(target)?);
@@ -133,7 +140,8 @@ impl Host {
         edit: DrumEdit,
         gesture: Option<u64>,
     ) -> Result<(Option<f64>, u64)> {
-        let latch = matches!(&edit, DrumEdit::SetStrip { change } if change.level.is_none() && change.pan.is_none());
+        let latch = matches!(&edit, DrumEdit::SetStrip { change }
+            if change.level.is_none() && change.pan.is_none() && change.reverb.is_none());
         // The edit that makes the song's drums is the looper's own step.
         let step = latch && self.drum_latches()?.is_some();
         let latches = match &edit {
@@ -152,7 +160,8 @@ impl Host {
         if at >= TRACKS {
             return Err("There is no such track.".into());
         }
-        self.undoable(&[(What::Instrument, Some(at))], None, |h| {
+        self.settle_rooms();
+        self.undoable(&[(What::Instrument, Some(at)), (What::Mix, Some(at))], None, |h| {
             let plays = h.instrument_for(bus::Owner::Loop(Some(at as u32)))?;
             if plays != choice && !h.track_is_audio(at) {
                 h.open_track_sound(at)?;
@@ -180,7 +189,11 @@ impl Host {
             };
             self.edit_song_mix(|h| h.set_sound(level))?;
         }
-        self.undoable(&[(What::Voice, None)], gesture, |h| {
+        self.settle_rooms();
+        let armed = self.looping.is_some().then(|| self.armed_track());
+        let mut targets = vec![(What::Voice, None)];
+        targets.extend(armed.map(|t| (What::Mix, Some(t))));
+        self.undoable(&targets, gesture, |h| {
             h.edit_song_mix(|h| h.set_sound(sound))
         })
     }
@@ -228,6 +241,9 @@ impl Host {
         value: f64,
         gesture: Option<u64>,
     ) -> Result<()> {
+        if key == Key::Reverb {
+            self.settle_rooms();
+        }
         self.undoable(&[strip_target(strip)], gesture, |h| {
             h.edit_song_mix(|h| h.set_mixer(strip, key, value))
         })
@@ -247,6 +263,9 @@ impl Host {
         let Response::Settings(settings) = self.run_loop(Command::TakeSettings)? else {
             return Err("The looper did not answer its undo step.".into());
         };
+        // Strips last: putting an instrument or its sound back gives the
+        // track that instrument's room, the strip the room it had.
+        let mut strips = Vec::new();
         for (track, setting) in settings {
             let t = track.unwrap_or(0);
             match setting {
@@ -293,7 +312,7 @@ impl Host {
                 }
                 Setting::Sound(sound) => self.restore_track_sound(t, sound)?,
                 Setting::Room(room) => self.restore_room(room)?,
-                Setting::Mix(strip) => self.restore_strip(track.unwrap_or(TRACKS), strip)?,
+                Setting::Mix(strip) => strips.push((track.unwrap_or(TRACKS), strip)),
                 Setting::Tempo(bpm) => self.change_loop_tempo(bpm)?,
                 Setting::Voice { id, sound } => {
                     if let Some(choice) = Choice::from_id(&String::from_utf16_lossy(&id.0)) {
@@ -301,6 +320,9 @@ impl Host {
                     }
                 }
             }
+        }
+        for (at, strip) in strips {
+            self.restore_strip(at, strip)?;
         }
         Ok(())
     }
@@ -312,7 +334,14 @@ impl Host {
             };
             self.edit_song_mix(|h| h.set_mixer(at, key, value))?;
         }
-        Ok(())
+        self.edit_song_mix(|h| h.set_mixer(at, Key::LowCut, strip.low_cut))?;
+        self.edit_song_mix(|h| {
+            if h.mixer.set_room(at, strip.reverb, strip.reverb_added) {
+                h.settings_changed()?;
+                h.sync_rooms()?;
+            }
+            Ok(())
+        })
     }
 }
 

@@ -402,7 +402,7 @@ fn apfs(path: &Path) -> bool {
     disk(path).is_ok_and(|(_, _, apfs)| apfs)
 }
 /// The disk a path is on, or will be, the space free on it and whether it is APFS.
-fn disk(path: &Path) -> Result<(u64, u64, bool)> {
+pub(super) fn disk(path: &Path) -> Result<(u64, u64, bool)> {
     use std::os::unix::ffi::OsStrExt;
     let there = path
         .ancestors()
@@ -891,7 +891,7 @@ impl Source {
             if !small.get() || !(refused || halted.is_none()) {
                 return Err(error);
             }
-            eprintln!("NOTE is downloading the whole update instead. {error}");
+            note_native_audio::report!("NOTE is downloading the whole update instead. {error}");
             whole = true;
         }
     }
@@ -1044,22 +1044,37 @@ mod tests {
         // The song plays once 100,000 bytes are in, for a moment.
         let (url, server) = serve(archive, vec![Answer::Hold(100_000), Answer::Rest])?;
         let played = Cell::new(None::<Instant>);
+        // When the gate last heard it, and when it let the work carry on.
+        let (heard, resumed) = (Cell::new(None::<Instant>), Cell::new(None::<Instant>));
         let busy = || {
             if have() < 100_000 {
                 return false;
             }
             let since = played.get().unwrap_or_else(Instant::now);
             played.set(Some(since));
-            since.elapsed() < Duration::from_millis(300)
+            let sounding = since.elapsed() < Duration::from_millis(300);
+            if sounding {
+                heard.set(Some(Instant::now()));
+            }
+            sounding
         };
         let held = RefCell::new(vec![]);
-        let note = |h| held.borrow_mut().push(h);
+        let note = |h: bool| {
+            if !h {
+                resumed.set(Some(Instant::now()));
+            }
+            held.borrow_mut().push(h)
+        };
         let cancel = AtomicBool::new(false);
         let calm = Duration::from_millis(100);
         let listen = Listen { busy: &busy, metered: &|| Some(false), calm, reserve: 0, held: &note };
         transfer(&url, &part, bytes, &Gate::new(&cancel, Some(listen)), &|_| {})?;
-        assert!(played.get().unwrap().elapsed() >= Duration::from_millis(360), "held for the sound and the calm after it");
         assert_eq!(*held.borrow(), [true, false]);
+        // Measured from what the gate heard, not from a clock of the test's own:
+        // a slow machine listens late and hears the sound end early.
+        let resumed = resumed.get().unwrap();
+        assert!(resumed.duration_since(played.get().unwrap()) >= Duration::from_millis(300), "held while it sounded");
+        assert!(resumed.duration_since(heard.get().unwrap()) >= calm, "held for the calm after it");
         assert_eq!(server.join().unwrap(), [None, Some(100_000)]);
         assert_eq!(fs::read(&part)?, archive);
 
