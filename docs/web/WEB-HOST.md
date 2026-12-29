@@ -142,7 +142,7 @@ then open `http://127.0.0.1:8080/play/` (`--port=`, `--base=` to change).
 
 ## NOTE on the web
 
-On the web the NOTE mark opens a plate that says what the desktop app adds and how to get it (`src/ui/web-about.ts`; its words are `WEB_ABOUT`). **Get the app** comes from `<meta name="note-download">`, which the play build writes from `--download=<url>`; without it the key reads "Mac app: coming soon" and is inert. A first visit also shows one small line, "sound starts when you press a key or click", which goes at the first gesture and is remembered.
+On the web the NOTE mark, the Download key and every control whose work only the desktop app can do go to NOTE's site in a new tab (`src/ui/get-app.ts`). The address is `<meta name="note-download">`, which the play build writes from `--download=<url>`; without it, https://prvctice.com/. A first visit also shows one small line, "sound starts when you press a key or click", which goes at the first gesture and is remembered.
 
 ## Limits
 

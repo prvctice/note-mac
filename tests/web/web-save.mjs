@@ -6,7 +6,6 @@ import {songHoldsWork, appDoor, doorKeyFor, keyActionFor, exportDoor, downloadFi
 import {resolveObjectURL} from 'node:buffer';
 import {setGetApp} from '../../src/ui/get-app.js';
 import {EXPORT_SHORTCUTS} from '../../src/ui/shortcuts.js';
-import {WEB_ABOUT} from '../../src/ui/web-about.js';
 import {desktopCapabilities} from '../../src/desktop/capabilities.js';
 
 let passed = 0;
@@ -134,12 +133,6 @@ check('the web host supports song files and MIDI exports without the desktop lib
   assert.equal(caps.exportMidi, true, 'exportMidi');
   assert.equal(caps.songFiles, true, 'songFiles');
 });
-check('"NOTE on the web" names the desktop song library and audio exports', () => {
-  const items = WEB_ABOUT.adds.items;
-  assert(items.includes('a song library'));
-  assert.equal(items.filter(t => /export/i.test(t)).length, 1);
-});
-
 // ===== The MIDI file as a download.
 function fakeDocument() {
   const links = [];

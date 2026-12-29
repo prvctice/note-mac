@@ -23,7 +23,7 @@
    Refusals (eight effects, the budgets) come back as sentences and are said as they are on the Mixer's display.
 
    The website (desktopCapabilities.effects false; docs/web/WEB-MIXER.md): the racks are the desktop app's. Each strip's
-   rack shows where the app shows it, empty; its Add and its saved-chain picker open "NOTE on the web"
+   rack shows where the app shows it, empty; its Add and its saved-chain picker go to NOTE's site
    (src/ui/get-app.ts), quietly, as the drums' own sounds do.
 
    Ids for tests: a zone is .rk-zone[data-rack=slim|big]; a unit .rk-unit[data-unit=<id>]; its name key .rk-name; a

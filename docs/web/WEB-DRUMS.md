@@ -47,7 +47,7 @@ Building the voice (reserve, prepare, commit, release) is each host's own voice 
 The web host's `drumKits` capability is on. The panel uses the desktop's own client (`src/drums/desktop-drum-client.ts`), without a sampler on the web:
 
 - **Choosing a kit** sends `setKit`; the four stock kits are listed under Built in.
-- **Load a sound…** (a row's menu) and **Save kit as…** (the kit menu) open "NOTE on the web" (`src/ui/get-app.ts`). Commands that need a sample or a kit of your own never show.
+- **Load a sound…** (a row's menu) and **Save kit as…** (the kit menu) go to NOTE's site (`src/ui/get-app.ts`). Commands that need a sample or a kit of your own never show.
 - **A file dropped on the grid** is not opened by the browser; the same plate opens.
 
 ## Proof

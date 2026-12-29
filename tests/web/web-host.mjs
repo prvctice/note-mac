@@ -321,35 +321,12 @@ try {
   await page.clickOn('#scene-browse');
   await sleep(600);
 
-  // ===== The NOTE mark: on the web it opens "NOTE on the web" (src/ui/web-about.ts): what the page
-  // is, what the desktop app adds, what to expect, and Get the app (the play build's address, or "coming soon").
-  await page.clickOn('#about-toggle');
-  await page.waitFor(`(e => e && !e.hidden && e.getBoundingClientRect().width > 0)(document.getElementById('web-about'))`, {what: 'NOTE on the web'});
-  await sleep(500);
-  const plate = () => page.eval(`JSON.stringify((e => ({title: e.querySelector('h2').textContent, text: document.getElementById('web-about-text').textContent,
-    get: (g => ({tag: g.tagName, text: g.textContent.trim(), href: g.getAttribute('href'), target: g.getAttribute('target'), disabled: !!g.disabled}))(document.getElementById('web-about-get')),
-    box: e.getBoundingClientRect().toJSON(), view: [innerWidth, innerHeight], size: e.className}))(document.getElementById('web-about')))`).then(JSON.parse);
-  report.about = await plate();
-  assert.equal(report.about.title, 'NOTE on the web');
-  for (const words of ['the same instruments', 'the same sound engine', 'recording', 'your own drum sounds', 'effects on the mixer', 'a song library',
-    'export: audio, stems, video', 'your own instruments', 'MIDI and audio settings', 'the assistant connection', 'Chrome or Edge', 'a fast computer', 'press any key or click'])
-    assert(report.about.text.includes(words), 'the plate says ' + JSON.stringify(words) + ': ' + report.about.text);
-  if (download) assert.deepEqual([report.about.get.tag, report.about.get.text, report.about.get.href, report.about.get.target], ['A', 'Get the app', download, '_blank'], 'Get the app opens the address in a new tab: ' + JSON.stringify(report.about.get));
-  else assert.deepEqual([report.about.get.tag, report.about.get.text, report.about.get.href, report.about.get.disabled], ['BUTTON', 'Mac app: coming soon', null, true], 'without an address the key is inert: ' + JSON.stringify(report.about.get));
-  const inside = b => b.box.left >= 0 && b.box.top >= 0 && b.box.right <= b.view[0] && b.box.bottom <= b.view[1];
-  assert(inside(report.about), 'the plate is on screen: ' + JSON.stringify(report.about));
-  report.aboutShot = await shot('web-about-1440.png');
-  // The small window: laid out again (the smaller pitch), still whole on screen.
-  await page.send('Emulation.setDeviceMetricsOverride', {width: 960, height: 640, deviceScaleFactor: 1, mobile: false});
-  await sleep(700);
-  report.aboutSmall = await plate();
-  assert(/\bsmall\b/.test(report.aboutSmall.size) && inside(report.aboutSmall), 'at 960 x 640 the plate is the small one, whole on screen: ' + JSON.stringify(report.aboutSmall));
-  report.aboutSmallShot = await shot('web-about-960.png');
-  await page.send('Emulation.clearDeviceMetricsOverride');
-  await sleep(500);
-  await page.key('Escape');
-  await sleep(300);
-  assert.equal(await page.eval(`document.getElementById('web-about').hidden`), true, 'Escape puts the plate away');
+  // ===== The NOTE mark and the Download key go straight to NOTE's site, in a new tab. No plate.
+  await page.eval(`window.__opened = [], window.open = (...a) => { __opened.push(a.slice(0, 2)); return null; }, true`);
+  await page.clickOn('#about-toggle'); await page.clickOn('#web-download');
+  report.site = JSON.parse(await page.eval(`JSON.stringify(__opened)`));
+  assert.deepEqual(report.site, [1, 2].map(() => [download || 'https://prvctice.com/', '_blank']));
+  assert.equal(await page.eval(`!!document.querySelector('#web-about, [role=dialog]:not([hidden])')`), false, 'no plate');
 
   // ===== Playing while the scene answers.
   for (const k of ['a', 'd', 'g']) await page.keyDown(k);

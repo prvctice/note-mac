@@ -67,8 +67,7 @@ import {connectFootLive} from './ui/panels/foot-live.js';
 // The Sound panel's view (src/ui/panels/sound-panel.ts): the same, with the ids of the instrument, its knobs, its pad and
 // Mute.
 import {connectControllers} from './desktop/controllers.js';
-import {soundPanelGetApp} from './ui/panels/sound-panel.js';
-import {setGetApp} from './ui/get-app.js';
+import {setGetApp, openGetApp, siteAddress} from './ui/get-app.js';
 import {appDoor, connectWebSave, connectWebSongFiles, exportDoor, exportMidiOnWeb, type ExportKind} from './ui/web-save.js';
 // The website's Audio & MIDI view (src/ui/panels/audio-midi-panel.ts): the same, with the ids of the browser's input,
 // output and MIDI keyboard (the keyboard attaches as the instrument starts). None on the desktop.
@@ -117,7 +116,7 @@ import {connectProblems} from './ui/problems.js';
 import {connectMessageStrip} from './ui/message-strip.js';
 import {receiveMessages} from './ui/message-relay.js';
 import {keysTarget} from './input/keys-target.js';
-import {connectWebAbout, soundStartHint} from './ui/web-about.js';
+import {connectWebMark, soundStartHint} from './ui/web-about.js';
 // The test facade (?test only).
 import {createTestFacade} from './core/test-facade.js';
 import type {NoteMenus} from './core/instrument.js';
@@ -333,24 +332,20 @@ const player = createNavigation({instrument, parts});
 if (!desktopCapabilities.desktopApp) {
   // Only the website adds a button over the mark painted by the Display.
   const rail = document.getElementById('instrument-rail');
-  // Its Help key opens the Help panel, as Home's does in the app (the web has no Home or menu bar).
-  const about = rail ? connectWebAbout({document, window, bus: parts.bus, rail, help: sidePanel.has('help') ? () => { sidePanel.show('help', {page: 'playing'}); } : null}) : null;
-  if (about) {
+  setGetApp(() => { window.open(siteAddress(document), '_blank', 'noopener'); });
+  if (rail) {
+    connectWebMark(rail);
     // The rail's Download key, at its right where the Mixer's (which the web lacks) would be, before the keys': a
-    // Display cap with the download glyph, opening the same plate (its Get the app key). Sound's Builder folder carries
-    // a Download key that opens it too (sound-panel.ts).
+    // Display cap with the download glyph.
     const keys = document.getElementById('corner-br');
-    if (rail && keys) {
+    if (keys) {
       const get = document.createElement('button');
       get.type = 'button'; get.id = 'web-download'; get.textContent = 'Download';
       get.setAttribute('aria-label', 'Download the app'); get.title = 'Download the app';
-      get.setAttribute('aria-haspopup', 'dialog'); get.setAttribute('aria-controls', 'web-about');
-      get.addEventListener('click', () => about.open());
+      get.addEventListener('click', () => { openGetApp(); });
       rail.insertBefore(get, keys);
       transport?.display.icon(get, 'download');
     }
-    soundPanelGetApp(() => about.open());
-    setGetApp(() => about.open());
   }
   connectWebSave({document, window, caps: desktopCapabilities, subscribe: onDesktopState, read: () => desktopSnapshot, files: webSongFiles, exportMidi: exportMidiWeb});
   soundStartHint({document, read: () => desktopSnapshot, subscribe: onDesktopEvents});

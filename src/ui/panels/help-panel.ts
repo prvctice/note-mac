@@ -1,6 +1,6 @@
 /* Help: a calm reference in the kit shell, popping out like any panel where the host has
    windows. In the app it opens from Help → NOTE help and Help → Keyboard shortcuts in the menu bar (src/ui/menu-actions.ts)
-   and Home's Help key; on the web from the "NOTE on the web" plate's Help key (src/ui/web-about.ts); on both from the
+   and Home's Help key; on the web and in the app from the
    Tracks band's Song Menu → Keyboard shortcuts. What it says follows the host's capabilities (guide, shortcutGroups):
    one text, nothing the host lacks.
      Playing             a short guide to the app as it is: the keys, the scene, the rail and its Display, the panels,

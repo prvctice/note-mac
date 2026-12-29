@@ -21,7 +21,7 @@ export function songHoldsWork(s: HeldSong | null | undefined): boolean {
 }
 
 /** One of the app's actions where the host has the capability (`has`): the app's own function, unchanged (the desktop
-    app, whose capabilities are all true). Where it has not (the website): a door that opens "NOTE on the web". */
+    app, whose capabilities are all true). Where it has not (the website): a door to NOTE's site. */
 export function appDoor<A extends unknown[]>(has: boolean, run: ((...args: A) => void) | null): ((...args: A) => void) | null {
   if (has) return run;
   return () => { openGetApp(); };
@@ -31,7 +31,7 @@ export function appDoor<A extends unknown[]>(has: boolean, run: ((...args: A) =>
 export type ExportKind = 'audio' | 'midi' | 'stems' | 'dawproject' | 'video';
 /** The Song Menu's export (and the keys'): where the host has every export (the desktop app), the app's own function,
     unchanged. Elsewhere (the website) Export MIDI… runs `midi` where the host has `exportMidi`, and every other export
-    (audio, stems, video) is a door to "NOTE on the web", as appDoor makes it. */
+    (audio, stems, video) is a door to NOTE's site, as appDoor makes it. */
 export function exportDoor(caps: Readonly<{exportAudio: boolean; exportMidi: boolean}>, run: ((kind: ExportKind) => void) | null,
   midi: (() => void) | null): ((kind: ExportKind) => void) | null {
   if (caps.exportAudio && caps.exportMidi) return run;

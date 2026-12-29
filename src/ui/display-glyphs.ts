@@ -326,8 +326,7 @@ export const KIT_ICON: Record<KitIconName, Bitmap> = {
   help: bitmap('.#####. ##...## .....## ....##. ...##.. ...##.. ....... ...##.. ...##..'),
   settings: bitmap('...#####... ..#.....#.. .#...#...#. #....#....# #....#....# #....#....# #.........# #.........# .#.......#. ..#.....#.. ...#####...'),
   assistant: bitmap('.....#..... .....#..... ....###.... ...#####... ..#######.. ########### ..#######.. ...#####... ....###.... .....#..... .....#.....'),
-  // The website's About plate (src/ui/web-about.ts): get the app (the rail's download cap), keep playing (the rail's
-  // keys).
+  // The rail's own glyphs, as kit icons.
   download: ICON.download,
   keys: ICON.keys,
 };

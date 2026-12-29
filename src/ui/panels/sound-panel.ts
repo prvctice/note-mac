@@ -24,6 +24,7 @@
                            lines kept as text: the description is the display's hint; the status is message-line's.
    The display reads out `sound` and the instrument, then each of its knobs by name; a touched control names itself
    (the pad reads both axes). */
+import {openGetApp} from '../get-app.js';
 import {NoteDeal} from '../note-deal.js';
 import type {SidePanel, PanelContext} from '../side-panel.js';
 import {webKeyResponse} from './controller-settings.js';
@@ -179,12 +180,10 @@ const addKey = desktop && desktopCapabilities.userLibrary ? key('New instrument�
 if (addKey) addKey.classList.add('sound-add');
 /** The website (a host that is not the desktop app: desktopCapabilities.desktopApp false, on the web host, where
     `desktop` is true too): the list keeps System and Builder (no Custom: there is no library of the player's own), and
-    Builder's line carries Download in place of Set up…, opening "NOTE on the web" (src/ui/web-about.ts) as the rail's
-    Download key does. Its opener is set from src/app.ts once that plate exists (soundPanelGetApp). */
+    Builder's line carries Download in place of Set up…, going to NOTE's site (src/ui/get-app.ts) as the rail's
+    Download key does. */
 const web = desktop && !desktopCapabilities.desktopApp;
-let openGetApp: (() => void) | null = null;
-export function soundPanelGetApp(open: (() => void) | null): void { openGetApp = open; }
-const getKey = web ? key('Download', {compact: true, hint: ['get the desktop app', 'get the app'], run: () => openGetApp?.()}) : null;
+const getKey = web ? key('Download', {compact: true, hint: ['get the desktop app', 'get the app'], run: () => { openGetApp(); }}) : null;
 if (getKey) { getKey.classList.add('sound-get'); getKey.setAttribute('aria-label', 'Download the app'); }
 // A preset is a copy of the instrument controls, independent of the track level
 // and of the last position the native session remembers automatically.

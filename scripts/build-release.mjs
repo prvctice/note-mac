@@ -351,7 +351,7 @@ function buildRuntime(){
 // from the Rust sources by src/web/host-data.js now, not by the page). Every scene ships, Signal and its footage
 // included, and the help page (help.html: how to play, keeping your song, privacy; the Help panel's Credits link opens
 // it). Left out: the pop-out panel page. Never published, never uploaded: it is written to --out (default: the temp folder).
-// The desktop app's address for the page's "Get the app" key (src/ui/web-about.ts) comes from --download=<url> (http or
+// The desktop app's address for the page's Download key (src/ui/get-app.ts) comes from --download=<url> (http or
 // https), written as <meta name="note-download">; without it the key reads "Mac app: coming soon".
 //   node scripts/build-release.mjs --play [--out=<folder>] [--download=<url>] [--base=/note/]
 export const PLAY_LEAVE_OUT=/^assets\/audio\/piano\/|^(?:panel|video-out)\.html$|^src\/(?:panel-app|video-screen)\.js$/;

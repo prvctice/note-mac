@@ -46,11 +46,10 @@ const appCapabilities = {
     // got the performer yet: there they are left out.
     chords: true,
     // The Mixer's effects racks (each strip's chain of units, saved chains). Without them (the website) each rack shows
-    // empty and its Add and saved-chain picker open "NOTE on the web" (src/ui/panels/mixer-rack.ts).
+    // empty and its Add and saved-chain picker go to NOTE's site (src/ui/panels/mixer-rack.ts).
     effects: true,
-    // The host is the desktop app itself. On the web it is not: there the NOTE mark opens "NOTE on
-    // the web" (src/ui/web-about.ts: what the app adds, what to expect, a key to get the app), and a
-    // first visit says that sound starts on the first key or click.
+    // The host is the desktop app itself. On the web it is not: there the NOTE mark and the Download
+    // key go to NOTE's site (src/ui/get-app.ts), and a first visit says that sound starts on the first key or click.
     desktopApp: true,
 };
 type Capabilities = {[K in keyof typeof appCapabilities]: boolean};

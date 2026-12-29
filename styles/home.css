@@ -111,20 +111,6 @@
 .kit .home-fkey:focus { outline: none; }
 .kit .home-fkey:focus-visible > .cap { outline: 2px solid var(--deal-on); outline-offset: 2px; }
 
-/* ---------- NOTE on the web (src/ui/web-about.ts): the website's About, the Home plate's casing and parts. Its screens
-   stack, each the plate's width (the mark's and the intro's side by side on the first), parted by the frame's gutter
-   (set in whole dots by the module); under them two faced keys, legends beside their caps: Get the app (the primary
-   key; without an address a disabled key reading "Mac app: coming soon") and Keep playing. */
-.kit.home-plate.web-about { gap: 16px; }
-.kit.home-plate.web-about > .web-about-screens { display: flex; flex-direction: column; gap: 20px; }
-/* Each screen under its heading, set in the interface's type as a kit section head (12 / 500, muted): the headings are
-   read, the screens are the readouts. */
-.kit.home-plate.web-about .web-about-part { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-.kit.home-plate.web-about .web-about-part > .sh { margin: 0; color: var(--note-text-muted); font: var(--note-weight-label) var(--note-text-xs)/16px var(--note-font); }
-.kit.home-plate.web-about .web-about-screens .home-screens { display: flex; }
-.kit .home-keys.grid.web-about-keys { display: flex; gap: 24px; padding: 0 2px; }
-.kit a.home-fkey { text-decoration: none; }
-.kit .home-fkey.soon, .kit .home-fkey.soon:hover { cursor: default; color: var(--note-text-faint); }
 .kit .home-fkey.soon > .cap, .kit .home-fkey.soon:hover > .cap, .kit .home-fkey.soon:active > .cap { background: var(--note-key-off); translate: none; }
 
 /* The first-visit line (soundStartHint): one screen in a casing, floating at the top of the scene like a toast; it takes
