@@ -23,7 +23,7 @@ lab-tables = ["bundled-piano"]
 [dependencies]
 note-dsp = { path = "../dsp" }
 libm = { version = "=0.2.16", default-features = false }
-serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 
 [dev-dependencies]
 # The hand-written instruments are the parity reference.

@@ -20,7 +20,7 @@ note-core = { path = ".." }
 note-dsp = { path = "../dsp" }
 # Full-song mastering uses the same offline bounce as the desktop Export window.
 note-native-audio = { path = "../native-audio" }
-serde_json = { version = "=1.0.154", features = ["float_roundtrip", "preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip", "preserve_order"] }
 
 # Renders and fits run seconds of audio; keep debug builds and tests usable.
 [profile.dev]
