@@ -18,7 +18,7 @@ note-audio-control = { path = "../audio-control" }
 note-sound-core = { path = "../sound-core" }
 note-instrument = { path = "../instrument", features = ["bundled-piano"] }
 note-file = { path = "../note-file" }
-getrandom = "=0.3.4"
+getrandom = "=0.4.4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip", "preserve_order"] }
 rtrb = "=0.4.1"
